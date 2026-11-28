@@ -130,8 +130,9 @@ worktree_check_conflict <task-name> <repo1> [repo2 ...]
 
 **GitHub-control-only surface (no clone/worktree):** never skip the conflict
 guard — read the current `PyAutoMind/active.md` through GitHub; a target repo
-under another active task's `repos:` is a hard conflict, and unreadable Mind
-state fails closed.
+under another active task's `repos:` is a hard conflict (unless that entry's
+`coordination:` / `conflict-override:` line names this task, the helper's
+`OVERRIDE` rule), and unreadable Mind state fails closed.
 
 - **No conflict:** register `status: library-dev | workspace-dev` with the real
   `worktree:` path (local), or real `session:` / `location:` metadata and repo

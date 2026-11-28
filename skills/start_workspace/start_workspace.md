@@ -23,7 +23,9 @@ worktree_check_conflict <task-name> <workspace_repo1> [workspace_repo2 ...]
 ```
 
 Conflict fires when another `active.md` entry claims a target workspace repo
-in its `repos:` block. Use the worktree helper when available; on a
+in its `repos:` block, unless that entry's `coordination:` /
+`conflict-override:` line names this task (the helper prints `OVERRIDE:`). Use
+the worktree helper when available; on a
 GitHub-control-only surface read current `active.md` through GitHub and apply
 the same rule. If the registry cannot be read, fail closed. Same task =
 resuming → proceed.

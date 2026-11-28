@@ -1,0 +1,139 @@
+"""Claims in a Mind `active.md`: the parse, and the human-approved sharing rule.
+
+One implementation for both readers that gate a worker on another task's claim
+(PyAutoBrain#751): the batch planner (`_orchestrator`, which re-exports these
+names) and the worker's own guard, `worktree_check_conflict` in
+`bin/worktree.sh`, which runs this file as a CLI:
+
+    python3 _claims.py coordinated <active.md> <holder-slug> <task>
+
+exits 0 when the `## <holder-slug>` section's `coordination:` /
+`conflict-override:` line names `<task>` (`coordinated_for`), 1 when it does
+not, and 2 when it cannot tell (no such section, unreadable file, bad usage).
+The guard treats anything but 0 as a conflict, so a failure here fails safe.
+
+Standard library only, so the shell can run it without the batch conductor's
+other modules. Names no repository and no owner.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+
+#: A claim that records human-authorized sharing of its repos.
+_COORDINATION_RE = re.compile(r"^- (coordination|conflict-override):\s*\S", re.M)
+_CLAIM_REPO_RE = re.compile(r"^\s+- ([A-Za-z0-9_.-]+)")
+_COORDINATION_LINE_RE = re.compile(r"(?m)^- (?:coordination|conflict-override):(.*)$")
+
+
+def _slug_form(text: str) -> str:
+    return re.sub(r"[-_]+", "-", text.lower())
+
+
+def coordinated_for(sec: dict, task: str) -> bool:
+    """Whether a claim's `coordination:` / `conflict-override:` line frees its
+    repos for `task`: only when it names the task, by its slug or prompt stem
+    (`-` and `_` alike). Such a line records sharing the human approved with
+    one named task — never a free pass for any other."""
+    text = _slug_form(sec.get("coordination") or "")
+    name = _slug_form(task or "")
+    return bool(name) and bool(re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text))
+
+
+def _claim_branch(line: str) -> str:
+    """The branch text of one `- repos:` bullet, parsed as `worktree.sh`
+    does: `Repo: branch` (legacy) or `Repo (branch)`; "" for a bare name."""
+    rest = re.sub(r"^\s+- ", "", line).rstrip()
+    if ": " in rest:
+        return rest.split(": ", 1)[1].strip()
+    m = re.search(r" *\((.*)\)[^)]*$", rest)
+    return m.group(1).strip() if m else ""
+
+
+def _not_a_claim(branch: str, parked: bool) -> bool:
+    """A `- repos:` entry that holds nothing (PyAutoBrain#742): its branch text
+    says `(no branch …)`, or it is branchless in a section parked on a
+    question (`status: awaiting-input`) that never made a worktree — a worker
+    that parks before its first edit. Every other entry claims its repo."""
+    b = branch.strip().lower()
+    if b.startswith("(no branch") or b.startswith("no branch"):
+        return True
+    return parked and not b
+
+
+def claim_sections(active_text: str) -> dict[str, dict]:
+    """The `## slug` sections of an `active.md`: each one's claimed repos (its
+    `- repos:` block, in either schema `worktree.sh` reads) and whether it
+    records human-authorized coordination (`coordination:` or
+    `conflict-override:`). Entries that are not claims (`_not_a_claim`) are
+    left out of `repos`."""
+    out: dict[str, dict] = {}
+    slug, body = None, []
+
+    def flush():
+        if slug is None:
+            return
+        entries, inside = [], False
+        for ln in body:
+            if ln.startswith("- repos:"):
+                inside = True
+                inline = ln[len("- repos:"):].strip()
+                entries += [(x, "") for x in re.split(r"[,\s]+", inline) if x]
+                continue
+            if inside:
+                m = _CLAIM_REPO_RE.match(ln)
+                if m:
+                    entries.append((m.group(1), _claim_branch(ln)))
+                    continue
+                if ln.strip():
+                    inside = False
+        text = "\n".join(body)
+        parked = (re.search(r"(?m)^- status:[ \t]*awaiting-input\b", text) is not None
+                  and re.search(r"(?m)^- worktree:", text) is None)
+        repos = [r for r, br in entries if not _not_a_claim(br, parked)]
+        keys = dict(re.findall(r"(?m)^- (session|prompt):[ \t]*(.*?)\s*$", "\n".join(body)))
+        out[slug] = {"repos": repos,
+                     "coordinated": bool(_COORDINATION_RE.search("\n".join(body))),
+                     "coordination": " ".join(m.group(1) for m in
+                                              _COORDINATION_LINE_RE.finditer("\n".join(body))),
+                     "session": keys.get("session", ""), "prompt": keys.get("prompt", "")}
+    for ln in active_text.splitlines():
+        if ln.startswith("## "):
+            flush()
+            slug, body = ln[3:].strip(), []
+        elif slug is not None:
+            body.append(ln)
+    flush()
+    return out
+
+
+def _section_for(sections: dict[str, dict], holder: str) -> dict | None:
+    """The section `worktree.sh` calls `holder`: its awk keys a `## ` heading
+    by the first word, this parse by the whole heading — accept either."""
+    if holder in sections:
+        return sections[holder]
+    return next((sec for slug, sec in sections.items()
+                 if slug.split()[:1] == [holder]), None)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 4 or argv[0] != "coordinated":
+        print("usage: _claims.py coordinated <active.md> <holder-slug> <task>",
+              file=sys.stderr)
+        return 2
+    _, path, holder, task = argv
+    try:
+        with open(path, encoding="utf-8") as fh:
+            sections = claim_sections(fh.read())
+    except OSError as e:
+        print(f"_claims: cannot read {path}: {e}", file=sys.stderr)
+        return 2
+    sec = _section_for(sections, holder)
+    if sec is None:
+        return 2
+    return 0 if coordinated_for(sec, task) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

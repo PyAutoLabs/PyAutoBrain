@@ -21,7 +21,10 @@ worktree_check_conflict <task-name> <repo1> [repo2 ...]
 ```
 
 A conflict fires when another `active.md` entry claims one of the target repos
-in its `repos:` block (tasks on different repos run in parallel). On a
+in its `repos:` block (tasks on different repos run in parallel), unless that
+entry's `coordination:` / `conflict-override:` line names this task by slug or
+prompt stem (`-` and `_` alike) — human-approved sharing; the helper prints
+`OVERRIDE:` and goes on (PyAutoBrain#751). On a
 worktree-capable surface the helper performs this check. On a
 GitHub-control-only surface, read current `active.md` through GitHub and apply
 the same rule; fail closed if it cannot be read. On conflict, **block** and show
