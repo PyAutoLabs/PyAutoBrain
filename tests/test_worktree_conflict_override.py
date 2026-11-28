@@ -228,3 +228,35 @@ def test_cli_names_agree_with_planner(tmp_path, task, prompts, body, freed):
     active.write_text(body)
     assert claims.main(["coordinated", str(active), "holder-task", task, *prompts]) == (
         0 if freed else 1)
+
+
+@pytest.mark.parametrize("args,why", [
+    pytest.param(f"--prompt {SLUG} RepoA", "--prompt", id="prompt-value-forgotten"),
+    pytest.param(f"--prompt {STEM}.md RepoA", "no repo", id="prompt-given-task-forgotten"),
+    pytest.param(f"{SLUG}", "no repo", id="no-repo-after-task"),
+    pytest.param("", "no repo", id="no-arguments"),
+    pytest.param("--prompt", "--prompt", id="prompt-flag-last"),
+    pytest.param(f"--prompt --allow-missing-registry {SLUG} RepoA", "--prompt",
+                 id="prompt-value-is-a-flag"),
+    pytest.param(f"--prompt active/{STEM} {SLUG} RepoA", "--prompt", id="prompt-not-md"),
+    pytest.param(f"--prompt= {SLUG} RepoA", "--prompt", id="prompt-equals-empty"),
+    pytest.param(f"--prompt=-x.md {SLUG} RepoA", "--prompt", id="prompt-equals-dash"),
+])
+def test_malformed_call_is_refused_not_cleared(tmp_path, args, why):
+    # A forgotten --prompt value used to shift the repo into the task slot and
+    # check zero repos: rc 0, a green light never earned.
+    proc = _run(tmp_path, f"worktree_check_conflict {args}", PAIR)
+    assert proc.returncode == 2, proc.stderr
+    assert why in proc.stderr and "OVERRIDE" not in proc.stderr
+
+
+def test_prompt_equals_form_is_accepted(tmp_path):
+    proc = _run(tmp_path, f"worktree_check_conflict --prompt=active/{STEM}.md {SLUG} RepoA", PAIR)
+    assert proc.returncode == 0, proc.stderr
+    assert "OVERRIDE: RepoA" in proc.stderr
+
+
+def test_prompt_equals_form_near_miss_still_conflicts(tmp_path):
+    proc = _run(tmp_path, f"worktree_check_conflict --prompt=active/{STEM}_v2.md {SLUG} RepoA",
+                PAIR)
+    assert proc.returncode == 1, proc.stderr

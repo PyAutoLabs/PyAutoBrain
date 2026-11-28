@@ -646,7 +646,9 @@ _worktree_claim_shared() {
 # `OVERRIDE: ...` to stderr and does not count it (PyAutoBrain#751, ruling R2 —
 # the planner's `coordinated_for`). The task answers to <task-name> (its short
 # kebab slug) and to its prompt's stem, the name overrides use: from
-# `--prompt <path>`, or from the `prompt:` line of its own active.md section.
+# `--prompt <path>` (or `--prompt=<path>`), or from the `prompt:` line of its
+# own active.md section. Exits 2 on a malformed call: no repo after the task
+# name, or a `--prompt` value that is missing, starts with `-` or is not `.md`.
 # Exits 1 and prints the conflicts to stderr otherwise.
 # Exits 3 when the registry cannot be resolved — see below.
 # Claims are read from active.md only (not planned.md/parked.md). Separately,
@@ -662,14 +664,26 @@ _worktree_claim_shared() {
 # same repo was free. It now reports the failure and returns non-zero, so the
 # caller stops instead of proceeding on a green light it never earned.
 worktree_check_conflict() {
-  local allow_missing=0 prompt=""
+  local allow_missing=0 prompt="" has_prompt=0
   while [[ "${1:-}" == --* ]]; do
     case "$1" in
       --allow-missing-registry) allow_missing=1; shift ;;
-      --prompt) prompt="${2:-}"; shift 2 || shift ;;
+      --prompt) has_prompt=1; prompt="${2:-}"; shift; (( $# )) && shift ;;
+      --prompt=*) has_prompt=1; prompt="${1#--prompt=}"; shift ;;
       *) break ;;
     esac
   done
+  # A malformed call must never read as "no conflict": a forgotten --prompt
+  # value would shift the slug into the prompt and the repo into the task,
+  # leaving zero repos to check (rc 0). Refuse instead.
+  if (( has_prompt )) && [[ -z "$prompt" || "$prompt" == -* || "$prompt" != *.md ]]; then
+    echo "worktree_check_conflict: --prompt needs a prompt file path ending in .md (got '${prompt}')" >&2
+    return 2
+  fi
+  if (( $# < 2 )); then
+    echo "worktree_check_conflict: usage: worktree_check_conflict [--allow-missing-registry] [--prompt <file.md>] <task-name> <repo1> [repo2 ...] — no repo given" >&2
+    return 2
+  fi
   local task="$1"
   shift
   local want repo existing_task existing_repo existing_branch existing_wt rc=0 active
