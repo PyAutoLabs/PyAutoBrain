@@ -27,6 +27,9 @@ set -o pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/_repo_paths.sh"
 PYAUTO_MAIN="${PYAUTO_MAIN:-$PYAUTO_ROOT}"
 PYAUTO_WT_ROOT="${PYAUTO_WT_ROOT:-${PYAUTO_MAIN}-wt}"
+# The one implementation of the claim-sharing rule the batch planner also uses
+# (PyAutoBrain#751); worktree_check_conflict runs it as a CLI.
+_WORKTREE_CLAIMS_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../agents/conductors/batch/_claims.py"
 
 # Libraries that participate in PYTHONPATH. Order matters — it mirrors the
 # order in ~/.bashrc.
@@ -622,8 +625,30 @@ worktree_audit_orphans() {
   echo "worktree_audit_orphans: $orphans orphan(s), $stale stale? claim(s) — report only, nothing removed"
 }
 
-# worktree_check_conflict [--allow-missing-registry] <task-name> <repo1> [repo2 ...]
+# _worktree_claim_shared <active.md> <holder> <task> [<prompt>]
+# Returns 0 only when the holder's claim carries a human-approved
+# `coordination:` / `conflict-override:` line naming <task>, decided by
+# `coordinated_for` in agents/conductors/batch/_claims.py — the very rule the
+# batch planner applies, so the planner and the worker it starts agree. Any
+# failure (no python3, missing helper, unknown holder) returns non-zero, i.e.
+# the claim still conflicts: fail safe.
+_worktree_claim_shared() {
+  [[ -f "$_WORKTREE_CLAIMS_PY" ]] || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -I "$_WORKTREE_CLAIMS_PY" coordinated "$@" 2>/dev/null
+}
+
+# worktree_check_conflict [--allow-missing-registry] [--prompt <path>] <task-name> <repo1> [repo2 ...]
 # Exits 0 if none of the requested repos are claimed by a different task.
+# A claim whose `coordination:` / `conflict-override:` line names the task
+# (`-` and `_` alike, whole token) frees EVERY repo in that holder's `repos:`
+# block for that task only, as the batch planner does: the guard prints
+# `OVERRIDE: ...` to stderr and does not count it (PyAutoBrain#751, ruling R2 —
+# the planner's `coordinated_for`). The task answers to <task-name> (its short
+# kebab slug) and to its prompt's stem, the name overrides use: from
+# `--prompt <path>` (or `--prompt=<path>`), or from the `prompt:` line of its
+# own active.md section. Exits 2 on a malformed call: no repo after the task
+# name, or a `--prompt` value that is missing, starts with `-` or is not `.md`.
 # Exits 1 and prints the conflicts to stderr otherwise.
 # Exits 3 when the registry cannot be resolved — see below.
 # Claims are read from active.md only (not planned.md/parked.md). Separately,
@@ -639,14 +664,29 @@ worktree_audit_orphans() {
 # same repo was free. It now reports the failure and returns non-zero, so the
 # caller stops instead of proceeding on a green light it never earned.
 worktree_check_conflict() {
-  local allow_missing=0
-  if [[ "${1:-}" == "--allow-missing-registry" ]]; then
-    allow_missing=1
-    shift
+  local allow_missing=0 prompt="" has_prompt=0
+  while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+      --allow-missing-registry) allow_missing=1; shift ;;
+      --prompt) has_prompt=1; prompt="${2:-}"; shift; (( $# )) && shift ;;
+      --prompt=*) has_prompt=1; prompt="${1#--prompt=}"; shift ;;
+      *) break ;;
+    esac
+  done
+  # A malformed call must never read as "no conflict": a forgotten --prompt
+  # value would shift the slug into the prompt and the repo into the task,
+  # leaving zero repos to check (rc 0). Refuse instead.
+  if (( has_prompt )) && [[ -z "$prompt" || "$prompt" == -* || "$prompt" != *.md ]]; then
+    echo "worktree_check_conflict: --prompt needs a prompt file path ending in .md (got '${prompt}')" >&2
+    return 2
+  fi
+  if (( $# < 2 )); then
+    echo "worktree_check_conflict: usage: worktree_check_conflict [--allow-missing-registry] [--prompt <file.md>] <task-name> <repo1> [repo2 ...] — no repo given" >&2
+    return 2
   fi
   local task="$1"
   shift
-  local want repo existing_task existing_repo existing_branch existing_wt rc=0
+  local want repo existing_task existing_repo existing_branch existing_wt rc=0 active
 
   if ! worktree_registry_path >/dev/null; then
     if (( allow_missing )); then
@@ -661,9 +701,14 @@ worktree_check_conflict() {
     echo "  or pass --allow-missing-registry to proceed without the guard." >&2
     return 3
   fi
+  active="$(worktree_registry_path)"
   for want in "$@"; do
     while IFS=$'\t' read -r existing_task existing_repo existing_branch existing_wt; do
       if [[ "$existing_repo" == "$want" && "$existing_task" != "$task" ]]; then
+        if _worktree_claim_shared "$active" "$existing_task" "$task" ${prompt:+"$prompt"}; then
+          echo "OVERRIDE: $existing_repo claimed by '$existing_task' — shared with $task (conflict-override)" >&2
+          continue
+        fi
         echo "CONFLICT: $existing_repo is claimed by task '$existing_task'" >&2
         echo "  branch:   $existing_branch" >&2
         echo "  worktree: $existing_wt" >&2
