@@ -539,5 +539,10 @@ def test_escapes_prompt_names_the_docstring_or_comment_rule():
     text = _draft(f)
     assert "not a docstring or a comment" in text and "plot label" in text
     assert "format string" in text and "regex" in text and "runtime output" in text
+    # PyAutoBrain#753: a docstring is made raw, since the notebook converter copies
+    # docstring source verbatim and doubled backslashes would show in the notebook.
+    action = _maintain.HYGIENE_ACTION["escapes"]
+    assert 'r"""' in action and "notebook" in action and "verbatim" in action
+    assert 'r"""' in text
     d = next(f for f in _all_hygiene(_line()) if f.key.startswith("docstrings:"))
     assert "plot label" not in _draft(d)

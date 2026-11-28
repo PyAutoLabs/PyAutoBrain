@@ -865,6 +865,45 @@ ignored Heart state. The stage-2 window is how this is checked.
 `merged-after-substantive-change`, restores the different-model requirement for
 unattended merges at once, by dated doctrine edit citing the row.
 
+## Same-model adversary kept — 2026-11-28
+
+Amends "Stage-2 adversary amendment — 2026-11-04" above. Ruled by the human
+in chat on 2026-11-28. This section is the dated doctrine edit its revert
+condition calls for, citing the row.
+
+**The row.** Stage-2 row autolens_workspace#714 (shift 2026-11-28-pm2) was
+amended by the human on 2026-11-28 to `merged-after-substantive-change`. The
+PR fixed a LaTeX escape in a module docstring by doubling the backslash
+(`$\chi^2$` to `$\\chi^2$`). That is correct Python. But the workspace
+notebook converter copies docstring source verbatim into notebook markdown,
+so the notebook shows `\\chi`. A sibling PR (#715) used `r"""` instead and
+kept the notebook intact. The same-model (Opus 5.5) close-out caught the miss
+only after it had merged.
+
+**The ruling.** Under the 2026-11-04 revert condition this row restores the
+different-model requirement. The human ruled otherwise, verbatim: "opus 5.5
+close out same model is ok" (earlier: "Fable shouldnt review as default that
+wastes tokens"). So the revert condition is waived for this row, by this
+dated edit. The fresh Opus 5.5 close-out session stays the adversary leg of
+an unattended `glance` merge.
+
+**Why.** The miss was a checklist gap, not a shared-model blind spot: no leg
+checked how docstring text renders in the generated notebook. A different
+model with the same checklist would have had the same gap. A Fable default
+costs too much for that. The gap is fixed at its cause: the close-out
+checklist (`agents/conductors/batch/closeout_template.md`, step 2) now checks
+how changed docstring or markdown text renders in the notebook, and the
+generated `escapes` task text prefers `r"""` for docstrings and says why
+(PyAutoBrain#753).
+
+**What still stands.** The revert condition holds for any later row. A
+`reverted` row still demotes `glance` at once. A further row amended to
+`merged-after-substantive-change` needs a fresh human ruling; this waiver
+does not cover it.
+
+**The count.** The amended row counts as not clean under the stage-2
+decision rule: 11 of the 12 rows so far are clean.
+
 ## Adversary model default — 2026-11-22
 
 Amends leg 5 of "The autonomous-ship gate" and extends the "Stage-2 adversary
