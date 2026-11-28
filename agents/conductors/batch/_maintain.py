@@ -124,8 +124,11 @@ HYGIENE_JUDGE_MODES = ("optdeps", "extras")
 HYGIENE_ACTION = {
     "refs": "fix the dead reference (or name the undocumented folder) in this file",
     "docstrings": "merge or remove the adjacent docstrings in this file",
-    "escapes": "fix the LaTeX the string escapes eat in this file (a raw string or "
-               "doubled backslashes). Glance only while every changed string is a "
+    "escapes": "fix the LaTeX the string escapes eat in this file. For a docstring, "
+               "make it raw (`r\"\"\"`), never double its backslashes: the notebook "
+               "converter copies docstring source verbatim, so doubled backslashes show "
+               "up in the generated notebook. Double backslashes only in a string that "
+               "is not a docstring. Glance only while every changed string is a "
                "docstring or a comment; changing any other string literal (a plot label, "
                "a format string, a regex) changes runtime output and raises the tier to "
                "judge",

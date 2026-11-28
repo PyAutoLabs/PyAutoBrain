@@ -29,7 +29,10 @@ targeted smoke, and the full sweep runs in the cloud after the merge.
    runs the witness).
 2. Review the diff adversarially: look for a changed default, a user-visible
    error message, a removed or weakened test, a renamed public thing, or a
-   wrong docs claim. Any one of them → refuse. Added or renamed public
+   wrong docs claim. Any one of them → refuse. A docstring or markdown text
+   changed in a workspace script is copied verbatim into its generated
+   notebook: check it renders there too (doubled backslashes render wrongly;
+   `r"""` keeps LaTeX intact). Added or renamed public
    library names are decided by the one check (AUTONOMY.md "Public-name
    narrowing of `glance` — 2026-11-16", PyAutoBrain#641). The watcher ran it
    before starting you; run it again, as a second layer:
