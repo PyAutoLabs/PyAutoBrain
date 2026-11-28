@@ -597,9 +597,12 @@ writer's own fetch (never a pull); an unreadable ref fails closed. From
 PyAutoBrain#637 the same read also skips a task whose declared repo (`Repos:`
 header and target) a claim in that `active.md` holds, unless the claim's
 `coordination:` or `conflict-override:` line names that task (ruling R2, M3.6b;
-the worker's own `worktree_check_conflict` applies the same rule — one
+such a line frees every repo in that claim's `repos:` block for the named
+task; the worker's own `worktree_check_conflict` applies the same rule — one
 `coordinated_for` in `_claims.py`, which the guard runs and prints `OVERRIDE:`
-for, so a task the planner starts is not refused by its worker, #751;
+for, matching the worker's slug or its prompt stem (`--prompt`, or its own
+row's `prompt:` line), so a task the planner starts is not refused by its
+worker, #751;
 a shift's dip also skips a draft with no `Witness:`, counted in the digest, and
 `brief --check` lists each named task that will not start and applies the
 organ rule to it); a task an earlier shift in the same

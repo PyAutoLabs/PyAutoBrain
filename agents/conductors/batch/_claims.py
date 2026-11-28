@@ -5,11 +5,16 @@ One implementation for both readers that gate a worker on another task's claim
 names) and the worker's own guard, `worktree_check_conflict` in
 `bin/worktree.sh`, which runs this file as a CLI:
 
-    python3 _claims.py coordinated <active.md> <holder-slug> <task>
+    python3 _claims.py coordinated <active.md> <holder-slug> <task> [<prompt>]
 
 exits 0 when the `## <holder-slug>` section's `coordination:` /
-`conflict-override:` line names `<task>` (`coordinated_for`), 1 when it does
-not, and 2 when it cannot tell (no such section, unreadable file, bad usage).
+`conflict-override:` line names the requester (`coordinated_for`), 1 when it
+does not, and 2 when it cannot tell (no such section, unreadable file, bad
+usage). The requester answers to `<task>` (a worker's short kebab slug) and to
+its prompt's stem — the name the planner and an override use — taken from the
+optional `<prompt>` path and from the `prompt:` line of the requester's own
+`## <task>` section when it is already registered (a parked or resumed worker).
+Each name is matched whole, so a near-miss of either still conflicts.
 The guard treats anything but 0 as a conflict, so a failure here fails safe.
 
 Standard library only, so the shell can run it without the batch conductor's
@@ -20,6 +25,7 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import PurePath
 
 #: A claim that records human-authorized sharing of its repos.
 _COORDINATION_RE = re.compile(r"^- (coordination|conflict-override):\s*\S", re.M)
@@ -117,12 +123,22 @@ def _section_for(sections: dict[str, dict], holder: str) -> dict | None:
                  if slug.split()[:1] == [holder]), None)
 
 
+def requester_names(sections: dict[str, dict], task: str,
+                    prompts=()) -> list[str]:
+    """Every name the requesting task answers to: `task` itself, the stem of
+    each given prompt path, and the stem of its own section's `prompt:` line."""
+    own = _section_for(sections, task) or {}
+    stems = [PurePath(p.strip()).stem for p in (*prompts, own.get("prompt") or "")
+             if p and p.strip()]
+    return list(dict.fromkeys([task, *stems]))
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 4 or argv[0] != "coordinated":
-        print("usage: _claims.py coordinated <active.md> <holder-slug> <task>",
+    if len(argv) not in (4, 5) or argv[0] != "coordinated":
+        print("usage: _claims.py coordinated <active.md> <holder-slug> <task> [<prompt>]",
               file=sys.stderr)
         return 2
-    _, path, holder, task = argv
+    path, holder, task, *prompts = argv[1:]
     try:
         with open(path, encoding="utf-8") as fh:
             sections = claim_sections(fh.read())
@@ -132,7 +148,8 @@ def main(argv: list[str]) -> int:
     sec = _section_for(sections, holder)
     if sec is None:
         return 2
-    return 0 if coordinated_for(sec, task) else 1
+    names = requester_names(sections, task, prompts)
+    return 0 if any(coordinated_for(sec, n) for n in names) else 1
 
 
 if __name__ == "__main__":

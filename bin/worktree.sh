@@ -625,7 +625,7 @@ worktree_audit_orphans() {
   echo "worktree_audit_orphans: $orphans orphan(s), $stale stale? claim(s) — report only, nothing removed"
 }
 
-# _worktree_claim_shared <active.md> <holder> <task>
+# _worktree_claim_shared <active.md> <holder> <task> [<prompt>]
 # Returns 0 only when the holder's claim carries a human-approved
 # `coordination:` / `conflict-override:` line naming <task>, decided by
 # `coordinated_for` in agents/conductors/batch/_claims.py — the very rule the
@@ -635,15 +635,18 @@ worktree_audit_orphans() {
 _worktree_claim_shared() {
   [[ -f "$_WORKTREE_CLAIMS_PY" ]] || return 1
   command -v python3 >/dev/null 2>&1 || return 1
-  python3 -I "$_WORKTREE_CLAIMS_PY" coordinated "$1" "$2" "$3" 2>/dev/null
+  python3 -I "$_WORKTREE_CLAIMS_PY" coordinated "$@" 2>/dev/null
 }
 
-# worktree_check_conflict [--allow-missing-registry] <task-name> <repo1> [repo2 ...]
+# worktree_check_conflict [--allow-missing-registry] [--prompt <path>] <task-name> <repo1> [repo2 ...]
 # Exits 0 if none of the requested repos are claimed by a different task.
-# A claim whose `coordination:` / `conflict-override:` line names <task-name>
-# (by slug or prompt stem, `-` and `_` alike, whole token) frees its repos for
-# that task only: the guard prints `OVERRIDE: ...` to stderr and does not count
-# it (PyAutoBrain#751, ruling R2 — the batch planner's `coordinated_for`).
+# A claim whose `coordination:` / `conflict-override:` line names the task
+# (`-` and `_` alike, whole token) frees EVERY repo in that holder's `repos:`
+# block for that task only, as the batch planner does: the guard prints
+# `OVERRIDE: ...` to stderr and does not count it (PyAutoBrain#751, ruling R2 —
+# the planner's `coordinated_for`). The task answers to <task-name> (its short
+# kebab slug) and to its prompt's stem, the name overrides use: from
+# `--prompt <path>`, or from the `prompt:` line of its own active.md section.
 # Exits 1 and prints the conflicts to stderr otherwise.
 # Exits 3 when the registry cannot be resolved — see below.
 # Claims are read from active.md only (not planned.md/parked.md). Separately,
@@ -659,11 +662,14 @@ _worktree_claim_shared() {
 # same repo was free. It now reports the failure and returns non-zero, so the
 # caller stops instead of proceeding on a green light it never earned.
 worktree_check_conflict() {
-  local allow_missing=0
-  if [[ "${1:-}" == "--allow-missing-registry" ]]; then
-    allow_missing=1
-    shift
-  fi
+  local allow_missing=0 prompt=""
+  while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+      --allow-missing-registry) allow_missing=1; shift ;;
+      --prompt) prompt="${2:-}"; shift 2 || shift ;;
+      *) break ;;
+    esac
+  done
   local task="$1"
   shift
   local want repo existing_task existing_repo existing_branch existing_wt rc=0 active
@@ -685,7 +691,7 @@ worktree_check_conflict() {
   for want in "$@"; do
     while IFS=$'\t' read -r existing_task existing_repo existing_branch existing_wt; do
       if [[ "$existing_repo" == "$want" && "$existing_task" != "$task" ]]; then
-        if _worktree_claim_shared "$active" "$existing_task" "$task"; then
+        if _worktree_claim_shared "$active" "$existing_task" "$task" ${prompt:+"$prompt"}; then
           echo "OVERRIDE: $existing_repo claimed by '$existing_task' — shared with $task (conflict-override)" >&2
           continue
         fi

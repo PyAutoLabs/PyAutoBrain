@@ -140,3 +140,91 @@ def test_orchestrator_reexports_the_one_rule():
     assert "def coordinated_for" not in text and "def claim_sections" not in text
     assert "from _claims import" in text
     assert "_claims.py" in WORKTREE_SH.read_text()
+
+
+# The real pair (#751 review): the planner and the override name the prompt
+# stem; the worker calls the guard with its shorter kebab slug.
+STEM = "maint_alpha_workspace_scripts_point_features"
+SLUG = "maint-alpha-point-feats"
+PAIR = f"""# Active Tasks
+
+## holder-task
+- issue: http://x
+- worktree: ~/wt/holder-task
+- repos:
+  - RepoA (feature/holder-task)
+  - RepoB (feature/holder-task)
+- conflict-override: human approved — shared with {STEM}, nothing else
+"""
+OWN_ROW = f"""
+## {SLUG}
+- issue: http://w
+- prompt: active/{STEM}.md
+- status: awaiting-input
+- repos:
+  - RepoE
+"""
+
+
+@pytest.mark.parametrize("repo", ["RepoA", "RepoB"])
+def test_short_slug_matches_through_its_own_row_prompt(tmp_path, repo):
+    # A parked or resumed worker: its row is registered with `prompt:`. The
+    # override frees every repo in the holder's block, as the planner does.
+    proc = _run(tmp_path, f"worktree_check_conflict {SLUG} {repo}", PAIR + OWN_ROW)
+    assert proc.returncode == 0, proc.stderr
+    assert f"OVERRIDE: {repo} claimed by 'holder-task' — shared with {SLUG}" in proc.stderr
+
+
+@pytest.mark.parametrize("prompt", [f"active/{STEM}.md", f"/abs/draft/x/{STEM}.md",
+                                    f"{STEM.replace('_', '-')}.md"])
+def test_short_slug_matches_through_prompt_flag(tmp_path, prompt):
+    # A fresh worker: no row of its own yet, so `--prompt` carries the stem.
+    proc = _run(tmp_path, f"worktree_check_conflict --prompt {prompt} {SLUG} RepoA", PAIR)
+    assert proc.returncode == 0, proc.stderr
+    assert "OVERRIDE: RepoA" in proc.stderr
+
+
+def test_prompt_flag_combines_with_allow_missing_registry(tmp_path):
+    proc = _run(tmp_path, f"worktree_check_conflict --allow-missing-registry "
+                          f"--prompt active/{STEM}.md {SLUG} RepoA", PAIR)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_short_slug_alone_still_conflicts(tmp_path):
+    proc = _run(tmp_path, f"worktree_check_conflict {SLUG} RepoA", PAIR)
+    assert proc.returncode == 1
+    assert "CONFLICT: RepoA is claimed by task 'holder-task'" in proc.stderr
+
+
+@pytest.mark.parametrize("snippet,body", [
+    pytest.param(f"worktree_check_conflict --prompt active/{STEM[:-9]}.md {SLUG} RepoA",
+                 PAIR, id="prompt-stem-prefix-near-miss"),
+    pytest.param(f"worktree_check_conflict --prompt active/{STEM}_v2.md {SLUG} RepoA",
+                 PAIR, id="prompt-stem-longer-near-miss"),
+    pytest.param(f"worktree_check_conflict {SLUG} RepoA",
+                 PAIR + OWN_ROW.replace(f"{STEM}.md", f"{STEM}_v2.md"),
+                 id="own-row-prompt-near-miss"),
+])
+def test_near_miss_of_either_name_conflicts(tmp_path, snippet, body):
+    proc = _run(tmp_path, snippet, body)
+    assert proc.returncode == 1, proc.stderr
+    assert "OVERRIDE" not in proc.stderr
+
+
+@pytest.mark.parametrize("task,prompts,body,freed", [
+    pytest.param(SLUG, (), PAIR, False, id="slug-only"),
+    pytest.param(STEM, (), PAIR, True, id="stem-as-task"),
+    pytest.param(SLUG, (f"active/{STEM}.md",), PAIR, True, id="slug-with-prompt"),
+    pytest.param(SLUG, (), PAIR + OWN_ROW, True, id="slug-with-own-row"),
+])
+def test_cli_names_agree_with_planner(tmp_path, task, prompts, body, freed):
+    # The planner tests `coordinated_for` on the prompt stem (`task_id`); the
+    # CLI's requester names must reach the same answer for the same worker.
+    sections = claims.claim_sections(body)
+    names = claims.requester_names(sections, task, prompts)
+    assert any(claims.coordinated_for(sections["holder-task"], n) for n in names) is freed
+    assert claims.coordinated_for(sections["holder-task"], STEM)  # the planner's view
+    active = tmp_path / "active.md"
+    active.write_text(body)
+    assert claims.main(["coordinated", str(active), "holder-task", task, *prompts]) == (
+        0 if freed else 1)
