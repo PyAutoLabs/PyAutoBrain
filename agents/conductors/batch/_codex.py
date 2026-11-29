@@ -83,16 +83,50 @@ def state(agent_id: str, home: Path) -> str | None:
     return None
 
 
+#: What `usage` returns while a live session has not finished its turn or its
+#: review: not unreadable, just not written yet (Codex writes `turn.completed`
+#: only at the end). Its `total` is None, so a caller reading the total sees
+#: "no usage yet", never 0.
+PENDING = {"pending": True, "total": None}
+
+
+def _in_flight(agent_id: str, home: Path) -> bool:
+    """The session's own record says it is still running, and no dead
+    process says otherwise."""
+    rec = read_record(agent_id, home)
+    return (rec is not None and rec["state"] in {"starting", "working"}
+            and state(agent_id, home) != "error")
+
+
 def usage(agent_id: str, home: Path) -> dict | None:
     """Completed-turn usage. Missing/partial events retain the reservation.
 
     Codex input includes cached input: subtract it for the existing shift
     budget's uncached-input + output convention; report cache reads separately.
+
+    A copy of `PENDING` while the session is still running and its
+    `turn.completed` or a review result is not written yet; None when the
+    data is unreadable (malformed, or missing once the session has ended).
     """
+    result = _usage(agent_id, home)
+    if result is _NOT_WRITTEN:
+        return dict(PENDING) if _in_flight(agent_id, home) else None
+    return result
+
+
+#: `_usage`: no `turn.completed` yet, or a review request without its result —
+#: as opposed to data that is there but malformed (None).
+_NOT_WRITTEN = object()
+
+
+def _usage(agent_id: str, home: Path):
     try:
         totals = dict(input=0, output=0, cache_creation=0, cache_read=0, subagents=0)
         found = False
-        for line in (session_dir(agent_id, home) / "events.jsonl").read_text().splitlines():
+        events = session_dir(agent_id, home) / "events.jsonl"
+        if not events.exists():
+            return _NOT_WRITTEN  # a session just launched has written nothing yet
+        for line in events.read_text().splitlines():
             try:
                 event = json.loads(line)
             except ValueError:
@@ -110,9 +144,11 @@ def usage(agent_id: str, home: Path) -> dict | None:
             totals["output"] += fields[1]
             totals["cache_read"] += fields[2]
         if not found:
-            return None
+            return _NOT_WRITTEN
         for request in session_dir(agent_id, home).glob("review-*.request.json"):
             result = request.with_name(request.name.replace(".request.json", ".result.json"))
+            if not result.exists():
+                return _NOT_WRITTEN
             try:
                 raw = json.loads(result.read_text())["usage"]
                 fields = [raw.get(k) for k in ("input_tokens", "output_tokens",

@@ -1024,9 +1024,24 @@ def _measure(counters: dict, key: str, sid: str | None, tokens, *, kind: str,
     marks the session unavailable for this tick, which refuses the next
     spawn; it is never stored as 0. After `UNREADABLE_READS` unreadable reads
     in a row the session is `unmeasured`: it stops refusing spawns, and its
-    reservation counts as its usage."""
+    reservation counts as its usage.
+
+    A pending read (a Codex session still running: `_codex.PENDING`) is
+    neither: it marks the entry `pending` and leaves the count alone. A final
+    Codex entry still without a usage is read again by `_reread_final`."""
     entry = counters["usage"].setdefault(key, {"kind": kind, "task": task, "total": None})
-    usage = _as_usage(tokens(sid)) if sid else None
+    raw = tokens(sid) if sid else None
+    if isinstance(raw, dict) and raw.get("pending"):
+        # A live Codex session has not written its usage yet: not a failed
+        # read. It neither counts toward `UNREADABLE_READS` nor refuses a
+        # spawn (its reservation stands in), and it is never stored as 0.
+        entry["pending"] = True
+        if final:
+            entry["final"] = True
+        _sum_tokens(counters)
+        return
+    entry.pop("pending", None)
+    usage = _as_usage(raw)
     if usage is None:
         entry["unreadable"] = int(entry.get("unreadable") or 0) + 1
         if entry["unreadable"] >= UNREADABLE_READS:
@@ -1040,6 +1055,19 @@ def _measure(counters: dict, key: str, sid: str | None, tokens, *, kind: str,
     if final:
         entry["final"] = True
     _sum_tokens(counters)
+
+
+def _reread_final(counters: dict, tokens, skip) -> None:
+    """Read again every finished Codex session whose usage is still missing —
+    pending at its last read (its `.done` landed before Codex wrote
+    `turn.completed`) or unmeasured — so the shift's tokens count it once it
+    can be read. Claude sessions are left as they were."""
+    for key, entry in list(counters["usage"].items()):
+        if (key in skip or not key.startswith(_codex.PREFIX) or not entry.get("final")
+                or (entry.get("total") is not None and not entry.get("unmeasured"))):
+            continue
+        _measure(counters, key, key, tokens, kind=entry.get("kind") or "worker",
+                 task=entry.get("task") or "", final=True)
 
 
 def _sum_tokens(counters: dict) -> None:
@@ -1254,7 +1282,8 @@ def _reap(slot: Path, counters: dict, now: _dt.datetime, grace_s: float,
     agents = agents or AgentsView(home=slot.parent)
     known = None  # read lazily: a slot of fake workers never calls `claude agents`
     unknown_reported = set()
-    for task, lease in leases(slot).items():
+    held = leases(slot)
+    for task, lease in held.items():
         done_marker = lease_dir / f"{task}.done"
         path = lease_dir / f"{task}.json"
         real = bool(lease.get("agent_id")) and not lease.get("pid")
@@ -1450,6 +1479,7 @@ def _reap(slot: Path, counters: dict, now: _dt.datetime, grace_s: float,
         events.append({"task": task, "event": "dead",
                        "redispatch": "allowed" if again else "spent — abandoned",
                        **({"killed": True} if by_kill else {})})
+    _reread_final(counters, tokens, {lease.get("agent_id") for lease in held.values()})
     return events
 
 
