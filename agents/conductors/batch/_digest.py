@@ -1339,10 +1339,18 @@ def backlog_gate_lines(counters: dict) -> list[str]:
         out.append(f"Mind origin/main could not be read: {len(closed)} draft(s) not picked "
                    f"(fail closed) — {next(iter(closed.values()))[5:]}: "
                    + names(sorted(closed)))
-    if repo_held:
-        out.append(f"Repo claimed on Mind origin/main: {len(repo_held)} draft(s) skipped — "
-                   + "; ".join(f"`{Path(p).stem}` ({w.split(' in active.md')[0]})"
-                               for p, w in sorted(repo_held.items())[:SUMMARY_NAMES]))
+    # Backlog drafts and generated (maintenance) drafts apart (M8,
+    # PyAutoBrain#772); counters from before the split count all as backlog.
+    generated = set(gates.get("origin_generated") or [])
+    for kind, held in (("backlog", {p: w for p, w in repo_held.items()
+                                    if p not in generated}),
+                       ("maintenance", {p: w for p, w in repo_held.items()
+                                        if p in generated})):
+        if held:
+            out.append(f"Repo claimed on Mind origin/main: {len(held)} {kind} draft(s) "
+                       "skipped — "
+                       + "; ".join(f"`{Path(p).stem}` ({w.split(' in active.md')[0]})"
+                                   for p, w in sorted(held.items())[:SUMMARY_NAMES]))
     if park_held:
         out.append(f"Repo held by this shift's park on a question: {len(park_held)} draft(s) "
                    "wait for it — "
