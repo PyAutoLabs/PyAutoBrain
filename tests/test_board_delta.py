@@ -196,7 +196,7 @@ def test_an_unread_source_is_not_compared_and_missing_timings_is_unavailable(boa
     d = D.deltas(before, after)
     assert not d["sources"]["monitoring"]["compared"]
     assert d["sources"]["monitoring"]["why"].startswith("unread after")
-    assert d["ci"]["state"] == "unavailable" and "malformed" in d["ci"]["why"]
+    assert d["ci"]["state"] == "unavailable" and "1 malformed line(s) skipped" in d["ci"]["why"]
     assert not D.needs_deltas("\n".join(D.section_lines(d)))
 
 
@@ -253,7 +253,7 @@ def shift(tmp_path):
 def test_brief_new_writes_the_snapshot_beside_maintain_json(shift):
     rec, _b, _a = shift
     home = rec.parent / "brief.maintain"
-    snap = json.loads((home / D.SNAPSHOT_NAME).read_text())
+    snap = json.loads((home / D.snapshot_name(SLOT)).read_text())
     assert (home / "maintain.json").is_file()
     assert snap["slot"] == SLOT and snap["record"] == str(rec.resolve())
     assert snap["census"]["keys"] == ["no_run:ws_a/s1.py", "no_run:ws_b/s2.py"]
@@ -266,7 +266,7 @@ def test_a_preview_writes_no_snapshot(tmp_path):
     rc, out, err = _cli(["brief", "--new", SLOT, "--maintenance", "--review-at", REVIEW_AT,
                          "--mind", str(_mind(tmp_path))] + _flags(b))
     assert rc == 0, err
-    assert not list(tmp_path.rglob(D.SNAPSHOT_NAME))
+    assert not list(tmp_path.rglob("board_before*"))
 
 
 def test_deltas_appends_once_then_refresh_replaces(shift):
@@ -312,9 +312,9 @@ def test_deltas_refuses_a_dev_record(tmp_path):
 
 def test_deltas_refuses_a_record_with_no_snapshot(shift, tmp_path):
     rec, _b, a = shift
-    (rec.parent / "brief.maintain" / D.SNAPSHOT_NAME).unlink()
+    (rec.parent / "brief.maintain" / D.snapshot_name(SLOT)).unlink()
     rc, _, err = _cli(["deltas", str(rec)] + _flags(a, LATER))
-    assert rc == 2 and "refused" in err and D.SNAPSHOT_NAME in err
+    assert rc == 2 and "refused" in err and D.snapshot_name(SLOT) in err
     assert D.SECTION not in rec.read_text()
 
 
@@ -322,7 +322,7 @@ def test_deltas_refuses_another_shifts_snapshot(shift, tmp_path):
     rec, _b, a = shift
     other = tmp_path / "other_home"
     other.mkdir()
-    snap = json.loads((rec.parent / "brief.maintain" / D.SNAPSHOT_NAME).read_text())
+    snap = json.loads((rec.parent / "brief.maintain" / D.snapshot_name(SLOT)).read_text())
     snap["slot"] = "2026-11-20-am"
     (other / D.SNAPSHOT_NAME).write_text(json.dumps(snap))
     rc, _, err = _cli(["deltas", str(rec), "--home", str(other)] + _flags(a, LATER))
@@ -336,10 +336,10 @@ def test_the_next_maintenance_brief_fills_the_previous_record(shift, tmp_path):
     text = rec.read_text()
     assert text.count(D.SECTION) == 1 and "- census: 1 cleared, 1 new" in text
     assert "CI minutes: -2 min per pass" in text
-    assert "board deltas for the previous shift 2026-11-28-am" in err
+    assert "board deltas for the earlier shift 2026-11-28-am" in err
     # The new record has no section; its own snapshot is written.
     assert D.SECTION not in (tmp_path / "rec" / "next.md").read_text()
-    assert (tmp_path / "rec" / "next.maintain" / D.SNAPSHOT_NAME).is_file()
+    assert (tmp_path / "rec" / "next.maintain" / D.snapshot_name("2026-11-28-pm")).is_file()
 
 
 def test_the_backstop_refreshes_pending_ci_and_leaves_a_complete_section(shift, tmp_path):
@@ -357,3 +357,115 @@ def test_the_backstop_refreshes_pending_ci_and_leaves_a_complete_section(shift, 
     rc, _, err = _brief_new(tmp_path, a, slot="2026-11-29-am", out="rec/third.md", at=LATER)
     assert rc == 0, err
     assert rec.read_text() == done
+
+
+# --- review fixes: shared home, older pending records, narrow sources, bad lines -----
+
+def _bn(tmp_path, slot, out, inputs, at, *extra, home=None):
+    (tmp_path / "rec").mkdir(exist_ok=True)
+    args = ["brief", "--new", slot, "--maintenance", "--review-at", REVIEW_AT,
+            "--out", str(tmp_path / out), "--mind", str(_mind(tmp_path))]
+    if home is not None:
+        args += ["--home", str(home)]
+    return _cli(args + _flags(inputs, at) + list(extra))
+
+
+def test_a_shared_home_keeps_each_slots_snapshot_and_completes_both(tmp_path):
+    home = tmp_path / "home"
+    b = _write_inputs(tmp_path / "b", BEFORE_BOARD, BEFORE_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    a = _write_inputs(tmp_path / "a", AFTER_BOARD, AFTER_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    assert _bn(tmp_path, SLOT, "rec/am.md", b, NOW, home=home)[0] == 0
+    assert _bn(tmp_path, "2026-11-28-pm", "rec/pm.md", a, LATER, home=home)[0] == 0
+    am = tmp_path / "rec" / "am.md"
+    assert D.PENDING_MARK in am.read_text()        # the backstop wrote it, CI pending
+    assert (home / D.snapshot_name(SLOT)).is_file()
+    assert (home / D.snapshot_name("2026-11-28-pm")).is_file()
+    # The next day's timings line lands: the am record can still be completed.
+    (a / "gates.jsonl").write_text(json.dumps(_gates_line("2026-11-28", GATES_AFTER)) + "\n")
+    rc, _, err = _cli(["deltas", str(am), "--refresh", "--home", str(home)] + _flags(a, LATER))
+    assert rc == 0, err
+    assert D.PENDING_MARK not in am.read_text() and "CI minutes: -2 min per pass" in am.read_text()
+    rc, _, err = _cli(["deltas", str(tmp_path / "rec" / "pm.md"), "--home", str(home)]
+                      + _flags(a, LATER))
+    assert rc == 0, err and D.SECTION in (tmp_path / "rec" / "pm.md").read_text()
+
+
+def test_a_legacy_snapshot_is_still_read(shift):
+    rec, _b, a = shift
+    home = rec.parent / "brief.maintain"
+    (home / D.snapshot_name(SLOT)).rename(home / D.SNAPSHOT_NAME)
+    rc, _, err = _cli(["deltas", str(rec)] + _flags(a, LATER))
+    assert rc == 0, err and D.SECTION in rec.read_text()
+
+
+def test_the_backstop_retries_an_older_pending_record_too(tmp_path):
+    home = tmp_path / "home"
+    b = _write_inputs(tmp_path / "b", BEFORE_BOARD, BEFORE_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    a = _write_inputs(tmp_path / "a", AFTER_BOARD, AFTER_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    assert _bn(tmp_path, SLOT, "rec/am.md", b, NOW, home=home)[0] == 0
+    assert _bn(tmp_path, "2026-11-28-pm", "rec/pm.md", b, NOW, home=home)[0] == 0
+    # am pending (filled by pm's backstop); pm gets its section by hand, complete.
+    (a / "gates.jsonl").write_text(json.dumps(_gates_line("2026-11-28", GATES_AFTER)) + "\n")
+    pm = tmp_path / "rec" / "pm.md"
+    assert _cli(["deltas", str(pm), "--home", str(home)] + _flags(a, LATER))[0] == 0
+    am = tmp_path / "rec" / "am.md"
+    assert D.PENDING_MARK in am.read_text() and D.PENDING_MARK not in pm.read_text()
+    # The newest other snapshot (pm) needs nothing; the older pending am is still retried.
+    rc, _, err = _bn(tmp_path, "2026-11-29-am", "rec/next.md", a, LATER, home=home)
+    assert rc == 0, err
+    assert D.PENDING_MARK not in am.read_text()
+
+
+def test_the_backstop_refreshes_only_ci_and_keeps_the_findings(shift, tmp_path):
+    rec, _b, a = shift
+    full = (a / "gates.jsonl").read_text()
+    (a / "gates.jsonl").write_text(json.dumps(_gates_line("2026-11-27", GATES_AFTER)) + "\n")
+    assert _cli(["deltas", str(rec)] + _flags(a, LATER))[0] == 0
+    before = rec.read_text()
+    findings = before[:before.index("### CI minutes")]
+    (a / "gates.jsonl").write_text(full)
+    # A narrower --sources: the backstop must not mark the other sources "not compared".
+    rc, _, err = _bn(tmp_path, "2026-11-28-pm", "rec/next.md", a, LATER,
+                     "--sources", "release")
+    assert rc == 0, err
+    after = rec.read_text()
+    assert after.startswith(findings) and "not read after" not in after
+    assert D.PENDING_MARK not in after and "CI minutes: -2 min per pass" in after
+    assert after.count(D.SECTION) == 1 and after.count("### CI minutes") == 1
+
+
+def test_a_malformed_gates_line_is_skipped(tmp_path):
+    p = tmp_path / "g.jsonl"
+    p.write_text(json.dumps(_gates_line("2026-11-26", GATES_BEFORE)) + "\n{trunc\n"
+                 + json.dumps(_gates_line("2026-11-28", GATES_AFTER)) + "\n[]\n")
+    g = D.read_gates_jsonl(p)
+    assert g["date"] == "2026-11-28" and g["gates"] is not None
+    assert "2 malformed line(s) skipped" in g["why"]
+
+
+def test_an_unknown_hygiene_count_is_not_compared():
+    fl = {"ok": True, "stale": False, "partial": False, "why": ""}
+    snap = {**fl, "modes": {"refs": fl}}
+    d = D.deltas({"hygiene": {**snap, "counts": {"refs": 3}}, "gates": {}},
+                 {"hygiene": {**snap, "counts": {}}, "gates": {}})
+    text = "\n".join(D.section_lines(d))
+    assert "- refs: not compared (count unknown after)" in text and "None →" not in text
+
+
+def test_importing_the_tick_never_loads_board_delta():
+    import subprocess
+    import sys
+    batch = Path(D.__file__).resolve().parent
+    sizing = batch.parents[1] / "faculties" / "sizing"
+    code = ("import sys; sys.path[:0] = [%r, %r]\n"
+            "import _orchestrator, _watch, _digest\n"
+            "assert '_board_delta' not in sys.modules, 'tick imported _board_delta'\n"
+            "assert '_maintain' not in sys.modules, 'tick imported _maintain'\n"
+            ) % (str(batch), str(sizing))
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]

@@ -37,13 +37,23 @@ import re
 import sys
 from pathlib import Path
 
+#: The legacy single-file name (one per maintain home); still read. New
+#: snapshots are per slot (`snapshot_name`), since a shared `--home` holds
+#: several shifts' snapshots at once.
 SNAPSHOT_NAME = "board_before.json"
+SNAPSHOT_GLOB = "board_before.*.json"
 SECTION = "## Board deltas"
 #: The line that marks CI minutes not yet in; the backstop refreshes on it.
 PENDING_MARK = "CI minutes: pending"
 VERSION = 1
 LIST_CAP = 20
 GATE_LINES = 10
+
+
+def snapshot_name(slot: str) -> str:
+    """`board_before.<slot>.json` — one snapshot per shift in a maintain home."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(slot or "")) or "unknown"
+    return f"board_before.{safe}.json"
 
 
 # --- reading Heart's timings ---------------------------------------------------
@@ -83,21 +93,21 @@ def read_gates_jsonl(path) -> dict:
             lines.append(obj)
         else:
             bad += 1
-    if bad:
-        try:
+    if not lines:
+        try:   # one saved, pretty-printed JSON object
             one = json.loads(text)
         except ValueError:
             one = None
         if isinstance(one, dict) and isinstance(one.get("date"), str) \
                 and isinstance(one.get("gates"), dict):
             lines, bad = [one], 0
-    if bad or not lines:
-        why = f"{bad} malformed line(s)" if bad else "no dated lines"
+    skipped = f"{bad} malformed line(s) skipped" if bad else ""
+    if not lines:
         return {"date": None, "ts": None, "gates": None, "source": str(path),
-                "why": f"{path}: {why}"}
+                "why": f"{path}: no dated lines" + (f" ({skipped})" if skipped else "")}
     line = max(lines, key=lambda e: e["date"])
     return {"date": line["date"], "ts": line.get("ts"), "gates": line["gates"],
-            "source": str(path), "why": ""}
+            "source": str(path), "why": f"{path}: {skipped}" if skipped else ""}
 
 
 # --- the snapshot ---------------------------------------------------------------
@@ -247,9 +257,11 @@ def deltas(before: dict, after: dict) -> dict:
             for m in sorted(set(bh["counts"]) | set(ah["counts"])):
                 mw = _unusable_why(bh.get("modes", {}).get(m), ah.get("modes", {}).get(m))
                 b, a = bh["counts"].get(m), ah["counts"].get(m)
+                if not mw and (b is None or a is None):
+                    mw = f"count unknown {'before' if b is None else 'after'}"
                 modes[m] = ({"compared": False, "why": mw, "before": b, "after": a} if mw
                             else {"compared": True, "before": b, "after": a,
-                                  "change": (a or 0) - (b or 0)})
+                                  "change": a - b})
             out["hygiene"] = {"compared": True, "modes": modes}
     out["ci"] = ci_delta(before, after)
     return out
@@ -311,16 +323,21 @@ def section_lines(d: dict) -> list[str]:
                              f"({_signed(r['change'])})")
             if not h["modes"]:
                 L.append("- no modes")
-    ci = d["ci"]
-    L += ["", "### CI minutes", "",
-          "The change in each gate's p50 (median success run) from Heart's "
-          "`timings/gates.jsonl`, summed over the gates in both lines: minutes "
-          "for one pass through every gate. Not p50 × runs, since the shift's own "
-          "PRs add runs.", ""]
+    return L + [""] + ci_lines(d["ci"])
+
+
+def ci_lines(ci: dict) -> list[str]:
+    """The `### CI minutes` subsection, from `ci_delta()`."""
+    L = ["### CI minutes", "",
+         "The change in each gate's p50 (median success run) from Heart's "
+         "`timings/gates.jsonl`, summed over the gates in both lines: minutes "
+         "for one pass through every gate. Not p50 × runs, since the shift's own "
+         "PRs add runs.", ""]
     if ci["state"] == "pending":
         L.append(f"- {PENDING_MARK} — no timings line dated after {ci['since']} yet "
-                 f"(latest {ci['after_date']}). `batch deltas <record> --refresh` "
-                 "fills it, and so does the next maintenance `brief --new`.")
+                 f"(latest {ci['after_date']}). The next maintenance `brief --new` "
+                 "fills in just this part; `batch deltas <record> --refresh` re-reads "
+                 "everything.")
     elif ci["state"] == "unavailable":
         L.append(f"- CI minutes: unavailable — {ci['why']}")
     else:
@@ -357,6 +374,33 @@ def needs_deltas(text: str) -> bool:
     """No section yet, or one whose CI minutes are still pending."""
     sec = section_of(text)
     return not sec or PENDING_MARK in sec
+
+
+def ci_pending_only(text: str) -> bool:
+    """A section is there, and only its CI minutes are still pending."""
+    sec = section_of(text)
+    return bool(sec) and PENDING_MARK in sec
+
+
+def with_ci(text: str, lines: list[str]) -> str:
+    """`text` with only the section's `### CI minutes` subsection replaced;
+    the findings from the first after-read are kept."""
+    sp = _span(text)
+    if not sp:
+        return text
+    sec = text[sp[0]:sp[1]]
+    m = re.search(r"^### CI minutes[ \t]*$", sec, re.M)
+    if not m:
+        new = sec.rstrip("\n") + "\n\n" + "\n".join(lines).rstrip() + "\n"
+    else:
+        nxt = re.search(r"^#{2,3} ", sec[m.end():], re.M)
+        end = m.end() + nxt.start() if nxt else len(sec)
+        tail = sec[end:]
+        new = sec[:m.start()] + "\n".join(lines).rstrip() + "\n" + ("\n" + tail if tail else "")
+    rest = text[sp[1]:]
+    if rest and not new.endswith("\n\n"):
+        new = new.rstrip("\n") + "\n\n"
+    return text[:sp[0]] + new + rest
 
 
 def with_section(text: str, lines: list[str]) -> str:

@@ -986,8 +986,9 @@ record gains a `## Board deltas` section: findings cleared or new, census
 entries removed, the hygiene count change and CI minutes. `brief --new`
 saves the before snapshot; `batch deltas <record>`, run after the late
 window by the human or the cockpit, reads the boards again and writes the
-section. The next maintenance `brief --new` does it for the previous shift
-as a backstop. CI minutes come from Heart's committed `timings/gates.jsonl`
+section; `--refresh` re-reads everything. The next maintenance `brief --new`
+does it for earlier shifts as a backstop; where only the CI minutes are
+pending, it replaces only those and keeps the findings. CI minutes come from Heart's committed `timings/gates.jsonl`
 and lag a day; until then the section says pending. The watcher's tick
 never reads Heart for this.
 
