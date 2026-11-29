@@ -536,7 +536,9 @@ already open alike, anything with a `Source-key:` header.
   `merge-cap: 0`.
 - **No answered restarts (PyAutoBrain#741, human ruling 2026-11-28).** A
   brief with a `maintenance:` block, shadow or live, takes no task an answer
-  released unless it names it: `scope()` rejects the resume and the watcher
+  released unless it names it or it is a generated prompt (`Source-key:`;
+  human ruling 2026-11-29: generated drafts are a maintenance shift's own
+  work, #762): `scope()` rejects the resume and the watcher
   does not restart another shift's park in-shift (its own pick still
   restarts). The answer is not used — the digest lists the task as "left for
   the next ordinary shift", which resumes it; a shadow proposal never uses a
@@ -553,7 +555,8 @@ already open alike, anything with a `Source-key:` header.
   names it in `tasks:` or the human `/add`s it; otherwise it is rejected
   with `DEV_SHIFT_GENERATED_REASON`. An answered generated prompt a dev
   shift turns down is deferred, answer kept, to the next maintenance shift
-  (`waits_for: maintenance` in the digest's "answer kept" line, #762).
+  (`waits_for: maintenance` in the digest's "answer kept" line, #762), which
+  resumes it whether or not it names it.
 - **Ranking.** The writer files in one order (`_maintain_write.rank`, shared
   with `batch maintain --file`): tier (glance before judge), then a red or
   high-priority finding, then source order, then the finding's own place in

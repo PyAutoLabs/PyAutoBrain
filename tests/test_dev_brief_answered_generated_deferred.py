@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import datetime as _dt
 
+import pytest
+
 import test_orchestrator_dispatch as d  # noqa: E402 — the real-spawner fixtures
 import test_maintenance_brief_answered_restarts as m  # noqa: E402 — #741's fixtures
 from test_orchestrator_digest import _brief, orch  # noqa: E402
@@ -45,15 +47,25 @@ def test_a_dev_brief_defers_an_answered_generated_prompt_to_maintenance(tmp_path
                and "`t1` (Q3 answered)" in ln for ln in lines), lines
     assert not any("next ordinary shift" in ln for ln in lines), lines
 
-    # A following maintenance brief that names it resumes it on the same answer.
+
+@pytest.mark.parametrize("names_it", [True, False])
+def test_the_next_maintenance_brief_resumes_what_a_dev_brief_deferred(tmp_path, monkeypatch,
+                                                                     names_it):
+    """No ping-pong: dev defers, the next maintenance shift resumes it on the
+    same answer, named or not (human ruling 2026-11-29: generated drafts are
+    a maintenance shift's own work)."""
+    mind, brief, home = _generated_answered_beside(tmp_path, monkeypatch)
+    r = d._tick(brief, mind, home, NOW, d.FakeClaude())
+    assert "t1" not in [s["task"] for s in r["spawned"]], r
     nxt = tmp_path / "next.md"
-    nxt.write_text(brief.read_text().replace("2026-11-04 am", "2026-11-04 pm")
-                   .replace("2026-11-04T08:30Z", "2026-11-04T12:30Z")
-                   .replace("2026-11-04T11:30Z", "2026-11-04T15:30Z")
-                   .replace("1. sandbox shift", m.GOAL)
-                   .replace("    - draft/feature/pyautobrain/t0.md",
+    text = (brief.read_text().replace("2026-11-04 am", "2026-11-04 pm")
+            .replace("2026-11-04T08:30Z", "2026-11-04T12:30Z")
+            .replace("2026-11-04T11:30Z", "2026-11-04T15:30Z")
+            .replace("1. sandbox shift", m.GOAL) + m.LIVE_BLOCK)
+    if names_it:
+        text = text.replace("    - draft/feature/pyautobrain/t0.md",
                             "    - draft/feature/pyautobrain/t1.md")
-                   + m.LIVE_BLOCK)
+    nxt.write_text(text)
     claude = d.FakeClaude()
     r = d._tick(nxt, mind, home, NOW + _dt.timedelta(hours=4), claude)
     assert "t1" in [s["task"] for s in r["spawned"]], r
@@ -117,3 +129,36 @@ def test_an_old_deferred_entry_without_waits_for_renders_as_ordinary():
     lines = _digest.backlog_gate_lines(c)
     assert any(ln.startswith("Answered, left for the next ordinary shift: 1 task(s)")
                for ln in lines), lines
+
+
+def test_a_maintenance_brief_takes_a_generated_answered_restart_only():
+    """Human ruling 2026-11-29: a generated prompt is a maintenance shift's
+    own work; any other answered task keeps #741's rule (named only)."""
+    res = {"ids": ["Q3"], "shift": "2026-11-03-pm"}
+    gen = {"path": "draft/x/t1.md", "lane": "any", "epic": "", "themes": [],
+           "resume": res, "source_key": "census:example/t1"}
+    hand = {"path": "draft/x/t2.md", "lane": "any", "epic": "", "themes": [], "resume": res}
+    kept, rejected, _ = _brief.scope([gen, hand], m._brief_of(m.LIVE_BLOCK))
+    assert kept == [gen] and rejected == [(hand["path"], _brief.ANSWERED_RESTART_REASON)]
+
+
+def test_a_maintenance_shift_restarts_its_generated_answered_park_in_shift(tmp_path):
+    slot = tmp_path / "home" / "2026-11-04-am"
+    slot.mkdir(parents=True)
+    inbox = {"t1": [{"id": "Q7", "shift": slot.name, "issue": m.Q1, "state": "answered",
+                     "answered": "x", "answer": "y", "comment": ""}]}
+    counters, deferred = m._inshift_counters("resumed after Q3 was answered · x"), {}
+    counters["picks"]["t1"]["source_key"] = "census:example/t1"
+    got = orch.released_here(slot, counters, inbox, NOW, NOW + _dt.timedelta(hours=2),
+                             brief=m._brief_of(m.LIVE_BLOCK), deferred=deferred)
+    assert "t1" in got and deferred == {}
+
+
+def test_a_maintenance_brief_still_defers_a_non_generated_answered_park(tmp_path,
+                                                                       monkeypatch):
+    """#741 unchanged: t1 here has no `Source-key:`."""
+    mind, brief, home = m._answered_beside(tmp_path, monkeypatch, m.LIVE_BLOCK)
+    r = d._tick(brief, mind, home, NOW, d.FakeClaude())
+    assert [s["task"] for s in r["spawned"]] == ["t0"], r
+    c = orch.read_counters(orch.slot_dir(brief, home))
+    assert c["backlog_gates"]["answered_deferred"]["t1"]["waits_for"] == "ordinary"

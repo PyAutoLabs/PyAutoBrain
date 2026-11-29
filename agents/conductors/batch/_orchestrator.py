@@ -1767,8 +1767,9 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
     answered later does.
 
     Under a maintenance `brief` (PyAutoBrain#741) only the shift's own work
-    restarts: a named task, or a pick that was not itself an answered resume
-    (`takes_answered_restart`). Any other answered park is never made pending
+    restarts: a named task, a pick that was not itself an answered resume,
+    or a generated prompt (`takes_answered_restart`; human ruling
+    2026-11-29). Any other answered park is never made pending
     and is recorded in `deferred` instead (`waits_for: "ordinary"`); its park
     and answer stay for the next ordinary shift. Under a dev brief a pick of a
     generated prompt (`Source-key:`) the brief does not name is deferred the
@@ -1791,8 +1792,8 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
         pick = (counters.get("picks") or {}).get(task)
         own = not _picked_on_answer(pick)
         waits = None
-        if brief is not None and not _brief.takes_answered_restart(brief, f"{task}.md",
-                                                                   {"own": own}):
+        if brief is not None and not _brief.takes_answered_restart(
+                brief, f"{task}.md", {"own": own}, (pick or {}).get("source_key")):
             waits = "ordinary"
         elif brief is not None and not _brief.dev_takes_generated(
                 brief, f"{task}.md", (pick or {}).get("source_key")):
