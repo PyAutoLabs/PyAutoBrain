@@ -729,6 +729,23 @@ def _secs(v) -> str:
         f"{v:.1f}".rstrip("0").rstrip(".")
 
 
+def _budget_nums(top: dict, row: dict, leave_factor=None) -> str:
+    """`30.6 s vs 5 s budget`; under the budget (Heart's hysteresis keeps a
+    row listed until it drops below its leave threshold) `2.4 s, budget 2.5 s
+    (listed until < 2 s)` — the row's `leave_s`, its `budget.leave_s`, or
+    `budget_s × leave_factor`."""
+    m, b = top.get("measured_s"), top.get("budget_s")
+    if not (_num(m) and _num(b) and m < b):
+        return f"{_secs(m)} s vs {_secs(b)} s budget"
+    leave = row.get("leave_s")
+    if not _num(leave) and isinstance(row.get("budget"), dict):
+        leave = row["budget"].get("leave_s")
+    if not _num(leave) and _num(leave_factor):
+        leave = b * leave_factor
+    until = f" (listed until < {_secs(leave)} s)" if _num(leave) else ""
+    return f"{_secs(m)} s, budget {_secs(b)} s{until}"
+
+
 _SLOW_COMPACT = ("id", "name", "python", "measured_s", "budget_s", "carried",
                  "absent_reads", "last_measured_at", "run_url", "since")
 
@@ -749,6 +766,8 @@ def slow_findings(board: dict) -> list[Finding]:
     rows = perf.get("over_budget")
     if not isinstance(rows, list):
         return []
+    budget = perf.get("budget") if isinstance(perf.get("budget"), dict) else {}
+    leave_factor = budget.get("leave_factor")
     groups: dict = {}
     for r in rows:
         if not isinstance(r, dict):
@@ -774,7 +793,8 @@ def slow_findings(board: dict) -> list[Finding]:
         top = next(iter(per.values()))
         target = key.split(":", 3)[3]
         legs = sorted({str(r["python"]) for r in rs if r.get("python")})
-        nums = f"{_secs(top.get('measured_s'))} s vs {_secs(top.get('budget_s'))} s budget"
+        nums = _budget_nums(top, max(rs, key=lambda r: r["measured_s"] if _num(
+            r.get("measured_s")) else 0), leave_factor)
         if kind == "unit":
             n = len(per)
             summary = (f"[over budget] {n} unit test{'s' if n != 1 else ''} in `{target}` "
@@ -1114,33 +1134,6 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
     return out
 
 
-class Carried(set):
-    """`carried_keys`'s result: a set of keys that also carries every key
-    starting with one of `prefixes` (M3b: the `slow:` keys of a repo Heart
-    marks budget-incomplete, or every `slow:` key on a pre-M3a board — keys
-    whose state that read cannot know). A union with a plain set keeps the
-    prefixes, so `present | carried` still carries them."""
-
-    def __init__(self, keys=(), prefixes=()):
-        super().__init__(keys)
-        self.prefixes = tuple(prefixes)
-
-    def __contains__(self, key):
-        return set.__contains__(self, key) or (
-            isinstance(key, str) and bool(self.prefixes) and key.startswith(self.prefixes))
-
-    def __bool__(self):
-        return bool(len(self) or self.prefixes)
-
-    def __or__(self, other):
-        if not isinstance(other, (set, frozenset)):
-            return NotImplemented
-        return Carried(set(self) | set(other),
-                       self.prefixes + tuple(getattr(other, "prefixes", ())))
-
-    __ror__ = __or__
-
-
 def budget_incomplete(board: dict) -> list[str]:
     """The `<repo>/<py>` legs Heart marks budget-incomplete
     (`performance.budget.complete` false): their over-budget rows may be
@@ -1158,6 +1151,35 @@ def has_over_budget(board: dict) -> bool:
     return isinstance(perf.get("over_budget"), list)
 
 
+def read_carries(key: str, reads: dict) -> bool:
+    """Whether the usable timing read cannot know `key`'s state although it
+    does not list it (M3b): a `slow:` or `timing:import:` key of a repo with a
+    budget-incomplete leg (`budget_incomplete`: budget legs are library/python
+    legs, where imports are measured too), or any `slow:` key on a board with
+    no `over_budget` (pre-M3a). `close_stale` keeps such a draft open; it is
+    read from the board itself, so `carried_keys` stays a plain set."""
+    r = (reads or {}).get("timing")
+    if not (r and r.get("ok") and not r.get("stale") and not r.get("partial")
+            and isinstance(r.get("data"), dict)):
+        return False
+    board = r["data"]
+    if key.startswith("slow:") and not has_over_budget(board):
+        return True
+    if not key.startswith(("slow:", "timing:import:")):
+        return False
+    parts = key.split(":", 3)
+    repo = parts[2] if len(parts) > 3 else ""
+    return bool(repo) and repo in {leg.rsplit("/", 1)[0] for leg in budget_incomplete(board)}
+
+
+def fold_needles(findings) -> dict:
+    """{key: [key, *folded]} for each finding that folded other keys (M3b):
+    a draft already filed for a folded `timing:` key is "mentioned by" for
+    the `slow:` finding, so one target keeps one draft."""
+    return {f.key: [f.key, *(f.evidence or {}).get("folded")]
+            for f in findings if (f.evidence or {}).get("folded")}
+
+
 def carried_keys(raw: dict, reads: dict) -> set:
     """Every key a fresh (usable) read CARRIES, in any status (M8,
     PyAutoBrain#772) — the set a stale generated draft must be absent from
@@ -1171,9 +1193,9 @@ def carried_keys(raw: dict, reads: dict) -> set:
     class. A source that is unread, stale or partial adds nothing.
 
     M3b: a usable timing read also carries every `import_time` row's
-    `timing:import:` key, the `timing:` keys folded into a `slow:` finding,
-    and (as `Carried` prefixes) every `slow:` key of a budget-incomplete
-    repo — or every `slow:` key at all on a pre-M3a board."""
+    `timing:import:` key and the `timing:` keys folded into a `slow:`
+    finding. The keys a budget-incomplete or pre-M3a read cannot know are
+    `read_carries`'s, which `close_stale` asks per key."""
     def usable(r):
         return bool(r) and r.get("ok") and not r.get("stale") and not r.get("partial")
     out = {f.key for s, fs in raw.items() if usable(reads.get(s)) for f in fs}
@@ -1194,17 +1216,11 @@ def carried_keys(raw: dict, reads: dict) -> set:
             out.add(timing_key(kind, repo, name))
             out.add(smoke_key(repo, name) if kind == "script" else
                     _ci_key(repo, name) if kind == "gate" else "")
-    prefixes: list = []
     tread = reads.get("timing")
     if usable(tread) and isinstance(tread.get("data"), dict):
         tboard = tread["data"]
         for f in raw.get("timing") or []:
             out.update((f.evidence or {}).get("folded") or [])
-        if not has_over_budget(tboard):
-            prefixes.append("slow:")
-        for leg in budget_incomplete(tboard):
-            repo = leg.rsplit("/", 1)[0] if "/" in leg else leg
-            prefixes += [f"slow:{k}:{repo}:" for k in ("unit", "gate", "script")]
         repos = import_repos(tboard)
         for m in ((tboard.get("monitoring") or {}).get("findings") or []):
             imp = _mon_import(m, repos) if isinstance(m, dict) else None
@@ -1220,7 +1236,7 @@ def carried_keys(raw: dict, reads: dict) -> set:
             out.add(_ci_key(m["repo"], m["wf"]))
         out |= {_norm_ci(c["key"]) for c in _green.classify(reason) if c.get("key")}
     out.discard("")
-    return Carried(out, dict.fromkeys(prefixes))
+    return out
 
 
 def ordered(raw: dict) -> list[Finding]:
@@ -1569,7 +1585,7 @@ def _read_line(name, r) -> str:
         flag += f" — PARTIAL ({r.get('why')}): never clear keys from it"
     if r.get("budget_incomplete"):
         flag += (f" — budget incomplete: {', '.join(r['budget_incomplete'])} (their slow: "
-                 "keys are carried, never closed)")
+                 "and timing:import: keys are never closed)")
     for note in r.get("notes") or []:
         flag += f" — {note}"
     return f"  {name:<18} {r['source']} ({age}{status}){flag}"
@@ -1684,7 +1700,7 @@ def main(argv=None) -> int:
             found, reads, Path(a.mind), cap=caps,
             state_path=home / _maintain_write.STATE_NAME, now=now,
             present=_maintain_write.present_keys(raw, reads),
-            carried=carried_keys(raw, reads))
+            carried=carried_keys(raw, reads), needles=fold_needles(found))
     if a.as_json:
         print(json.dumps({"dry_run": bool(a.dry_run), "sources": sources, "unread": unread,
                           "reads": {k: {kk: v for kk, v in r.items() if kk != "data"}

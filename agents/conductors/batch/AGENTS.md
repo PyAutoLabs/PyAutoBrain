@@ -421,9 +421,14 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   speed-up edits a workflow, so it is `judge`. The draft's re-check is
   `RECHECK["slow"]` (gone from a fresh read means back under 0.8 × budget).
   The timing read line names the budget-incomplete legs
-  (`performance.budget.complete`); their repos' `slow:` keys are carried,
-  never closed. A board with no `over_budget` (pre-M3a) gives no `slow:`
-  findings, says so, and closes no `slow:` draft.
+  (`performance.budget.complete`); their repos' `slow:` and `timing:import:`
+  drafts are never closed (`read_carries`, asked by `close_stale` per key;
+  `carried_keys` stays a plain set). A board with no `over_budget` (pre-M3a)
+  gives no `slow:` findings, says so, and closes no `slow:` draft. A draft
+  already filed for a folded key stops the `slow:` draft ("mentioned by":
+  both callers pass `fold_needles`). Under its budget but still listed
+  (Heart's hysteresis), a summary reads `2.4 s, budget 2.5 s (listed until
+  < 2 s)`.
 - **Orphan families (M3b).** The dev-box `script_timing` and
   `workspace_testmode_timing` red/yellow rows are `timing:script:` keys
   (not `:coverage`, not grey). The cloud board carries only their coverage

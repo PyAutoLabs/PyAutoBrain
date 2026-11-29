@@ -707,9 +707,10 @@ def test_m3b_a_pre_m3a_board_gives_no_slow_keys_and_says_so():
     read = _maintain.timing_read(dict(OKR, data=board))
     assert read["notes"] == [_maintain.PRE_M3A_NOTE]
     assert "pre-M3a board" in _maintain._read_line("timing", read)
-    # Nothing is known about the slow: keys, so a draft of any is carried.
-    carried = _maintain.carried_keys({"timing": []}, {"timing": read})
-    assert "slow:unit:libalpha:tests/test_slow.py" in carried
-    assert "timing:unit:libalpha:x.py::t" not in carried
+    # Nothing is known about the slow: keys, so the read keeps a draft of any open.
+    assert _maintain.read_carries("slow:unit:libalpha:tests/test_slow.py",
+                                  {"timing": read})
+    assert not _maintain.read_carries("timing:unit:libalpha:x.py::t", {"timing": read})
+    assert not _maintain.read_carries("timing:import:libbeta:pkgbeta", {"timing": read})
     full = _maintain.timing_read(dict(OKR, data=_ob_board()))
     assert full["notes"] == [] and "pre-M3a" not in _maintain._read_line("timing", full)

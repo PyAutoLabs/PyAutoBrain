@@ -568,8 +568,8 @@ def test_m3b_the_timing_read_line_shows_the_budget_incomplete_legs(tmp_path):
     rc, text, _ = _run(argv)
     assert rc == 0
     line = next(ln for ln in text.splitlines() if ln.strip().startswith("timing"))
-    assert ("budget incomplete: libalpha/3.13, ws_beta/3.12 (their slow: keys are "
-            "carried, never closed)") in line
+    assert ("budget incomplete: libalpha/3.13, ws_beta/3.12 (their slow: and "
+            "timing:import: keys are never closed)") in line
     assert "pre-M3a" not in line
     rc, out, _ = _run(argv + ["--json"])
     doc = json.loads(out)

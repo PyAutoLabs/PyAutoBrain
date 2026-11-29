@@ -2696,7 +2696,8 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
         wres = _maintain_write.file_findings(
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
-            now=now, present=present, carried=carried, only=in_tiers)
+            now=now, present=present, carried=carried, only=in_tiers,
+            needles=_maintain.fold_needles(found))
     # A finding that needs RAL or a human is never named: it is listed under
     # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
     ral, needs_ral = {}, []

@@ -13,7 +13,9 @@ own filing and clearing) and the timing source files with timing's action text.
 Since M3b (PyAutoBrain#774) a timing `slow:` or `timing:import:` draft gets the
 over-budget re-check (`RECHECK["slow"]`, by key prefix, as M8 picks the gate
 failure re-check for a timing `ci:` key) and the slow/import action text; a
-budget-incomplete repo's `slow:` draft is carried, so never closed.
+budget-incomplete repo's `slow:` or `timing:import:` draft is never closed
+(`_maintain.read_carries`), and a draft already filed for a key folded into a
+`slow:` finding stops it being filed (the callers pass `fold_needles`).
 
 - **Read gating.** Nothing is filed from a source whose read is not `ok`, or
   is `stale` or `partial`, nor from a finding flagged `stale`; each is listed
@@ -586,7 +588,10 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
     no "Filed from" line is never one. Its key is absent only when that
     source's read is usable (`unusable` is "") and the key is not in
     `carried` (every key a fresh read carries in any status,
-    `_maintain.carried_keys`; at least the listed `present`); then
+    `_maintain.carried_keys`; at least the listed `present`) nor one the
+    timing read cannot know (`_maintain.read_carries`: a `slow:` or
+    `timing:import:` key of a budget-incomplete repo, any `slow:` key on a
+    pre-M3a board, M3b); then
     `state["absent"][key]` records `{since, path}`. A listed key drops its
     entry, so a reappearance resets the clock; a source not read this run
     changes nothing. At `GRACE` the draft is closed unless `active.md`
@@ -617,7 +622,7 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
         on_drafts.update(keys)
         due = True
         for k in keys:
-            if k in carried:
+            if k in carried or _maintain.read_carries(k, reads):
                 absent.pop(k, None)
                 due = False
             elif unusable(reads.get(src)):
