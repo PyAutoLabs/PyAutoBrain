@@ -1423,7 +1423,8 @@ def test_tokens_counts_budget_breaches_not_absent_files(tmp_path):
     assert first.startswith("1|1 token-load budgets broken")
     assert "prm 460" in first
     assert any("budget  prm_lines: 460 > 450" in line for line in detail)
-    absent = [line.strip() for line in detail if line.strip().startswith("absent")]
+    absent = [line.strip() for line in detail if line.strip().startswith("absent")
+              and "declared organ repo" not in line]
     assert len(absent) == 1 and "GONE.md" in absent[0], detail
 
 
@@ -1459,10 +1460,54 @@ def test_config_json_row_lists_each_drifted_key_and_orphan_file(tmp_path):
     ]
 
 
-def test_config_json_row_is_clean_on_an_in_sync_tree(tmp_path):
-    _load_config_helper()
+def test_config_json_row_on_an_empty_tree_is_partial_naming_the_missing_pairs(tmp_path):
+    """Nothing was compared, so the row must not read clean: under the
+    maintenance writer a clean, complete mode clears (and later closes) its
+    drafts."""
+    cfg = _load_config_helper()
     row = _helper_row("_hygiene_config.py", tmp_path)
-    assert row["status"] == "clean" and row["count"] == 0 and row["findings"] == []
+    assert row["status"] == "partial" and row["count"] == 0 and row["findings"] == []
+    pair_repos = {rel.partition("/")[0] for pair in cfg.PAIRS for rel in pair}
+    assert set(row["not_scanned"]) == pair_repos
+
+
+def _all_pairs_in_sync(root, cfg):
+    import yaml
+    for lib_rel, ws_rel in cfg.PAIRS:
+        for rel in (lib_rel, ws_rel):
+            d = root / rel
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "general.yaml").write_text(yaml.safe_dump({"a": 1}))
+
+
+def test_config_json_row_is_clean_only_when_every_pair_was_compared(tmp_path):
+    cfg = _load_config_helper()
+    _all_pairs_in_sync(tmp_path, cfg)
+    row = _helper_row("_hygiene_config.py", tmp_path)
+    assert row["status"] == "clean" and row["count"] == 0
+    assert "not_scanned" not in row and "parse_errors" not in row
+
+
+def test_config_json_row_with_an_unreadable_yaml_is_partial(tmp_path):
+    cfg = _load_config_helper()
+    _all_pairs_in_sync(tmp_path, cfg)
+    ws_rel = cfg.PAIRS[0][1]
+    (tmp_path / ws_rel / "general.yaml").write_text("a: [unclosed\n")
+    row = _helper_row("_hygiene_config.py", tmp_path)
+    assert row["status"] == "partial"
+    assert [e["error"] for e in row["parse_errors"]] == ["unreadable YAML"]
+
+
+def test_config_json_row_with_an_ambiguous_layout_is_partial(tmp_path):
+    """Two checkouts of one repo (flat and one family down): the resolver
+    refuses the layout, and the orphan scan must say so, not drop repos."""
+    cfg = _load_config_helper()
+    _all_pairs_in_sync(tmp_path, cfg)
+    for where in (tmp_path / "dup_workspace", tmp_path / "family" / "dup_workspace"):
+        (where / ".git").mkdir(parents=True)
+    row = _helper_row("_hygiene_config.py", tmp_path)
+    assert row["status"] == "partial"
+    assert any("ambiguous" in e["error"] for e in row["parse_errors"])
 
 
 def test_config_json_row_without_pyyaml_is_partial_never_clean(tmp_path):
@@ -1618,7 +1663,10 @@ print(json.dumps({"files": files, "totals": totals, "violations": violations}))
 '''
 
 
-def _tokens_fixture(root, brain_bytes, mind_bytes):
+def _tokens_fixture(root, brain_bytes, mind_bytes, all_organs=True):
+    if all_organs:   # every declared organ present, so the row can be complete
+        for organ in _derived("organ", root)[1]:
+            (root / organ).mkdir(parents=True, exist_ok=True)
     for organ, size in (("PyAutoBrain", brain_bytes), ("PyAutoMind", mind_bytes)):
         (root / organ).mkdir(parents=True, exist_ok=True)
         (root / organ / "AGENTS.md").write_text("x" * size)
@@ -1663,3 +1711,46 @@ def test_tokens_keys_carry_a_budget_id_never_a_measured_number(tmp_path):
     assert line["findings"]["tokens"] == ["tokens:PyAutoBrain:AGENTS.md:agents-total"]
     assert not any(ch.isdigit() for ch in line["findings"]["tokens"][0])
     assert line["evidence"]["tokens:PyAutoBrain:AGENTS.md:agents-total"]["measured"] == 8000
+
+
+# --- review fixes: a missing declared repo is a partial scan, never clean ------
+
+def test_crlf_and_artifacts_name_missing_declared_repos_and_read_partial(tmp_path):
+    _, libraries = _derived("library", tmp_path)
+    _init_git_repo(tmp_path / libraries[0])
+    (tmp_path / libraries[0] / "ok.py").write_text("x = 1\n")
+    _git_commit_all(tmp_path / libraries[0])
+    for module in ("_hygiene_crlf.py", "_hygiene_artifacts.py"):
+        row = _helper_row(module, tmp_path)
+        assert row["status"] == "partial" and row["count"] == 0, module
+        assert libraries[0] not in row["not_scanned"], module
+        assert set(libraries[1:]) <= set(row["not_scanned"]), module
+        assert "NOT SCANNED" in row["summary"], module
+
+
+def test_crlf_and_artifacts_are_clean_when_every_declared_repo_is_present(tmp_path):
+    names = [n for c in ("library", "organ", "workspace") for n in _derived(c, tmp_path)[1]]
+    for name in names:
+        _init_git_repo(tmp_path / name)
+    for module in ("_hygiene_crlf.py", "_hygiene_artifacts.py"):
+        row = _helper_row(module, tmp_path)
+        assert row["status"] == "clean" and "not_scanned" not in row, module
+
+
+def test_tokens_is_partial_when_a_declared_organ_is_missing(tmp_path):
+    _tokens_fixture(tmp_path, brain_bytes=4000, mind_bytes=4000, all_organs=False)
+    row = _tokens_row(tmp_path)
+    assert row["status"] == "partial" and row["findings"] == []
+    organs = set(_derived("organ", tmp_path)[1]) - {"PyAutoBrain", "PyAutoMind"}
+    assert set(row["not_scanned"]) == organs
+
+
+def test_tokens_summary_reports_the_workspace_agents_file_without_a_finding(tmp_path):
+    _tokens_fixture(tmp_path, brain_bytes=4000, mind_bytes=4000)
+    cloud = _tokens_row(tmp_path)
+    assert "workspace AGENTS.md absent (laptop-only; not budgeted)" in cloud["summary"]
+    (tmp_path / "AGENTS.md").write_text("x" * 4000)
+    laptop = _tokens_row(tmp_path)
+    assert "workspace AGENTS.md ~1000 tokens (laptop-only; not budgeted)" in laptop["summary"]
+    assert laptop["findings"] == cloud["findings"] == []
+    assert laptop["status"] == cloud["status"] == "clean"

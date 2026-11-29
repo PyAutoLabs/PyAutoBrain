@@ -561,6 +561,12 @@ def mode_gaps(line: dict, mode: str) -> str:
 
 
 def _split_key(key: str) -> tuple[str, str, str, str]:
+    """``(mode, repo, file, ref)``. A file-only mode's key has no reference
+    segment (`_hygiene_ledger.FILE_ONLY_MODES`), so its file is everything
+    after the repo, colons included."""
+    if key.partition(":")[0] in _ledger().FILE_ONLY_MODES:
+        mode, repo, file = (key.split(":", 2) + ["", "", ""])[:3]
+        return mode, repo, file, ""
     mode, repo, file, ref = (key.split(":", 3) + ["", "", "", ""])[:4]
     return mode, repo, file, ref
 

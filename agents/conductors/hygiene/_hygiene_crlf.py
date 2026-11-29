@@ -10,7 +10,8 @@ finding, since normalising it is a big diff for no functional gain.
 The repositories are `hygiene.sh`'s SCAN_REPOS (body-map library + organ +
 workspace, `_hygiene_scan.code_scan_set`). Each finding is `{repo, file}` with
 a repo-relative path, so its ledger key is `crlf:<repo>:<path>`. A repository
-git cannot read makes the row `partial`. Stdlib plus `git`; read-only.
+git cannot read, or a declared one missing on disk (named in `not_scanned`),
+makes the row `partial`. Stdlib plus `git`; read-only.
 
 Usage: _hygiene_crlf.py --root ROOT [--json-row | --summary]
 """
@@ -65,9 +66,9 @@ def crlf_files(repo: Path) -> tuple[list[str], int]:
 
 def row_for(root: Path) -> dict:
     try:
-        present, declared = code_scan_set(root)
+        present, missing = code_scan_set(root)
     except ValueError as error:
-        present, declared = [], 0
+        present, missing = [], []
         errors = [ScanError("", str(error))]
     else:
         errors = []
@@ -87,8 +88,9 @@ def row_for(root: Path) -> dict:
     summary = (f"{len(findings)} executable scripts w/ CRLF (BREAK on HPC — normalise + "
                f"add .gitattributes eol=lf): {' '.join(detail)}; {cosmetic} .py w/ CRLF "
                f"(cosmetic — leave, or '* text=auto' going forward) across "
-               f"{len(present)}/{declared} scanned repos")
-    row = finding_row("crlf", findings, summary, errors=errors or None)
+               f"{len(present)}/{len(present) + len(missing)} scanned repos")
+    row = finding_row("crlf", findings, summary, errors=errors or None,
+                      not_scanned=missing or None)
     row["kind"] = "debris"
     row["delegate"] = DELEGATE
     if row["status"] == "finding":

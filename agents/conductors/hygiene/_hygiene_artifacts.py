@@ -12,7 +12,8 @@ fixture directory, which the pattern never matches), plus stray data files
 The repositories are `hygiene.sh`'s SCAN_REPOS (body-map library + organ +
 workspace, `_hygiene_scan.code_scan_set`). Each finding is `{repo, file}` with
 a repo-relative path, so its ledger key is `artifacts:<repo>:<path>`. A
-repository git cannot read makes the row `partial`. Stdlib plus `git`;
+repository git cannot read, or a declared one missing on disk (named in
+`not_scanned`), makes the row `partial`. Stdlib plus `git`;
 read-only.
 
 Usage: _hygiene_artifacts.py --root ROOT [--json-row | --summary]
@@ -66,9 +67,9 @@ def leaked_files(repo: Path) -> list[str]:
 
 def row_for(root: Path) -> dict:
     try:
-        present, declared = code_scan_set(root)
+        present, missing = code_scan_set(root)
     except ValueError as error:
-        present, declared = [], 0
+        present, missing = [], []
         errors = [ScanError("", str(error))]
     else:
         errors = []
@@ -84,9 +85,10 @@ def row_for(root: Path) -> dict:
         if leaked:
             detail.append(f"{name}:{len(leaked)} ")
     summary = (f"{len(findings)} tracked files look like leaked outputs/data across "
-               f"{len(present)}/{declared} scanned repos: {''.join(detail)}"
+               f"{len(present)}/{len(present) + len(missing)} scanned repos: {''.join(detail)}"
                "(fix: gitignore + git rm --cached)")
-    row = finding_row("artifacts", findings, summary, errors=errors or None)
+    row = finding_row("artifacts", findings, summary, errors=errors or None,
+                      not_scanned=missing or None)
     row["kind"] = "debris"
     row["delegate"] = DELEGATE
     if row["status"] == "finding":

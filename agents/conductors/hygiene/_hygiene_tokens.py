@@ -20,9 +20,11 @@ laptop and the cloud board read the same thing: the AGENTS total is the sum of
 the organ AGENTS.md files token_load measured (a workspace-root AGENTS.md,
 which exists on a laptop only, is never part of it), and the skill scan is
 limited to the library, organ, workspace and howto repositories the board
-checks out. A file token_load could not find inside a repository makes the row
-`partial`; without a Mind checkout nothing is measured and the row is
-`advisory`. Read-only and stdlib only; it never edits a skill. Route a breach
+checks out. A file token_load could not find inside a repository, or a
+declared organ repository missing on disk (named in `not_scanned`), makes the
+row `partial`. The workspace-root AGENTS.md is reported in the summary only
+(laptop-only, no budget, no finding). Without a Mind checkout nothing is
+measured and the row is `advisory`. Read-only and stdlib only; it never edits a skill. Route a breach
 to /refactor (move detail verbatim into the skill's `reference.md`).
 
 Usage: _hygiene_tokens.py --root ROOT [--mind MIND_CHECKOUT]
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -161,9 +164,11 @@ def skills_over(root: Path, repos: list[str]) -> list[tuple[str, int]] | None:
     return out
 
 
-def measure(root: Path, load: dict) -> tuple[list[TokensFinding], list[Unmeasured], dict]:
-    """``(findings, unmeasured items, report numbers)`` from a token_load
-    report plus the skill scan, counting only files inside declared repos."""
+def measure(root: Path, load: dict) -> tuple[list[TokensFinding], list[Unmeasured], dict,
+                                            list[str]]:
+    """``(findings, unmeasured items, report numbers, declared organs missing)``
+    from a token_load report plus the skill scan, counting only files inside
+    declared repos."""
     names = declared(root)
     mind = bootstrap_repo_path(root, "PyAuto" + "Mind")
     if mind.is_dir():
@@ -207,12 +212,17 @@ def measure(root: Path, load: dict) -> tuple[list[TokensFinding], list[Unmeasure
             repo, rel = place or ("", f"{rel_dir.rstrip('/')}/SKILL.md")
             findings.append(TokensFinding(repo, rel, "skill-200", lines, SKILL_BUDGET,
                                           "lines"))
+    missing = sorted(n for n, category in names.items()
+                     if category == "organ" and n not in dirs)
+    workspace_agents = root / "AGENTS.md"
     numbers = {"agents_total": agents_total if agents else None,
+               "workspace_agents": (math.ceil(workspace_agents.stat().st_size / 4)
+                                    if workspace_agents.is_file() else None),
                "start_dev": totals.get("start_dev_lines"), "prm": totals.get("prm_lines"),
                "records": totals.get("completion_records"),
                "all_organs": totals.get("organ_agents_tokens_approx"),
                "skills_over": None if over is None else len(over)}
-    return findings, unmeasured, numbers
+    return findings, unmeasured, numbers, missing
 
 
 def summary_text(findings, numbers) -> str:
@@ -222,6 +232,11 @@ def summary_text(findings, numbers) -> str:
         (f"organ AGENTS ~{numbers['agents_total'] if numbers['agents_total'] is not None else '?'}"
          f"/{AGENTS_BUDGET} tokens"),
     ]
+    if numbers.get("workspace_agents") is not None:
+        parts.append(f"workspace AGENTS.md ~{numbers['workspace_agents']} tokens "
+                     "(laptop-only; not budgeted)")
+    else:
+        parts.append("workspace AGENTS.md absent (laptop-only; not budgeted)")
     if numbers.get("all_organs") is not None:
         parts.append(f"all-organ AGENTS ~{numbers['all_organs']} tokens (report only)")
     if numbers["records"]:
@@ -259,11 +274,11 @@ def main(argv=None) -> int:
         else:
             print(f"-1|{ADVISORY}")
         return 0
-    findings, unmeasured, numbers = measure(root, load)
+    findings, unmeasured, numbers, missing = measure(root, load)
     summary = summary_text(findings, numbers)
     if args.json_row:
-        print(json.dumps(finding_row("tokens", findings, summary, errors=unmeasured or None),
-                         sort_keys=True))
+        print(json.dumps(finding_row("tokens", findings, summary, errors=unmeasured or None,
+                                     not_scanned=missing or None), sort_keys=True))
         return 0
     print(f"{len(findings)}|{summary}")
     if args.detail:
@@ -278,6 +293,8 @@ def main(argv=None) -> int:
                       f"> {f.budget})")
         for item in unmeasured:
             print(f"  absent  {item.item} ({item.reason}, not counted)")
+        for name in missing:
+            print(f"  absent  {name} (declared organ repo not on disk, not measured)")
     return 0
 
 

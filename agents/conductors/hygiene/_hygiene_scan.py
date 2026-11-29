@@ -90,8 +90,10 @@ def scan_set(root: Path) -> tuple[list[Path], list[str]]:
 CODE_SCAN_CATEGORIES = ("library", "organ", "workspace")
 
 
-def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], int]:
-    """``([(name, checkout path)] present, declared count)`` for SCAN_REPOS.
+def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """``([(name, checkout path)] present, [declared names missing])`` for
+    SCAN_REPOS. A caller passes the missing names to `finding_row` as
+    ``not_scanned``, so a missing repo makes the row `partial`, never `clean`.
 
     The same set and lookup as `hygiene.sh`: names from the body map's
     library, organ and workspace categories; each placed through the actual
@@ -106,12 +108,14 @@ def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], int]:
     grouped = load_categories(path)
     names = [n for category in CODE_SCAN_CATEGORIES for n in grouped.get(category, [])]
     checkouts = {p.name: p for p in iter_checkouts(root)}
-    present = []
+    present, missing = [], []
     for name in names:
         where = checkouts.get(name, root / name)
         if (where / ".git").exists():
             present.append((name, where))
-    return present, len(names)
+        else:
+            missing.append(name)
+    return present, missing
 
 
 def repository_paths(root: Path) -> list[Path]:

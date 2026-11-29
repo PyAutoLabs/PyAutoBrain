@@ -42,7 +42,9 @@ single `count|summary` line the conductor's summary table parses, unchanged.
 (`{repo: <workspace>, file: config/<name>, reference: <keypath>}`) and per
 orphan file (`{repo, file: config/<relpath>, reference: orphan}`), so the
 ledger keys are `config:<repo>:config/<file>:<keypath|orphan>`. Without PyYAML
-that row is `partial` (nothing was diffed), never a false `clean`. Repos are
+that row is `partial` (nothing was diffed), never a false `clean`; it is
+`partial` too when a pair's repo is missing (named in `not_scanned`), a YAML
+file cannot be read, or the checkout layout is ambiguous (`parse_errors`). Repos are
 placed through the shared repo-path resolver, so a grouped layout (a repo one
 family directory down) is scanned like a flat one.
 """
@@ -106,6 +108,10 @@ ORPHAN_OWNERS = {
 }
 
 
+#: A file or layout the scan could not read; any one makes the json row partial.
+ConfigError = make_dataclass("ConfigError", [("item", str), ("error", str)], frozen=True)
+
+
 def key_paths(node, prefix: str = "") -> set[str]:
     """Every nested dict key path in `node` (dotted)."""
     out: set[str] = set()
@@ -141,7 +147,7 @@ def _summarise(records) -> tuple[int, list[str]]:
     return sum(counts.values()), [f"{repo}:{n}" for repo, n in counts.items()]
 
 
-def diff_detail(root: str, pairs=PAIRS) -> list[tuple[str, str, list[str]]]:
+def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[str]]]:
     """The key-mirror drift itself: one `(workspace repo, config file name,
     sorted missing key paths)` record per file missing at least one key.
 
@@ -155,6 +161,10 @@ def diff_detail(root: str, pairs=PAIRS) -> list[tuple[str, str, list[str]]]:
         lib_dir = str(repo_path(root, lib_repo) / lib_subdir)
         ws_dir = str(repo_path(root, ws_repo) / ws_subdir)
         if not (os.path.isdir(lib_dir) and os.path.isdir(ws_dir)):
+            if gaps is not None:   # the pair was not compared: name what is missing
+                gaps["not_scanned"].update(
+                    r for r, d in ((lib_repo, lib_dir), (ws_repo, ws_dir))
+                    if not os.path.isdir(d))
             continue
         repo = ws_rel.split("/")[0]
         for lib_yaml in sorted(glob.glob(os.path.join(lib_dir, "*.yaml"))):
@@ -164,6 +174,11 @@ def diff_detail(root: str, pairs=PAIRS) -> list[tuple[str, str, list[str]]]:
                 continue  # workspace may intentionally not copy this file
             lib_data, ws_data = load(lib_yaml), load(ws_yaml)
             if lib_data is None or ws_data is None:
+                if gaps is not None:
+                    gaps["errors"].extend(
+                        ConfigError(path, "unreadable YAML")
+                        for path, data in ((lib_yaml, lib_data), (ws_yaml, ws_data))
+                        if data is None)
                 continue
             missing = key_paths(lib_data) - key_paths(ws_data)
             if missing:
@@ -195,16 +210,18 @@ def library_config_relpaths(root: str, libraries=LIBRARIES) -> set[str]:
     return out
 
 
-def _candidate_repos(root: str) -> list[tuple[str, str]]:
+def _candidate_repos(root: str, gaps=None) -> list[tuple[str, str]]:
     """``[(name, directory)]`` the orphan pass may scan: every checkout the
     repo-path resolver finds (flat or one family directory down) plus every
-    plain directory directly under ``root`` (fixtures without ``.git``)."""
+    plain directory directly under ``root`` (fixtures without ``.git``). An
+    ambiguous layout is recorded in ``gaps`` (the row is then partial)."""
     found: dict[str, str] = {}
     try:
         for path in iter_checkouts(Path(root)):
             found.setdefault(path.name, str(path))
-    except ValueError:
-        pass
+    except ValueError as error:
+        if gaps is not None:
+            gaps["errors"].append(ConfigError(str(root), str(error)))
     for name in sorted(os.listdir(root)):
         path = os.path.join(root, name)
         if os.path.isdir(path):
@@ -213,7 +230,7 @@ def _candidate_repos(root: str) -> list[tuple[str, str]]:
 
 
 def orphan_detail(root: str, libraries=LIBRARIES, lib_relpaths=None,
-                  owners=ORPHAN_OWNERS) -> list[tuple[str, list[str]]]:
+                  owners=ORPHAN_OWNERS, gaps=None) -> list[tuple[str, list[str]]]:
     """The orphan files themselves: one `(repo, sorted orphan relpaths)` record
     per repo holding at least one, after owner-map suppression.
 
@@ -228,7 +245,7 @@ def orphan_detail(root: str, libraries=LIBRARIES, lib_relpaths=None,
         lib_relpaths = library_config_relpaths(root, libraries)
     lib_repos = {repo for repo, _ in libraries}
     records: list[tuple[str, list[str]]] = []
-    for name, repo_dir in _candidate_repos(root):
+    for name, repo_dir in _candidate_repos(root, gaps):
         if name in lib_repos:
             continue
         cfg = os.path.join(repo_dir, "config")
@@ -297,10 +314,13 @@ def json_row(root: str) -> dict:
         return {"mode": "config", "kind": "finding", "status": "partial", "count": None,
                 "summary": "config not diffed: PyYAML is missing (pip install pyyaml)",
                 "reason": "PyYAML missing", "delegate": "/refactor", "findings": []}
-    key_records = diff_detail(root)
-    orphan_records = orphan_detail(root)
+    gaps = {"not_scanned": set(), "errors": []}
+    key_records = diff_detail(root, gaps=gaps)
+    orphan_records = orphan_detail(root, gaps=gaps)
     return finding_row("config", findings(key_records, orphan_records),
-                       summary_line(key_records, orphan_records))
+                       summary_line(key_records, orphan_records),
+                       errors=gaps["errors"] or None,
+                       not_scanned=sorted(gaps["not_scanned"]) or None)
 
 
 def summary_line(key_records, orphan_records) -> str:

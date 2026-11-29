@@ -762,3 +762,14 @@ def test_m4_unkeyed_hygiene_lists_non_keyed_non_clean_modes_with_counts():
     assert [(m, n, st) for m, n, st, _ in rows] == [("deps", 12, "surface"),
                                                      ("perf", None, "deferred")]
     assert "M5" in rows[0][3]
+
+
+def test_m4_a_colon_in_a_crlf_or_artifacts_path_stays_in_the_file():
+    line = _m4_line()
+    line["findings"]["crlf"] = ["crlf:lib_a:bin/odd:name.sh"]
+    line["findings"]["artifacts"] = ["artifacts:ws_a:outputs/t=1:2/r.json"]
+    by = {f.key: f for fs in _maintain.hygiene_findings(line).values() for f in fs}
+    assert by["crlf:lib_a:bin/odd:name.sh"].paths == ["bin/odd:name.sh"]
+    assert "lib_a/bin/odd:name.sh" in by["crlf:lib_a:bin/odd:name.sh"].summary
+    assert by["artifacts:ws_a:outputs/t=1:2/r.json"].paths == ["outputs/t=1:2/r.json"]
+    assert by["artifacts:ws_a:outputs/t=1:2/r.json"].evidence["reference"] == ""
