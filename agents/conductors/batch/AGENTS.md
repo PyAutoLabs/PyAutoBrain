@@ -386,8 +386,9 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   the smoke cap on a fresh run), never a `timing:` key. A gate is a slowdown
   only on `state` warn/slowed, or a red with duration evidence (ratio or
   delta) and no failing conclusion. A failing gate is the monitoring
-  `ci_status` rows' to file when one lists its `ci:<repo>:<workflow>` key (any
-  status); when none does, it is filed here under that `ci:` key (judge, lane
+  `ci_status` rows' to file when one in a known status (red, yellow or green)
+  lists its `ci:<repo>:<workflow>` key or the repo-level `ci:<repo>`; a grey,
+  stale or `na` row decides nothing. When none does, it is filed here under that `ci:` key (judge, lane
   `any`, monitoring's witness, a gate-failure re-check: re-read with `--sources
   timing,monitoring`, then reproduce from the failing run's log; M8,
   PyAutoBrain#772).
@@ -489,15 +490,22 @@ call the same `file_findings` for the release source.
 - **Re-file grace (M8, PyAutoBrain#772).** A `filed` state row stops a
   re-file only while its prompt is in `draft/`/`active/`. Once gone it gets
   `gone_since`; after 24 h, if a fresh read still lists the key, it is filed
-  again. Any new draft whose key a `complete/` record carries names that
-  record ("previously filed and closed").
+  again. Any new draft whose key `complete/` records carry names them, newest
+  month first (at most 3, then "+N more"; "previously filed and closed").
+  The keep-Heart-green lane leaves a filed row whose prompt is gone to this
+  rule.
 - **Close stale (M8).** A generated draft (`Source-key:` plus the writer's
-  mark, a known source) whose key a usable read of its own source has not
-  listed for 24 h (`maintain.json` `absent`) is closed before filing: a
+  mark, a known source) whose own source read is usable and whose key no
+  fresh read has carried, in any status, for 24 h (`maintain.json` `absent`;
+  `_maintain.carried_keys`: every listed key, every board row of any status,
+  every release reason of any severity — a grey row is unknown, not fixed)
+  is closed before filing: a
   `complete/<YYYY>/<MM>/<stem>.md` record (a reason line, `## Original
   prompt`, the draft; a hashed name on a clash) and the draft deleted —
   never one `active.md` claims. The brief lists it under `### Closed (N)`
-  (a preview: "would close"); the green lane reports it in `## Heart`.
+  (a preview: "would close"). Only `batch maintain --file` and the
+  maintenance brief close; the keep-Heart-green lane reads `release` alone,
+  so it never closes (`close=False`).
 
 - **Priority (PyAutoBrain#747).** A generated prompt's `Priority:` is the
   finding's own (`high` for a red finding, else `normal`), capped at

@@ -483,8 +483,8 @@ def test_m8c_a_failing_perf_gate_no_ci_status_row_lists_is_a_timing_ci_finding()
     assert fs[0].evidence["rows"][0]["from"] == "monitoring"
 
 
-@pytest.mark.parametrize("status", ["red", "yellow", "green", "grey"])
-def test_m8c_a_ci_status_row_in_any_status_owns_the_failing_gate(status):
+@pytest.mark.parametrize("status", ["red", "yellow", "green"])
+def test_m8c_a_ci_status_row_in_a_known_status_owns_the_failing_gate(status):
     ci = _mon("ci_status", "ws_eps/workflows/Smoke Tests", status, "777",
               evidence={"run_id": 777})
     assert _maintain.monitoring_key(ci) == "ci:ws_eps:Smoke Tests"
@@ -511,3 +511,20 @@ def test_m8c_a_monitoring_finding_of_the_same_key_wins_the_dedupe():
                             paths=[], summary="red", witness=_maintain.MONITORING_WITNESS,
                             tier_floor="judge", lane="any", evidence={})
     assert [f.source for f in _maintain.dedupe([mon, *timing])] == ["monitoring"]
+
+
+@pytest.mark.parametrize("status", ["grey", "stale", "na"])
+def test_m8c_a_grey_stale_or_na_ci_status_row_does_not_suppress_the_gate(status):
+    ci = _mon("ci_status", "ws_eps/workflows/Smoke Tests", status, "777",
+              evidence={"run_id": 777})
+    assert [f.key for f in _maintain.timing_findings(_gate_board(ci))] == [
+        "ci:ws_eps:Smoke Tests"]
+
+
+def test_m8c_a_repo_level_ci_row_covers_the_repos_gates():
+    green = {**_mon("ci_status", "ws_eps", "green"), "id": "ws_eps:ci"}
+    assert _maintain.monitoring_key(green) == "ci:ws_eps"
+    assert _maintain.timing_findings(_gate_board(green)) == []
+    grey = dict(green, status="grey")
+    assert [f.key for f in _maintain.timing_findings(_gate_board(grey))] == [
+        "ci:ws_eps:Smoke Tests"]

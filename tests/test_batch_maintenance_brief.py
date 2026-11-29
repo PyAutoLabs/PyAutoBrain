@@ -890,3 +890,29 @@ def test_m8_a_preview_lists_what_it_would_close_and_writes_nothing(plain_mind, t
     assert (plain_mind / gone).is_file() and not (plain_mind / "complete").exists()
     assert (tmp_path / "home" / W.STATE_NAME).read_text() == before
     assert "closed" not in err
+
+
+def test_m8_the_brief_keeps_a_draft_whose_key_a_grey_row_carries(plain_mind, tmp_path):
+    """M8 review: a grey board row is unknown, not fixed — the brief's writer
+    closes only a draft whose key no fresh read carries in any status."""
+    key = "ci:OrganA:tests"
+    f = _maintain.Finding(key=key, source="monitoring", repo="OrganA", paths=[],
+                          summary="[red] ci_status: OrganA/workflows/tests — failure",
+                          witness=_maintain.MONITORING_WITNESS, tier_floor="judge",
+                          lane="any", evidence={})
+    ok = {"ok": True, "stale": False, "partial": False, "source": "fixture",
+          "age_hours": 1.0}
+    rel = W.file_findings([f], {"monitoring": ok}, plain_mind, cap=3,
+                          state_path=plain_mind.parent / "earlier" / W.STATE_NAME,
+                          now=NOW)["filed"][0]["path"]
+    _seed_absent(tmp_path, rel, key)
+    board = _board()
+    board["monitoring"]["findings"].append(
+        {"id": "ci_status:OrganA/workflows/tests:999", "family": "ci_status",
+         "subject": "OrganA/workflows/tests", "status": "grey", "summary": "no data",
+         "observed_at": TS, "fresh": True, "source": "snapshot",
+         "evidence": {"run_id": 999}})
+    rc, _, err = _new(tmp_path, plain_mind, board=board)
+    assert rc == 0, err
+    assert (plain_mind / rel).is_file() and not (plain_mind / "complete").exists()
+    assert "### Closed (0)" in (tmp_path / "brief.md").read_text()

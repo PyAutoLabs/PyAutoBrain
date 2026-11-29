@@ -2657,6 +2657,9 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
                                                a.heart_json, now,
                                                getattr(a, "hygiene_json", ""))
     present = _maintain_write.present_keys(raw, reads)
+    # Every key a fresh read carries in any status: a stale generated draft
+    # closes only when its key is absent from it (M8, PyAutoBrain#772).
+    carried = present | _maintain.carried_keys(raw, reads)
     # Only the tiers this brief may name are filed (every finding still
     # counts as listed, so nothing else is cleared).
     in_tiers = {f.key for f in found if f.tier_floor in tiers}
@@ -2682,7 +2685,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
         # judged against the saved state, which a preview never writes.
         state = _maintain_write.load_state(
             Path(a.maintain_home) / _maintain_write.STATE_NAME)
-        shut = _maintain_write.close_stale(mind, reads, present, state,
+        shut = _maintain_write.close_stale(mind, reads, carried, state,
                                            now or _dt.datetime.now(_dt.timezone.utc),
                                            write=False)
         wres = {"filed": [], "skipped": held + shut["kept"], "cleared": [], "notes": [],
@@ -2693,7 +2696,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
         wres = _maintain_write.file_findings(
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
-            now=now, present=present, only=in_tiers)
+            now=now, present=present, carried=carried, only=in_tiers)
     # A finding that needs RAL or a human is never named: it is listed under
     # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
     ral, needs_ral = {}, []
