@@ -714,3 +714,62 @@ def test_m3b_a_pre_m3a_board_gives_no_slow_keys_and_says_so():
     assert not _maintain.read_carries("timing:import:libbeta:pkgbeta", {"timing": read})
     full = _maintain.timing_read(dict(OKR, data=_ob_board()))
     assert full["notes"] == [] and "pre-M3a" not in _maintain._read_line("timing", full)
+
+
+# --- M4: the four newly keyed hygiene modes ----------------------------------------
+
+def _m4_line():
+    return {"date": "2026-11-29", "sha": "x",
+            "rows": {"crlf": 1, "artifacts": 1, "config": 2, "tokens": 1, "deps": 12},
+            "status": {"crlf": "debris", "artifacts": "debris", "config": "finding",
+                       "tokens": "finding", "deps": "surface"},
+            "not_scanned": {}, "absent_repos": {}, "unkeyed": ["deps"],
+            "findings": {
+                "crlf": ["crlf:lib_a:bin/run.sh"],
+                "artifacts": ["artifacts:ws_a:outputs/r.json"],
+                "config": ["config:ws_a:config/general.yaml:output.search_internal",
+                           "config:ws_a:config/grids.yaml:orphan"],
+                "tokens": ["tokens:OrganA:AGENTS.md:agents-total"]},
+            "evidence": {"tokens:OrganA:AGENTS.md:agents-total":
+                         {"measured": 8000, "budget": 7500, "unit": "approximate tokens"}}}
+
+
+def test_m4_hygiene_tiers_crlf_glance_the_rest_judge():
+    out = _maintain.hygiene_findings(_m4_line())
+    assert set(out) == {"hygiene:crlf", "hygiene:artifacts", "hygiene:config",
+                        "hygiene:tokens"}
+    by = {f.key: f for fs in out.values() for f in fs}
+    assert by["crlf:lib_a:bin/run.sh"].tier_floor == "glance"
+    for key in ("artifacts:ws_a:outputs/r.json",
+                "config:ws_a:config/general.yaml:output.search_internal",
+                "config:ws_a:config/grids.yaml:orphan",
+                "tokens:OrganA:AGENTS.md:agents-total"):
+        assert by[key].tier_floor == "judge", key
+        assert not by[key].stale and by[key].evidence["action"], key
+    assert by["crlf:lib_a:bin/run.sh"].paths == ["bin/run.sh"]
+    assert "line endings" in by["crlf:lib_a:bin/run.sh"].evidence["action"]
+    assert ".gitignore" in by["artifacts:ws_a:outputs/r.json"].evidence["action"]
+    assert "orphan" not in by["config:ws_a:config/general.yaml:output.search_internal"].summary
+    assert "no library counterpart" in by["config:ws_a:config/grids.yaml:orphan"].summary
+    assert "8000 > 7500" in by["tokens:OrganA:AGENTS.md:agents-total"].summary
+
+
+def test_m4_unkeyed_hygiene_lists_non_keyed_non_clean_modes_with_counts():
+    line = _m4_line()
+    line["rows"].update({"perf": None, "tidy": 0})
+    line["status"].update({"perf": "deferred", "tidy": "clean"})
+    rows = _maintain.unkeyed_hygiene(line)
+    assert [(m, n, st) for m, n, st, _ in rows] == [("deps", 12, "surface"),
+                                                     ("perf", None, "deferred")]
+    assert "M5" in rows[0][3]
+
+
+def test_m4_a_colon_in_a_crlf_or_artifacts_path_stays_in_the_file():
+    line = _m4_line()
+    line["findings"]["crlf"] = ["crlf:lib_a:bin/odd:name.sh"]
+    line["findings"]["artifacts"] = ["artifacts:ws_a:outputs/t=1:2/r.json"]
+    by = {f.key: f for fs in _maintain.hygiene_findings(line).values() for f in fs}
+    assert by["crlf:lib_a:bin/odd:name.sh"].paths == ["bin/odd:name.sh"]
+    assert "lib_a/bin/odd:name.sh" in by["crlf:lib_a:bin/odd:name.sh"].summary
+    assert by["artifacts:ws_a:outputs/t=1:2/r.json"].paths == ["outputs/t=1:2/r.json"]
+    assert by["artifacts:ws_a:outputs/t=1:2/r.json"].evidence["reference"] == ""

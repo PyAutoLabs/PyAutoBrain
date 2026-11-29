@@ -66,9 +66,15 @@ FILE_LEVEL_DEFECT = {
     "escapes": "latex-escapes",
 }
 #: The modes whose rows carry per-finding detail, hence keys. Every other mode
-#: (tidy, crlf, artifacts, packaging, deps, docs, config, tokens, perf, noise)
-#: reports a count only; when such a mode is not clean it is `unkeyed`.
-KEYED_MODES = ("refs", "docstrings", "escapes", "optdeps", "extras")
+#: (tidy, packaging, deps, docs, perf, noise) reports a count only; when such a
+#: mode is not clean it is `unkeyed`.
+KEYED_MODES = ("refs", "docstrings", "escapes", "optdeps", "extras",
+               "crlf", "artifacts", "config", "tokens")
+#: Modes whose finding is the file itself: the key is `<mode>:<repo>:<path>`.
+FILE_ONLY_MODES = ("crlf", "artifacts")
+#: Finding fields kept as a key's evidence, never in the key (measured numbers).
+EVIDENCE_FIELDS = {"extras": ("repos", "declared_by"),
+                   "tokens": ("measured", "budget", "unit")}
 #: Row statuses that mean the scan did not read everything it should have.
 INCOMPLETE_STATUSES = frozenset({"partial", "unscanned", "error", "deferred"})
 
@@ -91,10 +97,19 @@ def finding_key(mode: str, finding: dict) -> str:
     * ``extras`` — ``extras:::<dependency>``: the missing install is ONE defect
       however many libraries declare it, so the declaring repos are evidence
       (the line's ``evidence``), not part of the key.
+    * ``crlf`` / ``artifacts`` — ``<mode>:<repo>:<path>``: the file is the
+      defect, so there is no reference segment.
+    * ``config`` — ``repo``, ``file`` (``config/<name>``) and the drifted key
+      path, or ``orphan`` for a config file no library ships.
+    * ``tokens`` — ``repo``, ``file`` and a fixed budget id (``agents-total``,
+      ``start_dev-lines``, ``prm-lines``, ``skill-200``); the measured number
+      and the budget are evidence, never the key.
     * any other mode — ``repo``, ``file``, ``reference`` when present, else
       the remaining non-line fields as sorted ``k=v`` pairs.
     """
-    if mode in FILE_LEVEL_DEFECT:
+    if mode in FILE_ONLY_MODES:
+        parts = (finding.get("repo"), finding.get("file"))
+    elif mode in FILE_LEVEL_DEFECT:
         parts = (finding.get("repo"), finding.get("file"), FILE_LEVEL_DEFECT[mode])
     elif mode == "optdeps":
         parts = (finding.get("workspace"), finding.get("script"), finding.get("dependency"))
@@ -110,8 +125,8 @@ def finding_key(mode: str, finding: dict) -> str:
 
 
 def _evidence(mode: str, finding: dict) -> dict | None:
-    if mode == "extras":
-        return {k: finding[k] for k in ("repos", "declared_by") if k in finding}
+    if mode in EVIDENCE_FIELDS:
+        return {k: finding[k] for k in EVIDENCE_FIELDS[mode] if k in finding}
     return None
 
 

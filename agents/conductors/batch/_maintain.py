@@ -179,9 +179,11 @@ CENSUS_ACTION = ("retime the script against the real cap, then fix its cost or r
 
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
-#: key names (glance); optdeps/extras change dependencies (judge).
-HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes")
-HYGIENE_JUDGE_MODES = ("optdeps", "extras")
+#: key names, and crlf only converts one file's line endings (glance);
+#: optdeps/extras change dependencies, artifacts removes a tracked file, config
+#: changes what a workspace configures, and tokens moves agent-file text (judge).
+HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes", "crlf")
+HYGIENE_JUDGE_MODES = ("optdeps", "extras", "artifacts", "config", "tokens")
 HYGIENE_ACTION = {
     "refs": "fix the dead reference (or name the undocumented folder) in this file",
     "docstrings": "merge or remove the adjacent docstrings in this file",
@@ -197,6 +199,26 @@ HYGIENE_ACTION = {
                "(the `/refactor` route); never drop the script from the smoke list",
     "extras": "add the missing install to the workspace-validation smoke leg (the "
               "`/bug` route); fix the install set, never the scripts",
+    "crlf": "convert this script's line endings from CRLF to LF and change nothing "
+            "else in it",
+    "artifacts": "remove the tracked artifact from git (`git rm --cached`) and add a "
+                 "`.gitignore` rule so the output is not committed again",
+    "config": "align the workspace config with the library: add the missing key with "
+              "the workspace's own default (cite it), or delete the orphan file once "
+              "nothing reads it; if the workspace omits the key on purpose, say so",
+    "tokens": "trim the file under its budget: move detail verbatim into the skill's "
+              "`reference.md` (or the organ's REFERENCE.md); no rule, gate or refusal "
+              "is removed",
+}
+#: The non-keyed hygiene modes and why each has no per-finding keys, for the
+#: maintenance brief's `Unkeyed hygiene modes` list.
+HYGIENE_UNKEYED_WHY = {
+    "deps": "keys planned in slice M5",
+    "docs": "keys planned in slice M6",
+    "noise": "keys planned in slice M7",
+    "perf": "read by the timing source instead (slice M3b)",
+    "tidy": "left unkeyed by design (decision 6)",
+    "packaging": "left unkeyed by design (decision 6)",
 }
 #: The hygiene ledger is written once a day (the Brain Board's cron): a line
 #: dated today or yesterday (UTC) is current; older, or none, is UNREAD — the
@@ -539,6 +561,12 @@ def mode_gaps(line: dict, mode: str) -> str:
 
 
 def _split_key(key: str) -> tuple[str, str, str, str]:
+    """``(mode, repo, file, ref)``. A file-only mode's key has no reference
+    segment (`_hygiene_ledger.FILE_ONLY_MODES`), so its file is everything
+    after the repo, colons included."""
+    if key.partition(":")[0] in _ledger().FILE_ONLY_MODES:
+        mode, repo, file = (key.split(":", 2) + ["", "", ""])[:3]
+        return mode, repo, file, ""
     mode, repo, file, ref = (key.split(":", 3) + ["", "", "", ""])[:4]
     return mode, repo, file, ref
 
@@ -556,7 +584,32 @@ def _hygiene_summary(mode: str, repo: str, file: str, ref: str, ev: dict) -> str
     if mode == "extras":
         by = ", ".join(str(r) for r in ev.get("declared_by") or ev.get("repos") or []) or "?"
         return f"optional dependency `{ref}` (declared by {by}) never installed by the smoke leg"
+    if mode == "crlf":
+        return f"executable script {where} has CRLF line endings (breaks on Linux/HPC)"
+    if mode == "artifacts":
+        return f"tracked file {where} looks like a leaked output or data file"
+    if mode == "config":
+        if ref == "orphan":
+            return f"workspace config file {where} has no library counterpart"
+        return f"library config key `{ref}` is absent from {where}"
+    if mode == "tokens":
+        over = (f" ({ev['measured']} > {ev['budget']} {ev.get('unit') or ''}".rstrip() + ")"
+                if "measured" in ev and "budget" in ev else "")
+        return f"{where} breaks the `{ref}` token-load budget{over}"
     return f"{mode}: {where} {ref}".strip()
+
+
+def unkeyed_hygiene(line: dict) -> list[tuple[str, object, str, str]]:
+    """``[(mode, count, status, why)]`` for every mode the ledger line reports
+    that is not keyed (`_hygiene_ledger.KEYED_MODES`) and not clean, in the
+    line's order — listed in the maintenance brief instead of vanishing."""
+    keyed = set(_ledger().KEYED_MODES)
+    status = (line or {}).get("status") or {}
+    rows = (line or {}).get("rows") or {}
+    modes = list(dict.fromkeys([*rows, *status, *((line or {}).get("unkeyed") or [])]))
+    return [(m, rows.get(m), str(status.get(m) or ""),
+             HYGIENE_UNKEYED_WHY.get(m, "no per-finding keys"))
+            for m in modes if m not in keyed and status.get(m) != "clean"]
 
 
 def hygiene_findings(line: dict) -> dict[str, list[Finding]]:

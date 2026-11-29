@@ -2756,6 +2756,18 @@ def maintenance_section(res: dict) -> str:
           f"Witness: {r['witness']}" for r in res["named"]] or ["- none"]
     L += ["", f"### Passed over ({len(res['passed'])})", ""]
     L += [f"- {p}: {why}" for p, why in res["passed"]] or ["- none"]
+    # Non-keyed hygiene modes are never filed; they are listed with their count
+    # so they do not vanish from the brief (M4, PyAutoBrain#776).
+    if "hygiene" in res["sources"]:
+        hread = res["reads"].get("hygiene") or {}
+        line = hread.get("data") if hread.get("ok") else None
+        rows = _maintain.unkeyed_hygiene(line) if isinstance(line, dict) else []
+        L += ["", f"### Unkeyed hygiene modes ({len(rows)})", ""]
+        if not isinstance(line, dict):
+            L.append("- hygiene ledger not read")
+        else:
+            L += [f"- {m}: {'?' if n is None else n} ({st or 'no status'}) — {why}"
+                  for m, n, st, why in rows] or ["- none"]
     return "\n".join(L) + "\n"
 
 

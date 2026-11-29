@@ -511,3 +511,52 @@ def test_fetch_refuses_a_ledger_shorter_than_the_live_board_history(tmp_path):
     assert not out.exists()
     board["history"] = board["history"][:1]
     assert ledger.fetch(URL, out, opener=_pages(body, board)) == "fetched"
+
+
+# --- the four modes keyed in M4 ---------------------------------------------------
+
+def _m4_rows():
+    return [
+        {"mode": "crlf", "status": "debris", "count": 1, "findings": [
+            {"repo": "demo_lib", "file": "bin/run.sh"}]},
+        {"mode": "artifacts", "status": "debris", "count": 1, "findings": [
+            {"repo": "demo_workspace", "file": "outputs/run/result.json"}]},
+        {"mode": "config", "status": "finding", "count": 2, "findings": [
+            {"repo": "demo_workspace", "file": "config/general.yaml",
+             "reference": "output.search_internal"},
+            {"repo": "demo_workspace", "file": "config/grids.yaml", "reference": "orphan"}]},
+        {"mode": "tokens", "status": "finding", "count": 1, "findings": [
+            {"repo": "DemoOrgan", "file": "skills/demo/SKILL.md", "reference": "skill-200",
+             "measured": 231, "budget": 200, "unit": "lines"}]},
+        {"mode": "deps", "status": "surface", "count": 12},
+        {"mode": "perf", "status": "deferred", "count": None},
+    ]
+
+
+def test_the_four_m4_modes_are_keyed():
+    assert {"crlf", "artifacts", "config", "tokens"} <= set(ledger.KEYED_MODES)
+    line = ledger.day_line(_m4_rows(), "2026-11-29", "abc")
+    assert line["findings"]["crlf"] == ["crlf:demo_lib:bin/run.sh"]
+    assert line["findings"]["artifacts"] == ["artifacts:demo_workspace:outputs/run/result.json"]
+    assert line["findings"]["config"] == [
+        "config:demo_workspace:config/general.yaml:output.search_internal",
+        "config:demo_workspace:config/grids.yaml:orphan"]
+    assert line["findings"]["tokens"] == ["tokens:DemoOrgan:skills/demo/SKILL.md:skill-200"]
+    # The measured number is evidence, never the key.
+    assert line["evidence"]["tokens:DemoOrgan:skills/demo/SKILL.md:skill-200"] == {
+        "measured": 231, "budget": 200, "unit": "lines"}
+    # Only the modes without keys are unkeyed.
+    assert line["unkeyed"] == ["deps", "perf"]
+    for mode in ("crlf", "artifacts", "config", "tokens"):
+        assert ledger.mode_complete(line, mode), mode
+
+
+def test_a_clean_m4_mode_is_complete_and_a_tokens_key_survives_a_new_measurement():
+    rows = _m4_rows()
+    rows[3]["findings"][0]["measured"] = 260
+    rows[0] = {"mode": "crlf", "status": "clean", "count": 0, "findings": []}
+    line = ledger.day_line(rows, "2026-11-30", "abd")
+    key = "tokens:DemoOrgan:skills/demo/SKILL.md:skill-200"
+    assert line["findings"]["tokens"] == [key]
+    assert line["evidence"][key]["measured"] == 260      # the new number, same key
+    assert line["findings"]["crlf"] == [] and ledger.mode_complete(line, "crlf")

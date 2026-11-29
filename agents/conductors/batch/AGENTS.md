@@ -304,7 +304,10 @@ The Brain board publishes `hygiene_ledger.jsonl` beside its board.json (spec in
 `not_scanned` repos and per-finding keys `<mode>:<repo>:<file>:<reference>`,
 never a line number, so a key survives line drift. Keyed modes: `refs`,
 `docstrings`, `escapes` (both per file), `optdeps`, `extras`
-(`extras:::<dependency>`); `board/_hygiene_ledger.finding_key` defines each.
+(`extras:::<dependency>`), and since M4 `crlf`/`artifacts`
+(`<mode>:<repo>:<path>`), `config` (ref: the key path or `orphan`) and `tokens`
+(ref: a budget id; the number is evidence); `board/_hygiene_ledger.finding_key`
+defines each.
 **14.5's hygiene source reads these keys (below), and never files or clears
 keys from a partial or unkeyed mode**: a mode whose status is `partial`,
 `unscanned`, `error` or `deferred`, that has `not_scanned` or `absent_repos`
@@ -363,9 +366,14 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
 
 | Source | Read from | Key | Tier floor |
 |---|---|---|---|
-| `hygiene` | the latest day's line of the published `hygiene_ledger.jsonl` beside the Brain board's board.json (the policy's `board: boards: brain` on the Pages base the Heart feed URL derives; `--hygiene-json FILE` replays a saved ledger or line) | the ledger's own keys, unchanged: `refs:<repo>:<file>:<ref>`, `docstrings:<repo>:<file>:adjacent-docstrings`, `escapes:<repo>:<file>:latex-escapes`, `optdeps:<workspace>:<script>:<dep>`, `extras:::<dep>` | glance for refs, docstrings and escapes (a text fix in the one file the key names; touching anything else raises it to judge); judge for optdeps and extras (dependencies) |
+| `hygiene` | the latest day's line of the published `hygiene_ledger.jsonl` beside the Brain board's board.json (the policy's `board: boards: brain` on the Pages base the Heart feed URL derives; `--hygiene-json FILE` replays a saved ledger or line) | the ledger's own keys, unchanged: `refs:<repo>:<file>:<ref>`, `docstrings:<repo>:<file>:adjacent-docstrings`, `escapes:<repo>:<file>:latex-escapes`, `optdeps:<workspace>:<script>:<dep>`, `extras:::<dep>`, `crlf:<repo>:<path>`, `artifacts:<repo>:<path>`, `config:<repo>:config/<file>:<keypath\|orphan>`, `tokens:<repo>:<file>:<budget id>` | glance for refs, docstrings, escapes and crlf (a text or line-ending fix in the one file the key names; touching anything else raises it to judge); judge for optdeps and extras (dependencies), artifacts (removes a tracked file), config (changes what a workspace configures) and tokens (moves agent-file text) |
 | `timing` | the Heart board: `performance.gates`, `scripts` and `unit` rows whose `state` is warn, slowed or red (and the `slowed` lists), and the red/yellow `ci_timing`, `smoke_timings` and `unit_test_timing` monitoring rows (since M3b also `script_timing`, `workspace_testmode_timing` and `import_time`), plus `performance.over_budget` (M3b) — never `hygiene ci`'s raw ranking | `timing:gate:<repo>:<workflow>`, `timing:script:<repo>:<entry>`, `timing:unit:<repo>:<nodeid>` (run id and `/<py>` suffix dropped: one key per gate, script or test); `slow:<unit\|gate\|script>:<repo>:<file\|workflow\|entry>` and `timing:import:<repo>:<pkg>` (M3b) | judge always |
 
+- **Unkeyed modes are listed.** The maintenance brief's `### Unkeyed hygiene
+  modes (N)` lists every mode of the read ledger line that is not keyed and
+  not clean (`deps`, `docs`, `noise`, `perf`, `tidy`, `packaging`), with its
+  count, status and why it has no keys (`_maintain.HYGIENE_UNKEYED_WHY`), so
+  such a mode never just vanishes from the brief; none is ever filed.
 - **Per-mode gating.** Each hygiene mode is its own source,
   `hygiene:<mode>`, with its own read: `partial` (never filed, never cleared;
   findings listed with `*`) when the mode's status is partial, unscanned,
