@@ -102,6 +102,24 @@ TEST_CUT_LINE_RX = re.compile(r"^(?P<id>[^:]+::(?:(?!: ).)+?)…$")
 #: Words in a census reason that force judge whatever the evidence says.
 KILLED_RX = re.compile(r"\bOOM\b|SIGKILL|\bkilled\b|timed?[\s-]*out|times out", re.I)
 PY_SUFFIX_RX = re.compile(r"/\d+\.\d+$")
+#: A finding that needs RAL or a human, never one unattended laptop run
+#: (`needs_ral_reason`): a kill, a release cap or mode, a run of 1800 s or
+#: more, or an hours-long run. A plain "times out at the 300s cap" is the
+#: smoke cap, which a laptop can run, so a timeout alone is not here.
+RAL_KILL_RX = re.compile(r"\bOOM\b|SIGKILL|\bkilled\b|\bexit(?:s|ed)?(?:\s+code)?\s*137\b",
+                         re.I)
+RAL_RELEASE_RX = re.compile(r"\brelease[\s-]+(?:cap|mode)\b|\bmode\s*=\s*release\b", re.I)
+RAL_SECONDS_RX = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)\b", re.I)
+RAL_MINUTES_RX = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:m|mins?|minutes?)\b", re.I)
+#: A bare number after `timeout` or `cap` is seconds ("timeout 3600").
+RAL_BARE_RX = re.compile(r"\b(?:timeout|cap)\s*(?:of|=|:)?\s*(\d+(?:\.\d+)?)(?![\w.])", re.I)
+RAL_HOURS_RX = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)\b", re.I)
+RAL_SECONDS = 1800
+#: Minutes at or past half an hour: the smoke cap is 300 s, the release cap 1800 s.
+RAL_MINUTES = 30
+#: The evidence fields `needs_ral_reason` reads: free text, and run times.
+_RAL_TEXT_FIELDS = ("reason", "text", "failure", "detail")
+_RAL_NUM_FIELDS = ("seconds", "measured_s", "cap_s", "median_s", "p50_s")
 
 CENSUS_WITNESS = ("the entry is gone from the repo's no_run.yaml and the script passes "
                   "under the smoke cap")
@@ -111,10 +129,18 @@ HYGIENE_WITNESS = "the key is absent from a fresh hygiene ledger day whose mode 
 #: A slow witness (it needs post-merge runs), so the tier is judge.
 TIMING_WITNESS = ("post-merge runs on main are below Heart's flagged threshold: the row "
                   "is no longer warn/slowed/red on a fresh Heart board read")
+#: The speed-evidence rule every timing and census action carries (M1,
+#: PyAutoBrain#770): CI decides, never the laptop's wall-clock.
+SPEED_EVIDENCE = ("Speed evidence is CI: the PR head's run time against Heart's baseline "
+                  "for the same row. Laptop wall-clock is advisory only (on 2026-11-28 "
+                  "laptop scripts hit 300 s timeouts at load 33–36, #707). Put one line "
+                  "in the PR body: `Before → after: <before> → <after> (<CI run URL>)`")
 TIMING_ACTION = ("investigate whether the slowdown is real (runner noise, a cache miss, a "
                  "new or larger input) before changing anything; then speed it up, or "
                  "re-baseline it when the new time is the right one. Nothing is failing: "
-                 "this is never \"fix the failing test\"")
+                 "this is never \"fix the failing test\". " + SPEED_EVIDENCE)
+CENSUS_ACTION = ("retime the script against the real cap, then fix its cost or remove the "
+                 "`no_run.yaml` entry. " + SPEED_EVIDENCE)
 
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
@@ -855,6 +881,40 @@ def human_only_reason(f: Finding) -> str:
     return ""
 
 
+def needs_ral_reason(f: Finding) -> str:
+    """Why a finding needs RAL or a human rather than one unattended laptop
+    run, or "" (M1, PyAutoBrain#770). Pure: it reads only `f.summary` and
+    `f.evidence` (its free-text reason and its run-time fields, and those of
+    its timing rows). RAL-sized is a kill (OOM, SIGKILL, killed), a release
+    cap or mode, a run or cap of 1800 s or more, or an hours-long run. A
+    plain "times out at the 300s cap" is the smoke cap and a laptop runs it,
+    so it is not RAL-sized. Exit 137 (SIGKILL) is a kill; a run or cap
+    in seconds, `timeout <n>`, minutes (30 or more) or hours counts by its
+    number; a bare "hour" with no number does not."""
+    ev = f.evidence if isinstance(f.evidence, dict) else {}
+    texts = [str(f.summary or "")] + [str(ev.get(k) or "") for k in _RAL_TEXT_FIELDS]
+    text = " ".join(t for t in texts if t)
+    m = RAL_KILL_RX.search(text)
+    if m:
+        return f"killed ({m.group(0)})"
+    m = RAL_RELEASE_RX.search(text)
+    if m:
+        return f"a release-cap run ({m.group(0)})"
+    m = RAL_HOURS_RX.search(text)
+    if m:
+        return f"an hours-long run ({m.group(0).strip()})"
+    secs = [float(x) for x in RAL_SECONDS_RX.findall(text)]
+    secs += [float(x) for x in RAL_BARE_RX.findall(text)]
+    mins = [float(x) for x in RAL_MINUTES_RX.findall(text)]
+    if mins and max(mins) >= RAL_MINUTES:
+        return f"a run of {max(mins):g} min (>= {RAL_MINUTES} min)"
+    rows = [ev] + [r for r in ev.get("rows") or [] if isinstance(r, dict)]
+    secs += [float(r[k]) for r in rows for k in _RAL_NUM_FIELDS if _num(r.get(k))]
+    if secs and max(secs) >= RAL_SECONDS:
+        return f"a run or cap of {max(secs):g} s (>= {RAL_SECONDS} s)"
+    return ""
+
+
 # --- loaders (read-only) ------------------------------------------------------
 
 def _read_json(path: Path):
@@ -1144,11 +1204,20 @@ def main(argv=None) -> int:
                       help="list findings, write nothing")
     mode.add_argument("--file", action="store_true",
                       help="file each finding as a draft prompt into --mind (Phase 14.2)")
+    mode.add_argument("--regrade", action="store_true",
+                      help="one-off (M1): re-grade --mind's generated judge drafts "
+                           "stamped `Unattended: never` under the new rule; a dry run "
+                           "unless --write")
+    ap.add_argument("--write", action="store_true",
+                    help="--regrade: rewrite the `Unattended:` line, only in a linked "
+                         "Mind worktree or a non-git directory")
     ap.add_argument("--mind", default="", metavar="DIR",
                     help="--file: the Mind to write into — a linked worktree on "
                          "origin/main or a non-git directory, never the shared checkout")
-    ap.add_argument("--cap", type=int, default=3,
-                    help="--file: at most this many new prompts per run (default 3)")
+    ap.add_argument("--cap", default="",
+                    help="--file: at most this many new prompts per tier per run — "
+                         "`glance 5, judge 3` (the default), or a whole number for "
+                         "every tier")
     ap.add_argument("--home", default="", metavar="DIR",
                     help="--file: the directory holding maintain.json (default: the "
                          "orchestrator home, beside heart_green.json)")
@@ -1166,6 +1235,11 @@ def main(argv=None) -> int:
                          "instead of the published one")
     ap.add_argument("--at", default="", help="judge ages as of this ISO time (a replay)")
     a = ap.parse_args(argv)
+    if a.write and not a.regrade:
+        print("batch maintain: --write belongs to --regrade", file=sys.stderr)
+        return 2
+    if a.regrade:
+        return _main_regrade(a)
     if not (a.dry_run or a.file):
         print("batch maintain: pass --dry-run (list) or --file --mind <dir> (write, Phase 14.2)",
               file=sys.stderr)
@@ -1176,8 +1250,11 @@ def main(argv=None) -> int:
               "or a non-git directory; the shared checkout is never written",
               file=sys.stderr)
         return 2
-    if a.cap < 0:
-        print("batch maintain: --cap must be >= 0", file=sys.stderr)
+    import _brief  # noqa: E402 — the one `cap:` grammar
+    caps = _brief.parse_caps(a.cap)
+    if caps is None:
+        print("batch maintain: --cap is a whole number or per tier as "
+              "`glance 5, judge 3`", file=sys.stderr)
         return 2
     sources = [s.strip() for s in a.sources.split(",") if s.strip()]
     bad = [s for s in sources if s not in SOURCES]
@@ -1203,7 +1280,7 @@ def main(argv=None) -> int:
     if a.file:
         home = Path(a.home) if a.home else _orchestrator_home()
         wres = _maintain_write.file_findings(
-            found, reads, Path(a.mind), cap=a.cap,
+            found, reads, Path(a.mind), cap=caps,
             state_path=home / _maintain_write.STATE_NAME, now=now,
             present=_maintain_write.present_keys(raw, reads))
     if a.as_json:
@@ -1222,6 +1299,23 @@ def main(argv=None) -> int:
         print(f"batch maintain: source(s) not read: {', '.join(unread)} — "
               "the list is incomplete, not all-clear", file=sys.stderr)
         return RC_UNREAD
+    return 0
+
+
+def _main_regrade(a) -> int:
+    """`batch maintain --regrade --mind DIR [--write]` (M1, PyAutoBrain#770)."""
+    if not a.mind:
+        print("batch maintain --regrade: --mind <dir> is required", file=sys.stderr)
+        return 2
+    import _maintain_write  # noqa: E402
+    res = _maintain_write.regrade(Path(a.mind), write=a.write)
+    if a.as_json:
+        print(json.dumps(res, indent=2))
+    else:
+        sys.stdout.write(_maintain_write.render_regrade(res))
+    if res["hold"]:
+        print(f"batch maintain --regrade --write: refused — {res['hold']}", file=sys.stderr)
+        return 2
     return 0
 
 

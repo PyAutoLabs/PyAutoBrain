@@ -1241,7 +1241,8 @@ def main(argv=None) -> int:
         return _maintain.main(argv[1:])
     ap = argparse.ArgumentParser(
         prog="batch",
-        epilog="batch maintain --dry-run | --file --mind DIR [--cap N] "
+        epilog="batch maintain --dry-run | --file --mind DIR [--cap 'glance 5, judge 3'] "
+               "| --regrade --mind DIR [--write] "
                "[--sources census,monitoring,release,hygiene,timing] [--json]: list maintenance "
                "findings, or file them as draft prompts (Phases 14.1-14.2; "
                "`batch maintain -h`). batch deltas <record> [--refresh]: append a "
@@ -1369,8 +1370,11 @@ def main(argv=None) -> int:
     ap.add_argument("--sources", default="",
                     help="brief --new --maintenance: board sources, a subset of "
                          + ",".join(_brief.MAINTENANCE_SOURCES) + " (default: all)")
-    ap.add_argument("--maintenance-cap", type=int, default=_brief.MAINTENANCE_DEFAULT_CAP,
-                    help="brief --new --maintenance: file and name at most this many")
+    ap.add_argument("--maintenance-cap",
+                    default=_brief.caps_text(_brief.MAINTENANCE_DEFAULT_CAPS),
+                    help="brief --new --maintenance: file and name at most this many "
+                         "per tier — `glance 5, judge 3` (the default), or a whole "
+                         "number for every tier")
     ap.add_argument("--maintenance-tiers", default=",".join(_brief.MAINTENANCE_DEFAULT_TIERS),
                     help="brief --new --maintenance: Consequence tiers it may name")
     ap.add_argument("--board-json", default="", metavar="FILE",
@@ -2536,16 +2540,24 @@ def _claimed_in_active(mind: Path) -> set[str]:
     return out
 
 
-def pick_generated(mind: Path, reads: dict, present: set, cap: int,
-                   tiers: list[str]) -> tuple[list[dict], list[tuple[str, str]]]:
+def pick_generated(mind: Path, reads: dict, present: set, cap,
+                   tiers: list[str], ral: dict | None = None
+                   ) -> tuple[list[dict], list[tuple[str, str]]]:
     """(named, passed over) — the generated prompts (a `Source-key:` header)
-    in `mind`'s `draft/` a maintenance brief names, up to `cap`: newly filed
-    and already open alike. A prompt is passed over, with why, when its source
+    in `mind`'s `draft/` a maintenance brief names, up to `cap[tier]` per
+    tier (`cap` is {tier: n}, or an int for every tier): newly filed and
+    already open alike. A prompt is passed over, with why, when its source
     is unread, stale or partial this run (`_maintain_write.unusable`), when the
     fresh read no longer lists its key, when `active.md` claims it, when it is
-    blocked or done, when its tier is outside `tiers`, or past the cap.
-    Order: cheapest tier first, then priority, then path."""
+    blocked or done, when its tier is outside `tiers`, when its key needs RAL
+    or a human (`ral`: key → `_maintain.needs_ral_reason`), or past its
+    tier's cap. Order: cheapest tier first (glance before judge, so one shift
+    takes both); inside a tier the sources round-robin in `SOURCES` order,
+    each by priority, then path (M1, PyAutoBrain#770)."""
+    import _maintain  # noqa: E402
     import _maintain_write  # noqa: E402 — Phase 14.2; never from the tick
+    caps = _maintain_write.caps_of(cap)
+    ral = ral or {}
     claimed = _claimed_in_active(mind)
     cands, passed = [], []
     for f in sorted(mind.glob("draft/**/*.md")):
@@ -2584,13 +2596,27 @@ def pick_generated(mind: Path, reads: dict, present: set, cap: int,
         if not g.get("witness"):
             passed.append((rel, "no Witness"))
             continue
+        if ral.get(key):
+            passed.append((rel, f"needs RAL or a human: {ral[key]}"))
+            continue
         cands.append({"path": rel, "key": key, "source": src, "tier": g["consequence"],
                       "witness": g["witness"], "unattended": g["unattended"],
                       "difficulty": g["difficulty"], "priority": g["priority"]})
     order = {t: i for i, t in enumerate(_brief.CONSEQUENCE_TIERS)}
-    cands.sort(key=lambda r: (order.get(r["tier"], 99), priority_rank(r), r["path"]))
-    passed += [(r["path"], f"over the cap ({cap})") for r in cands[cap:]]
-    return cands[:cap], passed
+    srcs = list(_maintain.SOURCES)
+    named = []
+    for tier in sorted({r["tier"] for r in cands}, key=lambda t: order.get(t, 99)):
+        by_src: dict = {}
+        for r in cands:
+            if r["tier"] == tier:
+                by_src.setdefault(_maintain.base_source(r["source"]), []).append(r)
+        ranked = _maintain_write.round_robin([
+            sorted(by_src[s], key=lambda r: (priority_rank(r), r["path"]))
+            for s in sorted(by_src, key=lambda s: (srcs.index(s) if s in srcs else 99, s))])
+        n = caps.get(tier, 0)
+        named += ranked[:n]
+        passed += [(r["path"], f"over the {tier} cap ({n})") for r in ranked[n:]]
+    return named, passed
 
 
 def _orchestrator_home_path() -> Path:
@@ -2612,7 +2638,7 @@ def maintenance_home(mind: Path, a) -> Path:
     return out.parent / f"{out.stem}.maintain"
 
 
-def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list[str],
+def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str],
                      preview: bool) -> dict:
     """Read the boards (14.1), file through the writer (14.2) into `mind` —
     never in a preview — and pick the generated prompts the brief names."""
@@ -2646,17 +2672,28 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list
                 done.add(f.key)
                 held.append({"key": f.key, "source": f.source,
                              "reason": "preview: would be offered to the writer"})
-        wres = {"filed": [], "skipped": held, "cleared": [], "cap": cap, "notes": [],
+        wres = {"filed": [], "skipped": held, "cleared": [], "notes": [],
+                "cap": _brief.caps_text(_maintain_write.caps_of(cap)),
                 "hold": "a preview (no --out) writes nothing"}
     else:
         wres = _maintain_write.file_findings(
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
             now=now, present=present, only=in_tiers)
-    named, passed = pick_generated(mind, reads, present, cap, tiers)
+    # A finding that needs RAL or a human is never named: it is listed under
+    # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
+    ral, needs_ral = {}, []
+    for f in found:
+        why = _maintain.needs_ral_reason(f)
+        if why and f.key not in ral:
+            ral[f.key] = why
+            if f.key in in_tiers:
+                needs_ral.append({"key": f.key, "source": f.source, "tier": f.tier_floor,
+                                  "reason": why})
+    named, passed = pick_generated(mind, reads, present, cap, tiers, ral=ral)
     return {"sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
             "findings": len(found), "write": wres, "named": named, "passed": passed,
-            "out_of_tier": out_of_tier, "raw": raw, "now": now}
+            "out_of_tier": out_of_tier, "needs_ral": needs_ral, "raw": raw, "now": now}
 
 
 def maintenance_section(res: dict) -> str:
@@ -2686,13 +2723,27 @@ def maintenance_section(res: dict) -> str:
     oot = res.get("out_of_tier") or []
     L += ["", f"### Out of tier ({len(oot)})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in oot] or ["- none"]
-    L += ["", f"### Named ({len(res['named'])}, cap {res['cap']}, tiers "
+    nr = res.get("needs_ral") or []
+    L += ["", f"### Needs RAL or a human ({len(nr)})", ""]
+    L += [f"- {r['key']} ({r['source']}, {r['tier']}): {r['reason']}" for r in nr] \
+        or ["- none"]
+    L += ["", f"### Named ({len(res['named'])}, cap {_cap_text(res)}, tiers "
           f"{', '.join(res['tiers'])})", ""]
     L += [f"- {r['path']} [{r['tier']}, Unattended {r['unattended']}] {r['key']} — "
           f"Witness: {r['witness']}" for r in res["named"]] or ["- none"]
     L += ["", f"### Passed over ({len(res['passed'])})", ""]
     L += [f"- {p}: {why}" for p, why in res["passed"]] or ["- none"]
     return "\n".join(L) + "\n"
+
+
+def _cap_text(res: dict) -> str:
+    """The lane's cap as a brief writes it: a bare number as given (it sets
+    every tier), else per tier for the brief's tiers (`glance 5, judge 3`)."""
+    cap = res["cap"]
+    if isinstance(cap, int) and not isinstance(cap, bool):
+        return str(cap)
+    return _brief.caps_text(cap, [t for t in _brief.MAINTENANCE_CAP_TIERS
+                                  if t in res["tiers"]] or res["tiers"])
 
 
 def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
@@ -2717,7 +2768,7 @@ def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
           "maintenance writer's generated prompts, none named by hand",
           "  - maintenance:",
           f"    - sources: {srcs}",
-          f"    - cap: {res['cap']}",
+          f"    - cap: {_cap_text(res)}",
           f"    - tiers: {tiers}"]
     if not live:
         L.append("  - shadow: yes                     # proposes only; --live for a "
@@ -2752,12 +2803,15 @@ def _main_maintenance_brief(mind: Path, a) -> int:
     tiers = _brief._csv(a.maintenance_tiers)
     bad = [x for x in sources if x not in _brief.MAINTENANCE_SOURCES]
     bad_t = [t for t in tiers if t not in _brief.CONSEQUENCE_TIERS]
-    if bad or not sources or bad_t or not tiers or a.maintenance_cap < 0:
+    caps = _brief.parse_caps(a.maintenance_cap)
+    if bad or not sources or bad_t or not tiers or caps is None:
         print("batch brief --new --maintenance: --sources a subset of "
               f"{','.join(_brief.MAINTENANCE_SOURCES)}, --maintenance-tiers a subset of "
-              f"{','.join(_brief.CONSEQUENCE_TIERS)}, --maintenance-cap >= 0",
+              f"{','.join(_brief.CONSEQUENCE_TIERS)}, --maintenance-cap a whole number "
+              "or per tier as `glance 5, judge 3`",
               file=sys.stderr)
         return RC_USAGE
+    bare = _brief._nonneg_int(str(a.maintenance_cap))
     import _maintain_write  # noqa: E402
     preview = not a.out
     if not preview:
@@ -2775,7 +2829,7 @@ def _main_maintenance_brief(mind: Path, a) -> int:
         print(f"batch brief --new: no --home, so maintain.json goes beside the record, "
               f"in {a.maintain_home}; the real orchestrator home is written only with "
               "--home", file=sys.stderr)
-    res = maintenance_lane(mind, a, sources=sources, cap=a.maintenance_cap,
+    res = maintenance_lane(mind, a, sources=sources, cap=caps if bare is None else bare,
                            tiers=tiers, preview=preview)
     w = res["write"]
     if w["filed"]:

@@ -140,13 +140,13 @@ def test_files_at_most_cap_and_defers_the_rest(mind):
     text = (mind / res["filed"][0]).read_text()
     for need in ("Lane: any", "Witness:", "Re-check first", "Consequence: judge",
                  "\nDifficulty: ", "<!-- maint-key: ci:", "Source-key: ci:",
-                 "Unattended: never"):
+                 "Unattended: ready"):
         assert need in text, need
     # The writer files in its rank (PyAutoBrain#737), not row order: the first
     # filed carries one of the rows' reasons verbatim.
     assert any("> " + r["text"] in text for r in rows)
-    # Phase 14.2: Heart findings are judge, so the writer declares Unattended:
-    # never — sizing alone would grade them ready.
+    # Heart findings are judge; since M1 (PyAutoBrain#770) a judge fix that fits
+    # one run is `Unattended: ready` and stops at an open PR for /prm.
     p = _batch.parse_prompt(mind / res["filed"][0], mind)
     assert text.split("\nDifficulty: ")[1].split("\n")[0] == \
         _batch.effective_difficulty(p)[0], "Difficulty is the sizing faculty's"
@@ -222,8 +222,8 @@ def test_existing_human_draft_queue_entry_or_active_task_blocks_a_new_draft(mind
 def test_pick_mode_names_lane_matching_drafts_only(mind):
     ws = _rows("workspace-script")[0]
     ci_row = _rows("ci-red")[0]
-    # Phase 14.2: a filed Heart draft is judge, so `Unattended: never` — pick
-    # names an existing ready draft carrying the key, never a fresh judge one.
+    # A filed Heart draft is judge; since M1 (PyAutoBrain#770) it is
+    # `Unattended: ready` when it fits one run, and stops at an open PR.
     (mind / "draft/bug/x/ready.md").write_text(
         f"# Ready\n\nType: bug\nLane: any\nUnattended: ready\n\n"
         f"{_green.KEY_MARK.format(_green.classify(ci_row)[0]['key'])}\n")
@@ -235,7 +235,7 @@ def test_pick_mode_names_lane_matching_drafts_only(mind):
     local = [f for f in res["findings"] if f["rule"] == "workspace-script"]
     assert all("not picked" in f["outcome"] for f in local)
     texts = [(mind / p).read_text() for p in res["filed"]]
-    assert all("Unattended: never" in t for t in texts)
+    assert all("Consequence: judge" in t and "Unattended: ready" in t for t in texts)
 
 
 def test_lane_less_existing_draft_is_never_picked(mind):
@@ -292,8 +292,9 @@ def test_unreadable_heart_does_nothing(mind):
 def test_brief_new_writes_a_heart_section_and_names_the_picks(wt_mind, tmp_path, capsys):
     mind = wt_mind
     rows = _rows("ci-red", "dirty", "release-validation", "open-pr", "workspace-script")
-    # Phase 14.2: freshly filed Heart drafts are judge (`Unattended: never`), so
-    # the pick is an existing ready draft carrying a listed key.
+    # An existing ready draft carrying a listed key is picked; since M1
+    # (PyAutoBrain#770) freshly filed judge Heart drafts that fit one run are
+    # `Unattended: ready` and are picked too (each stops at an open PR).
     (mind / "draft/bug/x/ready.md").write_text(
         "# Ready\n\nType: bug\nLane: any\nUnattended: ready\n\n"
         + _green.KEY_MARK.format(_green.classify(rows[0])[0]["key"]) + "\n")
@@ -314,7 +315,8 @@ def test_brief_new_writes_a_heart_section_and_names_the_picks(wt_mind, tmp_path,
     goals = [c["text"] for c in brief["goals"]["children"]]
     assert goals[0] == "1. Ship the flywheel" and goals[-1].startswith("2. heart-green")
     picks = _brief.tasks_of(brief)
-    assert picks == ["draft/bug/x/ready.md"]
+    assert picks[0] == "draft/bug/x/ready.md"
+    assert picks[1:] and all(p.startswith("draft/maintenance/") for p in picks[1:])
     assert _brief.check(out, mind)["ok"]
     assert "heart-green filed" in capsys.readouterr().err
     # the next brief's goal diff ignores the lane's own goal

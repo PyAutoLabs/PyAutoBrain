@@ -245,3 +245,87 @@ def test_the_digest_says_per_queued_epic_what_it_gave_or_why_not():
     section = ["- `a-pick` — why: scoped epic lib · queue.md #1 via epic lib"] + lines
     (item,) = _digest._items(section)
     assert "Queued epics" not in item
+
+
+# --- M1 (PyAutoBrain#770): the "For /prm" block ------------------------------------
+
+GEN_REL = "draft/maintenance/ws_t/maint_timing_gate_ws_t_smoke_tests.md"
+GEN = """\
+# Maintenance: [warn] slowed CI gate ws_t: Smoke Tests
+
+Type: maintenance
+Consequence: judge
+Unattended: ready
+Source-key: timing:gate:ws_t:Smoke Tests
+
+Evidence:
+```json
+{"kind": "gate", "rows": [{"median_s": 341.0, "state": "warn"}]}
+```
+
+<!-- maint-key: timing:gate:ws_t:Smoke Tests -->
+"""
+MAINT_BRIEF = f"""\
+- brief:
+  - goals:
+    - 1. maintenance: board findings (timing)
+  - maintenance:
+    - sources: timing
+  - tasks:
+    - {GEN_REL}
+  - backlog: none
+"""
+DEV_BRIEF = MAINT_BRIEF.replace("  - maintenance:\n    - sources: timing\n", "").replace(
+    "maintenance: board findings (timing)", "g")
+TPR = "https://github.com/o/ws_t/pull/9"
+
+
+def _prm_digest(tmp_path, brief_text, body):
+    mind = tmp_path / "mind"
+    (mind / GEN_REL).parent.mkdir(parents=True)
+    (mind / GEN_REL).write_text(GEN)
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    stem = "maint_timing_gate_ws_t_smoke_tests"
+    counters = {"picks": {stem: {"tier": "judge", "prompt": GEN_REL}},
+                "outcomes": {stem: {"prs": [TPR], "merged": [], "issues": []}}}
+    return _digest.build(_brief.parse(brief_text)["brief"], slot, counters,
+                         health=lambda url: "RUNNING", mind=mind, body=body)
+
+
+def _prm_block(text):
+    return text.split(_digest.FOR_PRM_HEADING)[1].split("###")[0]
+
+
+def test_for_prm_lists_a_judge_maintenance_pr_with_before_and_after(tmp_path):
+    body = "Fix.\n\nBefore → after: 341 s → 212 s (https://github.com/o/ws_t/actions/runs/1)\n"
+    block = _prm_block(_prm_digest(tmp_path, MAINT_BRIEF, lambda url: body))
+    assert f"[ws_t#9]({TPR}) · timing:gate:ws_t:Smoke Tests · before: 341 s" in block
+    assert "after: 212 s (https://github.com/o/ws_t/actions/runs/1)" in block
+
+
+def test_for_prm_says_when_the_pr_body_lacks_the_line_or_cannot_be_read(tmp_path):
+    block = _prm_block(_prm_digest(tmp_path, MAINT_BRIEF, lambda url: "No figures."))
+    assert "after: not in the PR body" in block
+
+    def boom(url):
+        raise RuntimeError("gh down")
+    for reader in (lambda url: None, boom):
+        (tmp_path / "x").mkdir()
+        text = _prm_digest(tmp_path / "x", MAINT_BRIEF, reader)
+        assert "after: unread" in _prm_block(text) and "### Counters" in text
+        import shutil
+        shutil.rmtree(tmp_path / "x")
+
+
+def test_a_dev_shift_digest_has_no_for_prm_block(tmp_path):
+    text = _prm_digest(tmp_path, DEV_BRIEF, lambda url: "Before → after: 1 → 2")
+    assert _digest.FOR_PRM_HEADING not in text
+
+
+def test_before_figure_reads_the_evidence_block():
+    assert _digest.before_figure(GEN) == "341 s"
+    census = GEN.replace('{"kind": "gate", "rows": [{"median_s": 341.0, "state": "warn"}]}',
+                         '{"marker": "SLOW", "reason": "times out at the 300s cap"}')
+    assert _digest.before_figure(census) == "times out at the 300s cap"
+    assert _digest.before_figure("no evidence") == ""

@@ -439,7 +439,9 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
             to_file[finding.key] = f
     if not writes:
         return res
-    wres = w.file_findings(listed, {"release": read}, mind, cap=cap, state_path=state_path,
+    # `cap` is the lane's TOTAL per brief; the writer's tier caps still apply under it.
+    wres = w.file_findings(listed, {"release": read}, mind, cap=cap, total_cap=cap,
+                           state_path=state_path,
                            now=now, guard=False, only=set(to_file),
                            needles={k: f["needles"] for k, f in to_file.items()})
     for r in wres["skipped"]:

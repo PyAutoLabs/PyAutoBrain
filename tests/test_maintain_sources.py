@@ -414,7 +414,8 @@ def test_files_hygiene_and_timing_findings_through_the_one_writer(tmp_path):
     assert "timing:unit:libalpha:" + T1 in filed
     assert "timing:script:ws_gamma:scripts/old.py" not in filed   # Heart: stale row
     assert filed["escapes:ws_beta:scripts/b.py:latex-escapes"]["tier"] == "glance"
-    assert all(r["unattended"] == "never" for r in filed.values() if r["tier"] == "judge")
+    # Judge findings that fit one run are `ready` now (M1, PyAutoBrain#770).
+    assert all(r["unattended"] == "ready" for r in filed.values() if r["tier"] == "judge")
     again = W.file_findings(found, reads, mind, cap=20, state_path=tmp_path / "s.json",
                             now=NOW, present=W.present_keys(raw, reads))
     assert again["filed"] == []
