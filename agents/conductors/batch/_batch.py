@@ -1018,10 +1018,222 @@ def _main_collect(argv: list[str]) -> int:
     return RC_USAGE
 
 
+# --- batch calibrate: planned vs forecast vs actual review minutes (#758) ---------
+
+_ACTUAL_RE = re.compile(r"^- review-minutes-actual:\s*(\d+(?:\.\d+)?)(?!\S)", re.M)
+_BRIEF_BUDGET_RE = re.compile(r"^[ \t]+- review-minutes:\s*(\d+)(?!\S)", re.M)
+_PLANNED_RE = re.compile(r"^- review-minutes-planned:\s*(\d+)(?!\S)", re.M)
+_FORECAST_RE = re.compile(r"^- review-minutes-forecast:\s*(\d+)(?!\S)", re.M)
+_SHADOW_BRIEF_RE = re.compile(r"^[ \t]+- shadow:\s*yes\b", re.M)
+_PR_URL_RE = re.compile(r"https://github\.com/[^/\s)]+/[^/\s)]+/pull/\d+")
+_TIER_WORD_RE = re.compile(r" — (notify|glance|judge)\b")
+_ONE_LINE_SIZE_RE = re.compile(r"\(`[^`]+`; ([a-z-]+) · ")
+CALIBRATE_TIERS = ("notify", "glance", "judge")
+
+
+def _entry_tier_size(item: str) -> tuple[str, str]:
+    """(tier, size) of one digest entry, in any of the three digest shapes:
+    two-line (`<sub>`slug` · tier · size · …`), titled one-line
+    (`(`slug`; size · repos) — … — tier`) and the untitled first shadow digest
+    (`slug — state — tier — why`). "" where the entry does not say."""
+    sub = re.search(r"(?m)^\s+<sub>`[^`]+` · (.*)$", item)
+    if sub:
+        parts = [p.strip() for p in sub.group(1).split(" · ")]
+        tier = parts[0] if parts and parts[0] in CALIBRATE_TIERS else ""
+        size = parts[1] if tier and len(parts) > 1 else ""
+        return tier, size
+    first = item.split("\n", 1)[0]
+    t = _TIER_WORD_RE.search(first)
+    s = _ONE_LINE_SIZE_RE.search(first)
+    return (t.group(1) if t else ""), (s.group(1) if s else "")
+
+
+def _ran(item: str) -> bool:
+    """Whether a digest entry is a task the shift dispatched — not a shadow
+    proposal and not one that never started."""
+    low = item.lower()
+    return "not started" not in low and "proposed (shadow)" not in low \
+        and item.strip() != "- none"
+
+
+def calibration_record(path: Path, text: str) -> dict | None:
+    """One batch record's calibration row, or None without a numeric
+    `review-minutes-actual:`. Read-only; every figure says where it came from.
+
+    `forecast` is the digest's own `review-minutes-forecast:` counter when the
+    record has one (PyAutoBrain#758 on); otherwise it is *recovered*: the
+    sizing seed (`estimate_review_minutes`) of each dispatched entry's
+    recorded tier and size. A recovered forecast cannot see a prompt's declared
+    `Review-minutes:` header, and an entry without a recorded tier is counted
+    as `judge` (the seed's default for an unknown tier) and reported."""
+    from _sizing import estimate_review_minutes  # noqa: E402
+    m = _ACTUAL_RE.search(text)
+    if not m:
+        return None
+    actual = float(m.group(1))
+    actual = int(actual) if actual.is_integer() else actual
+    b = _BRIEF_BUDGET_RE.search(text) or _PLANNED_RE.search(text)
+    digest = _digest_of(text)
+    shadow = bool(_SHADOW_BRIEF_RE.search(text)) or \
+        "- all counters 0 — shadow shift" in digest
+    row = {"slot": path.stem, "mode": "shadow" if shadow else "live",
+           "budget": int(b.group(1)) if b else None, "forecast": None,
+           "forecast_source": "-", "actual": actual, "dispatched": 0,
+           "untiered": 0, "prs": 0, "pr_tiers": {}, "tiers": {}}
+    if digest and not shadow:
+        import _digest  # noqa: E402 — the digest's own section reader
+        secs = _digest._sections(digest)
+        items = [i for s in ("### Brief work", "### Backlog picks")
+                 for i in _digest._items(secs.get(s, [])) if _ran(i)]
+        recovered, seen_prs = 0, set()
+        for item in items:
+            tier, size = _entry_tier_size(item)
+            if not tier:
+                row["untiered"] += 1
+            recovered += estimate_review_minutes(tier or "judge", size)
+            key = tier or "?"
+            row["tiers"][key] = row["tiers"].get(key, 0) + 1
+            for url in _PR_URL_RE.findall(item):
+                if url not in seen_prs:
+                    seen_prs.add(url)
+                    row["pr_tiers"][key] = row["pr_tiers"].get(key, 0) + 1
+        row["dispatched"], row["prs"] = len(items), len(seen_prs)
+        f = _FORECAST_RE.search(digest)
+        if f:
+            row["forecast"], row["forecast_source"] = int(f.group(1)), "digest"
+        else:
+            row["forecast"], row["forecast_source"] = recovered, "recovered"
+    row["ratio_budget"] = round(actual / row["budget"], 2) if row["budget"] else None
+    row["ratio_forecast"] = round(actual / row["forecast"], 2) if row["forecast"] else None
+    return row
+
+
+def _median(xs: list) -> float | None:
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    n = len(xs)
+    return round(xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2, 2)
+
+
+def calibrate(mind: Path) -> dict:
+    """Every `batches/*.md` record with a numeric `review-minutes-actual:`:
+    per shift budget, forecast, actual and ratios; overall medians; and the
+    minutes per PR of each tier, counted only from shifts whose PRs are all one
+    tier — a mixed shift's minutes cannot be split between tiers."""
+    rows = []
+    for path in sorted((Path(mind) / "batches").glob("*.md")):
+        if path.name == "AGENTS.md":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        row = calibration_record(path, text)
+        if row:
+            rows.append(row)
+    live = [r for r in rows if r["mode"] == "live"]
+    worked = [r for r in live if r["dispatched"]]
+    per_tier = {}
+    for tier in CALIBRATE_TIERS:
+        single = [r for r in live if r["prs"] and set(r["pr_tiers"]) == {tier}]
+        minutes, prs = sum(r["actual"] for r in single), sum(r["prs"] for r in single)
+        per_tier[tier] = {
+            "shifts": [r["slot"] for r in single], "minutes": minutes, "prs": prs,
+            "pooled_minutes_per_pr": round(minutes / prs, 2) if prs else None,
+            "median_minutes_per_pr": _median([r["actual"] / r["prs"] for r in single])}
+    mixed = [r["slot"] for r in live if r["prs"] and len(r["pr_tiers"]) > 1]
+    no_prs = [r["slot"] for r in live if not r["prs"]]
+    return {
+        "records": rows, "n": len(rows), "n_live": len(live), "n_live_with_work": len(worked),
+        "total": {"budget": sum(r["budget"] or 0 for r in rows),
+                  "actual": sum(r["actual"] for r in rows),
+                  "forecast_live": sum(r["forecast"] or 0 for r in live)},
+        "median": {
+            "actual_over_budget_all": _median([r["ratio_budget"] for r in rows]),
+            "actual_over_budget_live_with_work": _median([r["ratio_budget"] for r in worked]),
+            "actual_over_forecast_live_with_work": _median([r["ratio_forecast"] for r in worked]),
+            "actual_live_with_work": _median([r["actual"] for r in worked]),
+            "forecast_live_with_work": _median([r["forecast"] for r in worked]),
+        },
+        "per_tier": per_tier, "mixed_tier_shifts": mixed, "live_shifts_without_prs": no_prs,
+    }
+
+
+def calibrate_lines(rep: dict) -> list[str]:
+    """`batch calibrate`'s plain-text report."""
+    def cell(v):
+        return "-" if v is None else str(v)
+    out = [f"batch calibrate: {rep['n']} record(s) with a numeric review-minutes-actual "
+           f"({rep['n_live']} live, {rep['n_live_with_work']} live with dispatched work)",
+           "budget = the brief's review-minutes: (a ceiling); forecast = summed per-task "
+           "estimates of the dispatched tasks (digest counter, else recovered from the "
+           "digest's tiers with today's REVIEW_MINUTES_SEED); shadow rows have no forecast",
+           "",
+           f"{'slot':<16} {'mode':<6} {'budget':>6} {'forecast':>8} {'src':<9} {'actual':>6} "
+           f"{'act/bud':>7} {'act/fc':>6} {'tasks':>5} {'PRs':>3}  PR tiers"]
+    for r in rep["records"]:
+        tiers = ", ".join(f"{t} {n}" for t, n in sorted(r["pr_tiers"].items())) or "-"
+        if r["untiered"]:
+            tiers += f" ({r['untiered']} task(s) without a recorded tier, counted judge)"
+        out.append(f"{r['slot']:<16} {r['mode']:<6} {cell(r['budget']):>6} "
+                   f"{cell(r['forecast']):>8} {r['forecast_source']:<9} {cell(r['actual']):>6} "
+                   f"{cell(r['ratio_budget']):>7} {cell(r['ratio_forecast']):>6} "
+                   f"{r['dispatched'] if r['mode'] == 'live' else '-':>5} "
+                   f"{r['prs'] if r['mode'] == 'live' else '-':>3}  {tiers}")
+    t, med = rep["total"], rep["median"]
+    out += ["",
+            f"totals: budget {t['budget']}, actual {t['actual']}, forecast (live) "
+            f"{t['forecast_live']}",
+            f"median actual/budget: all {cell(med['actual_over_budget_all'])}, live with work "
+            f"{cell(med['actual_over_budget_live_with_work'])}",
+            f"median actual/forecast (live with work): "
+            f"{cell(med['actual_over_forecast_live_with_work'])} (median actual "
+            f"{cell(med['actual_live_with_work'])} vs median forecast "
+            f"{cell(med['forecast_live_with_work'])} minutes)",
+            "", "minutes per PR, by tier (only shifts whose PRs are all one tier; a shift's "
+            "minutes also cover questions and verdicts, so these are upper bounds per PR):"]
+    for tier, d in rep["per_tier"].items():
+        if not d["prs"]:
+            out.append(f"  {tier:<7} cannot be counted: no live shift whose PRs are all {tier}")
+            continue
+        out.append(f"  {tier:<7} {len(d['shifts'])} shift(s), {d['minutes']} min over "
+                   f"{d['prs']} PR(s): pooled {d['pooled_minutes_per_pr']} min/PR, median "
+                   f"{d['median_minutes_per_pr']} min/PR ({', '.join(d['shifts'])})")
+    if rep["mixed_tier_shifts"]:
+        out.append(f"  mixed-tier shifts, not split: {', '.join(rep['mixed_tier_shifts'])}")
+    if rep["live_shifts_without_prs"]:
+        out.append(f"  live shifts without a PR (minutes on questions/verdicts only): "
+                   f"{', '.join(rep['live_shifts_without_prs'])}")
+    return out
+
+
+def _main_calibrate(argv: list[str]) -> int:
+    """`batch calibrate [--mind M] [--json]` — read-only: what the recorded
+    review minutes say about the budget and the per-task seeds."""
+    ap = argparse.ArgumentParser(prog="batch calibrate")
+    ap.add_argument("--mind", type=Path, default=None,
+                    help="the PyAutoMind checkout (default: the canonical one)")
+    ap.add_argument("--json", action="store_true", dest="as_json")
+    a = ap.parse_args(argv)
+    mind = (a.mind or BODY_MAP_PATH.parent).resolve()
+    if not (mind / "batches").is_dir():
+        print(f"batch calibrate: no batches/ in {mind}", file=sys.stderr)
+        return RC_NO_MIND
+    rep = calibrate(mind)
+    if a.as_json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print("\n".join(calibrate_lines(rep)))
+    return RC_OK
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["collect"]:
         return _main_collect(argv[1:])
+    if argv[:1] == ["calibrate"]:
+        return _main_calibrate(argv[1:])
     if argv[:1] == ["maintain"]:
         import _maintain  # noqa: E402 — Phase 14.1/14.2; never from the tick
         return _maintain.main(argv[1:])

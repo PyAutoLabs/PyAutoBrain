@@ -450,8 +450,22 @@ BYTE_EQUALITY_MARKERS = [
 # workshop consumes. Everything else is somebody's dependency.
 INTERNAL_REPO_CATEGORIES = frozenset({"organ", "admin"})
 # Seeds, NOT measurements: batch records carry the minutes the human actually
-# spent, and those are what correct these.
-REVIEW_MINUTES_SEED = {"notify": 0, "glance": 3, "judge": 20}
+# spent, and those are what correct these (`pyauto-brain batch calibrate`).
+#
+# Re-seeded 2026-11-29 (PyAutoBrain#758) from `batch calibrate` over the 24
+# Mind batch records with a numeric `review-minutes-actual:` (20 live, 17 live
+# with dispatched work). Under the old seeds (glance 3, judge 20) the median
+# actual/forecast of the 17 was 0.43 (median actual 5 min vs forecast 15).
+# - glance 2: measured directly, 9 all-glance shifts, 65 min over 30 PRs
+#   (pooled 2.17 min/PR, median 2.5).
+# - judge 9: NOT separable — no shift's PRs were all judge (6 mixed shifts).
+#   The old seed scaled by the measured ratio, 20 x 0.43 = 8.6, rounded up
+#   (over-planning is the safe direction). Replayed, glance 2 / judge 9 give a
+#   median actual/forecast of 0.79 (forecast 261 vs actual 147 minutes).
+# - notify 0: doctrine (notify is fill and costs no review); one notify-only
+#   shift took 2 min, too little to move it.
+# Keep judge > glance > notify; re-run the calibration as records accrue.
+REVIEW_MINUTES_SEED = {"notify": 0, "glance": 2, "judge": 9}
 # `medium` is not a documented Priority: value but occurs in the live backlog;
 # read it as normal rather than dropping the prompt's stated intent.
 PRIORITY_RANK = {"high": 0, "normal": 1, "medium": 1, "low": 2}

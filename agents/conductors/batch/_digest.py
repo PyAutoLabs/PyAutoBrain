@@ -62,6 +62,12 @@ NOT_REDISPATCHED = "crashed — not re-dispatched"
 NO_PACKETS_SHADOW = "- none — shadow shift: nothing was dispatched"
 #: A shadow digest's counters, in one line: every one is 0 by construction.
 SHADOW_COUNTERS = "- all counters 0 — shadow shift, nothing dispatched"
+#: A shadow digest's check-in ask, the line after `SHADOW_COUNTERS`: the
+#: baseline is the human's whole cost in the window, review AND development
+#: (PyAutoBrain#758), so the fair shadow metric is merges per (review + dev) minute.
+SHADOW_CHECKIN = ("- check-in (shadow baseline): give review-minutes-actual (your review "
+                  "minutes in the window), merges (your own merges) and dev-minutes-actual "
+                  "(your development minutes in the window)")
 #: A pick line names its task in backticks after its title (`label`).
 _SLUG_RE = re.compile(r"\(`([^`]+)`")
 _ISSUE_RE = re.compile(r"^(https://github\.com/[^/]+/[^/]+)/issues/\d+")
@@ -71,15 +77,24 @@ _ISSUE_URL_RE = re.compile(r"/issues/\d+")
 #: The pilot ledger. A subfolder, because every `batches/*.md` is read as a
 #: batch record (lifecycle.py, `_batch.records`, the calibration rule).
 PILOT_PATH = "batches/pilot/pilot.md"
-PILOT_COLUMNS = ("slot", "mode", "review-minutes-planned", "review-minutes-actual",
+#: `review-minutes-planned` is the brief's `review-minutes:` budget (a ceiling);
+#: `review-minutes-forecast` is the summed per-task estimate of the tasks the
+#: shift dispatched (`review_forecast`); `dev-minutes-actual` is the human's
+#: development minutes in a shadow window (PyAutoBrain#758).
+PILOT_COLUMNS = ("slot", "mode", "review-minutes-planned", "review-minutes-forecast",
+                 "review-minutes-actual", "dev-minutes-actual",
                  "merges", "glance-auto-merges", "reverts", "overrules", "pushes",
                  "drafts-filed", "tokens", "workers-crashed")
 #: Cells only the human can fill, at check-in.
 PILOT_HUMAN = ("review-minutes-actual", "overrules")
 #: In a shadow shift the orchestrator merges nothing, so `merges` is the human's
 #: own in the window — the baseline the live shifts are measured against —
-#: counted at check-in.
-PILOT_HUMAN_SHADOW = ("merges",)
+#: counted at check-in, with the development minutes behind them.
+PILOT_HUMAN_SHADOW = ("merges", "dev-minutes-actual")
+#: A cell that does not apply: a live row's `dev-minutes-actual` (the human's
+#: whole cost is the review), a shadow row's forecast (nothing was dispatched),
+#: or a forecast that cannot be summed (a pick recorded without an estimate).
+NOT_APPLICABLE = "-"
 PILOT_HEADER = ("| " + " | ".join(PILOT_COLUMNS) + " |\n"
                 + "|" + "|".join("---" for _ in PILOT_COLUMNS) + "|\n")
 
@@ -1037,8 +1052,13 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     lines += ["", "### Counters"]
     if _brief.is_shadow(brief):
         lines.append(f"{SHADOW_COUNTERS} · review-minutes-planned: {values['review-minutes-planned']}")
+        lines.append(SHADOW_CHECKIN)
     else:
         lines += [f"- {k}: {values[k]}" for k in COUNTERS]
+        # Right after `review-minutes-planned` (COUNTERS' last): what the
+        # dispatched tasks were estimated to cost, beside the budget. Not in
+        # COUNTERS, so a digest written before it still validates.
+        lines.append(f"- review-minutes-forecast: {values['review-minutes-forecast']}")
         lines += cap_lines(counters)
         lines += ["", WORKERS_HEADING] + (worker_lines(counters, links) or [NO_PICKS])
         lines += ["", REFUSALS_HEADING] + (refusal_lines(counters) or [NO_PICKS])
@@ -1494,10 +1514,28 @@ def counter_values(brief: dict, counters: dict) -> dict:
         + ([f"{len(parts['unmeasured'])} session(s) unmeasured"] if parts["unmeasured"] else [])
     values = {"merges": len(merged_prs(counters)), "workers-crashed": workers_crashed(counters),
               "tokens": tokens + (f" ({'; '.join(extra)})" if extra else ""),
-              "review-minutes-planned": brief.get("review-minutes", {}).get("value", "?")}
+              "review-minutes-planned": brief.get("review-minutes", {}).get("value", "?"),
+              "review-minutes-forecast": review_forecast(counters)}
     for key, field in LATER_COUNTERS.items():
         values[key] = counters.get(field, 0)
     return values
+
+
+def review_forecast(counters: dict) -> int | str:
+    """The shift's review-minute forecast: the summed per-task estimate
+    (sizing `effective_review_minutes`, kept on each pick by `pick_record`) of
+    the tasks it dispatched. A shadow proposal ran nothing and is not counted;
+    a dispatched pick recorded without an estimate (before PyAutoBrain#758)
+    makes the sum unknowable — `-`, never a partial sum read as the whole."""
+    total = 0
+    for pick in (counters.get("picks") or {}).values():
+        if pick.get("proposed"):
+            continue
+        minutes = pick.get("review_minutes")
+        if not isinstance(minutes, (int, float)):
+            return NOT_APPLICABLE
+        total += minutes
+    return total
 
 
 #: The machine-readable pilot ledger: one JSON line per shift, keyed by `slot`
@@ -1517,6 +1555,11 @@ def pilot_record(slot_name: str, brief: dict, counters: dict, *, amended: bool =
     return {
         "slot": slot_name, "mode": "shadow" if shadow else "live",
         "review-minutes-planned": v["review-minutes-planned"],
+        # Nothing dispatched in a shadow shift: no forecast to compare.
+        "review-minutes-forecast": NOT_APPLICABLE if shadow else v["review-minutes-forecast"],
+        # The human's development minutes: theirs to fill on a shadow row
+        # (None → `?`); a live row's human cost is the review alone.
+        "dev-minutes-actual": None if shadow else NOT_APPLICABLE,
         "counters": cells,
         "tokens": token_parts(counters),
         "merged": [] if shadow else merged_prs(counters),
@@ -1533,6 +1576,11 @@ def pilot_md_row(record: dict) -> str:
     """`pilot.md`'s row for one `pilot.jsonl` record; the human's cells are `?`."""
     cells = {**record["counters"], "slot": record["slot"], "mode": record["mode"],
              "review-minutes-planned": record["review-minutes-planned"],
+             # A record written before PyAutoBrain#758 has neither cell.
+             "review-minutes-forecast": record.get("review-minutes-forecast", NOT_APPLICABLE),
+             "dev-minutes-actual": record.get("dev-minutes-actual",
+                                              None if record["mode"] == "shadow"
+                                              else NOT_APPLICABLE),
              "tokens": record["tokens"]["total"]}
     if cells["tokens"] is None:
         cells["tokens"] = "unmeasured"
