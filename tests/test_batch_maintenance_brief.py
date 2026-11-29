@@ -501,21 +501,53 @@ def test_a_live_brief_may_scope_or_exclude_by_sources(plain_mind, tmp_path):
         assert not any("sources" in e for e in res["errors"]), (body, res["errors"])
 
 
-def test_an_ordinary_live_brief_may_dip_a_generated_draft(plain_mind, tmp_path):
+def _gen_and_hand(plain_mind):
     gen = _generated(plain_mind, [_row(0, "ws_a", glance=True)])[0]
     hand = plain_mind / "draft" / "feature" / "ws_a" / "hand.md"
     hand.parent.mkdir(parents=True)
     hand.write_text(HAND, encoding="utf-8")
     recs = _batch.survey(plain_mind)
     assert next(r for r in recs if r["path"] == gen)["unattended"] == "ready"
+    return gen, recs
+
+
+def test_an_ordinary_live_brief_never_dips_a_generated_draft(plain_mind, tmp_path):
+    """The shift-type rule (human decision 2026-11-29): a dev shift never dips
+    a generated prompt, whatever its dip policy."""
+    gen, recs = _gen_and_hand(plain_mind)
     for body in ("  - backlog: fill-idle\n",
                  "  - backlog: scoped\n  - scoped:\n    - tiers: glance\n"):
         path = tmp_path / "live.md"
         path.write_text(LIVE.format(body=body))
         brief = _parsed(path)
-        kept, _, _ = _brief.scope(recs, brief)
-        kept_paths = [r["path"] for r in kept]
-        assert gen in kept_paths and "draft/feature/ws_a/hand.md" in kept_paths
+        kept, rejected, _ = _brief.scope(recs, brief)
+        assert gen not in [r["path"] for r in kept]
+        assert dict(rejected)[gen] == _brief.DEV_SHIFT_GENERATED_REASON
+        assert "draft/feature/ws_a/hand.md" in [r["path"] for r in kept]
+        d = _batch.plan(recs, session_lane="local-dev", brief=brief, queue=["x"])
+        assert gen not in [m["path"] for m in d["members"]]
+
+
+def test_a_maintenance_brief_without_gate_open_dips_a_generated_draft(plain_mind,
+                                                                      tmp_path):
+    gen, recs = _gen_and_hand(plain_mind)
+    for body in ("  - backlog: fill-idle\n",
+                 "  - backlog: scoped\n  - scoped:\n    - sources: maintenance\n"):
+        path = tmp_path / "live.md"
+        path.write_text(LIVE.format(body=body + GATE))
+        assert "gate-open" not in path.read_text()
+        kept, _, _ = _brief.scope(recs, _parsed(path))
+        assert gen in [r["path"] for r in kept], body
+
+
+def test_an_ordinary_brief_naming_a_generated_prompt_runs_it(plain_mind, tmp_path):
+    gen, recs = _gen_and_hand(plain_mind)
+    path = tmp_path / "live.md"
+    path.write_text(LIVE.format(body=f"  - tasks:\n    - {gen}\n  - backlog: none\n"))
+    brief = _parsed(path)
+    kept, _, _ = _brief.scope(recs, brief)
+    assert [r["path"] for r in kept] == [gen]
+    assert _brief.check(path, plain_mind)["ok"]
 
 
 def test_a_passed_over_draft_is_never_dipped_by_a_maintenance_brief(plain_mind, tmp_path):
@@ -600,12 +632,13 @@ def test_a_non_canonical_mind_keeps_maintain_json_beside_the_record(plain_mind, 
 
 # --- re-review fixes: resume (gate retired, #757), the state home -------------------
 
-def test_a_resumed_generated_prompt_runs_in_an_ordinary_live_brief(plain_mind, tmp_path):
+def test_a_resumed_generated_prompt_waits_for_a_maintenance_shift(plain_mind, tmp_path):
     rec = dict(_rec("gen", key="no_run:r/a"), resume=True)
     hand = dict(_rec("hand"), resume=True)
     live = _parsed_text(LIVE.format(body="  - backlog: none\n"))
-    kept, _, _ = _brief.scope([rec, hand], live)
-    assert [r["path"] for r in kept] == [rec["path"], hand["path"]]
+    kept, rejected, _ = _brief.scope([rec, hand], live)
+    assert [r["path"] for r in kept] == [hand["path"]]
+    assert dict(rejected)[rec["path"]] == _brief.DEV_SHIFT_GENERATED_REASON
     # A maintenance brief still takes no answered restart it does not name
     # (PyAutoBrain#741); named, the generated task runs.
     maint = _parsed_text(LIVE.format(body="  - backlog: none\n" + GATE))

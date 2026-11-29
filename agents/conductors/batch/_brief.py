@@ -278,6 +278,18 @@ ANSWERED_RESTART_REASON = ("answered restart — resumes in the next ordinary sh
                            "(human ruling 2026-11-28)")
 
 
+def is_maintenance(brief: dict) -> bool:
+    """Whether the brief is a maintenance shift's (it has a `maintenance:` block)."""
+    return maintenance_of(brief) is not None
+
+
+#: Why an ordinary (dev) brief keeps a generated prompt it does not name out:
+#: `scope()` says it; the digest lists it with the other rejections.
+DEV_SHIFT_GENERATED_REASON = ("a generated maintenance prompt (`Source-key:`) — dipped "
+                              "only by a maintenance shift; a dev shift runs it only "
+                              "when named (human decision 2026-11-29)")
+
+
 def takes_answered_restart(brief: dict, name: str, resume: dict | None) -> bool:
     """Whether the brief may start this task on an answer's release. Any
     brief without a `maintenance:` block may; a maintenance brief only for
@@ -759,6 +771,7 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
     lanes = set(lanes_of(brief)) or {"any"}
     # `/add`ed this shift (`effective`): no `exclude:` rule holds it back.
     added = set(_csv(brief.get("added", {}).get("value", "")))
+    maintenance = is_maintenance(brief)
 
     kept, rejected = [], []
     for r in records:
@@ -774,6 +787,14 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
         if r.get("resume") and not takes_answered_restart(
                 brief, name, r["resume"] if isinstance(r["resume"], dict) else None):
             rejected.append((r["path"], ANSWERED_RESTART_REASON))
+            continue
+        # The shift-type rule (human decision 2026-11-29, "keep them
+        # separate"): only a maintenance shift dips a generated prompt
+        # (fill-idle, scoped, an answered restart). A dev shift runs one only
+        # when it names it in `tasks:` or the human `/add`s it.
+        if r.get("source_key") and not maintenance \
+                and name not in named_names and name not in added:
+            rejected.append((r["path"], DEV_SHIFT_GENERATED_REASON))
             continue
         # A task an answer released (the inbox) is the human's word, as
         # naming it would be: no dip policy keeps it out.

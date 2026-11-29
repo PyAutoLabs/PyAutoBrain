@@ -793,7 +793,8 @@ def _maint(text):
 @pytest.mark.parametrize("maint", [False, True])
 def test_add_of_a_generated_prompt_needs_no_gate(tmp_path, monkeypatch, maint):
     """The M3 gate was granted 2026-11-29: `/add` takes a generated prompt in
-    any live shift, maintenance block or not (PyAutoBrain#757)."""
+    any live shift, maintenance block or not (PyAutoBrain#757) — the human
+    named it, so a dev shift's no-dip rule does not hold it back."""
     monkeypatch.setitem(globals(), "ADD_PROMPT", ADD_PROMPT.replace(
         "Unattended: ready\n", "Unattended: ready\nSource-key: no_run:ws_x/scripts/x.py\n"))
     mind, brief, home, slot, publish = _add_shift(

@@ -541,12 +541,17 @@ already open alike, anything with a `Source-key:` header.
   restarts). The answer is not used — the digest lists the task as "left for
   the next ordinary shift", which resumes it; a shadow proposal never uses a
   release either.
-- **The M3 gate is granted (2026-11-29, PyAutoBrain#757).** A generated
-  prompt (`Source-key:`) is an ordinary task to `brief --check`, `scope()`
-  and the watcher's `/add`: a live brief may name, dip or resume one, and
-  may use `scoped:`/`exclude:` `sources: maintenance`, with or without a
-  `maintenance:` block. The merge guards (witness, CI, Heart, public names,
-  merge slots, tiers) are unchanged.
+- **The M3 gate is granted (2026-11-29, PyAutoBrain#757).** `brief --check`
+  and the watcher's `/add` no longer refuse a generated prompt
+  (`Source-key:`) in a live brief, nor `scoped:`/`exclude:` `sources:
+  maintenance`, and no `gate-open:` is needed. The merge guards (witness, CI,
+  Heart, public names, merge slots, tiers) are unchanged.
+- **Generated drafts stay with maintenance shifts** (human decision
+  2026-11-29, "keep them separate"). `scope()` dips a generated prompt
+  (`fill-idle`, `scoped`, an answered restart) only in a brief with a
+  `maintenance:` block (Homeostasis). A dev shift runs one only when it
+  names it in `tasks:` or the human `/add`s it; otherwise it is rejected
+  with `DEV_SHIFT_GENERATED_REASON`.
 - **Ranking.** The writer files in one order (`_maintain_write.rank`, shared
   with `batch maintain --file`): tier (glance before judge), then a red or
   high-priority finding, then source order, then the finding's own place in
