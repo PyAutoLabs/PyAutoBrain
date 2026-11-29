@@ -385,8 +385,12 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   timed-out smoke script, reproduce first"; witness: the script passes under
   the smoke cap on a fresh run), never a `timing:` key. A gate is a slowdown
   only on `state` warn/slowed, or a red with duration evidence (ratio or
-  delta) and no failing conclusion; a failing gate is dropped here, since the
-  monitoring `ci_status` rows file it.
+  delta) and no failing conclusion. A failing gate is the monitoring
+  `ci_status` rows' to file when one lists its `ci:<repo>:<workflow>` key (any
+  status); when none does, it is filed here under that `ci:` key (judge, lane
+  `any`, monitoring's witness, a gate-failure re-check: re-read with `--sources
+  timing,monitoring`, then reproduce from the failing run's log; M8,
+  PyAutoBrain#772).
 - **Escapes.** The glance floor holds only while every changed string is a
   docstring or a comment; a change to any other string literal (a plot
   label, a format string, a regex) changes runtime output and raises the
@@ -479,7 +483,21 @@ call the same `file_findings` for the release source.
   checkout (`_mind_guard`, the probe `_batch.write_hold` also uses); a main
   checkout — the shared canonical Mind may be one — is refused before
   anything is read, state included. `--file` without `--mind` refuses. Every
-  write is a new file; no existing prompt is edited.
+  write is a new file (opened `x`, never overwritten); no existing prompt is
+  edited. The one removal is a stale generated draft, deleted only after its
+  `complete/` record is written (below).
+- **Re-file grace (M8, PyAutoBrain#772).** A `filed` state row stops a
+  re-file only while its prompt is in `draft/`/`active/`. Once gone it gets
+  `gone_since`; after 24 h, if a fresh read still lists the key, it is filed
+  again. Any new draft whose key a `complete/` record carries names that
+  record ("previously filed and closed").
+- **Close stale (M8).** A generated draft (`Source-key:` plus the writer's
+  mark, a known source) whose key a usable read of its own source has not
+  listed for 24 h (`maintain.json` `absent`) is closed before filing: a
+  `complete/<YYYY>/<MM>/<stem>.md` record (a reason line, `## Original
+  prompt`, the draft; a hashed name on a clash) and the draft deleted —
+  never one `active.md` claims. The brief lists it under `### Closed (N)`
+  (a preview: "would close"); the green lane reports it in `## Heart`.
 
 - **Priority (PyAutoBrain#747).** A generated prompt's `Priority:` is the
   finding's own (`high` for a red finding, else `normal`), capped at
@@ -682,7 +700,8 @@ task; the worker's own `worktree_check_conflict` applies the same rule — one
 `coordinated_for` in `_claims.py`, which the guard runs and prints `OVERRIDE:`
 for, matching the worker's slug or its prompt stem (`--prompt`, or its own
 row's `prompt:` line), so a task the planner starts is not refused by its
-worker, #751;
+worker, #751; the digest's "Repo claimed on Mind origin/main" line counts
+backlog and generated (maintenance) drafts apart, from `origin_generated`, M8;
 a shift's dip also skips a draft with no `Witness:`, counted in the digest, and
 `brief --check` lists each named task that will not start and applies the
 organ rule to it); a task an earlier shift in the same
