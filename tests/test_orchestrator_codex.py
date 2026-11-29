@@ -293,8 +293,12 @@ def test_accounted_opus_review_requires_structured_clean_and_adds_usage(tmp_path
     assert result['verdict'] == 'CLEAN' and len(calls) == 1
     u = _codex.usage(sid, home)
     assert u['total'] == 110 and u['subagents'] == 30 and u['cache_read'] == 90
-    # An interrupted review attempt is unknown spend, not zero.
+    # A review still out while its owner works is pending, not unreadable;
+    # once the owner has ended it is an interrupted attempt: unknown spend,
+    # not zero.
     (directory / 'review-incomplete.request.json').write_text('{}')
+    assert _codex.usage(sid, home) == _codex.PENDING
+    _codex.write_json(directory / 'state.json', {**rec, 'state': 'done'})
     assert _codex.usage(sid, home) is None
 
 
@@ -356,3 +360,115 @@ def test_smoke_invokes_production_launcher_with_selected_mode(tmp_path, monkeypa
     monkeypatch.setattr(_codex, "usage", lambda *_: {"total": 1})
     monkeypatch.setattr(_codex, "stop", lambda *_: None)
     assert check.main() == 0
+
+
+# --- PyAutoBrain#756: a running Codex session is pending, not unreadable ----------
+
+_TURN = {"type": "turn.completed",
+         "usage": {"input_tokens": 1000, "cached_input_tokens": 400, "output_tokens": 50}}
+
+
+def _session(home, sid, state, events, *, review=None):
+    """A Codex session dir. `state` "working" is held by this live test
+    process, so `_codex.state` reads it as running."""
+    path = _codex.session_dir(sid, home)
+    path.mkdir(parents=True, exist_ok=True)
+    me = _codex.process_identity(os.getpid())
+    _codex.write_json(path / "state.json", dict(agent_id=sid, state=state, pid=os.getpid(),
+                                               identity=me, child_pid=os.getpid(),
+                                               child_identity=me))
+    (path / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    if review is not None:
+        (path / "review-r1.request.json").write_text("{}")
+        if review:
+            (path / "review-r1.result.json").write_text(json.dumps({"usage": review}))
+    return path
+
+
+def _counters():
+    return {"usage": {}, "usage_unavailable": [], "tokens": 0}
+
+
+def test_in_flight_session_without_turn_completed_is_pending(tmp_path):
+    sid = "codex:" + "1" * 32
+    path = _session(tmp_path, sid, "working", [{"type": "turn.started"}])
+    assert _codex.usage(sid, tmp_path) == _codex.PENDING
+    (path / "events.jsonl").rename(path / "later")      # just launched: nothing written
+    assert _codex.usage(sid, tmp_path) == _codex.PENDING
+    (path / "later").rename(path / "events.jsonl")
+    c = _counters()
+    for _ in range(orch.UNREADABLE_READS + 2):
+        orch._measure(c, sid, sid, lambda s: _codex.usage(s, tmp_path), kind="worker", task="t")
+    entry = c["usage"][sid]
+    assert entry["pending"] and entry["total"] is None and c["tokens"] == 0
+    assert "unreadable" not in entry and "unmeasured" not in entry
+    assert c["usage_unavailable"] == []          # its reservation stands in; no refusal
+
+
+def test_review_request_without_result_is_pending_while_running(tmp_path):
+    sid = "codex:" + "2" * 32
+    _session(tmp_path, sid, "working", [_TURN], review=False)
+    assert _codex.usage(sid, tmp_path) == _codex.PENDING
+    c = _counters()
+    for _ in range(orch.UNREADABLE_READS + 2):
+        orch._measure(c, sid, sid, lambda s: _codex.usage(s, tmp_path), kind="worker", task="t")
+    assert "unmeasured" not in c["usage"][sid] and "unreadable" not in c["usage"][sid]
+
+
+def test_done_session_read_after_pending_reads_is_measured(tmp_path):
+    """The 2026-11-24-am shape: reads while Codex runs, the `.done` lands (the
+    final read) before `turn.completed` is written, then the session ends. The
+    next reap reads it again and the shift counts it — not unmeasured."""
+    sid = "codex:" + "3" * 32
+    home, slot = tmp_path / "home", tmp_path / "slot"
+    (slot / "leases").mkdir(parents=True)
+    tokens = lambda s: _codex.usage(s, home)  # noqa: E731
+    _session(home, sid, "working", [{"type": "turn.started"}])
+    c = _counters()
+    for n in range(orch.UNREADABLE_READS + 1):
+        orch._measure(c, sid, sid, tokens, kind="worker", task="t",
+                      final=n == orch.UNREADABLE_READS)
+    _session(home, sid, "done", [{"type": "turn.started"}, _TURN],
+             review={"input_tokens": 10, "output_tokens": 5,
+                     "cache_creation_input_tokens": 2, "cache_read_input_tokens": 7})
+    orch._reap(slot, c, d.NOW, 0, orch.AgentsView(home=home), tokens)
+    entry = c["usage"][sid]
+    assert entry["final"] and entry["total"] == 600 + 50 + 10 + 5 + 2
+    assert not entry.get("unmeasured") and not entry.get("unreadable")
+    assert not entry.get("pending") and c["tokens"] == entry["total"]
+    rec = orch._digest.pilot_record("s", {}, {**orch.read_counters(slot), **c})
+    assert rec["tokens"]["total"] == 667 and rec["tokens"]["unmeasured"] == []
+
+
+def test_unmeasured_codex_session_is_cleared_by_a_later_good_read(tmp_path):
+    """A session left unmeasured by earlier reads (the live counters' shape)
+    is read again once final, and a good read clears `unmeasured`."""
+    sid = "codex:" + "4" * 32
+    home, slot = tmp_path / "home", tmp_path / "slot"
+    (slot / "leases").mkdir(parents=True)
+    _session(home, sid, "done", [_TURN])
+    c = _counters()
+    c["usage"][sid] = {"final": True, "kind": "worker", "task": "t", "reserve": 180000,
+                       "total": None, "unmeasured": True, "unreadable": 4}
+    orch._reap(slot, c, d.NOW, 0, orch.AgentsView(home=home), lambda s: _codex.usage(s, home))
+    assert c["usage"][sid]["total"] == 650 and "unmeasured" not in c["usage"][sid]
+
+
+@pytest.mark.parametrize("events", [
+    [{"type": "turn.completed", "usage": "garbage"}],
+    [{"type": "turn.completed", "usage": {"input_tokens": -1, "output_tokens": 1,
+                                          "cached_input_tokens": 0}}],
+])
+@pytest.mark.parametrize("state", ["working", "done"])
+def test_malformed_usage_still_counts_as_unreadable(tmp_path, events, state):
+    sid = "codex:" + "5" * 32
+    _session(tmp_path, sid, state, events)
+    assert _codex.usage(sid, tmp_path) is None
+    c = _counters()
+    for n in range(orch.UNREADABLE_READS):
+        orch._measure(c, sid, sid, lambda s: _codex.usage(s, tmp_path), kind="worker", task="t")
+        if n < orch.UNREADABLE_READS - 1:
+            assert sid in c["usage_unavailable"]
+    assert c["usage"][sid]["unmeasured"] is True
+    assert c["usage"][sid]["unreadable"] == orch.UNREADABLE_READS
+    assert c["usage"][sid]["total"] is None and c["tokens"] == 0
