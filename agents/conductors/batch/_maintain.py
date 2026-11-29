@@ -176,6 +176,10 @@ PRE_M3A_NOTE = ("Heart publishes no over-budget rows (pre-M3a board): no slow: f
                 "and no slow: draft is closed")
 CENSUS_ACTION = ("retime the script against the real cap, then fix its cost or remove the "
                  "`no_run.yaml` entry. " + SPEED_EVIDENCE)
+#: M2b (PyAutoBrain#778): a glance census row already has a structured pass
+#: under its cap, so the fix is the marker removal alone.
+CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other change); "
+                        "the PR's own smoke run must pass the script under its cap")
 
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
@@ -299,12 +303,61 @@ def _norm_ci(key: str) -> str:
 
 # --- adapters (pure) ----------------------------------------------------------
 
-def _census_tier(row: dict) -> str:
+#: M2b (PyAutoBrain#778): a structured pass is fresh for this many days.
+FRESH_PASS_DAYS = 14
+
+
+def _parse_aware(v):
+    """An ISO time with a timezone, or None (a naive or unparseable one)."""
+    if not isinstance(v, str) or not v.strip():
+        return None
+    try:
+        t = _dt.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None and t.utcoffset() is not None else None
+
+
+def _fresh_pass(row: dict, now=None) -> bool:
+    """A fresh STRUCTURED pass (M2b, PyAutoBrain#778), which overrides the
+    reason text: `passed: true`, `status` (if present) "passed", numeric
+    non-bool `seconds`/`measured_s` and `cap_s` with `seconds <= cap_s <
+    1800`, and a timezone-aware `measured_at` at most 14 days before `now`
+    and on a day after the row's marker `date` (when it was parked). Heart's
+    weekly retime (PyAutoHeart#383) writes these fields."""
+    if not isinstance(row, dict) or row.get("passed") is not True:
+        return False
+    if "status" in row and row.get("status") != "passed":
+        return False
+    secs = row.get("seconds", row.get("measured_s"))
+    cap = row.get("cap_s")
+    if not (_num(secs) and _num(cap) and secs <= cap < RAL_SECONDS):
+        return False
+    at = _parse_aware(row.get("measured_at"))
+    if at is None:
+        return False
+    try:
+        marked = _dt.date.fromisoformat(str(row.get("date") or "").strip())
+    except ValueError:
+        return False
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    age = now - at
+    if age > _dt.timedelta(days=FRESH_PASS_DAYS) or age < -_dt.timedelta(days=1):
+        return False
+    return at.astimezone(_dt.timezone.utc).date() > marked
+
+
+def _census_tier(row: dict, now=None) -> str:
     """Glance only for a real marker removal, proven by STRUCTURED evidence:
     a SLOW row with `passed: true` and a numeric `seconds`/`measured_s` within
     a numeric `cap_s`. Free text is never parsed for seconds; NEEDS_FIX is
-    never glance; a reason naming a kill or a timeout forces judge."""
-    if row.get("marker") != "SLOW" or KILLED_RX.search(str(row.get("reason") or "")):
+    never glance; a reason naming a kill or a timeout forces judge, unless
+    the row carries a fresh structured pass (`_fresh_pass`, M2b)."""
+    if row.get("marker") != "SLOW":
+        return "judge"
+    if _fresh_pass(row, now):
+        return "glance"
+    if KILLED_RX.search(str(row.get("reason") or "")):
         return "judge"
     secs = row.get("seconds", row.get("measured_s"))
     cap = row.get("cap_s")
@@ -315,9 +368,21 @@ def _census_tier(row: dict) -> str:
     return "judge"
 
 
-def census_findings(census: dict) -> list[Finding]:
+def _census_summary(row: dict, now=None) -> str:
+    head = f"{row['marker']} since {row.get('date') or '?'}: "
+    if row.get("marker") == "SLOW" and _fresh_pass(row, now):
+        secs = row.get("seconds", row.get("measured_s"))
+        day = _parse_aware(row["measured_at"]).astimezone(_dt.timezone.utc).date()
+        return head + (f"passes in {secs:g}s under its {row['cap_s']:g}s cap "
+                       f"(measured {day.isoformat()})")
+    return head + str(row.get("reason") or "").strip()
+
+
+def census_findings(census: dict, now=None) -> list[Finding]:
     """No-run census rows → findings keyed `no_run:<repo>/<entry>`.
-    `permanent` rows are by design and never become findings."""
+    `permanent` rows are by design and never become findings. `now` (the
+    read time, default UTC now) dates a structured pass's freshness."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
     out = []
     for row in (census or {}).get("rows") or []:
         if not isinstance(row, dict) or row.get("marker") not in ("SLOW", "NEEDS_FIX"):
@@ -328,9 +393,8 @@ def census_findings(census: dict) -> list[Finding]:
         out.append(Finding(
             key=f"no_run:{repo}/{entry}", source="census", repo=repo,
             paths=[entry, "no_run.yaml"],
-            summary=f"{row['marker']} since {row.get('date') or '?'}: "
-                    f"{str(row.get('reason') or '').strip()}",
-            witness=CENSUS_WITNESS, tier_floor=_census_tier(row), lane="local-dev",
+            summary=_census_summary(row, now),
+            witness=CENSUS_WITNESS, tier_floor=_census_tier(row, now), lane="local-dev",
             evidence=dict(row)))
     return out
 
@@ -1156,7 +1220,7 @@ def dedupe(findings) -> list[Finding]:
 
 
 def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
-                organs=frozenset(), hygiene=None) -> dict:
+                organs=frozenset(), hygiene=None, now=None) -> dict:
     """{source: [Finding]} before the cross-source dedupe — what each source
     itself lists. The writer clears a key only when no freshly read source
     lists it, whichever source won the dedupe. The hygiene source lists
@@ -1171,7 +1235,7 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
         # else the board's census rows. Never a merge of the two.
         rows = (census or {}).get("rows") if census is not None else \
             board_census_rows(board) if board is not None else []
-        out["census"] = census_findings({"rows": rows or []})
+        out["census"] = census_findings({"rows": rows or []}, now)
     if "monitoring" in sources and board is not None:
         out["monitoring"] = monitoring_findings(board, organs)
     if "timing" in sources and board is not None:
@@ -1301,13 +1365,14 @@ def ordered(raw: dict) -> list[Finding]:
 
 
 def collect(census=None, board=None, heart=None, sources=SOURCES,
-            organs=frozenset(), stale_sources=(), raw=None, hygiene=None) -> list[Finding]:
+            organs=frozenset(), stale_sources=(), raw=None, hygiene=None,
+            now=None) -> list[Finding]:
     """All requested sources, deduped. A finding from a source in
     `stale_sources` (over the 6 h rule, or a grey/stale verdict) is flagged
     `stale`, as is a monitoring row Heart itself marks `fresh: false`, a
     timing row Heart marks stale and a hygiene finding of an incomplete mode."""
     raw = raw if raw is not None else collect_raw(census, board, heart, sources, organs,
-                                                  hygiene)
+                                                  hygiene, now)
     out = dedupe(ordered(raw))
     for f in out:
         if f.source in stale_sources:
@@ -1610,7 +1675,8 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
                       board=(board_read or {}).get("data"),
                       heart=(reads.get("release") or {}).get("data"),
                       sources=sources, organs=glance_organs(),
-                      hygiene=(hread or {}).get("data") if (hread or {}).get("ok") else None)
+                      hygiene=(hread or {}).get("data") if (hread or {}).get("ok") else None,
+                      now=now)
     return reads, raw, collect(sources=sources, stale_sources=stale, raw=raw)
 
 
