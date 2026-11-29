@@ -36,9 +36,10 @@ SCOPED_KEYS = ("epics", "tags", "tiers", "sources")
 SCOPED_SOURCES = ("maintenance",)
 #: The `maintenance:` block of a maintenance brief (Phase 14.3,
 #: PyAutoBrain#737): the board sources its tasks come from, how many it names
-#: and the Consequence tiers it may name. `gate-open:` is the human's word that
-#: the M3 gate is open, written only by `brief --new --maintenance --live
-#: --gate-open`; a live maintenance brief without it is refused.
+#: and the Consequence tiers it may name. `gate-open:` is retired (the M3 gate
+#: was granted 2026-11-29, PyAutoBrain#757): an old brief carrying it still
+#: parses, and the line has no effect. A live shift's word is `--live` plus
+#: `merge-cap:` above 0, as for a dev shift.
 MAINTENANCE_SOURCES = ("census", "monitoring", "release", "hygiene", "timing")
 MAINTENANCE_KEYS = ("sources", "cap", "tiers", "gate-open")
 MAINTENANCE_DEFAULT_CAP = 5
@@ -47,8 +48,6 @@ MAINTENANCE_DEFAULT_CAP = 5
 MAINTENANCE_DEFAULT_TIERS = ("glance", "judge")
 #: The goal line that names a brief a maintenance shift (the digest reads it).
 MAINTENANCE_GOAL_PREFIX = "maintenance:"
-#: The gate a live maintenance shift waits on (human decision 1, 2026-11-27).
-MAINTENANCE_GATE = "PyAutoBrain#574"
 _SOURCE_KEY_HEADER_RE = re.compile(r"(?m)^Source-key:[ \t]*(\S.*?)\s*$")
 #: `first:` values: `glance` sorts ready glance work first.
 FIRST_VALUES = ("glance",)
@@ -256,8 +255,9 @@ def worker_mode_of(brief: dict) -> str:
 
 
 def maintenance_of(brief: dict) -> dict | None:
-    """The `maintenance:` block as {sources, cap, tiers, gate_open}, with the
-    defaults for what it omits; None when the brief has no such block."""
+    """The `maintenance:` block as {sources, cap, tiers}, with the defaults
+    for what it omits; None when the brief has no such block. A retired
+    `gate-open:` line (PyAutoBrain#757) is accepted and ignored."""
     node = (brief or {}).get("maintenance")
     if node is None:
         return None
@@ -267,15 +267,7 @@ def maintenance_of(brief: dict) -> dict | None:
             else list(MAINTENANCE_SOURCES),
             "cap": MAINTENANCE_DEFAULT_CAP if cap is None else cap,
             "tiers": _csv(kv["tiers"]["value"]) if "tiers" in kv
-            else list(MAINTENANCE_DEFAULT_TIERS),
-            "gate_open": kv.get("gate-open", {}).get("value", "")}
-
-
-#: Why a generated maintenance prompt is kept out of a shift without the gate:
-#: `check`, `scope()` and the watcher's `/add` say it in the same words.
-M3_GATE_REASON = (f"a generated maintenance prompt (`Source-key:`) — runs live only "
-                  f"behind the M3 gate ({MAINTENANCE_GATE}): a `maintenance:` block "
-                  "with `gate-open:`")
+            else list(MAINTENANCE_DEFAULT_TIERS)}
 
 
 #: Why a maintenance brief (a `maintenance:` block, shadow or live) leaves a
@@ -284,6 +276,18 @@ M3_GATE_REASON = (f"a generated maintenance prompt (`Source-key:`) — runs live
 #: shift resumes it. `scope()`, the watcher and the digest say it alike.
 ANSWERED_RESTART_REASON = ("answered restart — resumes in the next ordinary shift "
                            "(human ruling 2026-11-28)")
+
+
+def is_maintenance(brief: dict) -> bool:
+    """Whether the brief is a maintenance shift's (it has a `maintenance:` block)."""
+    return maintenance_of(brief) is not None
+
+
+#: Why an ordinary (dev) brief keeps a generated prompt it does not name out:
+#: `scope()` says it; the digest lists it with the other rejections.
+DEV_SHIFT_GENERATED_REASON = ("a generated maintenance prompt (`Source-key:`) — dipped "
+                              "only by a maintenance shift; a dev shift runs it only "
+                              "when named (human decision 2026-11-29)")
 
 
 def takes_answered_restart(brief: dict, name: str, resume: dict | None) -> bool:
@@ -295,34 +299,6 @@ def takes_answered_restart(brief: dict, name: str, resume: dict | None) -> bool:
         return True
     return name in {Path(t).name for t in tasks_of(brief)} \
         or bool((resume or {}).get("own"))
-
-
-def gate_open(brief: dict) -> bool:
-    """Whether the brief carries the human's word that the M3 gate is open: a
-    `maintenance:` block with `gate-open:`. Without it no generated
-    maintenance prompt runs live, named or dipped."""
-    m = maintenance_of(brief)
-    return bool(m and m["gate_open"])
-
-
-def generated_gate_errors(brief: dict, mind: Path) -> list[str]:
-    """The M3 gate on the tasks, not only on the block: a live (non-shadow)
-    brief without `gate-open:` may neither name a generated prompt (one with
-    a `Source-key:`) nor scope or exclude by `sources: maintenance`."""
-    if is_shadow(brief) or gate_open(brief):
-        return []
-    errors = []
-    why = M3_GATE_REASON + ", or `shadow: yes`"
-    for t in tasks_of(brief):
-        f = _resolve(mind, t)
-        if f is not None and source_key(f.read_text(encoding="utf-8", errors="replace")):
-            errors.append(f"brief.tasks: {t} is a generated prompt (`Source-key:`) — {why}")
-    _ex_paths, ex_keyed = excluded_of(brief)
-    for where, vals in (("scoped", scoped_of(brief).get("sources", [])),
-                        ("exclude", ex_keyed.get("sources", []))):
-        if vals:
-            errors.append(f"brief.{where}.sources: {', '.join(vals)} — {why}")
-    return errors
 
 
 def maintenance_goal(brief: dict) -> str:
@@ -366,11 +342,6 @@ def maintenance_errors(brief: dict) -> list[str]:
     if not maintenance_goal(brief):
         errors.append(f"brief.goals: a maintenance brief names its goal "
                       f"`{MAINTENANCE_GOAL_PREFIX} board findings …` (the digest reads it)")
-    if not is_shadow(brief) and not m["gate_open"]:
-        errors.append(f"brief.maintenance.gate-open: missing on a live maintenance brief — "
-                      f"the live run waits for the M3 gate ({MAINTENANCE_GATE}); set "
-                      "`shadow: yes`, or re-make it with `brief --new --maintenance --live "
-                      "--gate-open` once the human has opened the gate")
     return errors
 
 
@@ -518,7 +489,6 @@ def check(path: Path, mind: Path) -> dict:
             errors.append(f"brief.{where}.sources: {', '.join(bad_src)} — one of "
                           + ", ".join(SCOPED_SOURCES))
     errors.extend(maintenance_errors(brief))
-    errors.extend(generated_gate_errors(brief, mind))
 
     for key in ("review-minutes", "merge-cap", "token-budget"):
         if key not in brief:
@@ -801,10 +771,7 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
     lanes = set(lanes_of(brief)) or {"any"}
     # `/add`ed this shift (`effective`): no `exclude:` rule holds it back.
     added = set(_csv(brief.get("added", {}).get("value", "")))
-    # The M3 gate on the backlog: without `gate-open:` no generated
-    # maintenance prompt is ever dipped, whatever the dip policy.
-    gated = not gate_open(brief)
-    shadow = is_shadow(brief)
+    maintenance = is_maintenance(brief)
 
     kept, rejected = [], []
     for r in records:
@@ -821,12 +788,13 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
                 brief, name, r["resume"] if isinstance(r["resume"], dict) else None):
             rejected.append((r["path"], ANSWERED_RESTART_REASON))
             continue
-        # The M3 gate before every exemption: a generated prompt runs live
-        # only behind `gate-open:` — named, resumed after an answer, `/add`ed
-        # or dipped alike. A shadow brief's named tasks are only proposals.
-        if gated and r.get("source_key") \
-                and not (shadow and name in named_names):
-            rejected.append((r["path"], M3_GATE_REASON))
+        # The shift-type rule (human decision 2026-11-29, "keep them
+        # separate"): only a maintenance shift dips a generated prompt
+        # (fill-idle, scoped, an answered restart). A dev shift runs one only
+        # when it names it in `tasks:` or the human `/add`s it.
+        if r.get("source_key") and not maintenance \
+                and name not in named_names and name not in added:
+            rejected.append((r["path"], DEV_SHIFT_GENERATED_REASON))
             continue
         # A task an answer released (the inbox) is the human's word, as
         # naming it would be: no dip policy keeps it out.

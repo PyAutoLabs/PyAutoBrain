@@ -1356,13 +1356,13 @@ def main(argv=None) -> int:
                          "or non-git directory, with --out) and name the generated "
                          "prompts as its tasks; `shadow: yes` unless --live")
     ap.add_argument("--live", action="store_true",
-                    help="brief --new --maintenance: a live brief (no `shadow:`) — "
-                         f"refused unless --gate-open: the live run waits for "
-                         f"{_brief.MAINTENANCE_GATE}")
+                    help="brief --new --maintenance: a live brief (no `shadow:`); "
+                         "the human's word for the shift is --live plus "
+                         "`merge-cap:` above 0")
     ap.add_argument("--gate-open", action="store_true", dest="gate_open",
-                    help="brief --new --maintenance --live: the human's word that the "
-                         f"M3 gate ({_brief.MAINTENANCE_GATE}) is open; written into "
-                         "the brief as `gate-open:`")
+                    help="retired 2026-11-29 (AUTONOMY \"Stage-2 unattended `glance` "
+                         "granted — 2026-11-29\", PyAutoBrain#757): accepted, no "
+                         "effect, writes nothing")
     ap.add_argument("--sources", default="",
                     help="brief --new --maintenance: board sources, a subset of "
                          + ",".join(_brief.MAINTENANCE_SOURCES) + " (default: all)")
@@ -2250,7 +2250,7 @@ def _main_brief(mind: Path, a) -> int:
             print(f"batch brief --new: --issue {a.issue!r} is not a GitHub issue URL",
                   file=sys.stderr)
             return RC_USAGE
-        if a.maintenance or a.live or a.gate_open:
+        if a.maintenance or a.live:   # --gate-open: retired, a no-op
             return _main_maintenance_brief(mind, a)
         heart = green_lane(mind, a, os.environ.get(_green.MODE_ENV) or _green.DEFAULT_MODE,
                            preview=not a.out)
@@ -2692,11 +2692,9 @@ def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
           f"    - sources: {srcs}",
           f"    - cap: {res['cap']}",
           f"    - tiers: {tiers}"]
-    if live:
-        L.append(f"    - gate-open: {_brief.MAINTENANCE_GATE}   # declared by --live --gate-open")
-    else:
-        L.append(f"  - shadow: yes                     # proposes only; the live run waits "
-                 f"for {_brief.MAINTENANCE_GATE}")
+    if not live:
+        L.append("  - shadow: yes                     # proposes only; --live for a "
+                 "live run")
     if res["named"]:
         L.append("  - tasks:                          # generated (Source-key), see ## Maintenance")
         L += [f"    - {r['path']}" for r in res["named"]]
@@ -2712,28 +2710,17 @@ def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
 
 def _main_maintenance_brief(mind: Path, a) -> int:
     """`batch brief --new <slot> --maintenance --review-at <ISO> [--out F --mind M]
-    [--live --gate-open]` — Phase 14.3. The caller has checked the slot and
+    [--live]` — Phase 14.3. The caller has checked the slot and
     `--review-at`.
 
-    `--live` refusal rule (declared, offline): a live maintenance brief needs
-    `--gate-open`, the human's explicit word that the M3 gate
-    (PyAutoBrain#574) is open; it is written into the brief as `gate-open:`,
-    and `brief --check` refuses a live maintenance brief without it. An
-    issue's state is not read: a closed issue is not a human decision."""
+    `--live` makes a live brief (no `shadow:`); the human's word for the
+    shift is `--live` plus `merge-cap:` above 0, and every merge guard holds
+    as for a dev shift. `--gate-open` was retired 2026-11-29 (the M3 gate was
+    granted, PyAutoBrain#757): accepted as a no-op on any `brief --new`."""
     if not a.maintenance:
-        print("batch brief --new: --live and --gate-open belong to --maintenance",
+        print("batch brief --new: --live belongs to --maintenance",
               file=sys.stderr)
         return RC_USAGE
-    if a.gate_open and not a.live:
-        print("batch brief --new --maintenance: --gate-open belongs to --live",
-              file=sys.stderr)
-        return RC_USAGE
-    if a.live and not a.gate_open:
-        print(f"batch brief --new --maintenance --live: refused — the live run waits "
-              f"for the M3 gate ({_brief.MAINTENANCE_GATE}, human decision 1, "
-              "2026-11-27). Make a shadow brief (drop --live), or pass --gate-open "
-              "once the human has opened the gate.", file=sys.stderr)
-        return RC_FINDINGS
     sources = _brief._csv(a.sources) if a.sources else list(_brief.MAINTENANCE_SOURCES)
     tiers = _brief._csv(a.maintenance_tiers)
     bad = [x for x in sources if x not in _brief.MAINTENANCE_SOURCES]

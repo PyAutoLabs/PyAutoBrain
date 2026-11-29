@@ -455,8 +455,8 @@ def test_next_never_says_fixed_or_promises_a_run_before_the_gate(tmp_path):
     sec = H.build({}, {"monitoring": found}, found, mind)
     nxt = {r["key"]: r["next"] for r in sec["findings"]}
     assert nxt == {
-        "ci:OrganX:Queued": "Queued — runs unattended once the M3 gate opens",
-        "ci:OrganX:Fresh": "Not filed yet — could run unattended once the M3 gate opens",
+        "ci:OrganX:Queued": "Queued — runs unattended in the next live shift with a merge cap",
+        "ci:OrganX:Fresh": "Not filed yet — could run unattended in a live shift",
         "ci:OrganX:Closed": "Task closed — waiting for a fresh check",  # done, still reported
         "ci:OrganX:Release": "Needs you — not filed automatically",  # release-execution
         "ci:OrganX:Old": "Not checked fresh — re-check first",

@@ -968,6 +968,19 @@ PyAutoBrain#574` in a live maintenance brief's `maintenance:` block
 read as the human's word for that one shift. Retiring or renaming it is a
 separate follow-up, filed on its own.
 
+Retired 2026-11-29 (PyAutoBrain#757): the code no longer requires
+`gate-open:`. A live (non-shadow) brief may name generated prompts
+(`Source-key:`), scope or exclude by `sources: maintenance`, and carry a live
+`maintenance:` block without it; the watcher's `/add` no longer refuses a
+generated prompt. Generated drafts are dipped only by maintenance shifts
+(Homeostasis, a brief with a `maintenance:` block); a dev shift runs one only
+when it names it in `tasks:` or the human `/add`s it (human decision
+2026-11-29, "keep them separate"). The human's word for a live shift is `--live` plus
+`merge-cap:` above 0, as for a dev shift, and every merge guard (witness, CI,
+Heart, public names, merge slots, tiers) holds unchanged. An old brief that
+carries the line still parses, the line ignored; `batch brief --new
+--maintenance --live` no longer writes it, and `--gate-open` is a no-op.
+
 ## Adversary model default — 2026-11-22
 
 Amends leg 5 of "The autonomous-ship gate" and extends the "Stage-2 adversary
