@@ -32,10 +32,33 @@ own filing and clearing) and the timing source files with timing's action text.
   new files per tier per run (`glance 5, judge 3`), taken round-robin by
   source inside a tier (`rank`).
 - **State.** `maintain.json` beside the old `heart_green.json` (whose rows
-  are migrated once): first_seen / last_seen / filed / filed_at per key.
+  are migrated once): first_seen / last_seen / filed / filed_at per key, and
+  `gone_since` while a filed prompt is missing; `absent` (below) apart.
+- **Re-file a lost prompt (M8, PyAutoBrain#772).** A `filed` row stops a
+  re-file only while its prompt is in `draft/`/`active/` (or mentioned, or
+  queued). Once it is gone the row gets `gone_since`; 24 h later, if a fresh
+  read still lists the key, the row is cleared and the key filed again. The
+  grace keeps a merged fix whose board row has not refreshed yet (Heart ticks
+  daily) from being re-filed at once. Any new draft whose key a `complete/`
+  record carries (`complete_keys`, read once per run on the first filing) names
+  those records, newest month first: closed once, listed again.
+- **Close a stale generated draft (M8).** A `draft/` prompt with the writer's
+  marks (`generated_keys`) and a known source (`source_of`) whose source
+  read is usable and whose key no fresh read CARRIES in any status
+  (`_maintain.carried_keys`: a grey board row or a stale release reason is
+  unknown, not fixed) is recorded in
+  `state["absent"][key] = {since, path}`; a run that lists it again drops the
+  entry. At 24 h absent it is closed (`close_stale`): a record in
+  `complete/<YYYY>/<MM>/<stem>.md` (a one-line reason, then `## Original
+  prompt` and the draft) and the draft deleted — unless `active.md` names it.
+  Closing runs before filing, behind the same write guard; a source not read
+  this run changes nothing. Only a caller that reads every source closes:
+  the keep-Heart-green lane reads `release` alone and passes `close=False`.
 - **Write guard.** Only into a Mind that is a linked worktree or not a git
   checkout (`_mind_guard`); never the shared canonical checkout. Every write
-  is a NEW file; no existing prompt is edited.
+  is a NEW file (opened `x`, never overwritten) and no existing prompt is
+  edited; the one removal is a stale generated draft, deleted only after its
+  `complete/` record is written.
 
 Stdlib only; it reads no network (the loaders in `_maintain` do that) and
 spawns only `git rev-parse` (the guard).
@@ -93,6 +116,12 @@ RECHECK = {
                "as already back under its threshold and stop. Then confirm the slowdown "
                "is real (compare several post-merge runs, not one) before changing "
                "anything."),
+    # A `ci:` key the timing source files is a FAILING gate no ci_status row
+    # covers (M8 rule (c)), never a slowdown: its own re-check.
+    "gate": ("re-read the Heart board (`batch maintain --dry-run --sources "
+             "timing,monitoring`): if the gate is no longer failing, close this draft as "
+             "already fixed and stop. Then reproduce from the failing run's own log before "
+             "changing anything."),
     "smoke": ("re-read the Heart board (`batch maintain --dry-run --sources timing`): if "
               "the `smoke:` key is gone, close this draft as already fixed and stop. Then "
               "reproduce: run the script on main under the smoke cap and read its own "
@@ -202,6 +231,24 @@ def source_of(text: str) -> str:
     m = _FILED_FROM_RX.search(text)
     return m.group(1) if m and _maintain.base_source(m.group(1)) in _maintain.SOURCES \
         else ""
+
+
+def complete_keys(mind: Path) -> dict:
+    """{key: [rel, …]} — every `complete/` record carrying each generated key
+    (`generated_keys`: a closed draft's folded `## Original prompt` keeps its
+    header and mark), newest month first (`complete/<YYYY>/<MM>/`; inside a
+    month, by name)."""
+    out: dict = {}
+    files = sorted((Path(mind) / "complete").glob("**/*.md"), key=lambda f: f.name)
+    files.sort(key=lambda f: f.parent.as_posix(), reverse=True)  # stable: names a→z
+    for f in files:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for k in generated_keys(text):
+            out.setdefault(k, []).append(f.relative_to(mind).as_posix())
+    return out
 
 
 def corpus(mind: Path) -> tuple[dict, str]:
@@ -334,7 +381,8 @@ def action_of(f) -> str:
 
 
 def draft_text(f, read: dict, today: str, *, target: str, lane: str,
-               difficulty: str, unattended: str, review_minutes) -> str:
+               difficulty: str, unattended: str, review_minutes,
+               closed_as=()) -> str:
     ev = f.evidence or {}
     lead = "Heart green" if f.source == "release" else "Maintenance"
     title = f"{lead}: {(ev.get('text') or f.summary)[:90]}"
@@ -350,9 +398,16 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
                  + ("age unknown" if when is None else f"{when:.1f} h old") + ").")
     body = [f"**Re-check first.** {read_line} Before any work, "
             + RECHECK.get("smoke" if f.key.startswith("smoke:")
+                          else "gate" if f.source == "timing" and f.key.startswith("ci:")
                           else _maintain.base_source(f.source),
                           "re-read the source; if the finding is gone, stop."),
             "", f"Finding (`{f.source}`, key `{f.key}`):", f"> {f.summary}", ""]
+    if closed_as:  # M8: complete/ records carry the key, yet it is listed again
+        named = ", ".join(f"`{r}`" for r in closed_as[:3]) + (
+            f" +{len(closed_as) - 3} more" if len(closed_as) > 3 else "")
+        body += [f"Previously filed and closed as {named}; the key is listed again — "
+                 f"read {'that record' if len(closed_as) == 1 else 'those records'} "
+                 "before starting.", ""]
     if f.source == "release":
         body += [f"Heart reason ({ev.get('severity')}, verbatim):", f"> {ev.get('text')}",
                  "", f"Rule `{ev.get('rule')}` → fixable-dev: {ev.get('action')}.", ""]
@@ -372,9 +427,10 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     return "\n".join(head) + "\n\n" + "\n".join(body) + "\n"
 
 
-def classify(f, read: dict, mind: Path, today: str) -> dict:
+def classify(f, read: dict, mind: Path, today: str, closed_as=()) -> dict:
     """Intake + sizing for one finding: {rel, text, target, lane, difficulty,
-    unattended, refusal}. Never writes."""
+    unattended, refusal}. Never writes. `closed_as` (the `complete/` records
+    carrying the key) adds the re-file pointer line to the draft."""
     target0 = normalise_repo(f.repo) if f.repo else "workspaces"
     probe = draft_text(f, read, today, target=target0, lane=f.lane or "any",
                        difficulty="medium", unattended="never", review_minutes=10)
@@ -398,7 +454,7 @@ def classify(f, read: dict, mind: Path, today: str) -> dict:
     if _maintain.needs_ral_reason(f):
         grade = "never"  # RAL or a human: never one unattended run (M1)
     text = draft_text(f, read, today, target=target, lane=lane, difficulty=level,
-                      unattended=grade, review_minutes=minutes)
+                      unattended=grade, review_minutes=minutes, closed_as=closed_as)
     return {"rel": rel, "text": text, "target": target, "lane": lane,
             "work_type": work_type, "difficulty": level, "unattended": grade,
             "refusal": ""}
@@ -476,10 +532,126 @@ def caps_of(cap) -> dict:
     return {t: int(cap) for t in TIER_ORDER}
 
 
+#: M8 (PyAutoBrain#772): how long a generated draft's key must be absent from
+#: fresh reads of its source before the draft is closed, and how long a filed
+#: prompt must be gone before its key is filed again. Heart ticks daily, so a
+#: merged fix's board row may take a day to clear: one day.
+GRACE = _dt.timedelta(hours=24)
+_STAMP_FMT = "%Y-%m-%dT%H:%MZ"
+
+
+def _stamp_time(stamp) -> _dt.datetime | None:
+    """A state stamp (`2026-11-29T08:00Z`) as an aware time, or None."""
+    try:
+        return _dt.datetime.strptime(str(stamp), _STAMP_FMT).replace(
+            tzinfo=_dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+def close_record(mind: Path, rel: str, keys, now) -> str:
+    """Where a closed draft's record goes: `complete/<YYYY>/<MM>/<stem>.md`,
+    or, when that name is taken, `<stem>_<sha1(key)[:8]>.md` — never an
+    existing file (the stem-collision bug is its own draft; this only refuses
+    to overwrite). "" when both are taken."""
+    stem = Path(rel).stem
+    base = f"complete/{now:%Y}/{now:%m}/{stem}"
+    for cand in (f"{base}.md",
+                 f"{base}_{hashlib.sha1(sorted(keys)[0].encode()).hexdigest()[:8]}.md"):
+        if not (Path(mind) / cand).exists():
+            return cand
+    return ""
+
+
+def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
+                write: bool = True) -> dict:
+    """Rule (b), M8: close the generated drafts whose key a fresh, complete
+    read of their own source has not listed for `GRACE`.
+
+    A candidate is a `draft/` prompt with the writer's marks
+    (`generated_keys`) and a known source (`source_of`); a legacy draft with
+    no "Filed from" line is never one. Its key is absent only when that
+    source's read is usable (`unusable` is "") and the key is not in
+    `carried` (every key a fresh read carries in any status,
+    `_maintain.carried_keys`; at least the listed `present`); then
+    `state["absent"][key]` records `{since, path}`. A listed key drops its
+    entry, so a reappearance resets the clock; a source not read this run
+    changes nothing. At `GRACE` the draft is closed unless `active.md`
+    mentions its path, file name or stem (kept: claimed). Closing writes the
+    record (`close_record`, opened `x`) — the reason line, `## Original
+    prompt` and the draft text, so the header and mark survive for
+    `complete_keys` — then deletes the draft. `write=False` (a preview)
+    lists what would close and touches no file; the caller does not save
+    the state then.
+
+    Returns {closed: [{key, path, record, reason}], kept: [{key, source,
+    reason}]}. The caller has passed the write guard."""
+    mind = Path(mind)
+    stamp, today = now.strftime(_STAMP_FMT), now.date().isoformat()
+    absent = state.setdefault("absent", {})
+    try:
+        active = (mind / "active.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        active = ""
+    out: dict = {"closed": [], "kept": []}
+    on_drafts = set()
+    for f in sorted((mind / "draft").glob("**/*.md")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        keys, src = sorted(generated_keys(text)), source_of(text)
+        if not keys or not src:
+            continue
+        rel = f.relative_to(mind).as_posix()
+        on_drafts.update(keys)
+        due = True
+        for k in keys:
+            if k in carried:
+                absent.pop(k, None)
+                due = False
+            elif unusable(reads.get(src)):
+                due = False   # unread, stale or partial: proves nothing either way
+            elif not isinstance(absent.get(k), dict) or \
+                    _stamp_time(absent[k].get("since")) is None:
+                absent[k] = {"since": stamp, "path": rel}
+                due = False
+            else:
+                absent[k]["path"] = rel
+                due = due and now - _stamp_time(absent[k]["since"]) >= GRACE
+        if not due:
+            continue
+        since = min(absent[k]["since"] for k in keys)
+        if any(mentions(n, active) for n in (rel, f.name, f.stem)):
+            out["kept"] += [{"key": k, "source": src,
+                             "reason": f"absent from {src} since {since}, but claimed in "
+                                       f"active.md ({rel}) — not closed"} for k in keys]
+            continue
+        reason = (f"Closed by the maintenance writer on {today}: {', '.join(keys)} absent "
+                  f"from {src} since {since} (fresh reads; no fix recorded).")
+        record = close_record(mind, rel, keys, now)
+        if not record:
+            out["kept"] += [{"key": k, "source": src, "reason": f"absent from {src} since "
+                             f"{since}, but its complete/ record names are taken — "
+                             "never overwritten, not closed"} for k in keys]
+            continue
+        if write:
+            dest = mind / record
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(dest, "x", encoding="utf-8") as fh:
+                fh.write(f"{reason}\n\n## Original prompt\n\n{text}")
+            f.unlink()
+            for k in keys:
+                absent.pop(k, None)
+        out["closed"] += [{"key": k, "path": rel, "record": record, "reason": reason}
+                          for k in keys]
+    for k in [k for k in absent if k not in on_drafts]:
+        del absent[k]   # its draft is gone (closed, claimed or removed by hand)
+    return out
+
+
 def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None,
                   state_path: Path | None = None, now=None, guard: bool = True,
                   only=None, needles: dict | None = None,
-                  present: set | None = None) -> dict:
+                  present: set | None = None, carried: set | None = None,
+                  close: bool = True) -> dict:
     """File at most `cap[tier]` new prompts per tier for `findings` (every
     finding the reads listed). `cap` is {tier: n} (default `DEFAULT_CAPS`),
     or an int that applies to every tier. `total_cap`, when given, also
@@ -496,13 +668,23 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     before the cross-source dedupe (`present_keys`); default, the keys of
     `findings` from fresh sources.
 
-    Returns {filed: [{key, path, tier, unattended, difficulty, lane}],
-    skipped: [{key, source, reason}], cleared: [keys], hold}."""
+    Before filing, the stale generated drafts are closed (`close_stale`,
+    rule (b) of M8), so nothing closed is filed or named this run: those
+    whose key is absent from `carried` (every key a fresh read carries in
+    any status, `_maintain.carried_keys`; default `present`). `close=False`
+    is for a caller that reads one source only (the keep-Heart-green lane):
+    it cannot see another source still carrying a key, so it closes nothing. A filed
+    key whose prompt has left `draft/`/`active/` is filed again once it has
+    been gone `GRACE` and a fresh read still lists it (rule (a)).
+
+    Returns {filed: [{key, path, tier, unattended, difficulty, lane,
+    refiled_from?}], skipped: [{key, source, reason}], cleared: [keys],
+    closed: [{key, path, record, reason}], hold}."""
     mind = Path(mind)
     now = now or _dt.datetime.now(_dt.timezone.utc)
     stamp, today = now.strftime("%Y-%m-%dT%H:%MZ"), now.date().isoformat()
     caps = caps_of(DEFAULT_CAPS if cap is None else cap)
-    res = {"filed": [], "skipped": [], "cleared": [], "hold": "",
+    res = {"filed": [], "skipped": [], "cleared": [], "closed": [], "hold": "",
            "cap": _brief.caps_text(caps), "caps": caps, "notes": []}
     per_tier: dict = {}
     hold = write_hold(mind) if guard else ""
@@ -519,7 +701,11 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         if row.get("source", "release") in fresh and key not in present:
             del state["keys"][key]
             res["cleared"].append(key)
+    if close:
+        shut = close_stale(mind, reads, present | (carried or set()), state, now)
+        res["closed"], res["skipped"] = shut["closed"], res["skipped"] + shut["kept"]
     docs, queue = corpus(mind)
+    records = None   # complete_keys(mind), built on the run's first filing
     seen = set()
     for f in rank(findings):
         if f.key in seen or (only is not None and f.key not in only):
@@ -544,7 +730,17 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         row = state["keys"].setdefault(f.key, {"first_seen": stamp})
         row.update(last_seen=stamp, source=f.source, summary=f.summary[:160])
         how, path = match(f.key, (needles or {}).get(f.key) or [f.key], docs, queue)
+        if how == "" and row.get("filed"):
+            # Rule (a), M8: the prompt is gone. After `GRACE` the key is filed
+            # again; until then the row still holds it.
+            gone = _stamp_time(row.get("gone_since"))
+            if gone is None:
+                row["gone_since"], gone = stamp, now
+            if now - gone >= GRACE:
+                for k in ("filed", "filed_at", "gone_since"):
+                    row.pop(k, None)
         if how == "exact":
+            row.pop("gone_since", None)
             skip(f"existing {path}")
         elif how == "mentions":
             skip(f"mentioned by {path} — not filed (check it covers this)")
@@ -552,15 +748,18 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             skip("already named in queue.md — not filed; the planner ranks it")
         elif row.get("filed"):
             skip(f"filed {row.get('filed_at')} as {row['filed']}, since left the backlog "
-                 "while the source still lists it — not re-filed until a fresh read "
-                 "clears it")
+                 f"while the source still lists it — prompt gone since "
+                 f"{row.get('gone_since')}; re-filed after 24 h if still listed")
         elif total_cap is not None and len(res["filed"]) >= total_cap:
             skip(f"deferred — cap {total_cap} reached; next run")
         elif per_tier.get(f.tier_floor, 0) >= caps.get(f.tier_floor, 0):
             skip(f"deferred — {f.tier_floor} cap {caps.get(f.tier_floor, 0)} reached; "
                  "next run")
         else:
-            c = classify(f, read, mind, today)
+            if records is None:
+                records = complete_keys(mind)
+            closed_as = records.get(f.key) or []
+            c = classify(f, read, mind, today, closed_as)
             if c["refusal"]:
                 skip(c["refusal"])
                 continue
@@ -575,7 +774,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             per_tier[f.tier_floor] = per_tier.get(f.tier_floor, 0) + 1
             res["filed"].append({"key": f.key, "path": c["rel"], "tier": f.tier_floor,
                                  "unattended": c["unattended"],
-                                 "difficulty": c["difficulty"], "lane": c["lane"]})
+                                 "difficulty": c["difficulty"], "lane": c["lane"],
+                                 **({"refiled_from": closed_as[0]} if closed_as else {})})
     note = save_state(state, state_path)
     if note:
         res["notes"].append(note)
@@ -665,12 +865,17 @@ def render_regrade(res: dict) -> str:
 def render(res: dict) -> str:
     L = ["", f"Filed ({len(res['filed'])}, cap {res.get('cap')}):"]
     L += [f"  {r['path']}  [{r['tier']}, Unattended {r['unattended']}, "
-          f"{r['difficulty']}, lane {r['lane']}]  {r['key']}" for r in res["filed"]] \
-        or ["  none"]
+          f"{r['difficulty']}, lane {r['lane']}]  {r['key']}"
+          + (f"  (re-filed; closed as {r['refiled_from']})" if r.get("refiled_from") else "")
+          for r in res["filed"]] or ["  none"]
     if res.get("hold"):
         L += ["", f"Write refused: {res['hold']}"]
     L += ["", f"Skipped ({len(res['skipped'])}):"]
     L += [f"  {r['key']} ({r['source']}): {r['reason']}" for r in res["skipped"]] \
+        or ["  none"]
+    closed = res.get("closed") or []
+    L += ["", f"Closed ({len(closed)}):"]
+    L += [f"  {r['path']} → {r['record']}  {r['key']}: {r['reason']}" for r in closed] \
         or ["  none"]
     L += ["", f"Cleared ({len(res['cleared'])}): " + (", ".join(res["cleared"]) or "none")]
     L += [f"Note: {n}" for n in res.get("notes") or []]

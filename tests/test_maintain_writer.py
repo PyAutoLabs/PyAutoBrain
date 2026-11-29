@@ -848,3 +848,358 @@ def test_the_green_lane_passes_its_cap_as_a_total(plain_mind, monkeypatch):
 def test_needs_ral_reason_reads_units_and_kills(text, ral):
     f = _census("imaging/x", text)
     assert bool(_maintain.needs_ral_reason(f)) is ral, _maintain.needs_ral_reason(f)
+
+
+# --- M8 (PyAutoBrain#772): re-file a lost prompt, close a stale generated draft ------
+
+H = dt.timedelta(hours=1)
+KEY0 = FINDINGS[0].key
+
+
+def _at(mind, findings, now, reads=None, cap=3, **kw):
+    reads = reads if reads is not None else {"census": OK}
+    return W.file_findings(findings, reads, mind, cap=cap,
+                           state_path=mind.parent / "home" / W.STATE_NAME, now=now, **kw)
+
+
+def _full_state(mind):
+    return json.loads((mind.parent / "home" / W.STATE_NAME).read_text())
+
+
+def test_m8a_a_lost_prompt_is_refiled_only_after_24h_gone(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    (plain_mind / rel).unlink()
+    first = _at(plain_mind, FINDINGS[:1], NOW + H)
+    assert first["filed"] == []
+    assert "gone since 2026-11-27T16:00Z" in first["skipped"][0]["reason"]
+    assert _full_state(plain_mind)["keys"][KEY0]["gone_since"] == "2026-11-27T16:00Z"
+    early = _at(plain_mind, FINDINGS[:1], NOW + 24 * H)
+    assert early["filed"] == [] and "gone since" in early["skipped"][0]["reason"]
+    again = _at(plain_mind, FINDINGS[:1], NOW + 25 * H)
+    assert [r["key"] for r in again["filed"]] == [KEY0]
+    assert "refiled_from" not in again["filed"][0]
+    assert (plain_mind / again["filed"][0]["path"]).is_file()
+    row = _full_state(plain_mind)["keys"][KEY0]
+    assert row["filed"] == again["filed"][0]["path"] and "gone_since" not in row
+
+
+def test_m8a_a_refiled_draft_points_to_the_complete_record(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    record = plain_mind / "complete" / "2026" / "11" / Path(rel).name
+    record.parent.mkdir(parents=True)
+    record.write_text("Closed unfixed.\n\n## Original prompt\n\n"
+                      + (plain_mind / rel).read_text())
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    res = _at(plain_mind, FINDINGS[:1], NOW + 26 * H)
+    want = f"complete/2026/11/{Path(rel).name}"
+    assert res["filed"][0]["refiled_from"] == want
+    text = (plain_mind / res["filed"][0]["path"]).read_text()
+    assert (f"Previously filed and closed as `{want}`; the key is listed again — "
+            "read that record before starting.") in text
+    assert f"closed as {want}" in W.render(res)
+
+
+def test_m8a_a_prompt_back_in_active_still_stops_the_refile(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    assert "gone_since" in _full_state(plain_mind)["keys"][KEY0]
+    (plain_mind / "active" / Path(rel).name).write_text(text)
+    back = _at(plain_mind, FINDINGS[:1], NOW + 2 * H)
+    assert back["filed"] == [] and back["skipped"][0]["reason"].startswith("existing active/")
+    assert "gone_since" not in _full_state(plain_mind)["keys"][KEY0]
+    later = _at(plain_mind, FINDINGS[:1], NOW + 30 * H)
+    assert later["filed"] == [] and later["skipped"][0]["reason"].startswith("existing active/")
+
+
+def _filed_draft(mind):
+    """A real generated census draft for KEY0, filed at NOW."""
+    return _at(mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+
+
+def test_m8b_an_absent_key_closes_its_draft_after_24h(mind):
+    rel = _filed_draft(mind)
+    text = (mind / rel).read_text()
+    kept = _at(mind, [], NOW + H)
+    assert kept["closed"] == [] and (mind / rel).is_file()
+    assert _full_state(mind)["absent"][KEY0] == {"since": "2026-11-27T16:00Z", "path": rel}
+    assert _at(mind, [], NOW + 24 * H)["closed"] == []
+    res = _at(mind, [], NOW + 25 * H)
+    record = f"complete/2026/11/{Path(rel).stem}.md"
+    assert res["closed"] == [{
+        "key": KEY0, "path": rel, "record": record,
+        "reason": f"Closed by the maintenance writer on 2026-11-28: {KEY0} absent from "
+                  "census since 2026-11-27T16:00Z (fresh reads; no fix recorded)."}]
+    assert not (mind / rel).exists()
+    body = (mind / record).read_text()
+    assert body == res["closed"][0]["reason"] + "\n\n## Original prompt\n\n" + text
+    assert W.complete_keys(mind) == {KEY0: [record]}
+    assert KEY0 not in _full_state(mind)["absent"]
+    assert "Closed (1):" in W.render(res) and record in W.render(res)
+
+
+def test_m8b_a_key_listed_again_resets_the_clock(plain_mind):
+    rel = _filed_draft(plain_mind)
+    _at(plain_mind, [], NOW + H)
+    assert KEY0 in _full_state(plain_mind)["absent"]
+    _at(plain_mind, FINDINGS[:1], NOW + 2 * H)
+    assert KEY0 not in _full_state(plain_mind).get("absent", {})
+    _at(plain_mind, [], NOW + 20 * H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert _full_state(plain_mind)["absent"][KEY0]["since"] == "2026-11-28T11:00Z"
+
+
+@pytest.mark.parametrize("reads", [
+    {"census": dict(OK, stale=True)}, {"census": dict(OK, partial=True)},
+    {"census": dict(OK, ok=False)}, {"monitoring": OK}])
+def test_m8b_a_stale_partial_or_unread_source_never_closes(plain_mind, reads):
+    rel = _filed_draft(plain_mind)
+    for h in (1, 30, 60):
+        res = _at(plain_mind, [], NOW + h * H, reads=reads)
+        assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert KEY0 not in _full_state(plain_mind).get("absent", {})
+    assert not (plain_mind / "complete").exists()
+
+
+@pytest.mark.parametrize("claim", ["## {stem}\n- status: library-dev\n",
+                                   "## other-slug\n- prompt: {rel}\n"])
+def test_m8b_a_draft_claimed_in_active_md_is_kept(plain_mind, claim):
+    rel = _filed_draft(plain_mind)
+    (plain_mind / "active.md").write_text(
+        "# Active\n\n" + claim.format(stem=Path(rel).stem, rel=rel))
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert any(s["key"] == KEY0 and "claimed in active.md" in s["reason"]
+               for s in res["skipped"]), res["skipped"]
+
+
+def test_m8b_a_draft_with_no_source_key_header_is_untouched(plain_mind):
+    rel = _filed_draft(plain_mind)
+    text = (plain_mind / rel).read_text()
+    (plain_mind / rel).write_text(re.sub(r"^Source-key: .*\n", "", text, flags=re.M))
+    assert W.generated_keys((plain_mind / rel).read_text()) == set()
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert _full_state(plain_mind).get("absent", {}) == {}
+
+
+def test_m8b_a_record_name_clash_takes_a_hashed_name_and_overwrites_nothing(plain_mind):
+    rel = _filed_draft(plain_mind)
+    taken = plain_mind / "complete" / "2026" / "11" / f"{Path(rel).stem}.md"
+    taken.parent.mkdir(parents=True)
+    taken.write_text("someone else's record\n")
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    import hashlib
+    want = (f"complete/2026/11/{Path(rel).stem}_"
+            f"{hashlib.sha1(KEY0.encode()).hexdigest()[:8]}.md")
+    assert [r["record"] for r in res["closed"]] == [want]
+    assert taken.read_text() == "someone else's record\n"
+    assert (plain_mind / want).read_text().startswith("Closed by the maintenance writer")
+    assert not (plain_mind / rel).exists()
+
+
+def test_m8b_a_main_checkout_is_refused_before_any_close(main_mind, plain_mind):
+    rel = _filed_draft(plain_mind)
+    dest = main_mind / rel
+    dest.parent.mkdir(parents=True)
+    dest.write_text((plain_mind / rel).read_text())
+    home = main_mind.parent / "home"
+    home.mkdir(exist_ok=True)
+    (home / W.STATE_NAME).write_text(json.dumps(
+        {"version": 1, "keys": {}, "migrated": "x",
+         "absent": {KEY0: {"since": "2026-11-26T00:00Z", "path": rel}}}))
+    res = _at(main_mind, [], NOW + H)
+    assert res["hold"] and res["closed"] == [] and dest.is_file()
+    assert not (main_mind / "complete").exists()
+
+
+def test_m8b_close_false_closes_nothing(plain_mind):
+    """`close=False` (the keep-Heart-green lane's calls) closes no draft, even
+    a release one whose key the release read has not listed for a day."""
+    release_rel = _at(plain_mind, [_release_f(0, "judge")], NOW,
+                      reads={"release": OK})["filed"][0]["path"]
+    for h in (1, 26, 50):
+        res = W.file_findings([], {"release": OK}, plain_mind, cap=0,
+                              state_path=plain_mind.parent / "home" / W.STATE_NAME,
+                              now=NOW + h * H, guard=False, only=set(), close=False)
+        assert res["closed"] == []
+    assert (plain_mind / release_rel).is_file()
+    assert _full_state(plain_mind).get("absent", {}) == {}
+
+# --- M8 follow-ups -------------------------------------------------------------------
+
+def test_m8_a_key_closed_by_rule_b_that_comes_back_points_to_its_record(plain_mind):
+    rel = _filed_draft(plain_mind)
+    _at(plain_mind, [], NOW + H)
+    closed = _at(plain_mind, [], NOW + 26 * H)["closed"]
+    assert [r["key"] for r in closed] == [KEY0]
+    back = _at(plain_mind, FINDINGS[:1], NOW + 30 * H)
+    assert [r["key"] for r in back["filed"]] == [KEY0]
+    assert back["filed"][0]["refiled_from"] == closed[0]["record"]
+    text = (plain_mind / back["filed"][0]["path"]).read_text()
+    assert (f"Previously filed and closed as `{closed[0]['record']}`; the key is listed "
+            "again — read that record before starting.") in text
+
+
+def test_m8_a_timing_ci_gate_finding_gets_the_gate_failure_recheck(plain_mind):
+    f = _maintain.Finding(
+        key="ci:ws_eps:Smoke Tests", source="timing", repo="ws_eps", paths=[],
+        summary="[red] failing CI gate ws_eps: Smoke Tests — conclusion failure",
+        witness=_maintain.MONITORING_WITNESS, tier_floor="judge", lane="any",
+        evidence={"kind": "gate", "failure": "conclusion failure", "rows": []})
+    rel = _at(plain_mind, [f], NOW, reads={"timing": OK})["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    assert "`batch maintain --dry-run --sources timing,monitoring`" in text
+    assert "no longer failing" in text and "failing run's own log" in text
+    assert "confirm the slowdown" not in text
+    slow = _maintain.Finding(
+        key="timing:gate:ws_eps:Tests", source="timing", repo="ws_eps", paths=[],
+        summary="slow", witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="any",
+        evidence={"kind": "gate", "rows": []})
+    rel = _at(plain_mind, [slow], NOW, reads={"timing": OK})["filed"][0]["path"]
+    assert "confirm the slowdown" in (plain_mind / rel).read_text()
+
+
+def _green_heart(verdict="green", red=()):
+    h = _green.from_doc({"verdict": verdict, "ts": TS, "repository_reasons": [],
+                         "red_reasons": list(red)})
+    h.update(source="fixture", why="", age_hours=1.0)
+    return h
+
+
+def test_m8_the_green_lane_never_closes_a_draft(plain_mind):
+    """The lane reads `release` alone, so it cannot see another source still
+    listing a key: it never closes (only the maintenance lane does)."""
+    rel = _at(plain_mind, [_release_f(0, "judge")], NOW, reads={"release": OK})
+    rel = rel["filed"][0]["path"]
+    state = plain_mind.parent / "home" / W.STATE_NAME
+    for h in (1, 26, 50):
+        res = _green.run(plain_mind, _green_heart(), mode="file", cap=3, state_path=state,
+                         now=NOW + h * H)
+        assert res["closed"] == []
+    assert (plain_mind / rel).is_file() and not (plain_mind / "complete").exists()
+    assert "Closed (stale" not in _green.section(res)
+
+
+# --- M8 review fixes ------------------------------------------------------------------
+
+GREY_KEY = "ci:OrganA:tests"
+
+
+def _mon_f(key=GREY_KEY):
+    return _f(key, source="monitoring", repo="OrganA", tier="judge", lane="any", paths=[],
+              summary="[red] ci_status: OrganA/workflows/tests — failure")
+
+
+def _grey_board(status="grey"):
+    return {"ts": TS, "monitoring": {"findings": [
+        {"id": "ci_status:OrganA/workflows/tests:999", "family": "ci_status",
+         "subject": "OrganA/workflows/tests", "status": status, "summary": "no data",
+         "observed_at": TS, "fresh": True, "source": "snapshot",
+         "evidence": {"run_id": 999}}]}}
+
+
+def test_m8r_a_grey_board_row_carries_its_key_so_the_draft_is_kept(plain_mind):
+    rel = _at(plain_mind, [_mon_f()], NOW, reads={"monitoring": OK})["filed"][0]["path"]
+    reads = {"monitoring": dict(OK, data=_grey_board())}
+    raw = _maintain.collect_raw(board=_grey_board(), sources=("monitoring",))
+    assert raw["monitoring"] == []                         # not listed...
+    carried = _maintain.carried_keys(raw, reads)
+    assert GREY_KEY in carried                             # ...but carried
+    for h in (1, 26, 50):
+        res = _at(plain_mind, [], NOW + h * H, reads=reads, carried=carried)
+        assert res["closed"] == []
+    assert (plain_mind / rel).is_file()
+
+
+def test_m8r_carried_keys_counts_stale_release_reasons_and_skips_unusable_reads():
+    heart = _green.from_doc({"verdict": "red", "ts": TS, "repository_reasons": [],
+                             "stale_reasons": ["RepoS: CI failure"]})
+    assert _maintain.release_findings(heart) == []
+    assert "ci:RepoS" in _maintain.carried_keys({}, {"release": dict(OK, data=heart)})
+    assert _maintain.carried_keys({}, {"release": dict(OK, data=heart, stale=True)}) == set()
+    assert _maintain.carried_keys({}, {"monitoring": dict(OK, data=_grey_board(),
+                                                          partial=True)}) == set()
+
+
+def test_m8r_the_cli_closes_nothing_a_grey_row_still_carries(plain_mind, tmp_path):
+    rel = _at(plain_mind, [_mon_f()], NOW, reads={"monitoring": OK})["filed"][0]["path"]
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    (home / W.STATE_NAME).write_text(json.dumps(
+        {"version": 1, "keys": {}, "migrated": W.LEGACY_STATE_NAME,
+         "absent": {GREY_KEY: {"since": "2026-11-26T00:00Z", "path": rel}}}))
+    board = tmp_path / "grey_board.json"
+    board.write_text(json.dumps(_grey_board()))
+    rc, out, err = _cli(["maintain", "--file", "--mind", str(plain_mind), "--sources",
+                         "monitoring", "--board-json", str(board), "--home", str(home),
+                         "--at", NOW.isoformat()])
+    assert rc == 0, err
+    assert "Closed (0):" in out and (plain_mind / rel).is_file()
+
+
+def test_m8r_a_key_another_fresh_source_lists_keeps_the_draft(plain_mind):
+    rel = _at(plain_mind, [_mon_f()], NOW, reads={"monitoring": OK})["filed"][0]["path"]
+    also = _f(GREY_KEY, source="release", repo="OrganA", tier="judge", lane="any",
+              paths=[], summary="OrganA: CI failure")
+    reads = {"monitoring": OK, "release": OK}
+    for h in (1, 26, 50):
+        res = _at(plain_mind, [also], NOW + h * H, reads=reads)
+        assert res["closed"] == []
+    assert (plain_mind / rel).is_file()
+
+
+def test_m8r_a_deferred_refile_is_not_held_back_again(plain_mind):
+    other = _f("no_run:ws_alpha/imaging/other")
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    deferred = _at(plain_mind, [other, FINDINGS[0]], NOW + 26 * H, cap={"judge": 1})
+    assert [r["key"] for r in deferred["filed"]] == [other.key]
+    assert any(s["key"] == KEY0 and "cap 1 reached" in s["reason"]
+               for s in deferred["skipped"]), deferred["skipped"]
+    nxt = _at(plain_mind, [other, FINDINGS[0]], NOW + 27 * H, cap={"judge": 1})
+    assert [r["key"] for r in nxt["filed"]] == [KEY0]
+
+
+def test_m8r_the_green_lane_refiles_a_lost_prompt_after_24h(plain_mind):
+    state = plain_mind.parent / "home" / W.STATE_NAME
+    red = ["RepoG: CI failure"]
+    first = _green.run(plain_mind, _green_heart("red", red), mode="file", cap=3,
+                       state_path=state, now=NOW)
+    assert len(first["filed"]) == 1
+    (plain_mind / first["filed"][0]).unlink()
+    gone = _green.run(plain_mind, _green_heart("red", red), mode="file", cap=3,
+                      state_path=state, now=NOW + H)
+    assert gone["filed"] == []
+    assert "gone since" in gone["findings"][0]["outcome"], gone["findings"][0]["outcome"]
+    again = _green.run(plain_mind, _green_heart("red", red), mode="file", cap=3,
+                       state_path=state, now=NOW + 26 * H)
+    assert again["filed"] == first["filed"] and (plain_mind / again["filed"][0]).is_file()
+
+
+def test_m8r_the_pointer_names_every_record_newest_month_first(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    recs = ["complete/2026/09/a.md", "complete/2026/11/b.md", "complete/2026/10/c.md",
+            "complete/2026/11/a.md"]
+    for r in recs:
+        (plain_mind / r).parent.mkdir(parents=True, exist_ok=True)
+        (plain_mind / r).write_text("Closed.\n\n## Original prompt\n\n" + text)
+    assert W.complete_keys(plain_mind)[KEY0] == [
+        "complete/2026/11/a.md", "complete/2026/11/b.md", "complete/2026/10/c.md",
+        "complete/2026/09/a.md"]
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    res = _at(plain_mind, FINDINGS[:1], NOW + 26 * H)
+    assert res["filed"][0]["refiled_from"] == "complete/2026/11/a.md"
+    body = (plain_mind / res["filed"][0]["path"]).read_text()
+    assert ("Previously filed and closed as `complete/2026/11/a.md`, "
+            "`complete/2026/11/b.md`, `complete/2026/10/c.md` +1 more; the key is listed "
+            "again — read those records before starting.") in body

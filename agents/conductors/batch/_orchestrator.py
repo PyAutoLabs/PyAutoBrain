@@ -2591,11 +2591,16 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             # this shift, so it keeps the shift open.
             holds = park_hold_reasons(counters, set(active_leases(slot)), now)
             why = {t: r[0] for t, r in holds.items()}
+            generated = {r["path"] for r in recs if r.get("source_key")}
             recs, claimed = on_origin(recs, mind, set(counters["picks"]) - carried,
                                       fetch=lambda: _fetch_once(mind, counters, now),
                                       resumes=resumes, released=freed, slot_name=slot.name,
                                       parked=why)
             planned["claimed"] = claimed
+            # The generated (maintenance) drafts among them, so the digest
+            # counts them apart from the backlog's (M8, PyAutoBrain#772).
+            planned["claimed_generated"] = sorted(p for p in (claimed or {})
+                                                  if p in generated)
             planned["resume"] = {t: v for t, v in resumes.items()
                                  if any(task_id(r["path"]) == t for r in recs)}
             planned["deferred"] = deferred
@@ -2705,6 +2710,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     counters["backlog_gates"] = {"lane_absent": sorted(d["lane_absent"]),
                                  "queue_stop": d["queue_stop"],
                                  "origin": planned.get("claimed") or {},
+                                 # Which of `origin` are generated drafts (M8).
+                                 "origin_generated": planned.get("claimed_generated") or [],
                                  "parked": planned.get("parked") or {},
                                  "resumed": planned.get("resume") or {},
                                  # Answered, but not this brief's to restart:

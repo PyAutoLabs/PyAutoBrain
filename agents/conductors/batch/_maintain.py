@@ -84,6 +84,9 @@ EXCLUDED_FAMILIES = frozenset({"worktree_drift", "repo_state", "release", "open_
 #: Statuses that are a defect on main. `grey`/`stale` mean the evidence is
 #: missing or old — a collector refresh, not a fix — so they are left out.
 FILED_STATUSES = ("red", "yellow")
+#: A `ci_status` status that says what the workflow is doing (M8): such a row
+#: owns its `ci:` key; a grey, stale or `na` one knows nothing.
+CI_KNOWN = ("red", "yellow", "green")
 #: A release-execution workflow is never a glance fix.
 #: Broad on purpose: only ever LOWERS an organ CI red to judge (the glance gate).
 RELEASE_WORKFLOW_RX = re.compile(r"release", re.I)
@@ -687,19 +690,33 @@ def timing_findings(board: dict) -> list[Finding]:
 
     A flagged row that is a FAILURE (`failure_reason`) is never a slowdown: a
     smoke script becomes `smoke:<repo>:<entry>` (fix it, reproduce first;
-    witness: passes under the smoke cap), and a failing gate is dropped (the
-    monitoring `ci_status` rows file it). A gate is a slowdown only on
-    `_gate_slowdown`."""
+    witness: passes under the smoke cap). A failing gate (a `performance.gates`
+    row or a `ci_timing` monitoring row) is the monitoring `ci_status` rows'
+    to file when one in a KNOWN status (red, yellow or green: `CI_KNOWN`)
+    lists its `ci:<repo>:<workflow>` key, or its repo-level `ci:<repo>` —
+    that row decides. A grey, stale or `na` row decides nothing. When none
+    does, the failure would be lost, so it is filed here under that same
+    `ci:` key (M8, PyAutoBrain#772): judge, lane `any`, monitoring's
+    witness, evidence `{kind: gate, failure, rows}`; the cross-source dedupe
+    lets a monitoring or release finding of the key win.
+    A gate is a slowdown only on `_gate_slowdown`."""
     found: dict[str, Finding] = {}
     fresh_flag, stale_flag = set(), set()
+    ci_keys = {monitoring_key(m) for m in ((board or {}).get("monitoring") or {})
+               .get("findings") or [] if isinstance(m, dict)
+               and m.get("family") == "ci_status" and m.get("status") in CI_KNOWN}
 
     def classify(kind, repo, name, row, path="", summary=""):
         """(key, kind, failure) or None when the row is not this source's."""
         if not repo or not name:
             return None
         why = failure_reason(row, path, summary)
+        if kind == "gate" and why:
+            ci = _ci_key(repo, name)
+            covered = ci in ci_keys or _ci_key(repo) in ci_keys
+            return None if covered else (ci, "ci", why)
         if kind == "gate":
-            return None if why or not _gate_slowdown(row) else \
+            return None if not _gate_slowdown(row) else \
                 (timing_key(kind, repo, name), kind, "")
         if kind == "script" and why:
             return smoke_key(repo, name), "smoke", why
@@ -714,23 +731,32 @@ def timing_findings(board: dict) -> list[Finding]:
             name = PY_SUFFIX_RX.sub("", str(name).strip())
             path = name.split("::", 1)[0] if kind == "unit" else \
                 name if kind in ("script", "smoke") else ""
-            if kind == "smoke":
-                state = row.get("state") or row.get("status") or "red"
-                summary = (f"[{state}] failing or timed-out smoke script {repo}: {name} "
-                           f"— {why}")
-                witness, action = SMOKE_WITNESS, SMOKE_ACTION
+            if kind == "ci":   # a failing gate no ci_status row lists (M8)
+                f = found[key] = Finding(
+                    key=key, source="timing", repo=str(repo).strip(), paths=[],
+                    summary=(f"[red] failing CI gate {repo}: {name} — {why}; no "
+                             "monitoring ci_status row lists it")[:240],
+                    witness=MONITORING_WITNESS, tier_floor="judge", lane="any",
+                    evidence={"kind": "gate", "failure": why, "rows": []})
             else:
-                summary = _timing_summary(kind, repo, name, row)
-                witness, action = TIMING_WITNESS, TIMING_ACTION
-            f = found[key] = Finding(
-                key=key, source="timing", repo=str(repo).strip(),
-                paths=[path] if path else [], summary=summary[:240],
-                witness=witness, tier_floor="judge",
-                lane="any" if kind == "gate" else "local-dev",
-                evidence={"kind": kind, "name": name, "action": action,
-                          "status": "red" if kind == "smoke" else "yellow", "rows": [],
-                          **({"failure": why} if why else {})})
-        if kind != "smoke" and "baseline" not in f.summary:  # the richest row names it
+                if kind == "smoke":
+                    state = row.get("state") or row.get("status") or "red"
+                    summary = (f"[{state}] failing or timed-out smoke script {repo}: "
+                               f"{name} — {why}")
+                    witness, action = SMOKE_WITNESS, SMOKE_ACTION
+                else:
+                    summary = _timing_summary(kind, repo, name, row)
+                    witness, action = TIMING_WITNESS, TIMING_ACTION
+                f = found[key] = Finding(
+                    key=key, source="timing", repo=str(repo).strip(),
+                    paths=[path] if path else [], summary=summary[:240],
+                    witness=witness, tier_floor="judge",
+                    lane="any" if kind == "gate" else "local-dev",
+                    evidence={"kind": kind, "name": name, "action": action,
+                              "status": "red" if kind == "smoke" else "yellow",
+                              "rows": [], **({"failure": why} if why else {})})
+        # The richest row names the baseline (a smoke or ci finding has none).
+        if kind not in ("smoke", "ci") and "baseline" not in f.summary:
             better = _timing_summary(kind, f.repo, f.evidence["name"], row)[:240]
             if "baseline" in better:
                 f.summary = better
@@ -835,6 +861,50 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
             or not release_timing_key(f, tkeys)]
     if "hygiene" in sources and hygiene is not None:
         out.update(hygiene_findings(hygiene))
+    return out
+
+
+def carried_keys(raw: dict, reads: dict) -> set:
+    """Every key a fresh (usable) read CARRIES, in any status (M8,
+    PyAutoBrain#772) — the set a stale generated draft must be absent from
+    before it is closed. `present` (what the sources list) leaves out a
+    grey or stale board row and a stale release reason: there the key's
+    state is unknown, not fixed. So this is the listed keys, plus every
+    monitoring row of any status through `monitoring_key` (the per-row
+    timing families also as their `timing:`/`smoke:`/failing-gate `ci:`
+    keys; excluded families aside, except `no_run_census`, whose key is the
+    census source's), plus every release reason's key of any severity or
+    class. A source that is unread, stale or partial adds nothing."""
+    def usable(r):
+        return bool(r) and r.get("ok") and not r.get("stale") and not r.get("partial")
+    out = {f.key for s, fs in raw.items() if usable(reads.get(s)) for f in fs}
+    board = None
+    for s in ("monitoring", "timing"):
+        r = reads.get(s)
+        if usable(r) and isinstance(r.get("data"), dict):
+            board = r["data"]
+            break
+    for m in ((board or {}).get("monitoring") or {}).get("findings") or []:
+        if not isinstance(m, dict) or (m.get("family") in EXCLUDED_FAMILIES
+                                       and m.get("family") != "no_run_census"):
+            continue
+        out.add(monitoring_key(m))
+        parsed = _mon_timing(m)
+        if parsed:
+            kind, repo, name = parsed
+            out.add(timing_key(kind, repo, name))
+            out.add(smoke_key(repo, name) if kind == "script" else
+                    _ci_key(repo, name) if kind == "gate" else "")
+    heart = (reads.get("release") or {}).get("data") if usable(reads.get("release")) \
+        else None
+    for reason in (heart or {}).get("reasons") or []:
+        if not isinstance(reason, dict):
+            continue
+        m = ORGAN_CI_RX.match(str(reason.get("text") or ""))
+        if m:
+            out.add(_ci_key(m["repo"], m["wf"]))
+        out |= {_norm_ci(c["key"]) for c in _green.classify(reason) if c.get("key")}
+    out.discard("")
     return out
 
 
@@ -1282,7 +1352,8 @@ def main(argv=None) -> int:
         wres = _maintain_write.file_findings(
             found, reads, Path(a.mind), cap=caps,
             state_path=home / _maintain_write.STATE_NAME, now=now,
-            present=_maintain_write.present_keys(raw, reads))
+            present=_maintain_write.present_keys(raw, reads),
+            carried=carried_keys(raw, reads))
     if a.as_json:
         print(json.dumps({"dry_run": bool(a.dry_run), "sources": sources, "unread": unread,
                           "reads": {k: {kk: v for kk, v in r.items() if kk != "data"}

@@ -329,3 +329,57 @@ def test_before_figure_reads_the_evidence_block():
                          '{"marker": "SLOW", "reason": "times out at the 300s cap"}')
     assert _digest.before_figure(census) == "times out at the 300s cap"
     assert _digest.before_figure("no evidence") == ""
+
+
+# --- M8 (PyAutoBrain#772): repo-claimed backlog and maintenance drafts apart ----------
+
+HELD = "repo PyAutoCortex claimed by `other-task` in active.md on Mind origin/main"
+
+
+def test_m8d_the_repo_claim_line_counts_backlog_and_maintenance_drafts_apart():
+    gen = "draft/maintenance/PyAutoCortex/maint_ci_pyautocortex_tests.md"
+    origin = {"draft/feature/x/one.md": HELD, "draft/feature/x/two.md": HELD, gen: HELD}
+    lines = _digest.backlog_gate_lines({"backlog_gates": {
+        "origin": origin, "origin_generated": [gen]}})
+    held = [ln for ln in lines if ln.startswith("Repo claimed on Mind origin/main")]
+    assert len(held) == 2, lines
+    assert held[0].startswith("Repo claimed on Mind origin/main: 2 backlog draft(s) skipped")
+    assert "`one`" in held[0] and "maint_ci" not in held[0]
+    assert held[1].startswith("Repo claimed on Mind origin/main: 1 maintenance draft(s) "
+                              "skipped — `maint_ci_pyautocortex_tests`")
+    # A zero count is omitted.
+    only_gen = _digest.backlog_gate_lines({"backlog_gates": {
+        "origin": {gen: HELD}, "origin_generated": [gen]}})
+    assert [ln for ln in only_gen if ln.startswith("Repo claimed")] == [
+        f"Repo claimed on Mind origin/main: 1 maintenance draft(s) skipped — "
+        f"`maint_ci_pyautocortex_tests` (repo PyAutoCortex claimed by `other-task`)"]
+
+
+def test_m8d_legacy_counters_count_every_repo_claim_as_backlog():
+    gen = "draft/maintenance/PyAutoCortex/maint_ci_pyautocortex_tests.md"
+    lines = _digest.backlog_gate_lines({"backlog_gates": {
+        "origin": {"draft/feature/x/one.md": HELD, gen: HELD}}})
+    held = [ln for ln in lines if ln.startswith("Repo claimed")]
+    assert len(held) == 1 and held[0].startswith(
+        "Repo claimed on Mind origin/main: 2 backlog draft(s) skipped"), lines
+
+
+def test_m8d_the_tick_records_which_repo_claimed_drafts_are_generated(tmp_path, monkeypatch):
+    sf, _bare, canon, brief, home = d._git_shift(tmp_path, monkeypatch, names=("t1", "t2"))
+    one, two = "draft/feature/pyautobrain/t1.md", "draft/feature/pyautobrain/t2.md"
+    gen = canon / two
+    gen.write_text(gen.read_text().replace(
+        "Unattended: ready\n", "Unattended: ready\nSource-key: ci:OrganA:tests\n"))
+    (canon / "active.md").write_text(
+        "# Active\n\n## someone-else\n- prompt: x\n"
+        "- repos:\n  - PyAutoBrain: feature/someone-else\n")
+    sf.push(canon, "a claim on the repo")
+    d._tick(brief, canon, home, NOW, d.FakeClaude())
+    gates = orch.read_counters(orch.slot_dir(brief, home))["backlog_gates"]
+    assert set(gates["origin"]) == {one, two}, gates["origin"]
+    assert gates["origin_generated"] == [two]
+    held = [ln for ln in _digest.backlog_gate_lines({"backlog_gates": gates})
+            if ln.startswith("Repo claimed")]
+    assert [ln.split(" skipped")[0] for ln in held] == [
+        "Repo claimed on Mind origin/main: 1 backlog draft(s)",
+        "Repo claimed on Mind origin/main: 1 maintenance draft(s)"]

@@ -358,7 +358,7 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
     if hold and mode in ("file", "pick"):
         mode = "report"
     res = {"mode": mode, "cap": cap, "heart": heart, "findings": [], "filed": [],
-           "picks": [], "note": "", "hold": hold}
+           "closed": [], "picks": [], "note": "", "hold": hold}
     if mode == "off":
         res["note"] = f"lane off (--green off or ${MODE_ENV}=off)"
         return res
@@ -397,8 +397,11 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
     if status in ("green", "stale"):
         res["note"] = f"Heart {status.upper()} — nothing for a shift to fix"
         if writes:
-            w.file_findings(listed, {"release": read}, mind, cap=0, state_path=state_path,
-                            now=now, guard=False, only=set())
+            # The lane reads `release` alone, so it never closes a draft (M8):
+            # another source may still list the key. Reported if ever set.
+            res["closed"] = w.file_findings(
+                listed, {"release": read}, mind, cap=0, state_path=state_path, now=now,
+                guard=False, only=set(), close=False).get("closed") or []
         return res
     corpus, queue = _corpus(mind), ""
     try:
@@ -429,10 +432,10 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
             f["outcome"] = f"mentioned by {path} — not filed (check it covers this)"
         elif not f["file"]:
             f["outcome"] = "its bug task is not in draft/ or active/ — not filed (pick-only)"
-        elif row.get("filed"):
+        elif row.get("filed") and mode == "report":
             f["outcome"] = (f"filed {row.get('filed_at')} as {row['filed']}, since left "
-                            "the backlog while Heart still lists it — not re-filed until "
-                            "a fresh read clears it")
+                            "the backlog while Heart still lists it — the writer re-files "
+                            "it 24 h after the prompt went (M8)")
         elif mode == "report":
             f["outcome"] = "would file (report mode)"
         else:
@@ -442,8 +445,9 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
     # `cap` is the lane's TOTAL per brief; the writer's tier caps still apply under it.
     wres = w.file_findings(listed, {"release": read}, mind, cap=cap, total_cap=cap,
                            state_path=state_path,
-                           now=now, guard=False, only=set(to_file),
+                           now=now, guard=False, only=set(to_file), close=False,
                            needles={k: f["needles"] for k, f in to_file.items()})
+    res["closed"] = wres.get("closed") or []   # empty: close=False (M8)
     for r in wres["skipped"]:
         if r["key"] in to_file:
             to_file[r["key"]]["outcome"] = r["reason"].replace("next run", "next brief")
@@ -503,4 +507,7 @@ def section(res: dict) -> str:
                  "may be quarantined (a human decision) — the lane never does it")
     L += ["", f"Filed: {', '.join(res['filed']) or 'none'} · picked: "
           f"{', '.join(res['picks']) or 'none'}"]
+    if res.get("closed"):
+        L.append("Closed (stale, M8): " + ", ".join(
+            f"{r['path']} → {r['record']}" for r in res["closed"]))
     return "\n".join(L) + "\n"

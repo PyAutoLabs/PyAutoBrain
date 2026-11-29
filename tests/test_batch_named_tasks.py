@@ -190,7 +190,7 @@ def test_5_a_coordinated_claim_frees_its_repo_only_for_the_task_it_names(tmp_pat
     assert out == {other: "repo PyAutoCortex claimed by `ep-projected-model-shared-prior` "
                           "in active.md on Mind origin/main"}
     lines = _digest.backlog_gate_lines({"backlog_gates": {"origin": out}})
-    assert any(ln.startswith("Repo claimed on Mind origin/main: 1 draft(s) skipped")
+    assert any(ln.startswith("Repo claimed on Mind origin/main: 1 backlog draft(s) skipped")
                for ln in lines), lines
 
 
