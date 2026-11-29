@@ -17,6 +17,7 @@ import copy
 import datetime as dt
 import io
 import json
+import re
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -273,6 +274,44 @@ def test_tiers_filter_what_is_named(plain_mind, tmp_path):
     assert len(tasks) == 4
     assert {_batch.grade(plain_mind / t, plain_mind)["consequence"] for t in tasks} == {"glance"}
     assert "not in the brief's tiers" in (tmp_path / "brief.md").read_text()
+
+
+def _subsection(text: str, title: str) -> list[str]:
+    """The `- ` lines under `### <title> (…)` of the `## Maintenance` section."""
+    out, on = [], False
+    for line in text.splitlines():
+        if line.startswith("### "):
+            on = line.startswith(f"### {title} (")
+        elif on and line.startswith("- ") and line != "- none" \
+                and not line.startswith("- write held:"):
+            out.append(line)
+    return out
+
+
+@pytest.mark.parametrize("preview,cap", [(False, "7"), (True, "7"), (False, "2")])
+def test_out_of_tier_findings_are_listed_never_dropped(plain_mind, tmp_path, preview, cap):
+    """PyAutoBrain#767: every finding read is accounted for. Under tiers glance
+    the three judge census rows appear under `### Out of tier`, and filed +
+    skipped + out of tier covers all seven rows exactly once and sums to the
+    header's "N finding(s) read" — in a preview and past the cap too."""
+    out = None if preview else "brief.md"
+    rc, stdout, err = _new(tmp_path, plain_mind, "--maintenance-tiers", "glance",
+                           "--maintenance-cap", cap, out=out)
+    assert rc == 0, err
+    text = stdout if preview else (tmp_path / "brief.md").read_text()
+    oot = _subsection(text, "Out of tier")
+    assert len(oot) == 3 and "### Out of tier (3)" in text
+    assert all("tier judge not in the brief's tiers (glance)" in ln for ln in oot)
+    judge = {f"{r['repo']}/{r['entry']}" for r in ROWS if r["marker"] == "NEEDS_FIX"}
+    assert {s for s in judge for ln in oot if s in ln} == judge
+    accounted = (_subsection(text, "Filed") + _subsection(text, "Skipped by the writer")
+                 + oot)
+    subjects = {f"{r['repo']}/{r['entry']}" for r in ROWS}
+    assert sorted(s for s in subjects for ln in accounted if s in ln) == sorted(subjects)
+    read = int(re.search(r"\): (\d+) finding\(s\) read", text).group(1))
+    assert len(accounted) == read == len(ROWS)
+    if cap == "2":
+        assert any("cap 2 reached" in ln for ln in _subsection(text, "Skipped by the writer"))
 
 
 # --- claimed and blocked ------------------------------------------------------------

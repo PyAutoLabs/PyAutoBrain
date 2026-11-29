@@ -2628,8 +2628,25 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list
     # Only the tiers this brief may name are filed (every finding still
     # counts as listed, so nothing else is cleared).
     in_tiers = {f.key for f in found if f.tier_floor in tiers}
+    # ...and every other finding is listed as out of tier, never dropped
+    # silently (PyAutoBrain#767): a brief must account for all it read.
+    out_of_tier, seen = [], set(in_tiers)
+    for f in found:
+        if f.key in seen:
+            continue
+        seen.add(f.key)
+        out_of_tier.append({"key": f.key, "source": f.source, "tier": f.tier_floor,
+                            "reason": f"tier {f.tier_floor} not in the brief's tiers "
+                                      f"({', '.join(tiers)})"})
     if preview:
-        wres = {"filed": [], "skipped": [], "cleared": [], "cap": cap, "notes": [],
+        # A preview files nothing, but still accounts for each in-tier finding.
+        held, done = [], set()
+        for f in found:
+            if f.key in in_tiers and f.key not in done:
+                done.add(f.key)
+                held.append({"key": f.key, "source": f.source,
+                             "reason": "preview: would be offered to the writer"})
+        wres = {"filed": [], "skipped": held, "cleared": [], "cap": cap, "notes": [],
                 "hold": "a preview (no --out) writes nothing"}
     else:
         wres = _maintain_write.file_findings(
@@ -2639,7 +2656,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list
     named, passed = pick_generated(mind, reads, present, cap, tiers)
     return {"sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
             "findings": len(found), "write": wres, "named": named, "passed": passed,
-            "raw": raw, "now": now}
+            "out_of_tier": out_of_tier, "raw": raw, "now": now}
 
 
 def maintenance_section(res: dict) -> str:
@@ -2666,6 +2683,9 @@ def maintenance_section(res: dict) -> str:
         L.append(f"- write held: {w['hold']}")
     L += ["", f"### Skipped by the writer ({len(w['skipped'])})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in w["skipped"]] or ["- none"]
+    oot = res.get("out_of_tier") or []
+    L += ["", f"### Out of tier ({len(oot)})", ""]
+    L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in oot] or ["- none"]
     L += ["", f"### Named ({len(res['named'])}, cap {res['cap']}, tiers "
           f"{', '.join(res['tiers'])})", ""]
     L += [f"- {r['path']} [{r['tier']}, Unattended {r['unattended']}] {r['key']} — "
