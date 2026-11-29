@@ -687,19 +687,30 @@ def timing_findings(board: dict) -> list[Finding]:
 
     A flagged row that is a FAILURE (`failure_reason`) is never a slowdown: a
     smoke script becomes `smoke:<repo>:<entry>` (fix it, reproduce first;
-    witness: passes under the smoke cap), and a failing gate is dropped (the
-    monitoring `ci_status` rows file it). A gate is a slowdown only on
-    `_gate_slowdown`."""
+    witness: passes under the smoke cap). A failing gate (a `performance.gates`
+    row or a `ci_timing` monitoring row) is the monitoring `ci_status` rows'
+    to file when one lists its `ci:<repo>:<workflow>` key, in any status —
+    that row decides. When none does, the failure would be lost, so it is
+    filed here under that same `ci:` key (M8, PyAutoBrain#772): judge, lane
+    `any`, monitoring's witness, evidence `{kind: gate, failure, rows}`; the
+    cross-source dedupe lets a monitoring or release finding of the key win.
+    A gate is a slowdown only on `_gate_slowdown`."""
     found: dict[str, Finding] = {}
     fresh_flag, stale_flag = set(), set()
+    ci_keys = {monitoring_key(m) for m in ((board or {}).get("monitoring") or {})
+               .get("findings") or [] if isinstance(m, dict)
+               and m.get("family") == "ci_status"}
 
     def classify(kind, repo, name, row, path="", summary=""):
         """(key, kind, failure) or None when the row is not this source's."""
         if not repo or not name:
             return None
         why = failure_reason(row, path, summary)
+        if kind == "gate" and why:
+            ci = _ci_key(repo, name)
+            return None if ci in ci_keys else (ci, "ci", why)
         if kind == "gate":
-            return None if why or not _gate_slowdown(row) else \
+            return None if not _gate_slowdown(row) else \
                 (timing_key(kind, repo, name), kind, "")
         if kind == "script" and why:
             return smoke_key(repo, name), "smoke", why
@@ -714,23 +725,32 @@ def timing_findings(board: dict) -> list[Finding]:
             name = PY_SUFFIX_RX.sub("", str(name).strip())
             path = name.split("::", 1)[0] if kind == "unit" else \
                 name if kind in ("script", "smoke") else ""
-            if kind == "smoke":
-                state = row.get("state") or row.get("status") or "red"
-                summary = (f"[{state}] failing or timed-out smoke script {repo}: {name} "
-                           f"— {why}")
-                witness, action = SMOKE_WITNESS, SMOKE_ACTION
+            if kind == "ci":   # a failing gate no ci_status row lists (M8)
+                f = found[key] = Finding(
+                    key=key, source="timing", repo=str(repo).strip(), paths=[],
+                    summary=(f"[red] failing CI gate {repo}: {name} — {why}; no "
+                             "monitoring ci_status row lists it")[:240],
+                    witness=MONITORING_WITNESS, tier_floor="judge", lane="any",
+                    evidence={"kind": "gate", "failure": why, "rows": []})
             else:
-                summary = _timing_summary(kind, repo, name, row)
-                witness, action = TIMING_WITNESS, TIMING_ACTION
-            f = found[key] = Finding(
-                key=key, source="timing", repo=str(repo).strip(),
-                paths=[path] if path else [], summary=summary[:240],
-                witness=witness, tier_floor="judge",
-                lane="any" if kind == "gate" else "local-dev",
-                evidence={"kind": kind, "name": name, "action": action,
-                          "status": "red" if kind == "smoke" else "yellow", "rows": [],
-                          **({"failure": why} if why else {})})
-        if kind != "smoke" and "baseline" not in f.summary:  # the richest row names it
+                if kind == "smoke":
+                    state = row.get("state") or row.get("status") or "red"
+                    summary = (f"[{state}] failing or timed-out smoke script {repo}: "
+                               f"{name} — {why}")
+                    witness, action = SMOKE_WITNESS, SMOKE_ACTION
+                else:
+                    summary = _timing_summary(kind, repo, name, row)
+                    witness, action = TIMING_WITNESS, TIMING_ACTION
+                f = found[key] = Finding(
+                    key=key, source="timing", repo=str(repo).strip(),
+                    paths=[path] if path else [], summary=summary[:240],
+                    witness=witness, tier_floor="judge",
+                    lane="any" if kind == "gate" else "local-dev",
+                    evidence={"kind": kind, "name": name, "action": action,
+                              "status": "red" if kind == "smoke" else "yellow",
+                              "rows": [], **({"failure": why} if why else {})})
+        # The richest row names the baseline (a smoke or ci finding has none).
+        if kind not in ("smoke", "ci") and "baseline" not in f.summary:
             better = _timing_summary(kind, f.repo, f.evidence["name"], row)[:240]
             if "baseline" in better:
                 f.summary = better

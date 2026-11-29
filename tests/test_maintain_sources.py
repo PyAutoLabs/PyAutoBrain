@@ -531,8 +531,12 @@ def test_a_gate_red_from_conclusions_is_not_a_slowdown():
     board["performance"] = {"gates": [
         {"repo": "ws_eps", "workflow": "Pages", "state": "red", "conclusion": "failure",
          "median_s": 50.0}]}
-    assert set(_keys(_maintain.timing_findings(board))) == {
+    keys = set(_keys(_maintain.timing_findings(board)))
+    assert {k for k in keys if k.startswith("timing:")} == {
         "timing:gate:ws_eps:Tests", "timing:gate:ws_eps:Build"}
+    # No ci_status row lists the failing gates, so each is a `ci:` key (M8).
+    assert {k for k in keys if not k.startswith("timing:")} == {
+        "ci:ws_eps:Smoke Tests", "ci:ws_eps:Docs", "ci:ws_eps:Pages"}
 
 
 def test_escapes_prompt_names_the_docstring_or_comment_rule():

@@ -456,3 +456,58 @@ def test_cli_census_only_board_unreadable_is_partial(tmp_path):
                        "--census-json", str(census), "--board-json", str(tmp_path / "absent"),
                        "--at", NOW.isoformat()])
     assert "PARTIAL" in out
+
+
+# --- M8 (PyAutoBrain#772): a failing gate seen only in timing is listed ----------
+
+def _gate_board(*mon, gates=None):
+    return {"ts": TS, "performance": {"gates": gates if gates is not None else [
+        {"repo": "ws_eps", "workflow": "Smoke Tests", "state": "red",
+         "conclusion": "failure", "median_s": 300.0}]},
+            "monitoring": {"findings": list(mon)}}
+
+
+def test_m8c_a_failing_perf_gate_no_ci_status_row_lists_is_a_timing_ci_finding():
+    fs = _maintain.timing_findings(_gate_board())
+    assert [f.key for f in fs] == ["ci:ws_eps:Smoke Tests"]
+    f = fs[0]
+    assert (f.source, f.tier_floor, f.lane, f.repo) == ("timing", "judge", "any", "ws_eps")
+    assert f.witness == _maintain.MONITORING_WITNESS
+    assert f.evidence["kind"] == "gate" and f.evidence["failure"] == "conclusion failure"
+    assert f.evidence["rows"] and f.evidence["rows"][0]["from"] == "performance"
+    # The same from a `ci_timing` monitoring row alone.
+    mon = _mon("ci_timing", "ws_eps/Docs", "red",
+               evidence={"repo": "ws_eps", "workflow": "Docs", "conclusion": "timed_out"})
+    fs = _maintain.timing_findings(_gate_board(mon, gates=[]))
+    assert [f.key for f in fs] == ["ci:ws_eps:Docs"]
+    assert fs[0].evidence["rows"][0]["from"] == "monitoring"
+
+
+@pytest.mark.parametrize("status", ["red", "yellow", "green", "grey"])
+def test_m8c_a_ci_status_row_in_any_status_owns_the_failing_gate(status):
+    ci = _mon("ci_status", "ws_eps/workflows/Smoke Tests", status, "777",
+              evidence={"run_id": 777})
+    assert _maintain.monitoring_key(ci) == "ci:ws_eps:Smoke Tests"
+    assert [f.key for f in _maintain.timing_findings(_gate_board())] == [
+        "ci:ws_eps:Smoke Tests"]                       # no row: timing lists it
+    assert _maintain.timing_findings(_gate_board(ci)) == []
+
+
+def test_m8c_a_slowdown_gate_is_unchanged():
+    gates = [{"repo": "ws_eps", "workflow": "Tests", "state": "warn", "median_s": 400.0,
+              "baseline_s": 200.0},
+             {"repo": "ws_eps", "workflow": "Pages", "state": "red",
+              "conclusion": "failure", "median_s": 50.0}]
+    fs = _maintain.timing_findings(_gate_board(gates=gates))
+    assert [f.key for f in fs] == ["timing:gate:ws_eps:Tests", "ci:ws_eps:Pages"]
+    assert fs[0].witness == _maintain.TIMING_WITNESS
+    assert fs[0].evidence["action"] == _maintain.TIMING_ACTION
+
+
+def test_m8c_a_monitoring_finding_of_the_same_key_wins_the_dedupe():
+    timing = _maintain.timing_findings(_gate_board())
+    assert [f.source for f in timing] == ["timing"]
+    mon = _maintain.Finding(key="ci:ws_eps:Smoke Tests", source="monitoring", repo="ws_eps",
+                            paths=[], summary="red", witness=_maintain.MONITORING_WITNESS,
+                            tier_floor="judge", lane="any", evidence={})
+    assert [f.source for f in _maintain.dedupe([mon, *timing])] == ["monitoring"]
