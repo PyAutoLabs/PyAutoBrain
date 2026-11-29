@@ -848,3 +848,186 @@ def test_the_green_lane_passes_its_cap_as_a_total(plain_mind, monkeypatch):
 def test_needs_ral_reason_reads_units_and_kills(text, ral):
     f = _census("imaging/x", text)
     assert bool(_maintain.needs_ral_reason(f)) is ral, _maintain.needs_ral_reason(f)
+
+
+# --- M8 (PyAutoBrain#772): re-file a lost prompt, close a stale generated draft ------
+
+H = dt.timedelta(hours=1)
+KEY0 = FINDINGS[0].key
+
+
+def _at(mind, findings, now, reads=None, **kw):
+    reads = reads if reads is not None else {"census": OK}
+    return W.file_findings(findings, reads, mind, cap=3,
+                           state_path=mind.parent / "home" / W.STATE_NAME, now=now, **kw)
+
+
+def _full_state(mind):
+    return json.loads((mind.parent / "home" / W.STATE_NAME).read_text())
+
+
+def test_m8a_a_lost_prompt_is_refiled_only_after_24h_gone(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    (plain_mind / rel).unlink()
+    first = _at(plain_mind, FINDINGS[:1], NOW + H)
+    assert first["filed"] == []
+    assert "gone since 2026-11-27T16:00Z" in first["skipped"][0]["reason"]
+    assert _full_state(plain_mind)["keys"][KEY0]["gone_since"] == "2026-11-27T16:00Z"
+    early = _at(plain_mind, FINDINGS[:1], NOW + 24 * H)
+    assert early["filed"] == [] and "gone since" in early["skipped"][0]["reason"]
+    again = _at(plain_mind, FINDINGS[:1], NOW + 25 * H)
+    assert [r["key"] for r in again["filed"]] == [KEY0]
+    assert "refiled_from" not in again["filed"][0]
+    assert (plain_mind / again["filed"][0]["path"]).is_file()
+    row = _full_state(plain_mind)["keys"][KEY0]
+    assert row["filed"] == again["filed"][0]["path"] and "gone_since" not in row
+
+
+def test_m8a_a_refiled_draft_points_to_the_complete_record(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    record = plain_mind / "complete" / "2026" / "11" / Path(rel).name
+    record.parent.mkdir(parents=True)
+    record.write_text("Closed unfixed.\n\n## Original prompt\n\n"
+                      + (plain_mind / rel).read_text())
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    res = _at(plain_mind, FINDINGS[:1], NOW + 26 * H)
+    want = f"complete/2026/11/{Path(rel).name}"
+    assert res["filed"][0]["refiled_from"] == want
+    text = (plain_mind / res["filed"][0]["path"]).read_text()
+    assert (f"Previously filed and closed as `{want}`, but the key is still listed; "
+            "read that record before starting.") in text
+    assert f"closed as {want}" in W.render(res)
+
+
+def test_m8a_a_prompt_back_in_active_still_stops_the_refile(plain_mind):
+    rel = _at(plain_mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    (plain_mind / rel).unlink()
+    _at(plain_mind, FINDINGS[:1], NOW + H)
+    assert "gone_since" in _full_state(plain_mind)["keys"][KEY0]
+    (plain_mind / "active" / Path(rel).name).write_text(text)
+    back = _at(plain_mind, FINDINGS[:1], NOW + 2 * H)
+    assert back["filed"] == [] and back["skipped"][0]["reason"].startswith("existing active/")
+    assert "gone_since" not in _full_state(plain_mind)["keys"][KEY0]
+    later = _at(plain_mind, FINDINGS[:1], NOW + 30 * H)
+    assert later["filed"] == [] and later["skipped"][0]["reason"].startswith("existing active/")
+
+
+def _filed_draft(mind):
+    """A real generated census draft for KEY0, filed at NOW."""
+    return _at(mind, FINDINGS[:1], NOW)["filed"][0]["path"]
+
+
+def test_m8b_an_absent_key_closes_its_draft_after_24h(mind):
+    rel = _filed_draft(mind)
+    text = (mind / rel).read_text()
+    kept = _at(mind, [], NOW + H)
+    assert kept["closed"] == [] and (mind / rel).is_file()
+    assert _full_state(mind)["absent"][KEY0] == {"since": "2026-11-27T16:00Z", "path": rel}
+    assert _at(mind, [], NOW + 24 * H)["closed"] == []
+    res = _at(mind, [], NOW + 25 * H)
+    record = f"complete/2026/11/{Path(rel).stem}.md"
+    assert res["closed"] == [{
+        "key": KEY0, "path": rel, "record": record,
+        "reason": f"Closed by the maintenance writer on 2026-11-28: {KEY0} absent from "
+                  "census since 2026-11-27T16:00Z (fresh reads; no fix recorded)."}]
+    assert not (mind / rel).exists()
+    body = (mind / record).read_text()
+    assert body == res["closed"][0]["reason"] + "\n\n## Original prompt\n\n" + text
+    assert W.complete_keys(mind) == {KEY0: record}
+    assert KEY0 not in _full_state(mind)["absent"]
+    assert "Closed (1):" in W.render(res) and record in W.render(res)
+
+
+def test_m8b_a_key_listed_again_resets_the_clock(plain_mind):
+    rel = _filed_draft(plain_mind)
+    _at(plain_mind, [], NOW + H)
+    assert KEY0 in _full_state(plain_mind)["absent"]
+    _at(plain_mind, FINDINGS[:1], NOW + 2 * H)
+    assert KEY0 not in _full_state(plain_mind).get("absent", {})
+    _at(plain_mind, [], NOW + 20 * H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert _full_state(plain_mind)["absent"][KEY0]["since"] == "2026-11-28T11:00Z"
+
+
+@pytest.mark.parametrize("reads", [
+    {"census": dict(OK, stale=True)}, {"census": dict(OK, partial=True)},
+    {"census": dict(OK, ok=False)}, {"monitoring": OK}])
+def test_m8b_a_stale_partial_or_unread_source_never_closes(plain_mind, reads):
+    rel = _filed_draft(plain_mind)
+    for h in (1, 30, 60):
+        res = _at(plain_mind, [], NOW + h * H, reads=reads)
+        assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert KEY0 not in _full_state(plain_mind).get("absent", {})
+    assert not (plain_mind / "complete").exists()
+
+
+@pytest.mark.parametrize("claim", ["## {stem}\n- status: library-dev\n",
+                                   "## other-slug\n- prompt: {rel}\n"])
+def test_m8b_a_draft_claimed_in_active_md_is_kept(plain_mind, claim):
+    rel = _filed_draft(plain_mind)
+    (plain_mind / "active.md").write_text(
+        "# Active\n\n" + claim.format(stem=Path(rel).stem, rel=rel))
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert any(s["key"] == KEY0 and "claimed in active.md" in s["reason"]
+               for s in res["skipped"]), res["skipped"]
+
+
+def test_m8b_a_draft_with_no_source_key_header_is_untouched(plain_mind):
+    rel = _filed_draft(plain_mind)
+    text = (plain_mind / rel).read_text()
+    (plain_mind / rel).write_text(re.sub(r"^Source-key: .*\n", "", text, flags=re.M))
+    assert W.generated_keys((plain_mind / rel).read_text()) == set()
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    assert res["closed"] == [] and (plain_mind / rel).is_file()
+    assert _full_state(plain_mind).get("absent", {}) == {}
+
+
+def test_m8b_a_record_name_clash_takes_a_hashed_name_and_overwrites_nothing(plain_mind):
+    rel = _filed_draft(plain_mind)
+    taken = plain_mind / "complete" / "2026" / "11" / f"{Path(rel).stem}.md"
+    taken.parent.mkdir(parents=True)
+    taken.write_text("someone else's record\n")
+    _at(plain_mind, [], NOW + H)
+    res = _at(plain_mind, [], NOW + 26 * H)
+    import hashlib
+    want = (f"complete/2026/11/{Path(rel).stem}_"
+            f"{hashlib.sha1(KEY0.encode()).hexdigest()[:8]}.md")
+    assert [r["record"] for r in res["closed"]] == [want]
+    assert taken.read_text() == "someone else's record\n"
+    assert (plain_mind / want).read_text().startswith("Closed by the maintenance writer")
+    assert not (plain_mind / rel).exists()
+
+
+def test_m8b_a_main_checkout_is_refused_before_any_close(main_mind, plain_mind):
+    rel = _filed_draft(plain_mind)
+    dest = main_mind / rel
+    dest.parent.mkdir(parents=True)
+    dest.write_text((plain_mind / rel).read_text())
+    home = main_mind.parent / "home"
+    home.mkdir(exist_ok=True)
+    (home / W.STATE_NAME).write_text(json.dumps(
+        {"version": 1, "keys": {}, "migrated": "x",
+         "absent": {KEY0: {"since": "2026-11-26T00:00Z", "path": rel}}}))
+    res = _at(main_mind, [], NOW + H)
+    assert res["hold"] and res["closed"] == [] and dest.is_file()
+    assert not (main_mind / "complete").exists()
+
+
+def test_m8b_the_green_lane_closes_only_release_drafts(plain_mind):
+    """The keep-Heart-green lane calls the writer with the release read alone:
+    a census draft is never a candidate there, only a release one."""
+    census_rel = _filed_draft(plain_mind)
+    rel_f = _release_f(0, "judge")
+    release_rel = _at(plain_mind, [rel_f], NOW, reads={"release": OK})["filed"][0]["path"]
+    for h in (1, 26):
+        res = W.file_findings([], {"release": OK}, plain_mind, cap=0,
+                              state_path=plain_mind.parent / "home" / W.STATE_NAME,
+                              now=NOW + h * H, guard=False, only=set())
+    assert [r["path"] for r in res["closed"]] == [release_rel]
+    assert (plain_mind / census_rel).is_file() and not (plain_mind / release_rel).exists()

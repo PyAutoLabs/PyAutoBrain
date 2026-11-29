@@ -848,3 +848,45 @@ def test_a_needs_ral_finding_is_listed_under_its_own_heading(plain_mind, tmp_pat
     tasks = _brief.tasks_of(_parsed(tmp_path / "brief.md"))
     assert len(tasks) == 1 and "imaging_fits" in tasks[0]
     assert any("needs RAL or a human" in ln for ln in _subsection(text, "Passed over"))
+
+
+# --- M8 (PyAutoBrain#772): stale generated drafts closed, listed under ### Closed ----
+
+def _seed_absent(tmp_path, rel, key, since="2026-11-26T14:00Z"):
+    home = tmp_path / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / W.STATE_NAME).write_text(json.dumps(
+        {"version": 1, "keys": {}, "migrated": W.LEGACY_STATE_NAME,
+         "absent": {key: {"since": since, "path": rel}}}))
+
+
+def test_m8_the_brief_closes_a_stale_generated_draft_under_closed(plain_mind, tmp_path):
+    gone = _generated(plain_mind, [_row(9, "ws_z", glance=True)])[0]
+    key = "no_run:ws_z/scripts/s9.py"
+    _seed_absent(tmp_path, gone, key)
+    rc, _, err = _new(tmp_path, plain_mind)
+    assert rc == 0, err
+    text = (tmp_path / "brief.md").read_text()
+    record = f"complete/2026/11/{Path(gone).stem}.md"
+    closed = _subsection(text, "Closed")
+    assert "### Closed (1)" in text and len(closed) == 1, text
+    assert closed[0].startswith(f"- {gone} → {record} {key}: Closed by the maintenance "
+                                "writer on 2026-11-27")
+    assert text.index("### Filed (") < text.index("### Closed (1)") \
+        < text.index("### Skipped by the writer")
+    assert "closed 1 stale draft(s)" in err and "(uncommitted)" in err
+    assert not (plain_mind / gone).exists() and (plain_mind / record).is_file()
+    assert gone not in _brief.tasks_of(_parsed(tmp_path / "brief.md"))
+
+
+def test_m8_a_preview_lists_what_it_would_close_and_writes_nothing(plain_mind, tmp_path):
+    gone = _generated(plain_mind, [_row(9, "ws_z", glance=True)])[0]
+    _seed_absent(tmp_path, gone, "no_run:ws_z/scripts/s9.py")
+    before = (tmp_path / "home" / W.STATE_NAME).read_text()
+    rc, out, err = _new(tmp_path, plain_mind, out=None)
+    assert rc == 0, err
+    closed = _subsection(out, "Closed")
+    assert "### Closed (1)" in out and closed[0].startswith(f"- would close {gone} → ")
+    assert (plain_mind / gone).is_file() and not (plain_mind / "complete").exists()
+    assert (tmp_path / "home" / W.STATE_NAME).read_text() == before
+    assert "closed" not in err

@@ -2672,7 +2672,15 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
                 done.add(f.key)
                 held.append({"key": f.key, "source": f.source,
                              "reason": "preview: would be offered to the writer"})
-        wres = {"filed": [], "skipped": held, "cleared": [], "notes": [],
+        # ...and the stale generated drafts the writer would close (M8),
+        # judged against the saved state, which a preview never writes.
+        state = _maintain_write.load_state(
+            Path(a.maintain_home) / _maintain_write.STATE_NAME)
+        shut = _maintain_write.close_stale(mind, reads, present, state,
+                                           now or _dt.datetime.now(_dt.timezone.utc),
+                                           write=False)
+        wres = {"filed": [], "skipped": held + shut["kept"], "cleared": [], "notes": [],
+                "closed": shut["closed"], "preview": True,
                 "cap": _brief.caps_text(_maintain_write.caps_of(cap)),
                 "hold": "a preview (no --out) writes nothing"}
     else:
@@ -2718,6 +2726,11 @@ def maintenance_section(res: dict) -> str:
     L += [f"- {r['path']} [{r['tier']}] {r['key']}" for r in w["filed"]] or ["- none"]
     if w.get("hold"):
         L.append(f"- write held: {w['hold']}")
+    # Stale generated drafts closed with a complete/ record (M8, PyAutoBrain#772).
+    closed = w.get("closed") or []
+    L += ["", f"### Closed ({len(closed)})", ""]
+    L += [f"- {'would close ' if w.get('preview') else ''}{r['path']} → {r['record']} "
+          f"{r['key']}: {r['reason']}" for r in closed] or ["- none"]
     L += ["", f"### Skipped by the writer ({len(w['skipped'])})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in w["skipped"]] or ["- none"]
     oot = res.get("out_of_tier") or []
@@ -2836,6 +2849,11 @@ def _main_maintenance_brief(mind: Path, a) -> int:
         print(f"batch brief --new: the maintenance writer filed {len(w['filed'])} "
               f"draft(s) in {mind} (uncommitted): "
               + ", ".join(r["path"] for r in w["filed"]), file=sys.stderr)
+    if w.get("closed") and not w.get("preview"):
+        print(f"batch brief --new: the maintenance writer closed "
+              f"{len({r['path'] for r in w['closed']})} stale draft(s) in {mind} "
+              "(uncommitted): " + ", ".join(f"{r['path']} → {r['record']}"
+                                            for r in w["closed"]), file=sys.stderr)
     for name in [n for s in sources
                  for n in [s] + sorted(k for k in res["reads"] if k.startswith(s + ":"))]:
         why = _maintain_write.unusable(res["reads"].get(name))
