@@ -551,7 +551,9 @@ already open alike, anything with a `Source-key:` header.
   (`fill-idle`, `scoped`, an answered restart) only in a brief with a
   `maintenance:` block (Homeostasis). A dev shift runs one only when it
   names it in `tasks:` or the human `/add`s it; otherwise it is rejected
-  with `DEV_SHIFT_GENERATED_REASON`.
+  with `DEV_SHIFT_GENERATED_REASON`. An answered generated prompt a dev
+  shift turns down is deferred, answer kept, to the next maintenance shift
+  (`waits_for: maintenance` in the digest's "answer kept" line, #762).
 - **Ranking.** The writer files in one order (`_maintain_write.rank`, shared
   with `batch maintain --file`): tier (glance before judge), then a red or
   high-priority finding, then source order, then the finding's own place in

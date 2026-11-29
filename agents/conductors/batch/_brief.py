@@ -301,6 +301,17 @@ def takes_answered_restart(brief: dict, name: str, resume: dict | None) -> bool:
         or bool((resume or {}).get("own"))
 
 
+def dev_takes_generated(brief: dict, name: str, source_key: str | None) -> bool:
+    """Whether the brief may start a task that is (`source_key`) or is not a
+    generated prompt: a maintenance brief may, a dev brief only when it names
+    it (`tasks:`, an `/add`). `scope()`'s `DEV_SHIFT_GENERATED_REASON` rule,
+    for the watcher's in-shift restart (PyAutoBrain#762)."""
+    if not source_key or is_maintenance(brief):
+        return True
+    added = set(_csv((brief.get("added") or {}).get("value", "")))
+    return name in {Path(t).name for t in tasks_of(brief)} or name in added
+
+
 def maintenance_goal(brief: dict) -> str:
     """The brief's maintenance goal line (`maintenance: …`), or ""."""
     node = (brief or {}).get("goals")

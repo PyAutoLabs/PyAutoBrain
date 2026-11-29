@@ -1258,11 +1258,19 @@ def backlog_gate_lines(counters: dict) -> list[str]:
                    "their old standing — " + "; ".join(
                        f"`{t}` ({', '.join(v.get('ids') or [])} answered)"
                        for t, v in sorted(resumed.items())[:SUMMARY_NAMES]))
-    deferred = gates.get("answered_deferred") or {}
-    if deferred:
-        out.append(f"Answered, left for the next ordinary shift: {len(deferred)} task(s) — a "
-                   "maintenance shift runs only its own work (human ruling 2026-11-28); the "
-                   "answer stays in your inbox — " + "; ".join(
+    # Each waits for the shift that may restart it (#741 / #762); an entry
+    # written before `waits_for` existed is #741's, the next ordinary shift.
+    every = gates.get("answered_deferred") or {}
+    for waits, why in (("ordinary", "a maintenance shift runs only its own work "
+                                    "(human ruling 2026-11-28)"),
+                       ("maintenance", "a dev shift runs a generated prompt only when "
+                                       "it names it (human decision 2026-11-29)")):
+        deferred = {t: v for t, v in every.items()
+                    if ((v or {}).get("waits_for") or "ordinary") == waits}
+        if not deferred:
+            continue
+        out.append(f"Answered, left for the next {waits} shift: {len(deferred)} task(s) — "
+                   f"{why}; the answer stays in your inbox — " + "; ".join(
                        f"`{t}` ({', '.join(v.get('ids') or [])} answered)"
                        for t, v in sorted(deferred.items())[:SUMMARY_NAMES])
                    + (f" +{len(deferred) - SUMMARY_NAMES} more"
