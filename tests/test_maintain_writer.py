@@ -177,7 +177,7 @@ OOM_REASON = ("historically >300s cap; local re-measurement OOM-killed (SIGKILL)
 RELEASE_CAP_REASON = ("real-search JAX shapelet fit exceeds the 1800s mode=release cap "
                       "(>30min); speedup tracked by the Profiling Agent (PyAutoHeart#72). "
                       "Not a bug.")
-HOURS_REASON = ("evidence-grid acceptance test of PyAutoLens#672 (156-point one-shot + "
+HOURS_REASON = ("evidence-grid acceptance test of LibA#672 (156-point one-shot + "
                 "25-point iterative-to-convergence scan): ~1-2h by design; run by hand, "
                 "results recorded on the issue. Deliberately a manual validation script, "
                 "not a smoke/release entry - its 300s-scale sibling "
@@ -187,7 +187,7 @@ CLUSTER_REASON = ("per-plane critical-curve + caustic computation on the require
                   "~580s, over the 300s cap; same perf family as the "
                   "modeling_visualization_jit scripts.")
 EP_REASON = ("EP parked as not release-ready alongside graphical/ep.py. Passes today, but "
-             "shares the EP machinery whose message projection is unstable. See PyAutoFit "
+             "shares the EP machinery whose message projection is unstable. See LibB "
              "#1332 F10.")
 
 
@@ -276,9 +276,9 @@ def test_a_tier_round_robins_by_source(plain_mind):
 def _escapes_finding():
     file = "scripts/imaging/features/pixelization/likelihood_function.py"
     return _maintain.Finding(
-        key=f"escapes:autolens_workspace:{file}:latex-escapes", source="hygiene:escapes",
-        repo="autolens_workspace", paths=[file],
-        summary=f"LaTeX eaten by string escapes in autolens_workspace/{file}",
+        key=f"escapes:ws_alpha:{file}:latex-escapes", source="hygiene:escapes",
+        repo="ws_alpha", paths=[file],
+        summary=f"LaTeX eaten by string escapes in ws_alpha/{file}",
         witness=_maintain.HYGIENE_WITNESS, tier_floor="glance", lane="local-dev",
         evidence={"mode": "escapes", "date": "2026-11-27", "sha": "abc1234",
                   "mode_status": "finding", "mode_count": 1, "reference": "latex-escapes",
@@ -290,10 +290,10 @@ def test_sizing_reads_the_finding_not_the_boilerplate(plain_mind):
     reads the finding (title, Repos, summary, action, Paths), never the
     re-check paragraph, the evidence JSON or the tier rule."""
     unit = _maintain.Finding(
-        key="timing:unit:PyAutoLens:test_autolens/imaging/test_likelihood_function.py::"
-            "test_pixelization", source="timing", repo="PyAutoLens",
-        paths=["test_autolens/imaging/test_likelihood_function.py"],
-        summary="[warn] slowed unit test PyAutoLens: test_autolens/imaging/"
+        key="timing:unit:LibA:test_liba/imaging/test_likelihood_function.py::"
+            "test_pixelization", source="timing", repo="LibA",
+        paths=["test_liba/imaging/test_likelihood_function.py"],
+        summary="[warn] slowed unit test LibA: test_liba/imaging/"
                 "test_likelihood_function.py::test_pixelization: 12s vs 4s baseline",
         witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="local-dev",
         evidence={"kind": "unit", "action": _maintain.TIMING_ACTION, "status": "yellow",
