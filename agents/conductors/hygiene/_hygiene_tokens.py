@@ -210,17 +210,20 @@ def measure(root: Path, load: dict) -> tuple[list[TokensFinding], list[Unmeasure
     numbers = {"agents_total": agents_total if agents else None,
                "start_dev": totals.get("start_dev_lines"), "prm": totals.get("prm_lines"),
                "records": totals.get("completion_records"),
+               "all_organs": totals.get("organ_agents_tokens_approx"),
                "skills_over": None if over is None else len(over)}
     return findings, unmeasured, numbers
 
 
 def summary_text(findings, numbers) -> str:
     parts = [
-        f"start_dev {numbers['start_dev'] if numbers['start_dev'] is not None else '?'} / "
-        f"prm {numbers['prm'] if numbers['prm'] is not None else '?'} procedure lines",
-        f"organ AGENTS ~{numbers['agents_total'] if numbers['agents_total'] is not None else '?'}"
-        " tokens",
+        (f"start_dev {numbers['start_dev'] if numbers['start_dev'] is not None else '?'} / "
+         f"prm {numbers['prm'] if numbers['prm'] is not None else '?'} procedure lines"),
+        (f"organ AGENTS ~{numbers['agents_total'] if numbers['agents_total'] is not None else '?'}"
+         f"/{AGENTS_BUDGET} tokens"),
     ]
+    if numbers.get("all_organs") is not None:
+        parts.append(f"all-organ AGENTS ~{numbers['all_organs']} tokens (report only)")
     if numbers["records"]:
         parts.append(f"record median {numbers['records']['median_lines']} lines")
     if numbers["skills_over"] is None:

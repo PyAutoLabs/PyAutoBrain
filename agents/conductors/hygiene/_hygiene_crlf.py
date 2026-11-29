@@ -43,7 +43,7 @@ class ScanError:
 def _git_z(repo: Path, *args: str) -> list[str]:
     """NUL-separated output of a git command; `git grep` finding nothing
     (exit 1) is an empty list, any other failure raises."""
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
     if proc.returncode not in (0, 1) or (proc.returncode == 1 and args[0] != "grep"):
         raise OSError(proc.stderr.decode(errors="replace").strip()[:200]
                       or f"git {args[0]} exited {proc.returncode}")

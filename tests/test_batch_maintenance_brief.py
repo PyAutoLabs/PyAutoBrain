@@ -941,3 +941,31 @@ def test_m3b_r_the_maintenance_lane_passes_fold_needles(plain_mind, tmp_path, mo
     assert rc == 0, err
     assert seen and seen[0] == {"slow:unit:libalpha:tests/test_slow.py": [
         "slow:unit:libalpha:tests/test_slow.py", f"timing:unit:libalpha:{test}"]}
+
+
+# --- M4: unkeyed hygiene modes are listed, never dropped ------------------------------
+
+def test_m4_the_brief_lists_unkeyed_hygiene_modes_with_their_counts(plain_mind, tmp_path):
+    line = json.loads(json.dumps(CLEAN_LEDGER))
+    line["rows"].update({"deps": 12, "perf": None, "tidy": 0, "noise": None})
+    line["status"].update({"deps": "surface", "perf": "deferred", "tidy": "clean",
+                           "noise": "advisory"})
+    line["unkeyed"] = ["deps", "noise", "perf"]
+    led = tmp_path / "m4_ledger.jsonl"
+    led.write_text(json.dumps(line) + "\n")
+    rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
+                        "--hygiene-json", str(led), out="")
+    assert rc == 0, err
+    section = out.split("### Unkeyed hygiene modes", 1)[1]
+    assert section.startswith(" (3)")
+    assert "- deps: 12 (surface) — keys planned in slice M5" in section
+    assert "- noise: ? (advisory) — keys planned in slice M7" in section
+    assert "- perf: ? (deferred) — read by the timing source instead" in section
+    assert "tidy" not in section                    # clean: nothing to list
+
+
+def test_m4_the_unkeyed_section_says_when_the_ledger_was_not_read(plain_mind, tmp_path):
+    rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
+                        "--hygiene-json", str(tmp_path / "absent.jsonl"), out="")
+    assert rc == 0, err
+    assert "### Unkeyed hygiene modes (0)\n\n- hygiene ledger not read" in out

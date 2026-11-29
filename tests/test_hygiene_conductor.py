@@ -1425,3 +1425,241 @@ def test_tokens_counts_budget_breaches_not_absent_files(tmp_path):
     assert any("budget  prm_lines: 460 > 450" in line for line in detail)
     absent = [line.strip() for line in detail if line.strip().startswith("absent")]
     assert len(absent) == 1 and "GONE.md" in absent[0], detail
+
+
+# --- keyed config / crlf / artifacts / tokens rows ---------------------------
+#
+# The four modes that used to report a count only now list one finding per
+# defect, so the hygiene ledger can key them. Repository names come from the
+# body map (`_derived`) or are invented, never written out (tenant firewall).
+
+HYG_DIR = BRAIN_HOME / "agents" / "conductors" / "hygiene"
+
+
+def _helper_row(module, root, *args, env=None):
+    r = subprocess.run(
+        [sys.executable, str(HYG_DIR / module), "--root", str(root), "--json-row", *args],
+        capture_output=True, text=True, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_config_json_row_lists_each_drifted_key_and_orphan_file(tmp_path):
+    _load_config_helper()  # skips (SystemExit) if PyYAML absent
+    _drifted_pair(tmp_path)
+    _fake_workspace(tmp_path, "autofit_workspace", {"stray.yaml": {"x": 1}})
+    row = _helper_row("_hygiene_config.py", tmp_path)
+    assert row["mode"] == "config" and row["kind"] == "finding"
+    assert row["status"] == "finding" and row["count"] == 3
+    assert sorted((f["repo"], f["file"], f["reference"]) for f in row["findings"]) == [
+        ("autofit_workspace", "config/general.yaml", "output.search_internal"),
+        ("autofit_workspace", "config/logging.yaml", "total_files_open"),
+        ("autofit_workspace", "config/stray.yaml", "orphan"),
+    ]
+
+
+def test_config_json_row_is_clean_on_an_in_sync_tree(tmp_path):
+    _load_config_helper()
+    row = _helper_row("_hygiene_config.py", tmp_path)
+    assert row["status"] == "clean" and row["count"] == 0 and row["findings"] == []
+
+
+def test_config_json_row_without_pyyaml_is_partial_never_clean(tmp_path):
+    blocker = tmp_path / "noyaml"
+    blocker.mkdir()
+    (blocker / "yaml.py").write_text("raise ImportError('PyYAML blocked for this test')\n")
+    env = {**os.environ, "PYTHONPATH": str(blocker)}
+    row = _helper_row("_hygiene_config.py", tmp_path / "root", env=env)
+    assert row["status"] == "partial" and row["count"] is None
+    assert "PyYAML" in row["summary"] and row["findings"] == []
+
+
+def test_config_orphan_scan_reads_a_grouped_workspace(tmp_path):
+    """A workspace one family directory down (the grouped laptop layout) is
+    scanned like a flat one."""
+    cfg = _load_config_helper()
+    _fake_library(tmp_path, {"general.yaml": {"a": 1}})
+    ws = tmp_path / "family" / "demo_workspace"
+    (ws / ".git").mkdir(parents=True)
+    _fake_workspace(tmp_path / "family", "demo_workspace", {
+        "general.yaml": {"a": 1}, "grids.yaml": {"r": 1}})
+    total, detail = cfg.orphan_files(str(tmp_path))
+    assert total == 1 and detail == ["demo_workspace:1"]
+
+
+def _git_commit_all(repo):
+    subprocess.run(["git", "-C", str(repo), "add", "-A", "-f"], check=True)
+
+
+#: Today's bash pipelines, verbatim from the pre-scan they replace: the new
+#: helpers must count exactly what these count.
+_BASE_CRLF = r"""
+dir="$1"
+sh_n=$(git -C "$dir" grep -Il $'\r$' -- '*.sh' 2>/dev/null | wc -l | tr -d ' ')
+exe_n=0
+exe_list=$(git -C "$dir" ls-files --stage -- '*.py' 2>/dev/null | awk '$1 ~ /755$/ {print $4}')
+[[ -n "$exe_list" ]] && exe_n=$(git -C "$dir" grep -Il $'\r$' -- $exe_list 2>/dev/null | wc -l | tr -d ' ')
+echo $((sh_n + exe_n))
+"""
+_BASE_ARTIFACTS = r"""
+dir="$1"
+{ git -C "$dir" ls-files 2>/dev/null | grep -E '(^|/)outputs?/' \
+     | grep -vE '(^|/)\.gitignore$';
+   git -C "$dir" ls-files -- '*.fits' '*.hdf5' '*.npy' '*.npz' '*.pkl' '*.pt' 2>/dev/null \
+     | grep -vE '(^|/)(dataset|test_[A-Za-z0-9_]*|files|output_test)/'; } | sort -u | wc -l | tr -d ' '
+"""
+
+
+def _base_count(script, repo):
+    r = subprocess.run(["bash", "-c", script, "base", str(repo)],
+                       capture_output=True, text=True, check=True)
+    return int(r.stdout.strip())
+
+
+def _crlf_fixture(root):
+    """Two declared repos: CRLF in a .sh, an executable .py, a library .py
+    (cosmetic) and an executable .py with LF; one repo has no CRLF at all."""
+    _, libraries = _derived("library", root)
+    _, workspaces = _derived("workspace", root)
+    first, second = root / libraries[0], root / workspaces[0]
+    for repo in (first, second):
+        _init_git_repo(repo)
+    (first / "bin").mkdir()
+    (first / "bin" / "run.sh").write_bytes(b"#!/bin/bash\r\necho hi\r\n")
+    (first / "bin" / "ok.sh").write_bytes(b"#!/bin/bash\necho hi\n")
+    (first / "tool.py").write_bytes(b"#!/usr/bin/env python3\r\nx = 1\r\n")
+    (first / "tool.py").chmod(0o755)
+    (first / "lib.py").write_bytes(b"x = 1\r\n")
+    (first / "fine.py").write_bytes(b"#!/usr/bin/env python3\nx = 1\n")
+    (first / "fine.py").chmod(0o755)
+    (second / "plain.py").write_bytes(b"x = 1\n")
+    for repo in (first, second):
+        _git_commit_all(repo)
+    return first, second
+
+
+def test_crlf_helper_keys_each_script_and_counts_exactly_what_the_bash_count_did(tmp_path):
+    first, second = _crlf_fixture(tmp_path)
+    row = _helper_row("_hygiene_crlf.py", tmp_path)
+    assert row["mode"] == "crlf" and row["kind"] == "debris"
+    assert row["status"] == "debris" and row["delegate"] == "/refactor"
+    assert sorted((f["repo"], f["file"]) for f in row["findings"]) == [
+        (first.name, "bin/run.sh"), (first.name, "tool.py")]
+    assert row["count"] == _base_count(_BASE_CRLF, first) + _base_count(_BASE_CRLF, second)
+    assert "2 .py w/ CRLF (cosmetic" in row["summary"]   # tool.py + lib.py, as before
+    json_row = json.loads(_run(["crlf", "--json"], tmp_path).stdout)["row"]
+    assert json_row["count"] == row["count"] and json_row["findings"] == row["findings"]
+
+
+def _artifacts_fixture(root):
+    _, libraries = _derived("library", root)
+    repo = root / libraries[0]
+    _init_git_repo(repo)
+    files = {
+        "outputs/run1/result.json": "leak",          # run-output dir -> flag
+        "sub/output/a.txt": "leak",                  # nested output/ -> flag
+        "output/.gitignore": "*",                    # the ignore file itself -> skip
+        "output_test/x.fits": "fixture",             # fixture dir -> skip
+        "dataset/img.fits": "data",                  # dataset -> skip
+        "files/arr.npy": "data",                     # files/ -> skip
+        "test_case/p.pkl": "data",                   # test_* -> skip
+        "stray.npz": "data",                         # stray data -> flag
+        "test/model.pt": "data",                     # `test/` is not `test_*` -> flag
+        "outputs/also.fits": "both patterns",        # one finding, not two
+        "src/code.py": "x = 1",
+    }
+    for rel, body in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+    _git_commit_all(repo)
+    return repo
+
+
+def test_artifacts_helper_keys_each_file_and_counts_exactly_what_the_bash_count_did(tmp_path):
+    repo = _artifacts_fixture(tmp_path)
+    row = _helper_row("_hygiene_artifacts.py", tmp_path)
+    assert row["mode"] == "artifacts" and row["kind"] == "debris"
+    assert row["status"] == "debris" and row["delegate"] == "/repo_cleanup"
+    assert sorted(f["file"] for f in row["findings"]) == [
+        "outputs/also.fits", "outputs/run1/result.json", "stray.npz",
+        "sub/output/a.txt", "test/model.pt"]
+    assert {f["repo"] for f in row["findings"]} == {repo.name}
+    assert row["count"] == _base_count(_BASE_ARTIFACTS, repo) == 5
+    json_row = json.loads(_run(["artifacts", "--json"], tmp_path).stdout)["row"]
+    assert json_row["count"] == 5 and json_row["findings"] == row["findings"]
+
+
+#: A token_load stand-in with the real script's shape for the parts hygiene
+#: reads: per-file entries (the workspace-root AGENTS.md included, reported
+#: missing when absent) and an AGENTS total that only exists when all three
+#: files do — the laptop/cloud split the hygiene row must not inherit.
+_TOKEN_LOAD_STUB = r'''
+import json, math, sys
+from pathlib import Path
+root = Path(sys.argv[sys.argv.index("--root") + 1])
+entries = {"workspace AGENTS": root / "AGENTS.md",
+           "Brain AGENTS": root / "PyAutoBrain" / "AGENTS.md",
+           "Mind AGENTS": root / "PyAutoMind" / "AGENTS.md"}
+files = {}
+for name, path in entries.items():
+    if path.is_file():
+        files[name] = {"path": str(path), "tokens_approx": math.ceil(path.stat().st_size / 4),
+                       "lines": 1}
+    else:
+        files[name] = {"path": str(path), "missing": True}
+totals, violations = {}, [f"missing: {n}: {r['path']}" for n, r in files.items() if r.get("missing")]
+if all("missing" not in r for r in files.values()):
+    totals["agents_tokens_approx"] = sum(r["tokens_approx"] for r in files.values())
+    if totals["agents_tokens_approx"] > 7500:
+        violations.append(f"AGENTS total: {totals['agents_tokens_approx']} > 7500 approximate tokens")
+print(json.dumps({"files": files, "totals": totals, "violations": violations}))
+'''
+
+
+def _tokens_fixture(root, brain_bytes, mind_bytes):
+    for organ, size in (("PyAutoBrain", brain_bytes), ("PyAutoMind", mind_bytes)):
+        (root / organ).mkdir(parents=True, exist_ok=True)
+        (root / organ / "AGENTS.md").write_text("x" * size)
+    (root / "PyAutoMind" / "scripts").mkdir(exist_ok=True)
+    (root / "PyAutoMind" / "scripts" / "token_load.py").write_text(_TOKEN_LOAD_STUB)
+
+
+def _tokens_row(root):
+    return _helper_row("_hygiene_tokens.py", root, "--mind", str(root / "PyAutoMind"))
+
+
+def test_tokens_rows_agree_with_and_without_a_workspace_root_agents_file(tmp_path):
+    """Laptop/cloud agreement: the workspace-root AGENTS.md exists on a laptop
+    only. Brain + Mind are under budget and that file would push the total
+    over, yet the hygiene row is the same with it absent or present."""
+    _tokens_fixture(tmp_path, brain_bytes=12000, mind_bytes=8000)   # ~5000 tokens
+    cloud = _tokens_row(tmp_path)
+    (tmp_path / "AGENTS.md").write_text("x" * 16000)                 # +4000 tokens
+    laptop = _tokens_row(tmp_path)
+    assert cloud["status"] == laptop["status"] == "clean"
+    assert cloud["findings"] == laptop["findings"] == []
+    assert cloud["count"] == laptop["count"] == 0
+
+
+def test_tokens_keys_carry_a_budget_id_never_a_measured_number(tmp_path):
+    sys.path.insert(0, str(BRAIN_HOME / "board"))
+    import _hygiene_ledger as ledger_mod
+
+    _tokens_fixture(tmp_path, brain_bytes=24000, mind_bytes=8000)   # ~8000 tokens
+    rows = []
+    for size in (None, 16000):                                      # absent, present
+        if size:
+            (tmp_path / "AGENTS.md").write_text("x" * size)
+        rows.append(_tokens_row(tmp_path))
+    first, second = rows
+    assert first["findings"] == second["findings"]                  # the agreement again
+    (finding,) = first["findings"]
+    assert (finding["repo"], finding["file"], finding["reference"]) == (
+        "PyAutoBrain", "AGENTS.md", "agents-total")
+    assert finding["measured"] == 8000 and finding["budget"] == 7500
+    line = ledger_mod.day_line([first], "2026-11-29", None)
+    assert line["findings"]["tokens"] == ["tokens:PyAutoBrain:AGENTS.md:agents-total"]
+    assert not any(ch.isdigit() for ch in line["findings"]["tokens"][0])
+    assert line["evidence"]["tokens:PyAutoBrain:AGENTS.md:agents-total"]["measured"] == 8000

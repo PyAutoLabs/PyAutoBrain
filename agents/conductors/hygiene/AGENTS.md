@@ -24,9 +24,10 @@ All modes are live. Each does a cheap, read-only local **pre-scan** and
 never runs a heavy audit and never mutates a repo. A pre-scan is one of a few
 kinds, which is what makes its count comparable (or not):
 
-- **debris** — finds directly-removable items; a real, rankable count (`tidy`).
+- **debris** — finds directly-removable items; a real, rankable count (`tidy`,
+  `crlf`, `artifacts`, `packaging`).
 - **finding** — confirms a source-quality defect; a real, rankable count
-  (`docstrings`, `escapes`, `refs`, `optdeps`, `extras`).
+  (`docstrings`, `escapes`, `refs`, `optdeps`, `extras`, `config`, `tokens`).
 - **timing** — measures import cost; a real, rankable count of *slow* imports (`perf`).
 - **surface** — only *sizes* the audit; the real problems emerge when the
   delegated skill runs, so the count is **not** a problem count (`deps`, `docs`).
@@ -86,7 +87,21 @@ cloned repos (so `<x>_workspace_test/…` resolved as a folder of the citing rep
 and it never cloned the HowTo courses (5 repos scanned against 8).
 
 The board keeps each day's rows and per-finding keys in the hygiene ledger
-(`board/_hygiene_ledger.py`, see `board/AGENTS.md`).
+(`board/_hygiene_ledger.py`, see `board/AGENTS.md`). `crlf`, `artifacts`,
+`config` and `tokens` list one finding per defect in their JSON row (helpers
+`_hygiene_crlf.py`, `_hygiene_artifacts.py`, `_hygiene_config.py --json-row`,
+`_hygiene_tokens.py --json-row`), so the ledger keys them:
+`crlf:<repo>:<path>`, `artifacts:<repo>:<path>`,
+`config:<repo>:config/<file>:<keypath|orphan>` and
+`tokens:<repo>:<file>:<budget id>` (`agents-total`, `start_dev-lines`,
+`prm-lines`, `skill-200`; the measured number is evidence, never the key).
+`crlf`/`artifacts` count exactly the file sets the bash pre-scan counted.
+`tokens` measures only files inside the declared repos — the AGENTS total is
+the organ AGENTS.md files token_load lists (never the laptop-only
+workspace-root AGENTS.md) and the skill scan covers the library, organ,
+workspace and howto repos the board checks out — so a laptop and the cloud
+read the same thing. `config` without PyYAML is `partial`, never `clean`.
+Still count-only: `tidy`, `packaging`, `deps`, `docs`, `noise`, `perf`.
 
 | Mode | Pre-scan (kind) | Delegates to |
 |------|-----------------|--------------|
@@ -103,11 +118,11 @@ The board keeps each day's rows and per-finding keys in the hygiene ledger
 | `refs` | file/folder references in user-facing `*_workspace` and `HowTo*` prose (`scripts/**/*.py` docstrings + comments, every `scripts/**/README.md` and `config/**/README.md`, and the top-level README) whose target no longer exists — restructure debt no health sweep can see, since the scripts still run (**finding**). Covers the README idioms a `scripts/`-anchored matcher cannot see: structure-list bullets (``- `slam_pipeline`: ``), slash-less relative folder paths (`data_preparation/imaging`), and config YAML names. Scans the **inverse direction** too: a folder that exists but whose own parent README never names it — a package can ship fully working, with every reference resolving, and still be invisible to a reader browsing the folder list (`interferometer/features/datacube` sat unlisted for three months) | `/refactor` (re-point each dead reference; add an entry for each undocumented folder, sourced from that folder's own README or a script docstring) |
 | `optdeps` | smoke-listed workspace scripts that construct an optional-dependency-gated API (`TransformerNUFFT` → `nufftax`) without the house `find_spec` skip guard, so they hard-fail the CI matrices that omit the extras (**finding**). AST-confirmed — prose mentions don't count; scripts outside `smoke_tests.txt` are never flagged | `/refactor` (add the skip guard) |
 | `extras` | the complement of `optdeps`: an optional dependency a library **declares** (in the `[optional]` extra `mode=release` installs) that the `workspace-validation.yml` **`mode=smoke`** leg never installs (**finding**). The extras chain only reaches each library's own `[jax]`, never a sibling's `[optional]`, so those need hand-adding and silently drift — the symptom is a script red in smoke and **green in release** | `/bug` (add the install; fix the install set, **never** the script) |
-| `config` | library `config/*.yaml` keys missing from the matching workspace config — recursive diff (**surface**) | `/refactor` (mirror keys) |
-| `tokens` | the organism's token-load budgets: PyAutoMind `scripts/token_load.py` violations (four-organ AGENTS.md tokens, start_dev / prm procedure lines) plus skills whose SKILL.md + body exceed 200 lines (`bin/check_skill_line_counts.sh`); a file the scan root lacks is listed, not counted (**finding**; advisory when no Mind checkout is present) | `/refactor` (move detail verbatim into the skill's `reference.md`; no rule removed) |
+| `config` | library `config/*.yaml` keys missing from the matching workspace config — recursive diff — plus workspace config files no library ships (orphans), one finding each (**finding**) | `/refactor` (mirror keys, judge each) |
+| `tokens` | the organism's token-load budgets, from PyAutoMind `scripts/token_load.py`'s per-file sizes (organ AGENTS.md total ≤ 7500 tokens, start_dev ≤ 400 / prm ≤ 450 procedure lines) plus skills whose SKILL.md + body exceed 200 lines (`bin/check_skill_line_counts.sh`); measured inside the declared repos only, and a file token_load cannot find there makes the row partial (**finding**; advisory when no Mind checkout is present) | `/refactor` (move detail verbatim into the skill's `reference.md`; no rule removed) |
 | `artifacts` | tracked files that look like leaked run outputs / stray data (under `output/`, or data-ext outside fixtures) (**debris**) | `/repo_cleanup` (gitignore + `git rm --cached`) |
 | `packaging` | ignored, fully-untracked top-level `*.egg-info/` and `build/` directories in the managed code repos (**debris**) | preview then run `PyAutoBrain/bin/clean_slate.sh --packaging`; repo-set, exact-name, root-depth and tracked-file guards apply |
-| *(default)* | all of the above (**perf timing deferred** — it spawns real imports) | a ranked `HygieneDecision` worklist — recommends the highest-count direct mode (`tidy`/`crlf`/`docstrings`/`escapes`/`refs`/`tokens`/`artifacts`/`packaging`), then `hygiene perf`, then the periodic surface audits |
+| *(default)* | all of the above (**perf timing deferred** — it spawns real imports) | a ranked `HygieneDecision` worklist — recommends the highest-count direct mode (`tidy`/`crlf`/`docstrings`/`escapes`/`refs`/`optdeps`/`extras`/`config`/`tokens`/`artifacts`/`packaging`), then `hygiene perf`, then the periodic surface audits |
 
 ```
 pyauto-brain hygiene              # pre-scan across modes → ranked worklist

@@ -50,7 +50,7 @@ class ScanError:
 
 def _ls_files(repo: Path, *pathspec: str) -> list[str]:
     proc = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--", *pathspec],
-                          capture_output=True)
+                          capture_output=True, check=False)
     if proc.returncode != 0:
         raise OSError(proc.stderr.decode(errors="replace").strip()[:200]
                       or f"git ls-files exited {proc.returncode}")
