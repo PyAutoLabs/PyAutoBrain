@@ -272,8 +272,11 @@ def maintenance_of(brief: dict) -> dict | None:
 
 #: Why a maintenance brief (a `maintenance:` block, shadow or live) leaves a
 #: task an answer released alone: only its own work runs (human ruling
-#: 2026-11-28, PyAutoBrain#741). The answer stays in hand; the next ordinary
-#: shift resumes it. `scope()`, the watcher and the digest say it alike.
+#: 2026-11-28, PyAutoBrain#741) — a task it names, its own pick, or a
+#: generated prompt (human ruling 2026-11-29: generated drafts are a
+#: maintenance shift's own work, PyAutoBrain#762). The answer stays in hand;
+#: the next ordinary shift resumes it. `scope()`, the watcher and the digest
+#: say it alike.
 ANSWERED_RESTART_REASON = ("answered restart — resumes in the next ordinary shift "
                            "(human ruling 2026-11-28)")
 
@@ -290,15 +293,30 @@ DEV_SHIFT_GENERATED_REASON = ("a generated maintenance prompt (`Source-key:`) �
                               "when named (human decision 2026-11-29)")
 
 
-def takes_answered_restart(brief: dict, name: str, resume: dict | None) -> bool:
+def takes_answered_restart(brief: dict, name: str, resume: dict | None,
+                           source_key: str | None = None) -> bool:
     """Whether the brief may start this task on an answer's release. Any
     brief without a `maintenance:` block may; a maintenance brief only for
-    a task it names (its generated tasks, or one the human `/add`ed) or its
-    own pick restarted in-shift (`resume["own"]`, set by the watcher)."""
+    a task it names (its generated tasks, or one the human `/add`ed), its
+    own pick restarted in-shift (`resume["own"]`, set by the watcher), or a
+    generated prompt (`source_key`, its `Source-key:` header) — human ruling
+    2026-11-28 (#741), and 2026-11-29: generated drafts are a maintenance
+    shift's own work (#762)."""
     if maintenance_of(brief) is None:
         return True
     return name in {Path(t).name for t in tasks_of(brief)} \
-        or bool((resume or {}).get("own"))
+        or bool((resume or {}).get("own")) or bool(source_key)
+
+
+def dev_takes_generated(brief: dict, name: str, source_key: str | None) -> bool:
+    """Whether the brief may start a task that is (`source_key`) or is not a
+    generated prompt: a maintenance brief may, a dev brief only when it names
+    it (`tasks:`, an `/add`). `scope()`'s `DEV_SHIFT_GENERATED_REASON` rule,
+    for the watcher's in-shift restart (PyAutoBrain#762)."""
+    if not source_key or is_maintenance(brief):
+        return True
+    added = set(_csv((brief.get("added") or {}).get("value", "")))
+    return name in {Path(t).name for t in tasks_of(brief)} or name in added
 
 
 def maintenance_goal(brief: dict) -> str:
@@ -782,10 +800,12 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
                                   or _source_match(r, ex_keyed.get("sources", []))):
             rejected.append((r["path"], "excluded by the brief"))
             continue
-        # A maintenance brief runs only its own work: a task an answer
-        # released waits for the next ordinary shift, answer kept.
+        # A maintenance brief runs only its own work (a generated prompt
+        # is its own): any other task an answer released waits for the
+        # next ordinary shift, answer kept.
         if r.get("resume") and not takes_answered_restart(
-                brief, name, r["resume"] if isinstance(r["resume"], dict) else None):
+                brief, name, r["resume"] if isinstance(r["resume"], dict) else None,
+                r.get("source_key")):
             rejected.append((r["path"], ANSWERED_RESTART_REASON))
             continue
         # The shift-type rule (human decision 2026-11-29, "keep them

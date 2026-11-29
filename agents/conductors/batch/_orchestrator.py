@@ -1767,10 +1767,14 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
     answered later does.
 
     Under a maintenance `brief` (PyAutoBrain#741) only the shift's own work
-    restarts: a named task, or a pick that was not itself an answered resume
-    (`takes_answered_restart`). Any other answered park is never made pending
-    and is recorded in `deferred` instead; its park and answer stay for the
-    next ordinary shift. Each release returned carries `own: True`."""
+    restarts: a named task, a pick that was not itself an answered resume,
+    or a generated prompt (`takes_answered_restart`; human ruling
+    2026-11-29). Any other answered park is never made pending
+    and is recorded in `deferred` instead (`waits_for: "ordinary"`); its park
+    and answer stay for the next ordinary shift. Under a dev brief a pick of a
+    generated prompt (`Source-key:`) the brief does not name is deferred the
+    same way, waiting for the next maintenance shift (`waits_for:
+    "maintenance"`, PyAutoBrain#762). Each release returned carries `own: True`."""
     pending = counters.setdefault("inshift_pending", {})
     if review_at is None or (review_at - now).total_seconds() <= INSHIFT_RESTART_S:
         pending.clear()
@@ -1785,12 +1789,19 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
         rule, info = _questions.hold_for(task, Path(slot).name, inbox)
         if rule != "answered":
             continue
-        own = not _picked_on_answer((counters.get("picks") or {}).get(task))
-        if brief is not None and not _brief.takes_answered_restart(brief, f"{task}.md",
-                                                                   {"own": own}):
+        pick = (counters.get("picks") or {}).get(task)
+        own = not _picked_on_answer(pick)
+        waits = None
+        if brief is not None and not _brief.takes_answered_restart(
+                brief, f"{task}.md", {"own": own}, (pick or {}).get("source_key")):
+            waits = "ordinary"
+        elif brief is not None and not _brief.dev_takes_generated(
+                brief, f"{task}.md", (pick or {}).get("source_key")):
+            waits = "maintenance"
+        if waits:
             pending.pop(task, None)
             if deferred is not None:
-                deferred[task] = dict(info)
+                deferred[task] = dict(info, waits_for=waits)
             continue
         spent = {i for r in used.get(task) or [] for i in r.get("ids") or []}
         fresh = [i for i in info["ids"] if i not in spent]
@@ -2601,12 +2612,20 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                                        queue=_batch.read_queue(mind), released=freed,
                                        epic_ledgers=_batch.read_epic_ledgers(mind),
                                        withheld=withheld, held_why=why)
-            # A release `scope()` left for the next ordinary shift is not
-            # resumed here: the digest lists it apart, answer kept.
-            held = {task_id(p) for p, w in planned["d"]["rejected"]
-                    if w == _brief.ANSWERED_RESTART_REASON}
-            planned["deferred"].update({t: planned["resume"].pop(t) for t in held
-                                        if t in planned["resume"]})
+            # A release `scope()` turned down is not resumed here: the
+            # digest lists it apart, answer kept, with the shift it waits
+            # for — the next ordinary one (#741: a maintenance shift runs
+            # only its own work) or the next maintenance one (#762: a dev
+            # shift runs a generated prompt only when it names it).
+            waits_for = {_brief.ANSWERED_RESTART_REASON: "ordinary",
+                         _brief.DEV_SHIFT_GENERATED_REASON: "maintenance"}
+            held = {task_id(p): waits_for[w] for p, w in planned["d"]["rejected"]
+                    if w in waits_for}
+            for t, waits in held.items():
+                if t in planned["resume"]:
+                    planned["deferred"][t] = dict(planned["resume"].pop(t), waits_for=waits)
+                    # Never restarted here: no pending release holds it.
+                    (counters.get("inshift_pending") or {}).pop(t, None)
             # Kept out or rejected only by a park hold that ends on its own
             # (its grace, or a stopped session still ending): startable.
             waits = [f" held by {t}{r[0]}" for t, r in holds.items() if r[1]]
@@ -2688,8 +2707,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                                  "origin": planned.get("claimed") or {},
                                  "parked": planned.get("parked") or {},
                                  "resumed": planned.get("resume") or {},
-                                 # Answered, but not this maintenance brief's own
-                                 # work: the next ordinary shift resumes them.
+                                 # Answered, but not this brief's to restart:
+                                 # each says which shift resumes it (`waits_for`).
                                  "answered_deferred": planned.get("deferred") or {},
                                  "scoped_reach": sorted(d.get("scoped_reach") or []),
                                  # Why each named task did not start (the digest's
@@ -5262,6 +5281,10 @@ def pick_record(member: dict, brief: dict, *, proposed: bool = False) -> dict:
            "tier": member.get("consequence") or "?",
            "title": member.get("title") or "", "size": member.get("difficulty") or "",
            "repos": list(member.get("repos") or [])}
+    if member.get("source_key"):
+        # A generated prompt: a dev shift's own park of one it does not
+        # name waits for a maintenance shift (`released_here`, #762).
+        rec["source_key"] = member["source_key"]
     if member.get("review_minutes") is not None:
         # The planner's per-task estimate (sizing `effective_review_minutes`):
         # the digest sums these into `review-minutes-forecast` (PyAutoBrain#758).

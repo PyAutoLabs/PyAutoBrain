@@ -639,11 +639,13 @@ def test_a_resumed_generated_prompt_waits_for_a_maintenance_shift(plain_mind, tm
     kept, rejected, _ = _brief.scope([rec, hand], live)
     assert [r["path"] for r in kept] == [hand["path"]]
     assert dict(rejected)[rec["path"]] == _brief.DEV_SHIFT_GENERATED_REASON
-    # A maintenance brief still takes no answered restart it does not name
-    # (PyAutoBrain#741); named, the generated task runs.
+    # A maintenance brief takes a generated answered restart unnamed (human
+    # ruling 2026-11-29: generated drafts are its own work, PyAutoBrain#762);
+    # a non-generated one it does not name still waits (#741); named, it runs.
     maint = _parsed_text(LIVE.format(body="  - backlog: none\n" + GATE))
-    kept, rejected, _ = _brief.scope([rec], maint)
-    assert kept == [] and dict(rejected)[rec["path"]] == _brief.ANSWERED_RESTART_REASON
+    kept, rejected, _ = _brief.scope([rec, hand], maint)
+    assert [r["path"] for r in kept] == [rec["path"]]
+    assert dict(rejected)[hand["path"]] == _brief.ANSWERED_RESTART_REASON
     named = _parsed_text(LIVE.format(body=f"  - tasks:\n    - {rec['path']}\n"
                                           "  - backlog: none\n" + GATE))
     kept, _, _ = _brief.scope([rec], named)
