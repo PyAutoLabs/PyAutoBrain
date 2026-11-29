@@ -1754,3 +1754,36 @@ def test_tokens_summary_reports_the_workspace_agents_file_without_a_finding(tmp_
     assert "workspace AGENTS.md ~1000 tokens (laptop-only; not budgeted)" in laptop["summary"]
     assert laptop["findings"] == cloud["findings"] == []
     assert laptop["status"] == cloud["status"] == "clean"
+
+
+def test_a_clone_never_checked_out_is_not_scanned_and_a_checked_out_one_is(tmp_path):
+    """The board clones `--no-checkout` and only warns when the checkout
+    fails, leaving `.git` with an empty index: no tracked file is on disk, so
+    that repo must be named in `not_scanned`, never read as clean."""
+    names = [n for c in ("library", "organ", "workspace") for n in _derived(c, tmp_path)[1]]
+    source = tmp_path / "source"
+    _init_git_repo(source)
+    (source / "run.sh").write_bytes(b"#!/bin/bash\r\necho hi\r\n")
+    subprocess.run(["git", "-C", str(source), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "x"], check=True)
+    root = tmp_path / "root"
+    root.mkdir()
+    bare, full = names[0], names[1]
+    subprocess.run(["git", "clone", "-q", "--no-checkout", str(source), str(root / bare)],
+                   check=True)
+    subprocess.run(["git", "clone", "-q", str(source), str(root / full)], check=True)
+    for name in names[2:]:
+        _init_git_repo(root / name)
+    crlf = _helper_row("_hygiene_crlf.py", root)
+    assert crlf["not_scanned"] == [bare]
+    assert [(f["repo"], f["file"]) for f in crlf["findings"]] == [(full, "run.sh")]
+    (root / full / "run.sh").write_bytes(b"#!/bin/bash\necho hi\n")   # LF now
+    for module in ("_hygiene_crlf.py", "_hygiene_artifacts.py"):
+        row = _helper_row(module, root)
+        assert row["status"] == "partial" and row["not_scanned"] == [bare], module
+    subprocess.run(["git", "-C", str(root / bare), "checkout", "-q"], check=True)
+    (root / bare / "run.sh").write_bytes(b"#!/bin/bash\necho hi\n")
+    for module in ("_hygiene_crlf.py", "_hygiene_artifacts.py"):
+        row = _helper_row(module, root)
+        assert row["status"] == "clean" and "not_scanned" not in row, module

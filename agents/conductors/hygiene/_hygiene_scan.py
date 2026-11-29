@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -94,6 +95,7 @@ def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     """``([(name, checkout path)] present, [declared names missing])`` for
     SCAN_REPOS. A caller passes the missing names to `finding_row` as
     ``not_scanned``, so a missing repo makes the row `partial`, never `clean`.
+    A clone that was never checked out counts as missing.
 
     The same set and lookup as `hygiene.sh`: names from the body map's
     library, organ and workspace categories; each placed through the actual
@@ -111,11 +113,31 @@ def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     present, missing = [], []
     for name in names:
         where = checkouts.get(name, root / name)
-        if (where / ".git").exists():
+        if (where / ".git").exists() and not _never_checked_out(where):
             present.append((name, where))
         else:
             missing.append(name)
     return present, missing
+
+
+def _never_checked_out(repo: Path) -> bool:
+    """A clone whose index is empty while ``HEAD`` resolves: cloned with
+    ``--no-checkout`` and never checked out (the board's checkout step only
+    warns when it fails). Its tracked files are not on disk, so a scan of it
+    would read clean. Reads one byte of ``git ls-files``; HEAD is asked only
+    when the index is empty."""
+    try:
+        with subprocess.Popen(["git", "-C", str(repo), "ls-files", "-z"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            tracked = bool(proc.stdout.read(1))
+            proc.kill()
+        if tracked:
+            return False
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"],
+                              capture_output=True, check=False)
+    except OSError:
+        return False
+    return head.returncode == 0
 
 
 def repository_paths(root: Path) -> list[Path]:

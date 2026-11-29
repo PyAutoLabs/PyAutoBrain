@@ -103,7 +103,8 @@ workspace and howto repos the board checks out — so a laptop and the cloud
 read the same thing (the workspace-root AGENTS.md is reported in the summary
 only, with no budget and no finding). Each of the four is `partial`, never
 `clean`, when it did not read everything: a declared repo missing on disk
-(named in `not_scanned` — SCAN_REPOS for `crlf`/`artifacts`, a pair's repo for
+(named in `not_scanned` — SCAN_REPOS for `crlf`/`artifacts`, where a clone
+never checked out (empty index, `HEAD` resolves) counts as missing, a pair's repo for
 `config`, an organ for `tokens`), an unreadable YAML or ambiguous checkout
 layout (`config`), or no PyYAML (`config`). A partial mode is never filed or
 cleared, so a missing repo can never close a draft.
