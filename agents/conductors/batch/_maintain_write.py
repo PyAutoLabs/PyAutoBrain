@@ -476,14 +476,16 @@ def caps_of(cap) -> dict:
     return {t: int(cap) for t in TIER_ORDER}
 
 
-def file_findings(findings, reads: dict, mind: Path, *, cap=None,
+def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None,
                   state_path: Path | None = None, now=None, guard: bool = True,
                   only=None, needles: dict | None = None,
                   present: set | None = None) -> dict:
     """File at most `cap[tier]` new prompts per tier for `findings` (every
     finding the reads listed). `cap` is {tier: n} (default `DEFAULT_CAPS`),
-    or an int that applies to every tier. `reads` maps a source name to its
-    read ({ok, stale, partial, …}).
+    or an int that applies to every tier. `total_cap`, when given, also
+    bounds the run's filings across all tiers (the keep-Heart-green lane's
+    cap is a total: at most that many drafts per brief). `reads` maps a
+    source name to its read ({ok, stale, partial, …}).
 
     `only` (keys) limits which findings may be filed — the keep-Heart-green
     lane passes the ones its own dedupe left — while every finding still
@@ -552,6 +554,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None,
             skip(f"filed {row.get('filed_at')} as {row['filed']}, since left the backlog "
                  "while the source still lists it — not re-filed until a fresh read "
                  "clears it")
+        elif total_cap is not None and len(res["filed"]) >= total_cap:
+            skip(f"deferred — cap {total_cap} reached; next run")
         elif per_tier.get(f.tier_floor, 0) >= caps.get(f.tier_floor, 0):
             skip(f"deferred — {f.tier_floor} cap {caps.get(f.tier_floor, 0)} reached; "
                  "next run")
@@ -654,7 +658,7 @@ def render_regrade(res: dict) -> str:
     L += [f"  {r['path']}  {r['key']}: {r['why']}" for r in res["keep"]] or ["  none"]
     if not res.get("write") and res["change"]:
         L += ["", "Dry run: nothing written. `--write` rewrites only the `Unattended:` "
-                  "line, in a linked Mind worktree."]
+                  "line, in a linked Mind worktree or a non-git directory."]
     return "\n".join(L) + "\n"
 
 

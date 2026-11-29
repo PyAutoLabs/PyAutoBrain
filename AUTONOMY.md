@@ -1023,7 +1023,8 @@ read-only `gh pr view` per PR, the same access the close-out already uses.
 
 `batch maintain --regrade` re-grades the generated `judge` drafts filed
 `never` before this ruling. It is a dry run unless `--write` is given, and
-`--write` runs only in a linked Mind worktree. It rewrites only the
+`--write` runs only in a linked Mind worktree or a directory that is not a
+git checkout, never the shared canonical Mind. It rewrites only the
 `Unattended:` line.
 
 ## Adversary model default — 2026-11-22

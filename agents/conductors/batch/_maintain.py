@@ -106,11 +106,17 @@ PY_SUFFIX_RX = re.compile(r"/\d+\.\d+$")
 #: (`needs_ral_reason`): a kill, a release cap or mode, a run of 1800 s or
 #: more, or an hours-long run. A plain "times out at the 300s cap" is the
 #: smoke cap, which a laptop can run, so a timeout alone is not here.
-RAL_KILL_RX = re.compile(r"\bOOM\b|SIGKILL|\bkilled\b", re.I)
+RAL_KILL_RX = re.compile(r"\bOOM\b|SIGKILL|\bkilled\b|\bexit(?:s|ed)?(?:\s+code)?\s*137\b",
+                         re.I)
 RAL_RELEASE_RX = re.compile(r"\brelease[\s-]+(?:cap|mode)\b|\bmode\s*=\s*release\b", re.I)
-RAL_SECONDS_RX = re.compile(r"(\d+(?:\.\d+)?)\s*s\b")
-RAL_HOURS_RX = re.compile(r"\d+(?:\.\d+)?\s*h\b|\bhours?\b", re.I)
+RAL_SECONDS_RX = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)\b", re.I)
+RAL_MINUTES_RX = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:m|mins?|minutes?)\b", re.I)
+#: A bare number after `timeout` or `cap` is seconds ("timeout 3600").
+RAL_BARE_RX = re.compile(r"\b(?:timeout|cap)\s*(?:of|=|:)?\s*(\d+(?:\.\d+)?)(?![\w.])", re.I)
+RAL_HOURS_RX = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)\b", re.I)
 RAL_SECONDS = 1800
+#: Minutes at or past half an hour: the smoke cap is 300 s, the release cap 1800 s.
+RAL_MINUTES = 30
 #: The evidence fields `needs_ral_reason` reads: free text, and run times.
 _RAL_TEXT_FIELDS = ("reason", "text", "failure", "detail")
 _RAL_NUM_FIELDS = ("seconds", "measured_s", "cap_s", "median_s", "p50_s")
@@ -882,7 +888,9 @@ def needs_ral_reason(f: Finding) -> str:
     its timing rows). RAL-sized is a kill (OOM, SIGKILL, killed), a release
     cap or mode, a run or cap of 1800 s or more, or an hours-long run. A
     plain "times out at the 300s cap" is the smoke cap and a laptop runs it,
-    so it is not RAL-sized."""
+    so it is not RAL-sized. Exit 137 (SIGKILL) is a kill; a run or cap
+    in seconds, `timeout <n>`, minutes (30 or more) or hours counts by its
+    number; a bare "hour" with no number does not."""
     ev = f.evidence if isinstance(f.evidence, dict) else {}
     texts = [str(f.summary or "")] + [str(ev.get(k) or "") for k in _RAL_TEXT_FIELDS]
     text = " ".join(t for t in texts if t)
@@ -896,6 +904,10 @@ def needs_ral_reason(f: Finding) -> str:
     if m:
         return f"an hours-long run ({m.group(0).strip()})"
     secs = [float(x) for x in RAL_SECONDS_RX.findall(text)]
+    secs += [float(x) for x in RAL_BARE_RX.findall(text)]
+    mins = [float(x) for x in RAL_MINUTES_RX.findall(text)]
+    if mins and max(mins) >= RAL_MINUTES:
+        return f"a run of {max(mins):g} min (>= {RAL_MINUTES} min)"
     rows = [ev] + [r for r in ev.get("rows") or [] if isinstance(r, dict)]
     secs += [float(r[k]) for r in rows for k in _RAL_NUM_FIELDS if _num(r.get(k))]
     if secs and max(secs) >= RAL_SECONDS:

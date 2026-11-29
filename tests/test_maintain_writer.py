@@ -799,3 +799,52 @@ def test_a_negative_age_is_unknown_so_stale():
 def test_green_files_nothing_from_a_negative_age(plain_mind):
     res = _grun(plain_mind, _heart(["RepoX: CI failure"], hours_ago=-1.0))
     assert res["filed"] == [] and "unknown age" in res["note"]
+
+
+# --- review fixes (M1 FINDINGS) -------------------------------------------------------
+
+def _release_f(i, tier):
+    return _f(f"ci:Repo{tier}{i}", source="release", repo=f"Repo{tier}{i}", tier=tier,
+              lane="any", paths=[], summary=f"Repo{tier}{i}: CI failure")
+
+
+def test_a_total_cap_bounds_every_tier_together(plain_mind):
+    """The keep-Heart-green lane's cap is a TOTAL per brief: 5 glance + 5
+    judge Heart findings under a cap of 3 file exactly 3, not 3 per tier."""
+    fs = [_release_f(i, "glance") for i in range(5)] + [_release_f(i, "judge")
+                                                         for i in range(5)]
+    res = _file(plain_mind, fs, reads={"release": OK}, cap=3, total_cap=3)
+    assert len(res["filed"]) == 3
+    assert sum("cap 3 reached" in s["reason"] for s in res["skipped"]) == 7
+
+
+def test_the_green_lane_passes_its_cap_as_a_total(plain_mind, monkeypatch):
+    seen = []
+    real = W.file_findings
+
+    def spy(findings, reads, mind, **kw):
+        seen.append(kw)
+        return real(findings, reads, mind, **kw)
+
+    monkeypatch.setattr(W, "file_findings", spy)
+    red = [f"Repo{i}: CI failure" for i in range(8)]
+    heart = _green.from_doc({"verdict": "red", "ts": TS, "repository_reasons": [],
+                             "red_reasons": red})
+    heart.update(source="fixture", why="", age_hours=1.0)
+    res = _green.run(plain_mind, heart, mode="file", cap=3,
+                     state_path=plain_mind.parent / "home" / W.STATE_NAME, now=NOW)
+    assert seen and seen[0].get("total_cap") == 3
+    assert len(res["filed"]) == 3
+
+
+@pytest.mark.parametrize("text,ral", [
+    ("takes 2400 seconds", True), ("runs ~40 min", True), ("45 minutes", True),
+    ("timeout 3600", True), ("exits 137", True), ("exit code 137 on the runner", True),
+    ("~1-2h by design", True), ("runs for 3 hours", True),
+    ("times out at the 300s cap", False), ("1.5x slower", False),
+    (SMOKE_CAP_REASON, False), ("head a1b2c3d4e5f6", False), ("runs 12 min", False),
+    ("scripts/test_2h.py is slow", False), ("finishes in under an hour", False),
+    ("timeout 300", False)])
+def test_needs_ral_reason_reads_units_and_kills(text, ral):
+    f = _census("imaging/x", text)
+    assert bool(_maintain.needs_ral_reason(f)) is ral, _maintain.needs_ral_reason(f)

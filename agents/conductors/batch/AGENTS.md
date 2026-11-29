@@ -565,7 +565,7 @@ already open alike, anything with a `Source-key:` header.
 - **Regrade (one-off).** `batch maintain --regrade --mind <dir>` lists the
   generated `judge` drafts stamped `Unattended: never` that the M1 rule
   grades otherwise. `--write` rewrites only their `Unattended:` line, and
-  only in a linked Mind worktree (`write_hold`).
+  only in a linked Mind worktree or a non-git directory (`write_hold`).
 - **No answered restarts (PyAutoBrain#741, human ruling 2026-11-28).** A
   brief with a `maintenance:` block, shadow or live, takes no task an answer
   released unless it names it or it is a generated prompt (`Source-key:`;
