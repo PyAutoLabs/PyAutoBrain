@@ -571,7 +571,9 @@ already open alike, anything with a `Source-key:` header.
   into the block as `gate-open:`; `brief --check` refuses a live maintenance
   brief without it (a hand edit of `shadow:` included). A declared rule, not
   an issue-state read: a closed issue is not a human decision, and the check
-  stays offline.
+  stays offline. The gate itself was granted on 2026-11-29 (AUTONOMY
+  "Stage-2 unattended `glance` granted — 2026-11-29"); `gate-open:` stays,
+  for now, as the human's word for each live shift.
 - **Write guard.** With `--out`, an explicit `--mind` that is a linked
   worktree or not a git checkout (`_maintain_write.write_hold`), checked
   before any read; a main checkout is refused. Without `--out` it is a
@@ -991,7 +993,9 @@ and queues a `table-append` op that lands one row in
 `autonomy_log.md` "Unattended `glance` sub-window (stage 2)" through the one Mind
 writer. Every refusal is final for the shift and named in the digest
 (`awaiting /prm — close-out refused: <why>`). Same-model close-out: AUTONOMY
-"Stage-2 adversary amendment — 2026-11-04".
+"Stage-2 adversary amendment — 2026-11-04". The stage-2 sub-rule these merges count in was
+granted on 2026-11-29: AUTONOMY "Stage-2 unattended `glance` granted —
+2026-11-29".
 
 **Merge order and the branch update (M3.6j, PyAutoBrain#683).** Before CI is
 read, a library PR waits behind every earlier PR this shift knows on the same
