@@ -95,6 +95,7 @@ In order:
 **Brief verbs** (`batch brief --check`, `batch plan --brief`, `batch digest`):
 [`reference.md`](reference.md). Run the check before pushing a brief; it refuses a live brief without `issue:` or with an expired CLI login. `brief --new` also runs the keep-Heart-green lane: a `## Heart` section and up to 3 bug drafts for fixable Heart reasons (only with `--out` and a non-shared `--mind`; named as tasks only with `--green pick`); it never releases (`batch green` = dry run; `agents/conductors/batch/AGENTS.md`).
 `brief --new --maintenance` (Phase 14.3) instead names the maintenance writer's generated prompts as tasks (`maintenance:` block: sources, cap, tiers); it is `shadow: yes` unless `--live` (the M3 gate was granted 2026-11-29; `--gate-open` is a retired no-op, PyAutoBrain#757); a real launch passes `--home "$PYAUTO_ORCHESTRATOR_HOME"` (else `maintain.json` stays beside the record): `agents/conductors/batch/AGENTS.md` "The maintenance brief".
+It also saves `board_before.json` beside `maintain.json`. After the late window, run `bin/pyauto-brain batch deltas <record>` to append `## Board deltas` (findings cleared or new, census entries removed, hygiene counts, CI minutes from Heart's `timings/gates.jsonl`, "pending" until the next day's line); `--refresh` replaces it, and the next maintenance `brief --new` fills it for the previous shift (Phase 14.4: "Board deltas" in the same file).
 
 ## The watcher (phases 3a–3d)
 

@@ -586,6 +586,40 @@ already open alike, anything with a `Source-key:` header.
   the R1 Heart launch read at `--check` are unchanged; there is no second
   watcher.
 
+### Board deltas (Phase 14.4, PyAutoBrain#764)
+
+A maintenance record gains a `## Board deltas` section: what the shift
+changed on the boards (`_board_delta.py`).
+
+- **Before.** `brief --new --maintenance --out <record>` saves
+  `board_before.json` in the shift's maintain home, beside `maintain.json`.
+  It is built from the reads the brief already made, so there is no second
+  fetch. It holds each source's keys and read flags, the census entries,
+  the hygiene count per mode, and each gate's p50 from the latest line of
+  Heart's `timings/gates.jsonl`, with that line's date. A preview writes none.
+- **After.** `batch deltas <record>` reads the same sources again and
+  appends the section, once. The human or the cockpit runs it after the
+  late window closes. `--refresh` replaces the section; `--home` names the
+  maintain home when it is not `<record>.maintain/`. It refuses a record
+  with no `maintenance:` block, a record with no snapshot, and another
+  shift's snapshot. Saved files replay it (`--board-json`, `--census-json`,
+  `--heart-json`, `--hygiene-json`, `--gates-json`, `--at`).
+- **Backstop.** The next maintenance `brief --new`, before it saves its own
+  snapshot, does the same for the previous shift, from its own reads. It
+  acts when that record has no section or its CI minutes are pending. A
+  failure only warns.
+- **What it shows.** Keys cleared and new per source; census entries
+  removed and added; the hygiene count change per mode. A source unread,
+  stale or partial on either side is not compared, and the section says so.
+- **CI minutes.** The change in each gate's p50 (median success run),
+  summed over the gates in both timings lines: minutes for one pass through
+  every gate. Not p50 × runs, because the shift's own PRs add runs. `runs`
+  is shown beside each gate. The daily line lags a day, so until a line is
+  dated after the snapshot's day the section says `CI minutes: pending`.
+  The Heart checkout comes from `$PYAUTO_HEART` or the repo resolver.
+- **The tick never reads Heart.** The watcher, the orchestrator and the
+  digest never import `_board_delta` (`tests/test_maintain_findings.py`).
+
 ## The watcher (phases 3a–3d)
 
 `bin/orchestrator_watch.py --mind <PyAutoMind>` finds the brief and runs **one

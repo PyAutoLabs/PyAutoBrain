@@ -981,6 +981,16 @@ Heart, public names, merge slots, tiers) holds unchanged. An old brief that
 carries the line still parses, the line ignored; `batch brief --new
 --maintenance --live` no longer writes it, and `--gate-open` is a no-op.
 
+**Board deltas (Phase 14.4, PyAutoBrain#764).** A maintenance shift's
+record gains a `## Board deltas` section: findings cleared or new, census
+entries removed, the hygiene count change and CI minutes. `brief --new`
+saves the before snapshot; `batch deltas <record>`, run after the late
+window by the human or the cockpit, reads the boards again and writes the
+section. The next maintenance `brief --new` does it for the previous shift
+as a backstop. CI minutes come from Heart's committed `timings/gates.jsonl`
+and lag a day; until then the section says pending. The watcher's tick
+never reads Heart for this.
+
 ## Adversary model default — 2026-11-22
 
 Amends leg 5 of "The autonomous-ship gate" and extends the "Stage-2 adversary
