@@ -87,7 +87,7 @@ def test_default_json_is_a_hygiene_decision_with_all_modes(empty_root_default):
     assert kinds["extras"] == "finding"
     assert kinds["tokens"] == "finding"
     assert kinds["deps"] == "surface" and kinds["docs"] == "surface"
-    assert kinds["config"] == "surface"
+    assert kinds["config"] == "finding"
     assert kinds["noise"] == "advisory"
     perf = next(row for row in doc["rows"] if row["mode"] == "perf")
     assert perf["status"] == "deferred"
@@ -574,15 +574,16 @@ def test_hygiene_config_mode_hands_over_the_drifted_key_paths(tmp_path):
     assert "/refactor" in r.stdout
 
 
-def test_hygiene_config_json_row_is_unchanged_by_detail(tmp_path):
-    """The machine surface keeps reading the count line, not the detail."""
+def test_hygiene_config_json_row_lists_findings_not_the_summary(tmp_path):
+    """The machine row carries the drifted keys as findings; the summary stays
+    the count sentence."""
     _load_config_helper()  # skips (SystemExit) if PyYAML absent
     _drifted_pair(tmp_path)
     r = _run(["config", "--json"], tmp_path)
     assert r.returncode == 0, r.stderr
     row = json.loads(r.stdout)["row"]
-    assert row["mode"] == "config" and row["kind"] == "surface"
-    assert row["count"] == 2
+    assert row["mode"] == "config" and row["kind"] == "finding"
+    assert row["count"] == 2 and row["status"] == "finding"
     assert "output.search_internal" not in row["summary"]
 
 
@@ -1396,13 +1397,18 @@ def test_tokens_is_advisory_without_a_mind_checkout(tmp_path):
 
 
 def test_tokens_counts_budget_breaches_not_absent_files(tmp_path):
-    """A stub token_load.py reports one real breach and one absent file:
-    the count is the breach alone, and --detail lists both."""
+    """A stub token_load.py reports one real breach, one absent file inside a
+    repo and one absent workspace-root file: the count is the breach alone,
+    --detail lists the in-repo absence, and the workspace-root file is not
+    hygiene's to measure."""
     scripts = tmp_path / "PyAutoMind" / "scripts"
     scripts.mkdir(parents=True)
+    gone = tmp_path / "PyAutoMind" / "GONE.md"
     (scripts / "token_load.py").write_text(
         "import json\n"
         "print(json.dumps({'totals': {'start_dev_lines': 360, 'prm_lines': 460},"
+        f" 'files': {{'workspace AGENTS': {{'path': '{tmp_path}/AGENTS.md', 'missing': True}},"
+        f" 'Mind reference': {{'path': '{gone}', 'missing': True}}}},"
         " 'violations': ['missing: workspace AGENTS: /x/AGENTS.md',"
         " 'prm_lines: 460 > 450 lines']}))\n"
     )
@@ -1417,4 +1423,5 @@ def test_tokens_counts_budget_breaches_not_absent_files(tmp_path):
     assert first.startswith("1|1 token-load budgets broken")
     assert "prm 460" in first
     assert any("budget  prm_lines: 460 > 450" in line for line in detail)
-    assert any(line.strip().startswith("absent") for line in detail)
+    absent = [line.strip() for line in detail if line.strip().startswith("absent")]
+    assert len(absent) == 1 and "GONE.md" in absent[0], detail

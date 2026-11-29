@@ -42,7 +42,7 @@
 #   hygiene.sh refs            # folder-list drift in workspace prose -> /refactor
 #   hygiene.sh optdeps         # smoke-listed scripts w/ a gated API but no skip guard -> /refactor
 #   hygiene.sh extras          # optional deps declared by a library but missing from the smoke CI install -> /bug
-#   hygiene.sh config          # library config keys missing downstream + orphan config files -> /refactor
+#   hygiene.sh config          # library config keys missing downstream + orphan config files (one finding each) -> /refactor
 #   hygiene.sh tokens          # token-load budgets (AGENTS.md, procedure lines, skills > 200 lines) -> /refactor
 #   hygiene.sh artifacts       # tracked leaked outputs/data -> /repo_cleanup
 #   hygiene.sh packaging       # ignored top-level *.egg-info/build dirs -> clean_slate.sh
@@ -193,7 +193,7 @@ declare -A MODE_DELEGATE=(
 declare -A MODE_KIND=(
   [perf]="timing" [tidy]="debris" [crlf]="debris" [artifacts]="debris" [packaging]="debris"
   [docstrings]="finding" [escapes]="finding" [refs]="finding" [optdeps]="finding" [extras]="finding" [tokens]="finding"
-  [deps]="surface" [docs]="surface" [config]="surface" [noise]="advisory"
+  [config]="finding" [deps]="surface" [docs]="surface" [noise]="advisory"
 )
 
 # --- Pre-scan helpers (read-only; each echoes "count|one-line summary"). -------
@@ -266,27 +266,11 @@ prescan_docs() {
 # (`#!/bin/bash\r`) breaks execution on Linux/HPC ("bad interpreter"). Library
 # `.py` CRLF is COSMETIC (Python reads CRLF fine) — reported separately, not
 # ranked, since mass-normalising it is a big diff for zero functional gain
-# (the real fix there is `.gitattributes * text=auto`, going forward).
+# (the real fix there is `.gitattributes * text=auto`, going forward). The
+# stdlib helper lists each script as a finding (`crlf:<repo>:<path>`) over the
+# same SCAN_REPOS set; this compact form feeds the summary table.
 prescan_crlf() {
-  local scripts=0 cosmetic=0 scanned=0 sdetail="" repo dir sh_n exe_list exe_n py_n
-  for repo in "${SCAN_REPOS[@]}"; do
-    dir="$(repo_dir "$repo")"
-    repo_is_checked_out "$repo" || continue
-    scanned=$((scanned + 1))
-    # .sh with CRLF (all shell scripts break)
-    sh_n=$(git -C "$dir" grep -Il $'\r$' -- '*.sh' 2>/dev/null | wc -l | tr -d ' ')
-    # executable .py (mode 755 — run directly, so a CRLF shebang breaks)
-    exe_n=0
-    exe_list=$(git -C "$dir" ls-files --stage -- '*.py' 2>/dev/null | awk '$1 ~ /755$/ {print $4}')
-    [[ -n "$exe_list" ]] && exe_n=$(git -C "$dir" grep -Il $'\r$' -- $exe_list 2>/dev/null | wc -l | tr -d ' ')
-    local repo_scripts=$((sh_n + exe_n))
-    scripts=$((scripts + repo_scripts))
-    [[ "$repo_scripts" -gt 0 ]] && sdetail+="${repo}:${repo_scripts} "
-    # cosmetic: library .py with CRLF (informational)
-    py_n=$(git -C "$dir" grep -Il $'\r$' -- '*.py' 2>/dev/null | wc -l | tr -d ' ')
-    cosmetic=$((cosmetic + py_n))
-  done
-  echo "${scripts}|${scripts} executable scripts w/ CRLF (BREAK on HPC — normalise + add .gitattributes eol=lf): ${sdetail}; ${cosmetic} .py w/ CRLF (cosmetic — leave, or '* text=auto' going forward) across ${scanned}/${#SCAN_REPOS[@]} scanned repos"
+  python3 "$HERE/_hygiene_crlf.py" --root "$ROOT" --summary
 }
 
 # docstrings: confirmed adjacent module-level triple-quoted documentation
@@ -342,22 +326,11 @@ prescan_refs() {
 
 # artifacts: tracked files that look like leaked generated outputs — anything
 # under a run-output dir (outputs?/, but NOT the output_test fixture dir) plus
-# stray data-ext files outside dataset/test fixtures. Should be gitignored.
+# stray data-ext files outside dataset/test fixtures. Should be gitignored. The
+# stdlib helper lists each file as a finding (`artifacts:<repo>:<path>`) over
+# the same SCAN_REPOS set; this compact form feeds the summary table.
 prescan_artifacts() {
-  local total=0 scanned=0 detail="" repo dir n
-  for repo in "${SCAN_REPOS[@]}"; do
-    dir="$(repo_dir "$repo")"
-    repo_is_checked_out "$repo" || continue
-    scanned=$((scanned + 1))
-    local leaked
-    leaked=$( { git -C "$dir" ls-files 2>/dev/null | grep -E '(^|/)outputs?/' \
-                 | grep -vE '(^|/)\.gitignore$';
-               git -C "$dir" ls-files -- '*.fits' '*.hdf5' '*.npy' '*.npz' '*.pkl' '*.pt' 2>/dev/null \
-                 | grep -vE '(^|/)(dataset|test_[A-Za-z0-9_]*|files|output_test)/'; } | sort -u | wc -l | tr -d ' ')
-    total=$((total + leaked))
-    [[ "$leaked" -gt 0 ]] && detail+="${repo}:${leaked} "
-  done
-  echo "${total}|${total} tracked files look like leaked outputs/data across ${scanned}/${#SCAN_REPOS[@]} scanned repos: ${detail}(fix: gitignore + git rm --cached)"
+  python3 "$HERE/_hygiene_artifacts.py" --root "$ROOT" --summary
 }
 
 # packaging: ignored, fully-untracked Python packaging products at repository
@@ -386,17 +359,21 @@ prescan_packaging() {
 }
 
 # config: keys present in a library config yaml but missing from the matching
-# workspace config (the "mirror new library config keys downstream" chore).
-# Uses a stdlib+PyYAML helper for a recursive key diff; degrades if PyYAML absent.
+# workspace config (the "mirror new library config keys downstream" chore), plus
+# workspace config files no library ships. Uses a stdlib+PyYAML helper for a
+# recursive key diff; degrades if PyYAML absent. The JSON row lists one finding
+# per drifted key and orphan file, and is `partial` without PyYAML.
 prescan_config() {
   local out
   out=$(python3 "$HERE/_hygiene_config.py" --root "$ROOT" 2>/dev/null)
   [[ -n "$out" ]] && echo "$out" || echo "0|config diff unavailable (PyYAML missing?)"
 }
 
-# tokens: the token-load budgets — PyAutoMind scripts/token_load.py's
-# violations plus skills over the 200-line mandatory-load budget. -1 (advisory)
-# when no Mind checkout is under the scan root, so nothing was measured.
+# tokens: the token-load budgets — PyAutoMind scripts/token_load.py's per-file
+# sizes plus skills over the 200-line mandatory-load budget, measured inside the
+# declared repos only (a laptop and the cloud read the same files). -1
+# (advisory) when no Mind checkout is under the scan root, so nothing was
+# measured. The JSON row keys each broken budget without its number.
 prescan_tokens() {
   local out
   out=$(python3 "$HERE/_hygiene_tokens.py" --root "$ROOT" --mind "$(repo_dir PyAutoMind)" 2>/dev/null | head -1)
@@ -704,9 +681,9 @@ emit_json_row() { # mode
   # Helper-backed rows: a crashing helper must degrade to an error ROW, never
   # corrupt the enclosing document — the Brain board's cloud render parses
   # this output, and one bad row would blank the whole hygiene section.
-  helper_row() { # helper-module mode
+  helper_row() { # helper-module mode [interpreter [extra helper args...]]
     local out
-    if out="$("${3:-python3}" "$HERE/$1" --root "$ROOT" --json-row 2>/dev/null)" \
+    if out="$("${3:-python3}" "$HERE/$1" --root "$ROOT" --json-row "${@:4}" 2>/dev/null)" \
         && [[ -n "$out" ]] \
         && python3 -c 'import json,sys; json.loads(sys.argv[1])' "$out" 2>/dev/null; then
       printf '%s' "$out"
@@ -720,6 +697,12 @@ emit_json_row() { # mode
   if [[ "$m" == "refs"       ]]; then helper_row _hygiene_refs.py refs; return; fi
   if [[ "$m" == "optdeps"    ]]; then helper_row _hygiene_optdeps.py optdeps; return; fi
   if [[ "$m" == "extras"     ]]; then helper_row _hygiene_extras.py extras "$TOML_PY"; return; fi
+  if [[ "$m" == "crlf"       ]]; then helper_row _hygiene_crlf.py crlf; return; fi
+  if [[ "$m" == "artifacts"  ]]; then helper_row _hygiene_artifacts.py artifacts; return; fi
+  if [[ "$m" == "config"     ]]; then helper_row _hygiene_config.py config; return; fi
+  if [[ "$m" == "tokens"     ]]; then
+    helper_row _hygiene_tokens.py tokens python3 --mind "$(repo_dir PyAutoMind)"; return
+  fi
   local res count summary kind status
   res="$(prescan "$m")"; count="${res%%|*}"; summary="${res#*|}"; kind="${MODE_KIND[$m]}"
   if   [[ "$kind" == "advisory" || "$count" == "-1" ]]; then status="advisory"
@@ -835,8 +818,8 @@ elif [[ "$mode" == "config" ]]; then
   python3 "$HERE/_hygiene_config.py" --root "$ROOT" --detail \
     || echo "config diff unavailable (PyYAML missing?)"
   echo
-  echo "→ route the mirrors/removals to /refactor; Hygiene never edits source. This is a"
-  echo "  SURFACE signal — judge each item before acting: a workspace may omit a library"
+  echo "→ route the mirrors/removals to /refactor; Hygiene never edits source. Judge"
+  echo "  each item before acting: a workspace may omit a library"
   echo "  key deliberately, and an orphan file may be read by something the library set"
   echo "  does not encode (add its owner to ORPHAN_OWNERS rather than deleting it)."
 elif [[ "$mode" == "tokens" ]]; then
@@ -851,7 +834,7 @@ elif [[ "$mode" == "default" ]]; then
   # timing is deferred here — too slow for the fast scan). Rank across them and
   # recommend the mode with the largest confirmed workload.
   best=""; best_n=0
-  for m in tidy crlf docstrings escapes refs optdeps extras tokens artifacts packaging; do
+  for m in tidy crlf docstrings escapes refs optdeps extras config tokens artifacts packaging; do
     local_n="$(prescan "$m")"; local_n="${local_n%%|*}"
     if [[ "$local_n" -gt "$best_n" ]]; then best_n="$local_n"; best="$m"; fi
   done
@@ -862,7 +845,7 @@ elif [[ "$mode" == "default" ]]; then
     # the helper-backed modes discover their own targets, so their findings are
     # genuine. The caveat says the RANKING is partial, not that the work is.
     echo "Recommended next: hygiene ${best} (${best_n} items), then run ${MODE_DELEGATE[$best]}."
-    echo "  Then 'hygiene perf' for import timings; config/deps/docs/noise are periodic audits (surface only)."
+    echo "  Then 'hygiene perf' for import timings; deps/docs/noise are periodic audits (surface only)."
     if [[ -n "$UNSCANNED_REASON" ]]; then
       echo "  CAVEAT: the repo-array modes scanned 0 of ${#SCAN_REPOS[@]} declared repos, so this"
       echo "  ranking is partial — ${UNSCANNED_REASON}."
@@ -872,7 +855,7 @@ elif [[ "$mode" == "default" ]]; then
     echo "  The repo-array modes scanned 0 of ${#SCAN_REPOS[@]} declared repos under $ROOT:"
     echo "  ${UNSCANNED_REASON}."
   else
-    echo "Recommended next: no direct findings or removable debris — run 'hygiene perf' for import timings, and config/deps/docs/noise audits periodically."
+    echo "Recommended next: no direct findings or removable debris — run 'hygiene perf' for import timings, and deps/docs/noise audits periodically."
   fi
   echo "Design: PyAutoMind complete/2026/07/hygiene-agent-decision.md."
 else

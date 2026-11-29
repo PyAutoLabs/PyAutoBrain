@@ -1,9 +1,12 @@
-"""Shared plumbing for the workspace-script scanners.
+"""Shared plumbing for the hygiene scanners.
 
 `_hygiene_docstrings.py`, `_hygiene_escapes.py` and `_hygiene_refs.py` each
 scan the same repositories, emit the same row shape and answer the same three
 output flags. That part lives here, once; what each scanner looks for stays in
-its own file. Stdlib only, like every hygiene helper.
+its own file. The repo-array scanners (`_hygiene_crlf.py`,
+`_hygiene_artifacts.py`) take their repository set from `code_scan_set`, the
+same body-map categories and checkout lookup `hygiene.sh` uses. Stdlib only,
+like every hygiene helper.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from _repo_paths import iter_checkouts, manifest_text, repo_path  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hygiene_repos import parse_minimal  # noqa: E402
+from _hygiene_repos import load_categories, parse_minimal, resolve_map  # noqa: E402
 
 #: The body-map categories whose repositories these scanners read: the
 #: user-facing workspaces and the HowTo courses. Category names are framework
@@ -80,6 +83,35 @@ def scan_set(root: Path) -> tuple[list[Path], list[str]]:
         else:
             missing.append(name)
     return sorted(present, key=lambda path: path.name.lower()), missing
+
+
+#: The body-map categories `hygiene.sh` calls SCAN_REPOS (library + organ +
+#: workspace), in its order: the set `crlf` and `artifacts` read.
+CODE_SCAN_CATEGORIES = ("library", "organ", "workspace")
+
+
+def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], int]:
+    """``([(name, checkout path)] present, declared count)`` for SCAN_REPOS.
+
+    The same set and lookup as `hygiene.sh`: names from the body map's
+    library, organ and workspace categories; each placed through the actual
+    checkouts under ``root`` (flat or one family down), else ``root/<name>``;
+    present when it holds ``.git``. Raises ``ValueError`` when the body map is
+    unreachable (the conductor reports that as `unscanned` before any helper
+    runs).
+    """
+    path = resolve_map()
+    if path is None:
+        raise ValueError("body map unreachable")
+    grouped = load_categories(path)
+    names = [n for category in CODE_SCAN_CATEGORIES for n in grouped.get(category, [])]
+    checkouts = {p.name: p for p in iter_checkouts(root)}
+    present = []
+    for name in names:
+        where = checkouts.get(name, root / name)
+        if (where / ".git").exists():
+            present.append((name, where))
+    return present, len(names)
 
 
 def repository_paths(root: Path) -> list[Path]:

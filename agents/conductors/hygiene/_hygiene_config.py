@@ -28,7 +28,8 @@ signals over the workspace config tree, folded into one `count|summary` line.
 
 Stdlib + PyYAML only — never imports the science stack. Emits one `count|summary`
 line; exits non-zero (no output) if PyYAML is absent so the conductor falls back
-gracefully. It is a *surface* signal — the count is "items to review", not bugs.
+gracefully. Each item is still a judgement — a workspace may omit a library key
+deliberately — so every finding goes to review, never an automatic edit.
 
 Both signals come in two views over **one** traversal. `diff_detail` /
 `orphan_detail` return the items themselves; `diff` / `orphan_files` are the
@@ -36,14 +37,25 @@ count view layered on top, so a tally can never disagree with its own listing.
 `--detail` prints the items grouped by the config file (or repo) they belong to
 — the routable form the `/refactor` hand-off needs. Without it the output is the
 single `count|summary` line the conductor's summary table parses, unchanged.
+
+`--json-row` is the conductor's machine row: one finding per drifted key
+(`{repo: <workspace>, file: config/<name>, reference: <keypath>}`) and per
+orphan file (`{repo, file: config/<relpath>, reference: orphan}`), so the
+ledger keys are `config:<repo>:config/<file>:<keypath|orphan>`. Without PyYAML
+that row is `partial` (nothing was diffed), never a false `clean`. Repos are
+placed through the shared repo-path resolver, so a grouped layout (a repo one
+family directory down) is scanned like a flat one.
 """
 
 from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 import sys
+from dataclasses import make_dataclass
+from pathlib import Path
 
 # The one workspace-root resolver, shared with bin/_pyauto_root.sh, so a
 # remote session (checkouts under /home/user, $HOME=/root) prescans the same
@@ -51,7 +63,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 import _pyauto_root  # noqa: E402
-from _repo_paths import repo_path  # noqa: E402
+from _repo_paths import iter_checkouts, repo_path  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _hygiene_scan import finding_row  # noqa: E402
 
 
 def _default_root() -> str:
@@ -60,7 +74,7 @@ def _default_root() -> str:
 try:
     import yaml
 except Exception:
-    sys.exit(1)  # no PyYAML → conductor falls back
+    yaml = None  # no PyYAML: the count line exits 1, the json row is partial
 
 PAIRS = [
     ("PyAutoFit/autofit/config", "autofit_workspace/config"),
@@ -181,6 +195,23 @@ def library_config_relpaths(root: str, libraries=LIBRARIES) -> set[str]:
     return out
 
 
+def _candidate_repos(root: str) -> list[tuple[str, str]]:
+    """``[(name, directory)]`` the orphan pass may scan: every checkout the
+    repo-path resolver finds (flat or one family directory down) plus every
+    plain directory directly under ``root`` (fixtures without ``.git``)."""
+    found: dict[str, str] = {}
+    try:
+        for path in iter_checkouts(Path(root)):
+            found.setdefault(path.name, str(path))
+    except ValueError:
+        pass
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            found.setdefault(name, path)
+    return sorted(found.items())
+
+
 def orphan_detail(root: str, libraries=LIBRARIES, lib_relpaths=None,
                   owners=ORPHAN_OWNERS) -> list[tuple[str, list[str]]]:
     """The orphan files themselves: one `(repo, sorted orphan relpaths)` record
@@ -197,10 +228,10 @@ def orphan_detail(root: str, libraries=LIBRARIES, lib_relpaths=None,
         lib_relpaths = library_config_relpaths(root, libraries)
     lib_repos = {repo for repo, _ in libraries}
     records: list[tuple[str, list[str]]] = []
-    for name in sorted(os.listdir(root)):
+    for name, repo_dir in _candidate_repos(root):
         if name in lib_repos:
             continue
-        cfg = os.path.join(root, name, "config")
+        cfg = os.path.join(repo_dir, "config")
         if not os.path.isdir(cfg):
             continue
         rels = _yaml_relpaths(cfg)
@@ -245,6 +276,46 @@ def render_detail(key_records, orphan_records) -> list[str]:
     return lines
 
 
+# Built with make_dataclass (real types, no string annotations), so the module
+# still loads when imported without being registered in sys.modules.
+ConfigFinding = make_dataclass(
+    "ConfigFinding", [("repo", str), ("file", str), ("reference", str)], frozen=True)
+
+
+def findings(key_records, orphan_records) -> list[ConfigFinding]:
+    """One finding per drifted key path and per orphan config file."""
+    out = [ConfigFinding(repo, f"config/{name}", key)
+           for repo, name, keys in key_records for key in keys]
+    out += [ConfigFinding(repo, f"config/{rel}", "orphan")
+            for repo, rels in orphan_records for rel in rels]
+    return out
+
+
+def json_row(root: str) -> dict:
+    """The conductor's machine row (kind `finding`, delegate `/refactor`)."""
+    if yaml is None:
+        return {"mode": "config", "kind": "finding", "status": "partial", "count": None,
+                "summary": "config not diffed: PyYAML is missing (pip install pyyaml)",
+                "reason": "PyYAML missing", "delegate": "/refactor", "findings": []}
+    key_records = diff_detail(root)
+    orphan_records = orphan_detail(root)
+    return finding_row("config", findings(key_records, orphan_records),
+                       summary_line(key_records, orphan_records))
+
+
+def summary_line(key_records, orphan_records) -> str:
+    keys, key_tally = _summarise(key_records)
+    orphans, orphan_tally = _summarise(orphan_records)
+    parts = []
+    if keys:
+        parts.append(f"{keys} library config keys absent downstream "
+                     f"(review/mirror): {' '.join(key_tally)}")
+    if orphans:
+        parts.append(f"{orphans} orphan config files with no library counterpart "
+                     f"(review/remove): {' '.join(orphan_tally)}")
+    return "; ".join(parts) or "config in sync (no key drift or orphan files)"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Config drift prescan for the hygiene conductor: library "
@@ -258,20 +329,19 @@ def main() -> int:
                     help="list every drifted key path and orphan file, grouped "
                          "by the config file / repo it belongs to. Default is "
                          "the single 'count|summary' line the conductor parses.")
+    ap.add_argument("--json-row", action="store_true",
+                    help="print the conductor's JSON row: one finding per "
+                         "drifted key and per orphan file")
     ns = ap.parse_args()
+    if ns.json_row:
+        print(json.dumps(json_row(ns.root), sort_keys=True))
+        return 0
+    if yaml is None:
+        return 1  # no output: the conductor's count line falls back
     key_records = diff_detail(ns.root)
     orphan_records = orphan_detail(ns.root)
-    keys, key_tally = _summarise(key_records)
-    orphans, orphan_tally = _summarise(orphan_records)
-    total = keys + orphans
-    parts = []
-    if keys:
-        parts.append(f"{keys} library config keys absent downstream "
-                     f"(review/mirror): {' '.join(key_tally)}")
-    if orphans:
-        parts.append(f"{orphans} orphan config files with no library counterpart "
-                     f"(review/remove): {' '.join(orphan_tally)}")
-    summary = "; ".join(parts) or "config in sync (no key drift or orphan files)"
+    total = _summarise(key_records)[0] + _summarise(orphan_records)[0]
+    summary = summary_line(key_records, orphan_records)
     if not ns.detail:
         print(f"{total}|{summary}")
         return 0

@@ -184,7 +184,9 @@ def test_mode_reads_flag_each_incomplete_mode_and_leave_complete_ones_fresh(tmp_
     r = _maintain.load_hygiene(str(_ledger_file(tmp_path, _line(**GAPPED))), now=NOW)
     assert r["ok"] and not r["stale"]
     reads = _maintain.mode_reads(r)
-    assert set(reads) == {f"hygiene:{m}" for m in L.KEYED_MODES}
+    # One read per keyed mode the line reports (this line reports five).
+    assert set(reads) == {f"hygiene:{m}" for m in
+                          ("refs", "docstrings", "escapes", "optdeps", "extras")}
     for mode, word in (("refs", "partial"), ("docstrings", "unkeyed"),
                        ("escapes", "not_scanned"), ("optdeps", "absent_repos")):
         rr = reads[f"hygiene:{mode}"]
