@@ -364,7 +364,7 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
 | Source | Read from | Key | Tier floor |
 |---|---|---|---|
 | `hygiene` | the latest day's line of the published `hygiene_ledger.jsonl` beside the Brain board's board.json (the policy's `board: boards: brain` on the Pages base the Heart feed URL derives; `--hygiene-json FILE` replays a saved ledger or line) | the ledger's own keys, unchanged: `refs:<repo>:<file>:<ref>`, `docstrings:<repo>:<file>:adjacent-docstrings`, `escapes:<repo>:<file>:latex-escapes`, `optdeps:<workspace>:<script>:<dep>`, `extras:::<dep>` | glance for refs, docstrings and escapes (a text fix in the one file the key names; touching anything else raises it to judge); judge for optdeps and extras (dependencies) |
-| `timing` | the Heart board: `performance.gates`, `scripts` and `unit` rows whose `state` is warn, slowed or red (and the `slowed` lists), and the red/yellow `ci_timing`, `smoke_timings` and `unit_test_timing` monitoring rows — never `hygiene ci`'s raw ranking | `timing:gate:<repo>:<workflow>`, `timing:script:<repo>:<entry>`, `timing:unit:<repo>:<nodeid>` (run id and `/<py>` suffix dropped: one key per gate, script or test) | judge always |
+| `timing` | the Heart board: `performance.gates`, `scripts` and `unit` rows whose `state` is warn, slowed or red (and the `slowed` lists), and the red/yellow `ci_timing`, `smoke_timings` and `unit_test_timing` monitoring rows (since M3b also `script_timing`, `workspace_testmode_timing` and `import_time`), plus `performance.over_budget` (M3b) — never `hygiene ci`'s raw ranking | `timing:gate:<repo>:<workflow>`, `timing:script:<repo>:<entry>`, `timing:unit:<repo>:<nodeid>` (run id and `/<py>` suffix dropped: one key per gate, script or test); `slow:<unit\|gate\|script>:<repo>:<file\|workflow\|entry>` and `timing:import:<repo>:<pkg>` (M3b) | judge always |
 
 - **Per-mode gating.** Each hygiene mode is its own source,
   `hygiene:<mode>`, with its own read: `partial` (never filed, never cleared;
@@ -404,8 +404,34 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   family to this source. A release-verdict unit-test timing line about a test
   the timing source lists is dropped from the release list (one slow test,
   one key); one it does not list stays human-only (14.2).
+- **Over budget (M3b, PyAutoBrain#774).** The timing source also reads
+  Heart's absolute budgets, `performance.over_budget` (M3a): slow-but-stable
+  targets as well as regressions. Keys come from Heart's full row names, the
+  python leg folded: `slow:unit:<repo>:<test file>` (one per file; the 10
+  slowest tests in the evidence), `slow:gate:<repo>:<workflow>`,
+  `slow:script:<repo>:<entry>` and `timing:import:<repo>:<pkg>`, which also
+  takes Heart's import regressions (`performance.unit.slowed_imports`, the
+  red/yellow `import_time` rows). Judge always; lane `any` for a gate. A
+  release-execution workflow is never one. One draft per target: a
+  `timing:unit:` test inside a slow file, or a `timing:gate:`/`timing:script:`
+  key with a `slow:` key, joins that finding's `regressed` evidence (`smoke:`
+  and `ci:` never fold). The action: CI duration on the PR head against
+  Heart's baseline proves the speed-up (`Before → after:` in the PR body),
+  laptop numbers are advisory, a budget is never raised here, and a gate
+  speed-up edits a workflow, so it is `judge`. The draft's re-check is
+  `RECHECK["slow"]` (gone from a fresh read means back under 0.8 × budget).
+  The timing read line names the budget-incomplete legs
+  (`performance.budget.complete`); their repos' `slow:` keys are carried,
+  never closed. A board with no `over_budget` (pre-M3a) gives no `slow:`
+  findings, says so, and closes no `slow:` draft.
+- **Orphan families (M3b).** The dev-box `script_timing` and
+  `workspace_testmode_timing` red/yellow rows are `timing:script:` keys
+  (not `:coverage`, not grey). The cloud board carries only their coverage
+  row, so this matters on a dev-box board only.
 - **Witnesses.** Hygiene: the key is absent from a fresh ledger day whose
-  mode is complete. Timing: as above.
+  mode is complete. Timing: as above; `slow:` and `timing:import:`: the key
+  is gone from a fresh board read (every row back under 0.8 × budget, none
+  flagged slowed).
 
 ## The maintenance prompt writer (`_maintain_write.py`, Phase 14.2, PyAutoBrain#733)
 
