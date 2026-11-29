@@ -1234,6 +1234,8 @@ def main(argv=None) -> int:
         return _main_collect(argv[1:])
     if argv[:1] == ["calibrate"]:
         return _main_calibrate(argv[1:])
+    if argv[:1] == ["deltas"]:
+        return _main_deltas(argv[1:])
     if argv[:1] == ["maintain"]:
         import _maintain  # noqa: E402 — Phase 14.1/14.2; never from the tick
         return _maintain.main(argv[1:])
@@ -1242,7 +1244,8 @@ def main(argv=None) -> int:
         epilog="batch maintain --dry-run | --file --mind DIR [--cap N] "
                "[--sources census,monitoring,release,hygiene,timing] [--json]: list maintenance "
                "findings, or file them as draft prompts (Phases 14.1-14.2; "
-               "`batch maintain -h`)")
+               "`batch maintain -h`). batch deltas <record> [--refresh]: append a "
+               "maintenance shift's `## Board deltas` (Phase 14.4; `batch deltas -h`)")
     ap.add_argument("verb", choices=["plan", "brief", "digest", "watch",
                                      "slice", "premise", "green", "ready", "maintain"],
                     nargs="?",
@@ -1376,6 +1379,9 @@ def main(argv=None) -> int:
                     help="brief --new --maintenance: a saved no_run_census.json")
     ap.add_argument("--hygiene-json", default="", metavar="FILE",
                     help="brief --new --maintenance: a saved hygiene ledger (Phase 14.5)")
+    ap.add_argument("--gates-json", default="", metavar="FILE",
+                    help="brief --new --maintenance: a saved Heart timings/gates.jsonl "
+                         "for the board snapshot (Phase 14.4)")
     ap.add_argument("--review-at", default="",
                     help="when you expect to be back — the shift is dispatch "
                          "-> review-at, and it is yours to declare")
@@ -2632,7 +2638,8 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list
             now=now, present=present, only=in_tiers)
     named, passed = pick_generated(mind, reads, present, cap, tiers)
     return {"sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
-            "findings": len(found), "write": wres, "named": named, "passed": passed}
+            "findings": len(found), "write": wres, "named": named, "passed": passed,
+            "raw": raw, "now": now}
 
 
 def maintenance_section(res: dict) -> str:
@@ -2775,16 +2782,229 @@ def _main_maintenance_brief(mind: Path, a) -> int:
     if not a.out:
         sys.stdout.write(text)
         return RC_OK
+    import _board_delta  # noqa: E402 — Phase 14.4; never from the tick
+    timings = _board_delta.read_gates_jsonl(
+        Path(a.gates_json) if a.gates_json else _board_delta.heart_gates_path())
+    deltas_backstop(Path(a.out), a.new, Path(a.maintain_home), res["reads"], res["raw"],
+                    timings, res["now"])
     try:
         Path(a.out).write_text(text, encoding="utf-8")
     except OSError as e:
         print(f"batch brief --new: could not write {a.out} ({e})", file=sys.stderr)
         return RC_FINDINGS
+    try:
+        snap = _board_delta.snapshot(res["reads"], res["raw"], timings, now=res["now"],
+                                     slot=a.new, record=str(Path(a.out).resolve()))
+        write_snapshot(Path(a.maintain_home), snap)
+    except OSError as e:
+        print(f"batch brief --new: no board snapshot written ({e}); "
+              "`batch deltas` cannot run for this shift", file=sys.stderr)
     print(f"batch brief --new: wrote {a.out} — a "
           f"{'live' if a.live else 'shadow'} maintenance brief naming "
           f"{len(res['named'])} generated task(s)")
     return RC_OK
 
+
+
+# --- board deltas (Phase 14.4, PyAutoBrain#764) ------------------------------------
+
+def write_snapshot(home: Path, snap: dict) -> Path:
+    """`board_before.<slot>.json` in the shift's maintain home, beside
+    `maintain.json` — one per slot, so a shared `--home` keeps every shift's."""
+    import _board_delta  # noqa: E402
+    home.mkdir(parents=True, exist_ok=True)
+    path = home / _board_delta.snapshot_name(snap.get("slot") or "")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(snap, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def load_snapshot(path: Path):
+    """(snapshot, why)."""
+    import _board_delta  # noqa: E402
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, f"no snapshot at {path}"
+    except (OSError, ValueError) as e:
+        return None, f"{path} unreadable ({str(e)[:80]})"
+    if not isinstance(obj, dict) or obj.get("version") != _board_delta.VERSION:
+        return None, f"{path} is not a version-{_board_delta.VERSION} board snapshot"
+    return obj, ""
+
+
+def find_snapshot(home: Path, slot: str):
+    """(snapshot, why) for `slot` in `home`: `board_before.<slot>.json`, else
+    the legacy `board_before.json` when it is that slot's."""
+    import _board_delta  # noqa: E402
+    path = home / _board_delta.snapshot_name(slot)
+    if path.is_file():
+        return load_snapshot(path)
+    legacy = home / _board_delta.SNAPSHOT_NAME
+    snap, why = load_snapshot(legacy)
+    if snap is None:
+        return None, f"no {path.name} (nor {legacy.name}) in {home}"
+    if snap.get("slot") and slot and snap["slot"] != slot:
+        return None, (f"no {path.name} in {home}; its {legacy.name} is shift "
+                      f"{snap['slot']}'s, not {slot}'s")
+    return snap, ""
+
+
+def apply_deltas(record: Path, snap: dict, reads: dict, raw: dict, timings: dict,
+                 now=None, *, refresh: bool = False, ci_only: bool = False
+                 ) -> tuple[int, str]:
+    """Write `## Board deltas` into a maintenance record from its snapshot
+    and an after-read. Once by default; `refresh` replaces the whole section
+    from this read; `ci_only` replaces only its `### CI minutes`, keeping the
+    findings of the first after-read (`reads`/`raw` unused). (rc, message)."""
+    import _board_delta  # noqa: E402
+    try:
+        text = record.read_text(encoding="utf-8")
+    except OSError as e:
+        return RC_USAGE, f"cannot read {record} ({e})"
+    try:
+        parsed = _brief.parse(text)["brief"]
+    except _brief.BriefError:
+        parsed = None
+    if not parsed or not _brief.is_maintenance(parsed):
+        return RC_USAGE, f"{record} is not a maintenance record (no `maintenance:` block)"
+    slot = _board_delta.record_slot(text)
+    if snap.get("slot") and slot and snap["slot"] != slot:
+        return RC_USAGE, (f"the snapshot is shift {snap['slot']}'s, not {slot}'s "
+                          "(pass --home for this shift's maintain home)")
+    has = bool(_board_delta.section_of(text))
+    if ci_only and has:
+        ci = _board_delta.ci_delta(snap, {"gates": _board_delta._gates(timings)})
+        if ci["state"] != "present":
+            # A failed or still-early timings read must not demote `pending`
+            # to a final state that the backstop would never retry.
+            return RC_OK, f"left the CI minutes in {record} pending ({ci['state']})"
+        record.write_text(_board_delta.with_ci(text, _board_delta.ci_lines(ci)),
+                          encoding="utf-8")
+        return RC_OK, f"refreshed the CI minutes in {record} (now {ci['state']})"
+    if has and not refresh:
+        return RC_OK, f"{record} already has {_board_delta.SECTION}; --refresh replaces it"
+    after = _board_delta.snapshot(reads, raw, timings, now=now, slot=slot,
+                                  record=str(record))
+    d = _board_delta.deltas(snap, after)
+    record.write_text(_board_delta.with_section(text, _board_delta.section_lines(d)),
+                      encoding="utf-8")
+    return RC_OK, (f"wrote {_board_delta.SECTION} into {record} "
+                   f"(CI minutes {d['ci']['state']})")
+
+
+def _snapshot_home(record: Path, home) -> Path:
+    """The record's maintain home: `--home`, else `<record>.maintain/` when it
+    exists, else the orchestrator home (as `maintenance_home` chose it)."""
+    if home:
+        return Path(home)
+    beside = record.parent / f"{record.stem}.maintain"
+    return beside if beside.is_dir() else _orchestrator_home_path()
+
+
+#: The backstop retries at most this many earlier records per brief.
+BACKSTOP_MAX = 5
+
+
+def deltas_backstop(out: Path, slot: str, home: Path, reads: dict, raw: dict,
+                    timings: dict, now=None) -> None:
+    """Before a maintenance `brief --new` writes its own snapshot: every
+    earlier maintenance record that still needs board deltas (newest first,
+    at most `BACKSTOP_MAX`). A record with no section gets one from the
+    reads this brief already made; a record whose CI minutes are pending
+    gets only its `### CI minutes` refreshed, its findings kept. A failure
+    only warns."""
+    import _board_delta  # noqa: E402
+    seen, cands = set(), []
+    paths = [*sorted(home.glob(_board_delta.SNAPSHOT_GLOB)),
+             home / _board_delta.SNAPSHOT_NAME,
+             *sorted(out.parent.glob(f"*.maintain/{_board_delta.SNAPSHOT_GLOB}")),
+             *sorted(out.parent.glob(f"*.maintain/{_board_delta.SNAPSHOT_NAME}"))]
+    for p in paths:
+        if not p.is_file() or p.resolve() in seen:
+            continue
+        seen.add(p.resolve())
+        snap, _why = load_snapshot(p)
+        if not snap or snap.get("slot") == slot or not snap.get("record"):
+            continue
+        key = (snap.get("slot"), snap["record"])
+        if key in {(c.get("slot"), c["record"]) for c in cands}:
+            continue   # the legacy and per-slot copies of one shift
+        rec = Path(snap["record"])
+        try:
+            if rec.resolve() == out.resolve() or not rec.is_file() \
+                    or not _board_delta.needs_deltas(rec.read_text(encoding="utf-8")):
+                continue
+        except OSError:
+            continue
+        cands.append(snap)
+    cands.sort(key=lambda s: (str(s.get("ts") or ""), str(s.get("slot") or "")),
+               reverse=True)
+    for prev in cands[:BACKSTOP_MAX]:
+        rec = Path(prev["record"])
+        try:
+            pending = _board_delta.ci_pending_only(rec.read_text(encoding="utf-8"))
+            rc, msg = apply_deltas(rec, prev, reads, raw, timings, now, ci_only=pending)
+        except Exception as e:  # noqa: BLE001 — the backstop never stops a brief
+            rc, msg = RC_FINDINGS, f"{e.__class__.__name__}: {str(e)[:120]}"
+        print(f"batch brief --new: board deltas for the earlier shift "
+              f"{prev.get('slot')}: {msg}" if rc == RC_OK else
+              f"batch brief --new: warning — no board deltas for the earlier shift "
+              f"{prev.get('slot')} ({msg})", file=sys.stderr)
+
+
+def _main_deltas(argv: list[str]) -> int:
+    """`batch deltas <record> [--refresh] [--home DIR] [--board-json F]
+    [--census-json F] [--heart-json F] [--hygiene-json F] [--gates-json F]
+    [--at ISO]` — Phase 14.4. Reads the snapshot's sources again (the
+    published boards unless a saved file is given) and appends `## Board
+    deltas` to the maintenance record, once. Run after the late window,
+    by the human or the cockpit; never by the tick."""
+    import _board_delta  # noqa: E402
+    import _maintain  # noqa: E402
+    ap = argparse.ArgumentParser(
+        prog="batch deltas",
+        description="Append a maintenance shift's `## Board deltas` section to its "
+                    "record (Phase 14.4).")
+    ap.add_argument("record", type=Path, help="the maintenance shift's record")
+    ap.add_argument("--refresh", action="store_true",
+                    help="replace an existing section, re-reading every source "
+                         "(the backstop instead refreshes only pending CI minutes)")
+    ap.add_argument("--home", type=Path, default=None,
+                    help="the maintain home holding board_before.<slot>.json (default: "
+                         "<record>.maintain/ when it exists, else the orchestrator home)")
+    for flag in ("--board-json", "--census-json", "--heart-json", "--hygiene-json",
+                 "--gates-json"):
+        ap.add_argument(flag, default="", metavar="FILE",
+                        help="a saved file instead of the live read")
+    ap.add_argument("--at", default="", help="judge ages as at this ISO time (a replay)")
+    a = ap.parse_args(argv)
+    if not a.record.is_file():
+        print(f"batch deltas: no record at {a.record}", file=sys.stderr)
+        return RC_USAGE
+    try:
+        slot = _board_delta.record_slot(a.record.read_text(encoding="utf-8"))
+    except OSError as e:
+        print(f"batch deltas: cannot read {a.record} ({e})", file=sys.stderr)
+        return RC_USAGE
+    snap, why = find_snapshot(_snapshot_home(a.record, a.home), slot)
+    if snap is None:
+        print(f"batch deltas: refused — {why}; a snapshot is written by "
+              "`batch brief --new --maintenance --out <record>`", file=sys.stderr)
+        return RC_USAGE
+    now = _brief._iso(a.at) if a.at else None
+    if now is not None and now.tzinfo is None:
+        now = now.replace(tzinfo=_dt.timezone.utc)
+    sources = [s for s in _maintain.SOURCES if s in (snap.get("sources") or {})] \
+        or list(_maintain.SOURCES)
+    reads, raw, _found = _maintain.read_sources(sources, a.board_json, a.census_json,
+                                                a.heart_json, now, a.hygiene_json)
+    timings = _board_delta.read_gates_jsonl(
+        Path(a.gates_json) if a.gates_json else _board_delta.heart_gates_path())
+    rc, msg = apply_deltas(a.record, snap, reads, raw, timings, now, refresh=a.refresh)
+    print(f"batch deltas: {msg}", file=sys.stdout if rc == RC_OK else sys.stderr)
+    return rc
 
 if __name__ == "__main__":
     sys.exit(main())

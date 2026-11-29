@@ -433,12 +433,16 @@ def test_batch_help_names_maintain():
 def test_maintain_writes_nothing_and_tick_never_calls_it():
     text = Path(_maintain.__file__).read_text(encoding="utf-8")
     assert ".write_text(" not in text and "open(" not in text.replace("urlopen(", "")
+    import _digest
     import _orchestrator
     import _watch
+    # The tick (and the digest it builds) never reads Heart: neither the
+    # maintenance readers nor the Phase 14.4 board deltas (PyAutoBrain#764).
     for path in (Path(_watch.__file__), Path(_orchestrator.__file__),
-                 BRAIN / "bin" / "orchestrator_watch.py"):
+                 Path(_digest.__file__), BRAIN / "bin" / "orchestrator_watch.py"):
         src = path.read_text(encoding="utf-8")
         assert "maintain" not in src and "_maintain" not in src, path
+        assert "_board_delta" not in src and "board_delta" not in src, path
 
 
 def test_cli_census_only_board_unreadable_is_partial(tmp_path):
