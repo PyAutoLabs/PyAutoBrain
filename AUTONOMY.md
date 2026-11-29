@@ -803,7 +803,8 @@ are counted apart from the stage-1 rows, in their own table in
 different-model adversary leg actually run** — not "where one is available".
 The sub-rule is confirmed or refused on those 10 by the same pre-registered
 decision rule; until then, an unattended merge without that leg is not
-licensed.
+licensed. *(Confirmed 2026-11-29: see "Stage-2 unattended `glance` granted —
+2026-11-29".)*
 
 **Ledger accuracy.** The window counts only merges the organism made itself. A
 row whose merge was a human-typed `/prm` is re-marked and left out of the
@@ -903,6 +904,69 @@ does not cover it.
 
 **The count.** The amended row counts as not clean under the stage-2
 decision rule: 11 of the 12 rows so far are clean.
+
+## Stage-2 unattended `glance` granted — 2026-11-29
+
+Confirms the stage-2 sub-rule that "The `glance` Shadow-window ruling —
+2026-11-04" opened. Ruled by the human in chat on 2026-11-29, at the
+close-out of the autonomous-orchestrators pilot (PyAutoBrain#574, the M3
+gate), verbatim: **"Grant"**. This section is that dated doctrine edit.
+
+**The rule, pre-registered.** Judged on the first 10 stage-2 rows: grant if
+no row is `merged-after-substantive-change` or `not-merged`; grant narrowed
+if every such case falls in one sub-class; refuse otherwise.
+
+**The evidence.** `PyAutoMind/autonomy_log.md` "Unattended `glance`
+sub-window (stage 2)" holds 12 rows. The first 10 are all
+`merged-unchanged`, none reverted:
+
+- autofit_workspace#185 (2026-11-14-pm)
+- PyAutoLens#861 (2026-11-14-pm2)
+- PyAutoGalaxy#722 (2026-11-18-pm)
+- PyAutoGalaxy#728 (2026-11-19-am)
+- euclid_strong_lens_modeling_pipeline#144, PyAutoLens#900, PyAutoCTI#134
+  (2026-11-26-pm)
+- autogalaxy_workspace#288, autolens_workspace#709 (2026-11-28-pm)
+- autolens_workspace#715 (2026-11-28-pm2)
+
+Each had a fresh Opus 5.5 close-out session as its adversary leg, which
+"Stage-2 adversary amendment — 2026-11-04" allows. Row 11,
+autolens_workspace#716 (2026-11-28-pm2), is also `merged-unchanged`. Row 12,
+autolens_workspace#714 (2026-11-28-pm2), is
+`merged-after-substantive-change`. It falls outside the 10, and "Same-model
+adversary kept — 2026-11-28" covers it. So the rule gives grant: 10 of 10
+clean, and 11 of 12 overall.
+
+**What it licenses.** The watcher's close-out session may merge a `glance`
+PR unattended. It may do so only on a live brief that sets `merge-cap:`
+above 0, and only under the guards that already stand:
+
+- the close-out runs the `Witness:` itself and it PASSES;
+- CI is GREEN at the head it merges;
+- Heart is scoped green, or its reasons are acknowledged as the brief rules
+  say (`heart-ack:`, `expected-effects:`; never RED);
+- the public-name check is clean ("Public-name narrowing of `glance` —
+  2026-11-16");
+- a merge slot is free under `merge-cap:`.
+
+Every other guard of "Unattended `glance` merges — 2026-11-03" and every
+`/prm` guard still applies.
+
+**What still stands.**
+
+- Any `reverted` row demotes `glance` back to a human `/prm` at once, stage 1
+  or stage 2 alike.
+- A further row amended to `merged-after-substantive-change` needs a fresh
+  human ruling.
+- The seeded 1-in-5 audit continues ("Merge actor and random audit —
+  2026-11-12").
+- Stage-2 rows keep being logged, one per unattended merge.
+
+**The `gate-open:` line.** The code still requires `gate-open:
+PyAutoBrain#574` in a live maintenance brief's `maintenance:` block
+(`agents/conductors/batch/_brief.py`, `MAINTENANCE_GATE`). It stays for now,
+read as the human's word for that one shift. Retiring or renaming it is a
+separate follow-up, filed on its own.
 
 ## Adversary model default — 2026-11-22
 
@@ -1164,7 +1228,8 @@ Every `/prm` guard applies to that close-out verbatim. These merges count in
 their own **stage-2 sub-window**, and each of the first 10 needs the adversary
 leg actually run ("The `glance` Shadow-window ruling — 2026-11-04"). The
 leg may be same-model when it is a fresh independent close-out session ("Stage-2
-adversary amendment — 2026-11-04").
+adversary amendment — 2026-11-04"). The sub-rule was granted on those 10 on
+2026-11-29 ("Stage-2 unattended `glance` granted — 2026-11-29").
 
 *Revert condition:* a `reverted` row demotes the tier exactly as the 2026-10-02
 section says; one merge past a brief's cap retires this sub-rule.
@@ -1244,6 +1309,10 @@ shift never runs this shift.
 *Revert condition:* never loosened before the `glance` Shadow window is
 confirmed and the pilot's overrule rate says so — loosening is its own dated
 edit.
+
+**Kept after the pilot — 2026-11-29 (PyAutoBrain#574).** The human ruled
+"Keep drafts-only". The pilot ran only named or backlog tasks and never
+broke a goal into tasks, so there is no evidence to loosen it on.
 
 ### The push-notification test — 2026-11-03
 
@@ -1792,6 +1861,10 @@ Codex hook list.
   need the adversary leg.
 - `batch` (the close-out session) — "Stage-2 adversary amendment" (2026-11-04):
   the independent close-out session is the adversary leg, same model allowed.
+- `batch` (the close-out session), `prm` — "Stage-2 unattended `glance`
+  granted" (2026-11-29): the stage-2 sub-rule is confirmed; unattended
+  `glance` merges run on a live brief with `merge-cap:` above 0, under the
+  existing guards.
 - `batch`, `cockpit`, `review`, `MODEL_DELEGATION.md` — "Adversary model
   default" (2026-11-22): every review and adversary pass the orchestrator
   starts is an independent Opus session; Fable only when the human asks.
