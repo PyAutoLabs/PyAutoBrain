@@ -541,17 +541,12 @@ already open alike, anything with a `Source-key:` header.
   restarts). The answer is not used — the digest lists the task as "left for
   the next ordinary shift", which resumes it; a shadow proposal never uses a
   release either.
-- **The M3 gate holds on the tasks.** `brief --check` refuses any live
-  (non-shadow) brief that names a generated prompt (`Source-key:`), or uses
-  `scoped:`/`exclude:` `sources: maintenance`, unless it has a `maintenance:`
-  block with `gate-open:` — so deleting the block does not get past it. And
-  `scope()` keeps every generated prompt out of any brief without
-  `gate-open:` before its exemptions — a dip (`fill-idle` and `scoped`
-  alike), a resume after an answered question, or a named task of a live
-  brief; only a shadow brief's named tasks (proposals) pass. The watcher's
-  `/add` refuses a generated prompt in a shift without `gate-open:` in the
-  same words. An ordinary shift never runs one, even a glance one graded
-  `Unattended: ready`.
+- **The M3 gate is granted (2026-11-29, PyAutoBrain#757).** A generated
+  prompt (`Source-key:`) is an ordinary task to `brief --check`, `scope()`
+  and the watcher's `/add`: a live brief may name, dip or resume one, and
+  may use `scoped:`/`exclude:` `sources: maintenance`, with or without a
+  `maintenance:` block. The merge guards (witness, CI, Heart, public names,
+  merge slots, tiers) are unchanged.
 - **Ranking.** The writer files in one order (`_maintain_write.rank`, shared
   with `batch maintain --file`): tier (glance before judge), then a red or
   high-priority finding, then source order, then the finding's own place in
@@ -566,14 +561,12 @@ already open alike, anything with a `Source-key:` header.
   writes the real state — whose `filed` rows would stop real filings. The
   keep-Heart-green lane's own state handling is unchanged.
 - **Shadow by default.** `shadow: yes` unless `--live`, and a shadow brief
-  makes no shift issue. **`--live` is refused unless `--gate-open`** — the
-  human's explicit word that the M3 gate (PyAutoBrain#574) is open, written
-  into the block as `gate-open:`; `brief --check` refuses a live maintenance
-  brief without it (a hand edit of `shadow:` included). A declared rule, not
-  an issue-state read: a closed issue is not a human decision, and the check
-  stays offline. The gate itself was granted on 2026-11-29 (AUTONOMY
-  "Stage-2 unattended `glance` granted — 2026-11-29"); `gate-open:` stays,
-  for now, as the human's word for each live shift.
+  makes no shift issue. `--live` makes a live brief; the human's word for
+  the shift is `--live` plus `merge-cap:` above 0, as for a dev shift. The
+  `gate-open:` line was retired 2026-11-29 (AUTONOMY "Stage-2 unattended
+  `glance` granted — 2026-11-29", PyAutoBrain#757): `--gate-open` is a
+  no-op, `--live` writes no such line, and an old brief carrying it still
+  parses, the line ignored.
 - **Write guard.** With `--out`, an explicit `--mind` that is a linked
   worktree or not a git checkout (`_maintain_write.write_hold`), checked
   before any read; a main checkout is refused. Without `--out` it is a

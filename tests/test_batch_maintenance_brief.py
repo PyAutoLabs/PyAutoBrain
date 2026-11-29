@@ -5,8 +5,8 @@ boards (14.1), files through the writer (14.2) into a Mind that is a linked
 worktree or not a git checkout, and writes a `shadow: yes` brief whose
 `tasks:` are only generated prompts (a `Source-key:`), each with a Witness and
 a tier; read flags, cap and tiers hold; claimed and blocked prompts are passed
-over; `backlog: scoped` gains `sources:`; `--live` is refused without
-`--gate-open`; `brief --check` validates the `maintenance:` block; a main
+over; `backlog: scoped` gains `sources:`; `--live` makes a live brief with
+no `gate-open:` (retired, PyAutoBrain#757); `brief --check` validates the `maintenance:` block; a main
 git checkout is refused. Placeholder repos and fixture boards only — nothing
 reads a real Heart, the network or the shared Mind.
 """
@@ -300,7 +300,7 @@ def _rec(name, *, key="", tier="glance", epic=""):
             "epic": epic, "themes": [], "lane": "any"}
 
 
-GATE = "  - maintenance:\n    - gate-open: PyAutoBrain#574\n"
+GATE = "  - maintenance:\n    - sources: census\n"
 
 
 def _scoped_brief(scoped: str, exclude: str = "", gate: str = GATE) -> dict:
@@ -339,34 +339,47 @@ def test_survey_records_carry_the_source_key(plain_mind):
 
 # --- --live --------------------------------------------------------------------------
 
-def test_live_is_refused_without_gate_open(plain_mind, tmp_path):
-    rc, out, err = _new(tmp_path, plain_mind, "--live")
-    assert rc == 1 and "PyAutoBrain#574" in err and "--gate-open" in err
-    assert not (tmp_path / "brief.md").exists()
-    assert not list(plain_mind.glob("draft/**/*.md"))
-    assert not (tmp_path / "home").exists()
+def test_live_writes_no_gate_line_and_check_passes(plain_mind, tmp_path):
+    """The M3 gate was granted 2026-11-29 (PyAutoBrain#757): `--live` alone
+    makes a live maintenance brief, with no `gate-open:` line, and
+    `brief --check` passes it."""
+    rc, _, err = _new(tmp_path, plain_mind, "--live", "--issue", ISSUE)
+    assert rc == 0, err
+    path = tmp_path / "brief.md"
+    assert "gate-open" not in path.read_text()
+    brief = _parsed(path)
+    assert not _brief.is_shadow(brief)
+    assert _brief.tasks_of(brief)
+    assert _brief.check(path, plain_mind)["ok"], _brief.check(path, plain_mind)["errors"]
+    # A shadow brief hand-edited to live passes too.
+    shadow = tmp_path / "shadow.md"
+    _new(tmp_path, plain_mind, out="shadow.md")
+    shadow.write_text(shadow.read_text().replace("shadow: yes", "shadow: no"))
+    assert _brief.check(shadow, plain_mind)["ok"]
 
 
-def test_gate_open_alone_and_live_without_maintenance_are_usage_errors(plain_mind, tmp_path):
-    assert _new(tmp_path, plain_mind, "--gate-open")[0] == 2
+def test_gate_open_is_a_retired_no_op(plain_mind, tmp_path):
+    rc, _, err = _new(tmp_path, plain_mind, "--live", "--gate-open", "--issue", ISSUE)
+    assert rc == 0, err
+    assert "gate-open" not in (tmp_path / "brief.md").read_text()
+    rc, _, err = _new(tmp_path, plain_mind, "--gate-open", out="shadow.md")
+    assert rc == 0, err
+    assert _brief.is_shadow(_parsed(tmp_path / "shadow.md"))
     rc, _, err = _cli(["brief", "--new", SLOT, "--review-at", REVIEW_AT, "--live"])
     assert rc == 2 and "--maintenance" in err
 
 
-def test_live_with_gate_open_writes_the_gate_and_check_holds_it(plain_mind, tmp_path):
-    rc, _, err = _new(tmp_path, plain_mind, "--live", "--gate-open", "--issue", ISSUE)
+def test_an_old_brief_with_the_gate_open_line_still_parses_and_passes(plain_mind,
+                                                                        tmp_path):
+    rc, _, err = _new(tmp_path, plain_mind, "--live", "--issue", ISSUE)
     assert rc == 0, err
     path = tmp_path / "brief.md"
-    brief = _parsed(path)
-    assert not _brief.is_shadow(brief)
-    assert _brief.maintenance_of(brief)["gate_open"] == "PyAutoBrain#574"
-    assert _brief.check(path, plain_mind)["ok"]
-    # A shadow brief hand-edited to live without the gate is refused.
-    shadow = tmp_path / "shadow.md"
-    _new(tmp_path, plain_mind, out="shadow.md")
-    shadow.write_text(shadow.read_text().replace("shadow: yes", "shadow: no"))
-    res = _brief.check(shadow, plain_mind)
-    assert not res["ok"] and any("gate-open" in e for e in res["errors"])
+    path.write_text(path.read_text().replace(
+        "  - maintenance:\n", "  - maintenance:\n    - gate-open: PyAutoBrain#574\n"))
+    assert "gate-open: PyAutoBrain#574" in path.read_text()
+    res = _brief.check(path, plain_mind)
+    assert res["ok"], res["errors"]
+    assert _brief.maintenance_of(_parsed(path))["cap"] >= 0
 
 
 # --- brief --check validates the block -----------------------------------------------
@@ -450,7 +463,7 @@ def test_the_digest_names_a_maintenance_shift(plain_mind, tmp_path):
     assert _brief.maintenance_line({"goals": brief["goals"]}) == ""
 
 
-# --- review fixes (2026-11-27): the M3 gate on the tasks, backlog none, ranking -----
+# --- review fixes (2026-11-27), revised for the retired gate (#757) ---------------
 
 LIVE = """\
 - dispatched: 2026-11-28T00:00Z
@@ -466,9 +479,9 @@ LIVE = """\
 """
 
 
-def test_a_live_brief_with_the_block_deleted_cannot_name_generated_tasks(plain_mind,
-                                                                           tmp_path):
-    rc, _, err = _new(tmp_path, plain_mind, "--live", "--gate-open", "--issue", ISSUE)
+def test_a_live_brief_with_the_block_deleted_may_name_generated_tasks(plain_mind,
+                                                                      tmp_path):
+    rc, _, err = _new(tmp_path, plain_mind, "--live", "--issue", ISSUE)
     assert rc == 0, err
     path = tmp_path / "brief.md"
     text = path.read_text()
@@ -476,24 +489,19 @@ def test_a_live_brief_with_the_block_deleted_cannot_name_generated_tasks(plain_m
     end = text.index("  - tasks:")
     path.write_text(text[:start] + text[end:])          # the block deleted, tasks kept
     res = _brief.check(path, plain_mind)
-    assert not res["ok"]
-    assert any("is a generated prompt (`Source-key:`)" in e for e in res["errors"])
-    # Shadow, the same tasks pass the gate (a shadow shift runs nothing).
-    path.write_text(path.read_text().replace("- brief:\n", "- brief:\n  - shadow: yes\n"))
-    assert not any("Source-key" in e for e in _brief.check(path, plain_mind)["errors"])
+    assert not any("Source-key" in e for e in res["errors"]), res["errors"]
 
 
-def test_a_live_brief_may_not_scope_or_exclude_by_sources_without_the_gate(plain_mind,
-                                                                          tmp_path):
+def test_a_live_brief_may_scope_or_exclude_by_sources(plain_mind, tmp_path):
     for body in ("  - backlog: scoped\n  - scoped:\n    - sources: maintenance\n",
                  "  - backlog: fill-idle\n  - exclude:\n    - sources: maintenance\n"):
         path = tmp_path / "live.md"
         path.write_text(LIVE.format(body=body))
         res = _brief.check(path, plain_mind)
-        assert any("sources: maintenance" in e and "M3 gate" in e for e in res["errors"]), body
+        assert not any("sources" in e for e in res["errors"]), (body, res["errors"])
 
 
-def test_an_ordinary_live_brief_never_dips_a_generated_draft(plain_mind, tmp_path):
+def test_an_ordinary_live_brief_may_dip_a_generated_draft(plain_mind, tmp_path):
     gen = _generated(plain_mind, [_row(0, "ws_a", glance=True)])[0]
     hand = plain_mind / "draft" / "feature" / "ws_a" / "hand.md"
     hand.parent.mkdir(parents=True)
@@ -505,12 +513,9 @@ def test_an_ordinary_live_brief_never_dips_a_generated_draft(plain_mind, tmp_pat
         path = tmp_path / "live.md"
         path.write_text(LIVE.format(body=body))
         brief = _parsed(path)
-        kept, rejected, _ = _brief.scope(recs, brief)
-        assert gen not in [r["path"] for r in kept]
-        assert "M3 gate" in dict(rejected)[gen]
-        assert "draft/feature/ws_a/hand.md" in [r["path"] for r in kept]
-        d = _batch.plan(recs, session_lane="local-dev", brief=brief, queue=["x"])
-        assert gen not in [m["path"] for m in d["members"]]
+        kept, _, _ = _brief.scope(recs, brief)
+        kept_paths = [r["path"] for r in kept]
+        assert gen in kept_paths and "draft/feature/ws_a/hand.md" in kept_paths
 
 
 def test_a_passed_over_draft_is_never_dipped_by_a_maintenance_brief(plain_mind, tmp_path):
@@ -593,19 +598,18 @@ def test_a_non_canonical_mind_keeps_maintain_json_beside_the_record(plain_mind, 
     assert not real.exists()
 
 
-# --- re-review fixes: resume behind the gate, the state home ------------------------
+# --- re-review fixes: resume (gate retired, #757), the state home -------------------
 
-def test_a_resumed_generated_prompt_is_rejected_without_the_gate(plain_mind, tmp_path):
+def test_a_resumed_generated_prompt_runs_in_an_ordinary_live_brief(plain_mind, tmp_path):
     rec = dict(_rec("gen", key="no_run:r/a"), resume=True)
     hand = dict(_rec("hand"), resume=True)
     live = _parsed_text(LIVE.format(body="  - backlog: none\n"))
-    kept, rejected, _ = _brief.scope([rec, hand], live)
-    assert [r["path"] for r in kept] == [hand["path"]]
-    assert "M3 gate" in dict(rejected)[rec["path"]]
-    # Behind the gate a maintenance brief still takes no answered restart it
-    # does not name (PyAutoBrain#741); named, the generated task runs.
-    gated = _parsed_text(LIVE.format(body="  - backlog: none\n" + GATE))
-    kept, rejected, _ = _brief.scope([rec], gated)
+    kept, _, _ = _brief.scope([rec, hand], live)
+    assert [r["path"] for r in kept] == [rec["path"], hand["path"]]
+    # A maintenance brief still takes no answered restart it does not name
+    # (PyAutoBrain#741); named, the generated task runs.
+    maint = _parsed_text(LIVE.format(body="  - backlog: none\n" + GATE))
+    kept, rejected, _ = _brief.scope([rec], maint)
     assert kept == [] and dict(rejected)[rec["path"]] == _brief.ANSWERED_RESTART_REASON
     named = _parsed_text(LIVE.format(body=f"  - tasks:\n    - {rec['path']}\n"
                                           "  - backlog: none\n" + GATE))

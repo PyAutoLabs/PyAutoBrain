@@ -23,7 +23,8 @@ import _questions  # noqa: E402
 NOW = d.NOW
 Q1 = "https://github.com/example-org/widgets/issues/70"
 SHADOW = "  - maintenance:\n    - sources: census\n  - shadow: yes\n"
-GATED = "  - maintenance:\n    - sources: census\n    - gate-open: PyAutoBrain#574\n"
+#: A live maintenance block: no `gate-open:` since the gate was retired (PyAutoBrain#757).
+LIVE_BLOCK = "  - maintenance:\n    - sources: census\n"
 GOAL = "1. maintenance: board findings"
 ANSWER = {"t1": [{"id": "Q3", "shift": "2026-11-03-pm", "issue": Q1, "state": "answered",
                   "answered": "2026-11-03T22:00Z", "answer": "yes", "comment": ""}]}
@@ -51,7 +52,7 @@ def _brief_of(text: str) -> dict:
                         + text + "  - backlog: none\n  - lanes: any\n")["brief"]
 
 
-@pytest.mark.parametrize("block", [SHADOW, GATED, ""])
+@pytest.mark.parametrize("block", [SHADOW, LIVE_BLOCK, ""])
 def test_scope_keeps_an_answered_restart_out_of_a_maintenance_brief_only(block):
     rec = {"path": "draft/x/t1.md", "lane": "any", "epic": "", "themes": [],
            "resume": {"ids": ["Q3"], "shift": "2026-11-03-pm"}}
@@ -80,14 +81,14 @@ def test_a_shadow_maintenance_brief_proposes_only_its_own_tasks(tmp_path, monkey
 
 def test_a_live_gated_maintenance_brief_starts_only_its_own_tasks_and_keeps_the_answer(
         tmp_path, monkeypatch):
-    mind, brief, home = _answered_beside(tmp_path, monkeypatch, GATED)
+    mind, brief, home = _answered_beside(tmp_path, monkeypatch, LIVE_BLOCK)
     r = d._tick(brief, mind, home, NOW, d.FakeClaude())
     assert [s["task"] for s in r["spawned"]] == ["t0"], r
     # The answer is not used: the next ordinary shift resumes t1.
     nxt = tmp_path / "next.md"
     nxt.write_text(brief.read_text().replace("2026-11-04 am", "2026-11-04 pm")
                    .replace("2026-11-04T08:30Z", "2026-11-04T12:30Z")
-                   .replace("2026-11-04T11:30Z", "2026-11-04T15:30Z").replace(GATED, "")
+                   .replace("2026-11-04T11:30Z", "2026-11-04T15:30Z").replace(LIVE_BLOCK, "")
                    .replace(GOAL, "1. sandbox shift"))
     claude = d.FakeClaude()
     r = d._tick(nxt, mind, home, NOW + _dt.timedelta(hours=4), claude)
@@ -131,7 +132,7 @@ def test_the_in_shift_restart_takes_only_a_maintenance_briefs_own_work(tmp_path,
     review_at = NOW + _dt.timedelta(hours=2)
     counters, deferred = _inshift_counters(why), {}
     got = orch.released_here(slot, counters, inbox, NOW, review_at,
-                             brief=_brief_of(GATED), deferred=deferred)
+                             brief=_brief_of(LIVE_BLOCK), deferred=deferred)
     assert ("t1" in got) is restarts and ("t1" in deferred) is not restarts
     assert ("t1" in counters["inshift_pending"]) is restarts
     assert counters["outcomes"]["t1"]["questions"]            # the park stays either way
