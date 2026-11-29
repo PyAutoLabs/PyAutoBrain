@@ -1203,3 +1203,63 @@ def test_m8r_the_pointer_names_every_record_newest_month_first(plain_mind):
     assert ("Previously filed and closed as `complete/2026/11/a.md`, "
             "`complete/2026/11/b.md`, `complete/2026/10/c.md` +1 more; the key is listed "
             "again — read those records before starting.") in body
+
+
+# --- M3b (PyAutoBrain#774): over-budget drafts ---------------------------------------
+
+def _slow_board(complete=True, rows=True):
+    over = [{"id": "unit:libalpha:tests/test_slow.py::test_a:3.12", "kind": "unit",
+             "repo": "libalpha", "name": "tests/test_slow.py::test_a", "python": "3.12",
+             "measured_s": 30.6, "budget_s": 5.0, "carried": False, "absent_reads": 0,
+             "run_url": "https://ci.example/libalpha/1", "since": "2026-11-27"}]
+    return {"ts": TS, "performance": {
+        "over_budget": over if rows else [],
+        "budget": {"complete": {"libalpha/3.12": complete, "libalpha/3.13": True}}},
+        "monitoring": {"findings": []}}
+
+
+SLOW_KEY = "slow:unit:libalpha:tests/test_slow.py"
+
+
+def test_m3b_a_slow_draft_gets_the_slow_recheck_and_action_text(plain_mind):
+    fs = _maintain.slow_findings(_slow_board())
+    assert [f.key for f in fs] == [SLOW_KEY]
+    rel = _at(plain_mind, fs, NOW, reads={"timing": OK})["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    assert W.RECHECK["slow"] in text
+    assert "under 0.8 × its budget" in text and "never on one laptop run" in text
+    assert "confirm the slowdown" not in text
+    assert "Before → after:" in text and "Never raise a budget here" in text
+    assert "Consequence: judge" in text
+    imp = _maintain.Finding(
+        key="timing:import:libbeta:pkgbeta", source="timing", repo="libbeta", paths=[],
+        summary="[over budget] import pkgbeta (libbeta) — 2.9 s vs 2.5 s budget",
+        witness=_maintain.SLOW_WITNESS, tier_floor="judge", lane="local-dev",
+        evidence={"kind": "import", "action": _maintain.IMPORT_ACTION, "rows": []})
+    rel = _at(plain_mind, [imp], NOW, reads={"timing": OK})["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    assert W.RECHECK["slow"] in text and "-X importtime" in text
+
+
+def test_m3b_an_incomplete_budget_repos_slow_draft_is_never_closed(plain_mind):
+    fs = _maintain.slow_findings(_slow_board())
+    rel = _at(plain_mind, fs, NOW, reads={"timing": OK})["filed"][0]["path"]
+    board = _slow_board(complete=False, rows=False)   # leg unread: its rows are gone
+    reads = {"timing": _maintain.timing_read(dict(OK, data=board))}
+    assert reads["timing"]["budget_incomplete"] == ["libalpha/3.12"]
+    raw = _maintain.collect_raw(board=board, sources=("timing",))
+    assert raw["timing"] == []
+    carried = _maintain.carried_keys(raw, reads)
+    assert SLOW_KEY in carried and SLOW_KEY in (set() | carried)
+    for h in (1, 26, 50):
+        res = _at(plain_mind, [], NOW + h * H, reads=reads, carried=carried)
+        assert res["closed"] == []
+    assert (plain_mind / rel).is_file()
+    # A complete budget with the rows gone closes it after the grace.
+    board = _slow_board(complete=True, rows=False)
+    reads = {"timing": _maintain.timing_read(dict(OK, data=board))}
+    carried = _maintain.carried_keys({"timing": []}, reads)
+    assert SLOW_KEY not in carried
+    _at(plain_mind, [], NOW + 51 * H, reads=reads, carried=carried)
+    res = _at(plain_mind, [], NOW + 76 * H, reads=reads, carried=carried)
+    assert [c["key"] for c in res["closed"]] == [SLOW_KEY]
