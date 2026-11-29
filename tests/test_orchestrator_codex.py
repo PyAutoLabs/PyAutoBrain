@@ -277,6 +277,11 @@ def test_accounted_opus_review_requires_structured_clean_and_adds_usage(tmp_path
     directory = _codex.session_dir(sid, home)
     rec = _codex.read_record(sid, home)
     rec['state'] = 'working'  # helper fixture: owner is still doing development
+    # The launched process has exited, so point the record at a live one (this
+    # test's own) or `state()` reads the dead pid as `error`, not `working`.
+    rec['pid'], rec['identity'] = os.getpid(), _codex.process_identity(os.getpid())
+    rec.pop('child_pid', None)
+    rec.pop('child_identity', None)
     _codex.write_json(directory / 'state.json', rec)
     monkeypatch.setenv('PYAUTO_CODEX_SESSION_DIR', str(directory))
     monkeypatch.setenv('PYAUTO_SHIFT_WORKER', '1')
