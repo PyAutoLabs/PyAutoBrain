@@ -248,6 +248,14 @@ def test_release_cap_pass_is_judge_and_needs_ral():
     assert _maintain.needs_ral_reason(f)
 
 
+def test_fresh_pass_with_a_kill_reason_is_glance_but_still_needs_ral():
+    # The tier floor follows the fresh evidence; the RAL guard still reads the
+    # reason, so a killed script is never one unattended run.
+    f = _tier(dict(FRESH_ROW, reason="killed (OOM) at the 300s cap"))
+    assert f.tier_floor == "glance"
+    assert "killed" in _maintain.needs_ral_reason(f)
+
+
 def test_needs_fix_with_fresh_pass_is_judge():
     assert _tier(dict(FRESH_ROW, marker="NEEDS_FIX")).tier_floor == "judge"
 

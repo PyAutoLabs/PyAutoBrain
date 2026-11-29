@@ -113,8 +113,6 @@ TEST_STATUS_LINE_RX = re.compile(r"^(?P<id>.+::.+?)(?:/\d+\.\d+)?: (?:red|warn|y
 #: The published feed cuts a long line with "…", which can drop the status: a
 #: test id cut before any `: ` (so no failure text is visible).
 TEST_CUT_LINE_RX = re.compile(r"^(?P<id>[^:]+::(?:(?!: ).)+?)…$")
-#: Words in a census reason that force judge whatever the evidence says.
-KILLED_RX = re.compile(r"\bOOM\b|SIGKILL|\bkilled\b|timed?[\s-]*out|times out", re.I)
 PY_SUFFIX_RX = re.compile(r"/\d+\.\d+$")
 #: A finding that needs RAL or a human, never one unattended laptop run
 #: (`needs_ral_reason`): a kill, a release cap or mode, a run of 1800 s or
