@@ -275,7 +275,7 @@ Heart keeps listing it; a fresh, valid, non-STALE read without the reason
 clears the row, so a later recurrence files again). It files at most
 `--green-cap` (3) new drafts per brief, red first, through the maintenance
 writer (Phase 14.2, below — one filing path): `draft/maintenance/<target>/maint_<key>.md`,
-`Consequence: judge`, and so `Unattended: never`.
+`Consequence: judge`, `Unattended: ready` unless it needs RAL or a human (M1).
 
 **Where it writes.** Modes are `--green off|report|file|pick` (or
 `$PYAUTO_HEART_GREEN`); the default is `file`. It writes drafts and its state
@@ -404,7 +404,7 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
 
 ## The maintenance prompt writer (`_maintain_write.py`, Phase 14.2, PyAutoBrain#733)
 
-`batch maintain --file --mind <dir> [--cap N] [--home DIR] [--sources …]`
+`batch maintain --file --mind <dir> [--cap 'glance 5, judge 3'] [--home DIR] [--sources …]`
 files each finding as `draft/maintenance/<target>/maint_<slug(key)>.md`. It
 is the **one filing path**: the keep-Heart-green lane's `file`/`pick` modes
 call the same `file_findings` for the release source.
@@ -442,14 +442,22 @@ call the same `file_findings` for the release source.
 - **Classify.** Intake `analyse()` (never writes) gives the work type, target
   (a declared, known repo; else the finding's repo) and lane; an intake lane
   refusal is skipped, never filed. Sizing gives Difficulty, Unattended and
-  Review-minutes from the prompt text — except that a `judge` finding is
-  always `Unattended: never` (sizing's `estimate_unattended` reads size,
-  never consequence, and would grade most of them `ready`).
+  Review-minutes from the finding itself (`size_probe`: title, `Repos:`,
+  summary, action, `Paths:`), never the writer's boilerplate. A `judge`
+  finding is `Unattended: never` only when it needs RAL or a human
+  (`_maintain.needs_ral_reason`: OOM, SIGKILL or killed; a release cap or
+  mode; a run or cap of 1800 s or more; an hours-long run). A timeout at the
+  300 s smoke cap is not one. `Consequence:` alone decides who merges
+  (AUTONOMY "`judge` maintenance tasks may start — 2026-11-29", M1).
+- **Speed evidence is CI.** The timing action and a judge census SLOW row's
+  action say so: the PR head's CI time against Heart's baseline, never
+  laptop wall-clock, with a `Before → after:` line in the PR body.
 - **Dedupe.** The `<!-- maint-key: … -->` mark, the `Source-key:` header,
   `_green`'s old `<!-- heart-key: … -->` mark or a mention of the key in
   `draft/`, `active/` or `queue.md` (whole tokens: `ci:X` is not inside
   `ci:X:wf`), or a state row that already filed it.
-  At most `--cap` (default 3) new files per run; the rest wait.
+  At most `--cap` new files per tier per run (default `glance 5, judge 3`;
+  a bare number sets every tier); the rest wait.
 - **State.** `maintain.json` in the orchestrator home (beside
   `heart_green.json`, whose rows it migrates once, as `release` keys, then
   renames it `heart_green.json.migrated`; a rename that fails is a printed
@@ -501,33 +509,39 @@ them; shift workers and claims still need a prompt file.
 `batch brief --new <slot> --maintenance --review-at <ISO> --out <record> --mind <dir>`
 writes a brief whose tasks come from the boards, not from a human. It reads
 the sources (14.1, `_maintain.read_sources`), files through the writer (14.2,
-`file_findings`, capped at the brief's `cap`, only findings whose tier is in
+`file_findings`, capped per tier at the brief's `cap`, only findings whose tier is in
 `tiers:`) into `--mind`, then names as
 `tasks:` the generated prompts in that Mind's `draft/` — newly filed and
 already open alike, anything with a `Source-key:` header.
 
 - **The block.** `maintenance:` holds `sources:` (default all of census,
   monitoring, release, hygiene, timing since 14.5; `--hygiene-json` replays a
-  ledger), `cap:` (default 5) and `tiers:` (default
-  `glance, judge`). The one goal is `maintenance: board findings (…)`; the
+  ledger), `cap:` (default `glance 5, judge 3`; a bare number, as in old
+  briefs, sets every tier, and a tier the line leaves out keeps its default)
+  and `tiers:` (default `glance, judge`). The one goal is `maintenance: board findings (…)`; the
   digest's first line names the shift as a maintenance shift from it.
-  `brief --check` validates the block (known keys, sources, tiers, a whole
-  `cap`, the goal), warns on a named task with no `Source-key:` ("none by
+  `brief --check` validates the block (known keys, sources, tiers, a `cap`
+  that is a whole number or per tier, the goal), warns on a named task with no `Source-key:` ("none by
   hand"), and lists each named task with its tier, Witness and key.
 - **The default sources since 14.5.** With hygiene and timing in the
-  defaults, ranking is glance first, so a cap-5 brief names any glance organ
-  CI reds and then mostly glance hygiene edits (`escapes:` and `docstrings:`
-  files); census, timing and other judge findings come only after those.
+  defaults, ranking is glance first, then judge, each under its own cap, so
+  one shift takes both: up to 5 glance (organ CI reds, hygiene edits) and up
+  to 3 judge (census, timing). Inside a tier the sources take turns.
   Narrow it with `--sources` (for example `--sources census,monitoring,release`
   for the 14.3 behaviour, or `--sources timing` for a slowdown shift) or with
   `--maintenance-tiers judge`.
-- **What is named.** Cheapest tier first, then priority, then path, up to
-  `cap`. Passed over, each with its reason in the record's `## Maintenance`
+- **What is named.** Cheapest tier first (glance, then judge), each up to
+  its tier's cap; inside a tier the sources round-robin in `SOURCES` order,
+  each by priority, then path. Passed over, each with its reason in the record's `## Maintenance`
   section: a prompt whose source is unread, stale or partial this run (the
   writer's own `unusable` — nothing is filed **or named** from it); one whose
   key the fresh read no longer lists (its re-check would close it); one
   claimed in `active.md`; blocked (`Blocked-by:` or `Status: blocked`) or
-  done; a tier outside `tiers:`; past the cap.
+  done; a tier outside `tiers:`; a key that needs RAL or a human; past its
+  tier's cap.
+- **Needs RAL or a human.** A finding `_maintain.needs_ral_reason` flags is
+  filed `Unattended: never`, never named, and listed under `### Needs RAL or
+  a human (N)` with its reason, so it never just vanishes.
 - **Out of tier is listed, never dropped** (PyAutoBrain#767). A finding
   whose tier floor is outside `tiers:` is not filed. It is listed under
   `### Out of tier (N)` with the reason "tier judge not in the brief's tiers
@@ -539,7 +553,19 @@ already open alike, anything with a `Source-key:` header.
   cap) never comes back as a dip. The schema keeps `scoped:`/`exclude:`
   `sources: maintenance` (`sources:` narrows the other scoped keys) for later
   use; generated briefs do not write it. Lanes `any local-dev` (no RAL);
-  `merge-cap: 0`.
+  `merge-cap: 0`. For a live shift the human sets `merge-cap: 5` at launch
+  (AUTONOMY decision 3); no `--maintenance-tiers` flag is needed. A `judge`
+  task stops at an open PR for `/prm`.
+- **For /prm.** A maintenance shift's digest has a `### For /prm` block
+  after the review table: each `judge` task with an open PR, its key, the
+  before figure from the prompt's evidence and the after figure from the PR
+  body's `Before → after:` line (one read-only `gh pr view --json body`,
+  20 s timeout). A failed read says "unread"; the block never breaks the
+  digest. A dev shift's digest has none.
+- **Regrade (one-off).** `batch maintain --regrade --mind <dir>` lists the
+  generated `judge` drafts stamped `Unattended: never` that the M1 rule
+  grades otherwise. `--write` rewrites only their `Unattended:` line, and
+  only in a linked Mind worktree (`write_hold`).
 - **No answered restarts (PyAutoBrain#741, human ruling 2026-11-28).** A
   brief with a `maintenance:` block, shadow or live, takes no task an answer
   released unless it names it or it is a generated prompt (`Source-key:`;
@@ -564,10 +590,10 @@ already open alike, anything with a `Source-key:` header.
   (`waits_for: maintenance` in the digest's "answer kept" line, #762), which
   resumes it whether or not it names it.
 - **Ranking.** The writer files in one order (`_maintain_write.rank`, shared
-  with `batch maintain --file`): tier (glance before judge), then a red or
-  high-priority finding, then source order, then the finding's own place in
-  the list (Heart's order kept); one cap, no per-tier caps. So a small cap takes glance organ-CI fixes before a pile of judge
-  census rows.
+  with `batch maintain --file`): tier (glance before judge); inside a tier the
+  sources round-robin in `SOURCES` order, each by priority (red first), then
+  the finding's own place in the list (Heart's order kept). Each tier has its
+  own cap, so twenty census rows cannot crowd out timing.
 - **State home.** With `--out`, `maintain.json` goes to the real
   orchestrator home only when `--home` names it explicitly — the switch a
   real launch passes (`--home "$PYAUTO_ORCHESTRATOR_HOME"`, the home in

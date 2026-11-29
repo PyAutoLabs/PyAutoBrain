@@ -992,6 +992,40 @@ pending, it replaces only those and keeps the findings. CI minutes come from Hea
 and lag a day; until then the section says pending. The watcher's tick
 never reads Heart for this.
 
+## `judge` maintenance tasks may start — 2026-11-29
+
+Ruled by the human on 2026-11-29, on the maintenance scope review
+(PyAutoBrain#770, slice M1). Decisions 1 to 3 of that review:
+
+1. A `judge` maintenance task runs in a maintenance shift and stops at an
+   open PR for `/prm`, as a `judge` task in a dev shift already does.
+2. Caps are per tier: `glance 5`, `judge 3`. Inside a tier, findings are
+   taken round-robin by source. The review budget stays 45 minutes.
+3. A live maintenance shift uses `merge-cap: 5`. The human still sets it at
+   launch.
+
+`Unattended:` means "the work fits one run" again, for generated prompts as
+for any other. `Consequence:` alone decides who merges. The merge gates do
+not change: `judge` never merges unattended.
+
+The exception is work that needs RAL or a human. A finding whose reason or
+evidence names an OOM, SIGKILL or kill, a release cap or mode, a run of
+1800 s or more, or an hours-long run is filed `Unattended: never`. The brief
+lists it under "Needs RAL or a human". A timeout at the 300 s smoke cap is
+not such a finding: a laptop can run it.
+
+Speed evidence comes from CI: the PR head's run time against Heart's
+baseline. Laptop wall-clock is advisory only. The worker writes a
+`Before → after:` line in the PR body. The digest's "For /prm" block lists
+each `judge` maintenance PR with its key, the before figure from the
+finding and the after figure from that line. It reads the PR body with one
+read-only `gh pr view` per PR, the same access the close-out already uses.
+
+`batch maintain --regrade` re-grades the generated `judge` drafts filed
+`never` before this ruling. It is a dry run unless `--write` is given, and
+`--write` runs only in a linked Mind worktree. It rewrites only the
+`Unattended:` line.
+
 ## Adversary model default — 2026-11-22
 
 Amends leg 5 of "The autonomous-ship gate" and extends the "Stage-2 adversary
