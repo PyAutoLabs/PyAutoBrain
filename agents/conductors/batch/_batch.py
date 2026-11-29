@@ -2876,6 +2876,10 @@ def apply_deltas(record: Path, snap: dict, reads: dict, raw: dict, timings: dict
     has = bool(_board_delta.section_of(text))
     if ci_only and has:
         ci = _board_delta.ci_delta(snap, {"gates": _board_delta._gates(timings)})
+        if ci["state"] != "present":
+            # A failed or still-early timings read must not demote `pending`
+            # to a final state that the backstop would never retry.
+            return RC_OK, f"left the CI minutes in {record} pending ({ci['state']})"
         record.write_text(_board_delta.with_ci(text, _board_delta.ci_lines(ci)),
                           encoding="utf-8")
         return RC_OK, f"refreshed the CI minutes in {record} (now {ci['state']})"

@@ -389,7 +389,8 @@ def test_a_shared_home_keeps_each_slots_snapshot_and_completes_both(tmp_path):
     assert D.PENDING_MARK not in am.read_text() and "CI minutes: -2 min per pass" in am.read_text()
     rc, _, err = _cli(["deltas", str(tmp_path / "rec" / "pm.md"), "--home", str(home)]
                       + _flags(a, LATER))
-    assert rc == 0, err and D.SECTION in (tmp_path / "rec" / "pm.md").read_text()
+    assert rc == 0, err
+    assert D.SECTION in (tmp_path / "rec" / "pm.md").read_text()
 
 
 def test_a_legacy_snapshot_is_still_read(shift):
@@ -397,7 +398,8 @@ def test_a_legacy_snapshot_is_still_read(shift):
     home = rec.parent / "brief.maintain"
     (home / D.snapshot_name(SLOT)).rename(home / D.SNAPSHOT_NAME)
     rc, _, err = _cli(["deltas", str(rec)] + _flags(a, LATER))
-    assert rc == 0, err and D.SECTION in rec.read_text()
+    assert rc == 0, err
+    assert D.SECTION in rec.read_text()
 
 
 def test_the_backstop_retries_an_older_pending_record_too(tmp_path):
@@ -469,3 +471,32 @@ def test_importing_the_tick_never_loads_board_delta():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
+
+
+def test_a_failed_timings_read_leaves_pending_ci_minutes_pending(tmp_path):
+    """Review finding: a backstop whose timings read fails must not demote
+    `pending` to a final `unavailable` that no later brief would retry."""
+    home = tmp_path / "home"
+    b = _write_inputs(tmp_path / "b", BEFORE_BOARD, BEFORE_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    a = _write_inputs(tmp_path / "a", AFTER_BOARD, AFTER_COUNTS,
+                      [_gates_line("2026-11-27", GATES_BEFORE)])
+    (tmp_path / "rec").mkdir()
+    m = str(_mind(tmp_path))
+
+    def brief(slot, out, flags):
+        return _cli(["brief", "--new", slot, "--maintenance", "--review-at", REVIEW_AT,
+                     "--out", str(tmp_path / out), "--mind", m, "--home", str(home)]
+                    + flags)
+
+    assert brief(SLOT, "rec/am.md", _flags(b, NOW))[0] == 0
+    assert brief("2026-11-28-pm", "rec/pm.md", _flags(a, LATER))[0] == 0
+    am = tmp_path / "rec" / "am.md"
+    assert D.PENDING_MARK in am.read_text()
+    flags = _flags(a, LATER)
+    flags[flags.index("--gates-json") + 1] = str(tmp_path / "missing.jsonl")
+    brief("2026-11-29-am", "rec/n.md", flags)
+    text = am.read_text()
+    assert D.PENDING_MARK in text
+    assert "CI minutes: unavailable" not in text
+    assert D.needs_deltas(text)
