@@ -5264,6 +5264,10 @@ def pick_record(member: dict, brief: dict, *, proposed: bool = False) -> dict:
            "tier": member.get("consequence") or "?",
            "title": member.get("title") or "", "size": member.get("difficulty") or "",
            "repos": list(member.get("repos") or [])}
+    if member.get("review_minutes") is not None:
+        # The planner's per-task estimate (sizing `effective_review_minutes`):
+        # the digest sums these into `review-minutes-forecast` (PyAutoBrain#758).
+        rec["review_minutes"] = member["review_minutes"]
     if proposed:
         rec["proposed"] = True
     return rec

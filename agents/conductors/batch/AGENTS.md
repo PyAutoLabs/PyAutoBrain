@@ -960,6 +960,38 @@ are logged"), with `review-minutes-actual` the human's own review time and
 `merges` their own merges, both counted at check-in. A shift whose
 `digest.posted` exists writes nothing more — no second append, row or comment.
 
+**Forecast, development minutes and the fair metric (PyAutoBrain#758).** The
+pilot found planned review minutes 4-5x above actual because
+`review-minutes-planned` is the brief's `review-minutes:` **budget**, a
+ceiling, not a forecast. Two columns sit beside their pairs:
+
+- `review-minutes-forecast` (after `review-minutes-planned`): the summed
+  per-task estimate (sizing `effective_review_minutes`, kept on each pick by
+  `pick_record` as `review_minutes`) of the tasks the shift **dispatched**.
+  `_digest.review_forecast` computes it; the live digest prints it as
+  `- review-minutes-forecast: N` right after the budget (not one of the
+  required counters, so older digests still validate). `-` on a shadow row
+  (nothing was dispatched) and wherever a pick was recorded without an
+  estimate (never a partial sum).
+- `dev-minutes-actual` (after `review-minutes-actual`): the human's
+  **development** minutes in a shadow window, `?` until check-in (the shadow
+  digest's `- check-in (shadow baseline): …` line asks for it with the review
+  minutes and merges); `-` on a live row.
+
+The fair "work per minute": **shadow** rows, merges per (review + development)
+minute — the human's whole cost of their own merges; **live** rows, merges per
+review minute — the review is the human's whole cost. Shadow rows before #758
+counted review minutes only and are not comparable on this metric.
+
+`pyauto-brain batch calibrate [--mind M] [--json]` (read-only) reads every
+`batches/*.md` record with a numeric `review-minutes-actual:` and prints, per
+shift, the budget, the forecast (the digest's counter, else recovered from the
+digest's recorded tier and size with today's `REVIEW_MINUTES_SEED`; a
+recovered forecast cannot see a declared `Review-minutes:`), the actual and
+both ratios; the medians; and minutes per PR per tier, counted only from shifts
+whose PRs are all one tier (it names the mixed shifts it cannot split). The
+sizing seeds are re-seeded from it (`_sizing.REVIEW_MINUTES_SEED` cites the run).
+
 **Unattended `glance` close-out (phase 4b).** A `glance` worker under a brief
 ends at PR-open (`worker_template.md`). Each tick, `_closeouts` first reaps
 running close-outs — `<task>.closeout` (`merged` | `refused`, `why`, `gate`,
@@ -1261,6 +1293,7 @@ pyauto-brain batch plan                      # the BatchDecision for this lane
 pyauto-brain batch plan --budget 45          # review-minutes available
 pyauto-brain batch plan --awaiting-review 6  # backpressure input
 pyauto-brain batch plan --json
+pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

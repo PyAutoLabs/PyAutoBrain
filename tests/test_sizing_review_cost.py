@@ -76,7 +76,7 @@ def test_no_witness_grades_judge(tmp_path):
     g = _grade(_prompt(tmp_path, HEADERLESS_DOC))
     assert g["consequence"] == "judge"
     assert "no Witness" in g["why"]
-    assert g["review_minutes"] == 20
+    assert g["review_minutes"] == 9
 
 
 def test_witness_unlocks_the_cheap_tier(tmp_path):
@@ -152,9 +152,19 @@ def test_review_minutes_are_a_seed_not_a_measurement():
     """Documented as a seed, and shaped like one: tier-driven, with a single
     nudge for size. Anything more precise would be inventing certainty."""
     assert estimate_review_minutes("notify", "small") == 0
-    assert estimate_review_minutes("glance", "small") == 3
-    assert estimate_review_minutes("judge", "small") == 20
-    assert estimate_review_minutes("judge", "too-large") == 25
+    assert estimate_review_minutes("glance", "small") == 2
+    assert estimate_review_minutes("judge", "small") == 9
+    assert estimate_review_minutes("judge", "too-large") == 14
+
+
+def test_seeds_are_calibrated_and_keep_the_tier_order():
+    """Re-seeded from `batch calibrate` (PyAutoBrain#758): the old 3/20 planned
+    review at ~2.3x the recorded actuals. The data could not separate judge
+    from glance, so the order is the invariant that must survive any re-seed."""
+    from _sizing import REVIEW_MINUTES_SEED
+    assert REVIEW_MINUTES_SEED == {"notify": 0, "glance": 2, "judge": 9}
+    assert REVIEW_MINUTES_SEED["judge"] > REVIEW_MINUTES_SEED["glance"] \
+        > REVIEW_MINUTES_SEED["notify"] == 0
 
 
 def test_vocabularies_are_closed():

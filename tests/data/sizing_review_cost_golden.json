@@ -3,14 +3,14 @@
     "consequence": "judge",
     "derived_consequence": "judge",
     "difficulty": "small",
-    "review_minutes": 20,
+    "review_minutes": 9,
     "unattended": "ready"
   },
   "doc_no_witness": {
     "consequence": "judge",
     "derived_consequence": "judge",
     "difficulty": "small",
-    "review_minutes": 20,
+    "review_minutes": 9,
     "unattended": "ready"
   },
   "doc_with_witness": {

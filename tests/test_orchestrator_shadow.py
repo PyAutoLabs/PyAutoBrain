@@ -42,7 +42,8 @@ def test_a_shadow_tick_proposes_with_reasons_and_spawns_nothing(tmp_path):
     picks = orch.read_counters(slot)["picks"]
     assert picks["named"] == {"prompt": "draft/feature/pyautoheart/named.md",
                               "why": "named task", "tier": "glance", "proposed": True,
-                              "title": "named", "size": "small", "repos": ["pyautoheart"]}
+                              "title": "named", "size": "small", "repos": ["pyautoheart"],
+                              "review_minutes": 3}  # its declared Review-minutes:
     assert picks["picked"]["why"].startswith("scoped epic e1 · not in queue.md")
     assert orch.read_counters(slot)["sessions"] == 0
 
@@ -105,6 +106,8 @@ def test_pilot_row_has_one_cell_per_column_and_leaves_the_humans_blank(tmp_path)
     # Shadow merges are the human's own in the window — the baseline.
     assert got["merges"] == "?"
     assert got["review-minutes-planned"] == "45" and got["tokens"] == "0"
+    # Nothing dispatched: no forecast; the human's dev minutes are theirs to fill.
+    assert got["review-minutes-forecast"] == "-" and got["dev-minutes-actual"] == "?"
 
 
 @t.sf.needs_ledger_merge
@@ -169,6 +172,7 @@ def test_a_live_pilot_row_counts_the_orchestrators_merges(tmp_path):
     cells = dict(zip(_digest.PILOT_COLUMNS,
                      [c.strip() for c in _digest.pilot_row("s", brief, counters).strip().strip("|").split("|")]))
     assert cells["mode"] == "live" and cells["merges"] == "1"
+    assert cells["review-minutes-forecast"] == "0" and cells["dev-minutes-actual"] == "-"
 
 
 def test_batch_watch_shows_titles(tmp_path):
