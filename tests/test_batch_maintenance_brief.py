@@ -916,3 +916,28 @@ def test_m8_the_brief_keeps_a_draft_whose_key_a_grey_row_carries(plain_mind, tmp
     assert rc == 0, err
     assert (plain_mind / rel).is_file() and not (plain_mind / "complete").exists()
     assert "### Closed (0)" in (tmp_path / "brief.md").read_text()
+
+
+# --- M3b review fix: the brief passes the fold needles to the writer --------------------
+
+def test_m3b_r_the_maintenance_lane_passes_fold_needles(plain_mind, tmp_path, monkeypatch):
+    test = "tests/test_slow.py::test_a"
+    board = {"ts": TS, "monitoring": {"findings": []}, "performance": {
+        "over_budget": [{"id": f"unit:libalpha:{test}:3.12", "kind": "unit",
+                         "repo": "libalpha", "name": test, "python": "3.12",
+                         "measured_s": 30.6, "budget_s": 5.0}],
+        "budget": {"complete": {"libalpha/3.12": True}},
+        "unit": {"slowed_tests": [{"repo": "libalpha", "nodeid": test, "seconds": 30.6,
+                                   "prev_s": 5.0, "ratio": 6.1, "state": "warn"}]}}}
+    seen = []
+    real = W.file_findings
+
+    def spy(*a, **kw):
+        seen.append(kw.get("needles"))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(W, "file_findings", spy)
+    rc, _, err = _new(tmp_path, plain_mind, board=board)
+    assert rc == 0, err
+    assert seen and seen[0] == {"slow:unit:libalpha:tests/test_slow.py": [
+        "slow:unit:libalpha:tests/test_slow.py", f"timing:unit:libalpha:{test}"]}

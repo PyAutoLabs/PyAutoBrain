@@ -10,6 +10,12 @@ for every source, and the keep-Heart-green lane's `file`/`pick` modes call it
 for the release source. Since 14.5 (PyAutoBrain#739) the hygiene source files
 per mode (`hygiene:<mode>` is the source name, so each mode's read gates its
 own filing and clearing) and the timing source files with timing's action text.
+Since M3b (PyAutoBrain#774) a timing `slow:` or `timing:import:` draft gets the
+over-budget re-check (`RECHECK["slow"]`, by key prefix, as M8 picks the gate
+failure re-check for a timing `ci:` key) and the slow/import action text; a
+budget-incomplete repo's `slow:` or `timing:import:` draft is never closed
+(`_maintain.read_carries`), and a draft already filed for a key folded into a
+`slow:` finding stops it being filed (the callers pass `fold_needles`).
 
 - **Read gating.** Nothing is filed from a source whose read is not `ok`, or
   is `stale` or `partial`, nor from a finding flagged `stale`; each is listed
@@ -122,6 +128,13 @@ RECHECK = {
              "timing,monitoring`): if the gate is no longer failing, close this draft as "
              "already fixed and stop. Then reproduce from the failing run's own log before "
              "changing anything."),
+    # An over-budget target (M3b, PyAutoBrain#774): a `slow:` key, or a
+    # `timing:import:` key (over budget and/or regressed), chosen by prefix.
+    "slow": ("re-read the Heart board (`batch maintain --dry-run --sources timing`): if "
+             "the key is gone (Heart has it back under 0.8 × its budget and no longer "
+             "flags it slowed), close this draft as already fixed and stop. Then confirm "
+             "where the time goes on CI runs (Heart's `run_url` rows), never on one laptop "
+             "run, before changing anything."),
     "smoke": ("re-read the Heart board (`batch maintain --dry-run --sources timing`): if "
               "the `smoke:` key is gone, close this draft as already fixed and stop. Then "
               "reproduce: run the script on main under the smoke cap and read its own "
@@ -399,6 +412,8 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     body = [f"**Re-check first.** {read_line} Before any work, "
             + RECHECK.get("smoke" if f.key.startswith("smoke:")
                           else "gate" if f.source == "timing" and f.key.startswith("ci:")
+                          else "slow" if f.source == "timing" and f.key.startswith(
+                              ("slow:", "timing:import:"))
                           else _maintain.base_source(f.source),
                           "re-read the source; if the finding is gone, stop."),
             "", f"Finding (`{f.source}`, key `{f.key}`):", f"> {f.summary}", ""]
@@ -573,7 +588,10 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
     no "Filed from" line is never one. Its key is absent only when that
     source's read is usable (`unusable` is "") and the key is not in
     `carried` (every key a fresh read carries in any status,
-    `_maintain.carried_keys`; at least the listed `present`); then
+    `_maintain.carried_keys`; at least the listed `present`) nor one the
+    timing read cannot know (`_maintain.read_carries`: a `slow:` or
+    `timing:import:` key of a budget-incomplete repo, any `slow:` key on a
+    pre-M3a board, M3b); then
     `state["absent"][key]` records `{since, path}`. A listed key drops its
     entry, so a reappearance resets the clock; a source not read this run
     changes nothing. At `GRACE` the draft is closed unless `active.md`
@@ -604,7 +622,7 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
         on_drafts.update(keys)
         due = True
         for k in keys:
-            if k in carried:
+            if k in carried or _maintain.read_carries(k, reads):
                 absent.pop(k, None)
                 due = False
             elif unusable(reads.get(src)):

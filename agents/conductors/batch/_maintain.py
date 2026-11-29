@@ -14,7 +14,14 @@ One `Finding` shape over five sources of "something on main needs fixing":
   (`hygiene:<mode>`), so a partial mode is never filed or cleared while a
   complete one is;
 - slowed CI timings: only the gate, script and unit-test rows Heart itself
-  flags (warn/slowed/red), never `hygiene ci`'s raw ranking.
+  flags (warn/slowed/red), never `hygiene ci`'s raw ranking. Since M3b
+  (PyAutoBrain#774) also Heart's absolute budgets (`performance.over_budget`,
+  M3a): `slow:<unit|gate|script>:<repo>:<test file|workflow|entry>` and
+  `timing:import:<repo>:<pkg>` (which also takes Heart's import regressions),
+  a regression of an over-budget target folded into its `slow:` finding, and
+  the dev-box `script_timing` / `workspace_testmode_timing` rows as
+  `timing:script:` keys. A budget-incomplete repo/leg never closes its
+  `slow:` keys (`carried_keys`).
 
 Each finding carries a STABLE key, so two reads of the same board — or two
 boards whose only difference is a run id — give the same keys, and the same
@@ -67,11 +74,15 @@ RC_UNREAD = 3
 #: the TIMING source reads the three per-row families (`ci_timing`,
 #: `smoke_timings`, `unit_test_timing`) with its own key shape, Heart-flagged
 #: rows only; the monitoring adapter leaves every timing family to it (one key
-#: per defect). `script_timing`, `import_time` and
-#: `workspace_testmode_timing` are coverage/devbox roll-ups with no per-row key.
+#: per defect). Since M3b (PyAutoBrain#774) the dev-box orphan families
+#: `script_timing` and `workspace_testmode_timing` are per-row families too
+#: (their red/yellow rows are `timing:script:` keys; the cloud board carries
+#: only their `:coverage` row), and `import_time` rows feed the
+#: `timing:import:` key (`timing_findings`), never the monitoring adapter.
 TIMING_FAMILIES = frozenset({"smoke_timings", "unit_test_timing", "ci_timing",
                              "script_timing", "import_time", "workspace_testmode_timing"})
-TIMING_ROW_FAMILIES = ("ci_timing", "smoke_timings", "unit_test_timing")
+TIMING_ROW_FAMILIES = ("ci_timing", "smoke_timings", "unit_test_timing", "script_timing",
+                       "workspace_testmode_timing")
 #: Monitoring families this adapter never lists. `worktree_drift` and
 #: `repo_state` are local checkout state (human decision 4: Gut and
 #: /repo_cleanup own it); `release` is the verdict the release adapter reads
@@ -142,6 +153,27 @@ TIMING_ACTION = ("investigate whether the slowdown is real (runner noise, a cach
                  "new or larger input) before changing anything; then speed it up, or "
                  "re-baseline it when the new time is the right one. Nothing is failing: "
                  "this is never \"fix the failing test\". " + SPEED_EVIDENCE)
+#: M3b (PyAutoBrain#774): Heart's absolute budgets (`performance.over_budget`).
+#: A target over budget is slow, not necessarily slower: these are slow-but-
+#: stable tests, gates, scripts and imports as well as regressions.
+SLOW_KINDS = ("unit", "gate", "script", "import")
+SLOW_TOP = 10   # tests per `slow:unit:` file in the evidence
+SLOW_WITNESS = ("the key is gone from a fresh Heart board read: post-merge CI runs have "
+                "every row back under 0.8 × its budget (`performance.over_budget`) and "
+                "Heart flags none slowed")
+_NEVER_RAISE = ("Never raise a budget here; an exemption is a Heart change with a "
+                "reason. A gate speed-up edits a workflow file and is always `judge`")
+SLOW_ACTION = ("speed up the target: it is over Heart's absolute budget, which may be "
+               "slow-but-stable rather than a regression. Find where the time goes (CI's "
+               "own durations first) and cut the cost without dropping coverage or "
+               "changing results. " + SPEED_EVIDENCE + ". " + _NEVER_RAISE)
+IMPORT_ACTION = ("cut the package's import time: find what `import <pkg>` pulls in "
+                 "(`python -X importtime -c \"import <pkg>\"` on CI's Python) and defer "
+                 "heavy or optional imports, without changing the public API. "
+                 + SPEED_EVIDENCE + ". " + _NEVER_RAISE)
+#: The read line's note for a board from before M3a (no `over_budget` key).
+PRE_M3A_NOTE = ("Heart publishes no over-budget rows (pre-M3a board): no slow: findings, "
+                "and no slow: draft is closed")
 CENSUS_ACTION = ("retime the script against the real cap, then fix its cost or remove the "
                  "`no_run.yaml` entry. " + SPEED_EVIDENCE)
 
@@ -638,20 +670,34 @@ def _perf_rows(board: dict):
 
 def _mon_timing(f: dict):
     """(kind, repo, name) of a per-row timing monitoring finding, or None
-    (a roll-up, `:coverage` or a subject it cannot split)."""
+    (a roll-up, `:coverage` or a subject it cannot split).
+
+    The dev-box orphan families (M3b) are scripts: a `script_timing` row is
+    `{project, file, latest_seconds, baseline_seconds, ratio}` (Heart's
+    subject `<project>/<file>`), a `workspace_testmode_timing` row
+    `{script: "<workspace>/<path>", …}` (Heart's subject is the row's walk
+    path, so only `script` names it)."""
     fam = f.get("family")
     key = monitoring_key(f)
     if fam not in TIMING_ROW_FAMILIES or key.endswith(":coverage"):
         return None
     subj = key[len(fam) + 1:]
     ev = f.get("evidence") if isinstance(f.get("evidence"), dict) else {}
+    repo = ev.get("repo")
     if fam == "ci_timing":
         kind, name = "gate", ev.get("workflow")
     elif fam == "smoke_timings":
         kind, name = "script", ev.get("entry")
+    elif fam == "script_timing":
+        kind, name = "script", ev.get("file") or ev.get("entry")
+        repo = repo or ev.get("project")
+    elif fam == "workspace_testmode_timing":
+        ws, _, name = str(ev.get("script") or "").partition("/")
+        if not (ws and name):
+            return None
+        kind, repo = "script", repo or ws
     else:
         kind, name = "unit", ev.get("test") or ev.get("nodeid")
-    repo = ev.get("repo")
     if not (repo and name):
         if "/" not in subj:
             return None
@@ -659,6 +705,154 @@ def _mon_timing(f: dict):
     if kind == "unit" and "::" not in str(name):
         return None
     return kind, repo, name
+
+
+# --- over budget (M3b, PyAutoBrain#774) -------------------------------------------
+
+def slow_key(kind: str, repo: str, name: str) -> str:
+    """The key of an over-budget target, from Heart's full (untruncated) row
+    name with the python leg dropped: `slow:unit:<repo>:<test file>` (one per
+    file), `slow:gate:<repo>:<workflow>`, `slow:script:<repo>:<entry>`, and
+    `timing:import:<repo>:<pkg>` (an import is also its regression's key)."""
+    repo, name = str(repo).strip(), PY_SUFFIX_RX.sub("", str(name).strip())
+    if kind == "unit":
+        return f"slow:unit:{repo}:{name.split('::', 1)[0]}"
+    if kind == "import":
+        return f"timing:import:{repo}:{name}"
+    return f"slow:{kind}:{repo}:{name}"
+
+
+def _secs(v) -> str:
+    if not _num(v):
+        return "?"
+    return f"{v:.2f}".rstrip("0").rstrip(".") if v < 10 else \
+        f"{v:.1f}".rstrip("0").rstrip(".")
+
+
+def _budget_nums(top: dict, row: dict, leave_factor=None) -> str:
+    """`30.6 s vs 5 s budget`; under the budget (Heart's hysteresis keeps a
+    row listed until it drops below its leave threshold) `2.4 s, budget 2.5 s
+    (listed until < 2 s)` — the row's `leave_s`, its `budget.leave_s`, or
+    `budget_s × leave_factor`."""
+    m, b = top.get("measured_s"), top.get("budget_s")
+    if not (_num(m) and _num(b) and m < b):
+        return f"{_secs(m)} s vs {_secs(b)} s budget"
+    leave = row.get("leave_s")
+    if not _num(leave) and isinstance(row.get("budget"), dict):
+        leave = row["budget"].get("leave_s")
+    if not _num(leave) and _num(leave_factor):
+        leave = b * leave_factor
+    until = f" (listed until < {_secs(leave)} s)" if _num(leave) else ""
+    return f"{_secs(m)} s, budget {_secs(b)} s{until}"
+
+
+_SLOW_COMPACT = ("id", "name", "python", "measured_s", "budget_s", "carried",
+                 "absent_reads", "last_measured_at", "run_url", "since")
+
+
+def slow_findings(board: dict) -> list[Finding]:
+    """Heart's over-budget rows (`performance.over_budget`, M3a) → one judge
+    finding per target (`slow_key`): unit rows grouped per test file, gate,
+    script and import rows per target, python legs folded. Heart's flag only
+    — never the raw ranking. A release-execution workflow is never one. A
+    board with no `over_budget` key (pre-M3a) gives none (the timing read
+    says so, `timing_read`).
+
+    Evidence: the slowest test per name (its legs listed), at most
+    `SLOW_TOP`, sorted by `measured_s`; `budget_s`, `carried`, `run_url`;
+    `why` (`over budget`, later `regressed`), and `regressed`/`folded` for
+    the regressions `timing_findings` folds in."""
+    perf = (board or {}).get("performance") or {}
+    rows = perf.get("over_budget")
+    if not isinstance(rows, list):
+        return []
+    budget = perf.get("budget") if isinstance(perf.get("budget"), dict) else {}
+    leave_factor = budget.get("leave_factor")
+    groups: dict = {}
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        kind = str(r.get("kind") or "").strip().lower()
+        repo, name = str(r.get("repo") or "").strip(), str(r.get("name") or "").strip()
+        if kind not in SLOW_KINDS or not repo or not name:
+            continue
+        if kind == "gate" and release_exec(name):
+            continue
+        groups.setdefault(slow_key(kind, repo, name), (kind, repo, []))[2].append(r)
+    out = []
+    for key, (kind, repo, rs) in groups.items():
+        per: dict = {}
+        for r in sorted(rs, key=lambda r: -(r["measured_s"] if _num(r.get("measured_s"))
+                                            else 0)):
+            name = PY_SUFFIX_RX.sub("", str(r["name"]).strip())
+            leg = r.get("python")
+            if name not in per:
+                per[name] = dict({k: r[k] for k in _SLOW_COMPACT if k in r}, legs=[])
+            if leg and leg not in per[name]["legs"]:
+                per[name]["legs"].append(leg)
+        top = next(iter(per.values()))
+        target = key.split(":", 3)[3]
+        legs = sorted({str(r["python"]) for r in rs if r.get("python")})
+        nums = _budget_nums(top, max(rs, key=lambda r: r["measured_s"] if _num(
+            r.get("measured_s")) else 0), leave_factor)
+        if kind == "unit":
+            n = len(per)
+            summary = (f"[over budget] {n} unit test{'s' if n != 1 else ''} in `{target}` "
+                       f"({repo}; slowest {nums})")
+        elif kind == "gate":
+            summary = f"[over budget] CI gate {repo}: {target} — {nums}"
+        elif kind == "script":
+            summary = f"[over budget] smoke script {repo}: {target} — {nums}"
+        else:
+            summary = f"[over budget] import {target} ({repo}) — {nums}"
+        if legs:
+            summary += f" on py {', '.join(legs)}"
+        out.append(Finding(
+            key=key, source="timing", repo=repo,
+            paths=[target] if kind in ("unit", "script") else [],
+            summary=summary[:240], witness=SLOW_WITNESS, tier_floor="judge",
+            lane="any" if kind == "gate" else "local-dev",
+            evidence={"kind": kind, "name": target, "status": "yellow",
+                      "action": IMPORT_ACTION if kind == "import" else SLOW_ACTION,
+                      "why": ["over budget"], "budget_s": top.get("budget_s"),
+                      "measured_s": top.get("measured_s"), "legs": legs,
+                      "carried": any(r.get("carried") for r in rs),
+                      "run_url": top.get("run_url"),
+                      **({"tests": len(per)} if kind == "unit" else {}),
+                      "rows": list(per.values())[:SLOW_TOP],
+                      "regressed": [], "folded": []}))
+    return out
+
+
+def import_repos(board: dict) -> dict:
+    """{package: repo} from every board row naming both (Heart's import rows,
+    its `import_time` monitoring rows); a package two repos claim is left out."""
+    seen: dict = {}
+    perf = (board or {}).get("performance") or {}
+    unit = perf.get("unit") if isinstance(perf.get("unit"), dict) else {}
+    rows = [(r.get("package"), r.get("repo")) for k in ("imports", "slowed_imports")
+            for r in unit.get(k) or [] if isinstance(r, dict)]
+    rows += [(r.get("name"), r.get("repo")) for r in perf.get("over_budget") or []
+             if isinstance(r, dict) and r.get("kind") == "import"]
+    rows += [((m.get("evidence") or {}).get("package"), (m.get("evidence") or {}).get("repo"))
+             for m in ((board or {}).get("monitoring") or {}).get("findings") or []
+             if isinstance(m, dict) and m.get("family") == "import_time"
+             and isinstance(m.get("evidence"), dict)]
+    for pkg, repo in rows:
+        if pkg and repo:
+            seen.setdefault(str(pkg).strip(), set()).add(str(repo).strip())
+    return {p: next(iter(r)) for p, r in seen.items() if len(r) == 1}
+
+
+def _mon_import(m: dict, repos: dict):
+    """(repo, package) of an `import_time` monitoring row, or None (its
+    `:coverage` roll-up, or a package no board row ties to one repo)."""
+    if m.get("family") != "import_time" or monitoring_key(m).endswith(":coverage"):
+        return None
+    ev = m.get("evidence") if isinstance(m.get("evidence"), dict) else {}
+    pkg = str(ev.get("package") or "").strip()
+    repo = str(ev.get("repo") or "").strip() or repos.get(pkg, "")
+    return (repo, pkg) if pkg and repo else None
 
 
 _TIMING_NOUN = {"gate": "CI gate", "script": "smoke script", "unit": "unit test"}
@@ -699,7 +893,18 @@ def timing_findings(board: dict) -> list[Finding]:
     `ci:` key (M8, PyAutoBrain#772): judge, lane `any`, monitoring's
     witness, evidence `{kind: gate, failure, rows}`; the cross-source dedupe
     lets a monitoring or release finding of the key win.
-    A gate is a slowdown only on `_gate_slowdown`."""
+    A gate is a slowdown only on `_gate_slowdown`.
+
+    M3b (PyAutoBrain#774): the over-budget findings (`slow_findings`) come
+    first, and one draft per target: a `timing:unit:` test inside a
+    `slow:unit:` file, a `timing:gate:` with a `slow:gate:` key and a
+    `timing:script:` with a `slow:script:` key are not listed on their own —
+    their rows join the slow finding's `regressed` evidence, their keys its
+    `folded` (so `carried_keys` keeps their old drafts open). A `smoke:` or
+    `ci:` key never folds: a failure is not a slowdown. Heart's import
+    regressions (`performance.unit.slowed_imports`, red/yellow `import_time`
+    rows) join the `timing:import:<repo>:<pkg>` key, over budget or not."""
+    slow = {f.key: f for f in slow_findings(board)}
     found: dict[str, Finding] = {}
     fresh_flag, stale_flag = set(), set()
     ci_keys = {monitoring_key(m) for m in ((board or {}).get("monitoring") or {})
@@ -722,10 +927,25 @@ def timing_findings(board: dict) -> list[Finding]:
             return smoke_key(repo, name), "smoke", why
         return timing_key(kind, repo, name), kind, ""
 
+    def regressed(sf, key, row, origin, compact):
+        ev = sf.evidence
+        if "regressed" not in ev["why"]:
+            ev["why"].append("regressed")
+        if key not in ev["folded"]:
+            ev["folded"].append(key)
+        ev["regressed"].append({"from": origin, "key": key, **compact})
+        if str(row.get("status") or row.get("state") or "").lower() == "red":
+            ev["status"] = "red"
+
     def add(cls, repo, name, row, origin):
         key, kind, why = cls
         compact = {k: v for k, v in row.items()
                    if k not in ("spark", "baseline_run_ids", "action")}
+        if kind in ("unit", "gate", "script") and not why:
+            sf = slow.get(slow_key(kind, repo, name))
+            if sf is not None:   # one draft per target: fold into the slow finding
+                regressed(sf, key, row, origin, compact)
+                return
         f = found.get(key)
         if f is None:
             name = PY_SUFFIX_RX.sub("", str(name).strip())
@@ -765,12 +985,58 @@ def timing_findings(board: dict) -> list[Finding]:
             f.evidence["status"] = "red"
         f.evidence["rows"].append({"from": origin, **compact})
 
+    repos = import_repos(board)
+    imp_fresh, imp_stale = set(), set()
+
+    def add_import(repo, pkg, row, origin):
+        key = slow_key("import", repo, pkg)
+        compact = {k: v for k, v in row.items()
+                   if k not in ("spark", "baseline_run_ids", "action", "budget", "prompt")}
+        sf = slow.get(key)
+        if sf is None:
+            sec = row.get("seconds", row.get("latest_seconds"))
+            base = row.get("baseline_s", row.get("baseline_seconds"))
+            ratio = row.get("ratio")
+            nums = f": {_secs(sec)} s vs {_secs(base)} s baseline" + (
+                f" (x{ratio:g})" if _num(ratio) else "")
+            state = row.get("state") or row.get("status") or "flagged"
+            sf = slow[key] = Finding(
+                key=key, source="timing", repo=repo, paths=[],
+                summary=f"[{state}] slowed import {pkg} ({repo}){nums}"[:240],
+                witness=SLOW_WITNESS, tier_floor="judge", lane="local-dev",
+                evidence={"kind": "import", "name": pkg, "status": "yellow",
+                          "action": IMPORT_ACTION, "why": [], "rows": [],
+                          "regressed": [], "folded": []})
+        elif "regressed" not in sf.evidence["why"] and _num(row.get("ratio")):
+            sf.summary = f"{sf.summary}; regressed x{row['ratio']:g} vs baseline"[:240]
+        regressed(sf, key, row, origin, compact)
+        sf.evidence["folded"].remove(key)   # its own key: nothing folded
+
+    unit = ((board or {}).get("performance") or {}).get("unit")
+    for r in (unit.get("slowed_imports") if isinstance(unit, dict) else None) or []:
+        if isinstance(r, dict) and r.get("package") and r.get("repo") and str(
+                r.get("state") or "").lower() not in ("ok", "green", "within"):
+            add_import(str(r["repo"]).strip(), str(r["package"]).strip(), r, "performance")
+            imp_fresh.add(slow_key("import", r["repo"], r["package"]))
     for kind, repo, name, row in _perf_rows(board):
         cls = classify(kind, repo, name, row)
         if cls:
             add(cls, repo, name, row, "performance")
     for m in ((board or {}).get("monitoring") or {}).get("findings") or []:
         if not isinstance(m, dict):
+            continue
+        imp = _mon_import(m, repos)
+        if imp is not None:
+            ikey = slow_key("import", *imp)
+            if m.get("fresh") is False or m.get("status") in ("stale", "grey"):
+                imp_stale.add(ikey)
+            if m.get("status") in FILED_STATUSES:
+                if m.get("fresh") is not False:
+                    imp_fresh.add(ikey)
+                ev = m.get("evidence") if isinstance(m.get("evidence"), dict) else {}
+                add_import(imp[0], imp[1], {"status": m.get("status"), "id": m.get("id"),
+                                            "observed_at": m.get("observed_at"), **ev},
+                           "monitoring")
             continue
         parsed = _mon_timing(m)
         if parsed is None:
@@ -795,7 +1061,11 @@ def timing_findings(board: dict) -> list[Finding]:
     for key, f in found.items():
         f.stale = key in stale_flag and key not in fresh_flag
         f.evidence["rows"] = f.evidence["rows"][:6]
-    return list(found.values())
+    for key, f in slow.items():
+        f.evidence["regressed"] = f.evidence["regressed"][:6]
+        # Only an import key listed by not-fresh monitoring rows alone is stale.
+        f.stale = (not f.evidence["rows"] and key in imp_stale and key not in imp_fresh)
+    return list(slow.values()) + list(found.values())
 
 
 def release_timing_key(f: Finding, timing_keys) -> str:
@@ -864,6 +1134,52 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
     return out
 
 
+def budget_incomplete(board: dict) -> list[str]:
+    """The `<repo>/<py>` legs Heart marks budget-incomplete
+    (`performance.budget.complete` false): their over-budget rows may be
+    missing, so their `slow:` keys are never closed (M3b)."""
+    perf = (board or {}).get("performance") or {}
+    comp = (perf.get("budget") if isinstance(perf.get("budget"), dict) else {}).get("complete")
+    if not isinstance(comp, dict):
+        return []
+    return sorted(str(k) for k, v in comp.items() if v is not True)
+
+
+def has_over_budget(board: dict) -> bool:
+    """Whether the board publishes Heart's over-budget rows (M3a)."""
+    perf = (board or {}).get("performance") or {}
+    return isinstance(perf.get("over_budget"), list)
+
+
+def read_carries(key: str, reads: dict) -> bool:
+    """Whether the usable timing read cannot know `key`'s state although it
+    does not list it (M3b): a `slow:` or `timing:import:` key of a repo with a
+    budget-incomplete leg (`budget_incomplete`: budget legs are library/python
+    legs, where imports are measured too), or any `slow:` key on a board with
+    no `over_budget` (pre-M3a). `close_stale` keeps such a draft open; it is
+    read from the board itself, so `carried_keys` stays a plain set."""
+    r = (reads or {}).get("timing")
+    if not (r and r.get("ok") and not r.get("stale") and not r.get("partial")
+            and isinstance(r.get("data"), dict)):
+        return False
+    board = r["data"]
+    if key.startswith("slow:") and not has_over_budget(board):
+        return True
+    if not key.startswith(("slow:", "timing:import:")):
+        return False
+    parts = key.split(":", 3)
+    repo = parts[2] if len(parts) > 3 else ""
+    return bool(repo) and repo in {leg.rsplit("/", 1)[0] for leg in budget_incomplete(board)}
+
+
+def fold_needles(findings) -> dict:
+    """{key: [key, *folded]} for each finding that folded other keys (M3b):
+    a draft already filed for a folded `timing:` key is "mentioned by" for
+    the `slow:` finding, so one target keeps one draft."""
+    return {f.key: [f.key, *(f.evidence or {}).get("folded")]
+            for f in findings if (f.evidence or {}).get("folded")}
+
+
 def carried_keys(raw: dict, reads: dict) -> set:
     """Every key a fresh (usable) read CARRIES, in any status (M8,
     PyAutoBrain#772) — the set a stale generated draft must be absent from
@@ -874,7 +1190,12 @@ def carried_keys(raw: dict, reads: dict) -> set:
     timing families also as their `timing:`/`smoke:`/failing-gate `ci:`
     keys; excluded families aside, except `no_run_census`, whose key is the
     census source's), plus every release reason's key of any severity or
-    class. A source that is unread, stale or partial adds nothing."""
+    class. A source that is unread, stale or partial adds nothing.
+
+    M3b: a usable timing read also carries every `import_time` row's
+    `timing:import:` key and the `timing:` keys folded into a `slow:`
+    finding. The keys a budget-incomplete or pre-M3a read cannot know are
+    `read_carries`'s, which `close_stale` asks per key."""
     def usable(r):
         return bool(r) and r.get("ok") and not r.get("stale") and not r.get("partial")
     out = {f.key for s, fs in raw.items() if usable(reads.get(s)) for f in fs}
@@ -895,6 +1216,16 @@ def carried_keys(raw: dict, reads: dict) -> set:
             out.add(timing_key(kind, repo, name))
             out.add(smoke_key(repo, name) if kind == "script" else
                     _ci_key(repo, name) if kind == "gate" else "")
+    tread = reads.get("timing")
+    if usable(tread) and isinstance(tread.get("data"), dict):
+        tboard = tread["data"]
+        for f in raw.get("timing") or []:
+            out.update((f.evidence or {}).get("folded") or [])
+        repos = import_repos(tboard)
+        for m in ((tboard.get("monitoring") or {}).get("findings") or []):
+            imp = _mon_import(m, repos) if isinstance(m, dict) else None
+            if imp:
+                out.add(slow_key("import", *imp))
     heart = (reads.get("release") or {}).get("data") if usable(reads.get("release")) \
         else None
     for reason in (heart or {}).get("reasons") or []:
@@ -1215,7 +1546,7 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
     if "release" in sources:
         reads["release"] = load_release(heart_json, now)
     if "timing" in sources:
-        reads["timing"] = board_read
+        reads["timing"] = timing_read(board_read)
     hread = None
     if "hygiene" in sources:
         hread = load_hygiene(hygiene_json, now)
@@ -1230,6 +1561,17 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
     return reads, raw, collect(sources=sources, stale_sources=stale, raw=raw)
 
 
+def timing_read(board_read: dict | None) -> dict | None:
+    """The timing source's read: the board read plus `budget_incomplete`
+    (the `<repo>/<py>` legs Heart marks incomplete, `budget_incomplete`) and
+    `notes` (`PRE_M3A_NOTE` on a board with no `over_budget`), M3b."""
+    if not board_read or not isinstance(board_read.get("data"), dict):
+        return board_read
+    board = board_read["data"]
+    return dict(board_read, budget_incomplete=budget_incomplete(board),
+                notes=[] if has_over_budget(board) else [PRE_M3A_NOTE])
+
+
 # --- CLI ----------------------------------------------------------------------
 
 def _read_line(name, r) -> str:
@@ -1241,6 +1583,11 @@ def _read_line(name, r) -> str:
     flag = " — STALE: listed, never filed or cleared" if r["stale"] else ""
     if r.get("partial"):
         flag += f" — PARTIAL ({r.get('why')}): never clear keys from it"
+    if r.get("budget_incomplete"):
+        flag += (f" — budget incomplete: {', '.join(r['budget_incomplete'])} (their slow: "
+                 "and timing:import: keys are never closed)")
+    for note in r.get("notes") or []:
+        flag += f" — {note}"
     return f"  {name:<18} {r['source']} ({age}{status}){flag}"
 
 
@@ -1353,7 +1700,7 @@ def main(argv=None) -> int:
             found, reads, Path(a.mind), cap=caps,
             state_path=home / _maintain_write.STATE_NAME, now=now,
             present=_maintain_write.present_keys(raw, reads),
-            carried=carried_keys(raw, reads))
+            carried=carried_keys(raw, reads), needles=fold_needles(found))
     if a.as_json:
         print(json.dumps({"dry_run": bool(a.dry_run), "sources": sources, "unread": unread,
                           "reads": {k: {kk: v for kk, v in r.items() if kk != "data"}

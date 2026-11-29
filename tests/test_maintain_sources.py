@@ -551,3 +551,30 @@ def test_escapes_prompt_names_the_docstring_or_comment_rule():
     assert 'r"""' in text
     d = next(f for f in _all_hygiene(_line()) if f.key.startswith("docstrings:"))
     assert "plot label" not in _draft(d)
+
+
+# --- M3b (PyAutoBrain#774): the timing read names its budget-incomplete legs -------------
+
+def test_m3b_the_timing_read_line_shows_the_budget_incomplete_legs(tmp_path):
+    board = _board()
+    board["performance"]["over_budget"] = []
+    board["performance"]["budget"] = {"complete": {"libalpha/3.12": True,
+                                                   "libalpha/3.13": False,
+                                                   "ws_beta/3.12": False}}
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(board))
+    argv = ["maintain", "--dry-run", "--sources", "timing", "--board-json", str(path),
+            "--at", NOW.isoformat()]
+    rc, text, _ = _run(argv)
+    assert rc == 0
+    line = next(ln for ln in text.splitlines() if ln.strip().startswith("timing"))
+    assert ("budget incomplete: libalpha/3.13, ws_beta/3.12 (their slow: and "
+            "timing:import: keys are never closed)") in line
+    assert "pre-M3a" not in line
+    rc, out, _ = _run(argv + ["--json"])
+    doc = json.loads(out)
+    assert doc["reads"]["timing"]["budget_incomplete"] == ["libalpha/3.13", "ws_beta/3.12"]
+    # The monitoring read is the same board, but the note is the timing source's.
+    rc, text, _ = _run(["maintain", "--dry-run", "--sources", "monitoring",
+                        "--board-json", str(path), "--at", NOW.isoformat()])
+    assert "budget incomplete" not in text

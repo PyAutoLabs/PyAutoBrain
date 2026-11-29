@@ -528,3 +528,189 @@ def test_m8c_a_repo_level_ci_row_covers_the_repos_gates():
     grey = dict(green, status="grey")
     assert [f.key for f in _maintain.timing_findings(_gate_board(grey))] == [
         "ci:ws_eps:Smoke Tests"]
+
+
+# --- M3b (PyAutoBrain#774): over-budget and orphan timing findings ----------------
+
+def _ob(kind, repo, name, py="3.12", measured=10.0, budget=5.0, carried=False):
+    rid = f"gate:{repo}/{name}" if kind == "gate" else f"{kind}:{repo}:{name}:{py}"
+    return {"id": rid, "kind": kind, "repo": repo, "name": name,
+            "python": None if kind == "gate" else py, "measured_s": measured,
+            "budget_s": budget, "carried": carried, "absent_reads": 0,
+            "last_measured_at": TS, "run_url": f"https://ci.example/{repo}/1",
+            "since": "2026-11-27"}
+
+
+OKR = {"ok": True, "stale": False, "partial": False, "source": "fixture", "why": "",
+       "age_hours": 1.0}
+LONG_TEST = ("tests/test_slow.py::test_a_very_long_parametrised_name_that_heart_never_cuts"
+             "[case-with-many-words-0]")
+
+
+def _ob_board(rows=None, complete=None, mon=(), perf=None):
+    p = {"over_budget": rows if rows is not None else [
+        _ob("unit", "libalpha", LONG_TEST, "3.12", 30.6),
+        _ob("unit", "libalpha", LONG_TEST, "3.13", 28.0),
+        _ob("unit", "libalpha", "tests/test_slow.py::test_b", "3.12", 6.0),
+        _ob("unit", "libalpha", "tests/test_other.py::test_c", "3.12", 7.0),
+        _ob("gate", "libalpha", "Tests", measured=554.0, budget=480.0),
+        _ob("script", "ws_eps", "scripts/jit_grad.py", "3.12", 74.6, 60.0),
+        _ob("import", "libbeta", "pkgbeta", "3.12", 2.9, 2.5),
+        _ob("import", "libbeta", "pkgbeta", "3.13", 2.7, 2.5)],
+        "budget": {"complete": complete or {"libalpha/3.12": True, "libalpha/3.13": True}},
+        **(perf or {})}
+    return {"ts": TS, "performance": p, "monitoring": {"findings": list(mon)}}
+
+
+def test_m3b_over_budget_rows_give_the_four_key_shapes_with_legs_folded():
+    fs = _maintain.slow_findings(_ob_board())
+    assert sorted(_keys(fs)) == [
+        "slow:gate:libalpha:Tests", "slow:script:ws_eps:scripts/jit_grad.py",
+        "slow:unit:libalpha:tests/test_other.py", "slow:unit:libalpha:tests/test_slow.py",
+        "timing:import:libbeta:pkgbeta"]
+    by = {f.key: f for f in fs}
+    assert all(f.tier_floor == "judge" and f.source == "timing" for f in fs)
+    assert by["slow:gate:libalpha:Tests"].lane == "any"
+    assert by["slow:unit:libalpha:tests/test_slow.py"].lane == "local-dev"
+    imp = by["timing:import:libbeta:pkgbeta"]
+    assert imp.evidence["legs"] == ["3.12", "3.13"] and imp.evidence["action"] == \
+        _maintain.IMPORT_ACTION
+    assert by["slow:gate:libalpha:Tests"].evidence["action"] == _maintain.SLOW_ACTION
+    assert by["slow:gate:libalpha:Tests"].summary == \
+        "[over budget] CI gate libalpha: Tests — 554 s vs 480 s budget"
+    # Two reads of the same board give the same keys; the timing source lists them.
+    assert _keys(_maintain.slow_findings(_ob_board())) == _keys(fs)
+    assert set(_keys(fs)) <= set(_keys(_maintain.timing_findings(_ob_board())))
+
+
+def test_m3b_unit_rows_group_per_file_keyed_from_the_full_name():
+    f = {x.key: x for x in _maintain.slow_findings(_ob_board())}[
+        "slow:unit:libalpha:tests/test_slow.py"]
+    assert f.paths == ["tests/test_slow.py"]
+    assert f.evidence["tests"] == 2
+    assert [r["name"] for r in f.evidence["rows"]] == [LONG_TEST,
+                                                      "tests/test_slow.py::test_b"]
+    assert f.evidence["rows"][0]["legs"] == ["3.12", "3.13"]
+    assert f.evidence["rows"][0]["measured_s"] == 30.6
+    assert f.summary.startswith("[over budget] 2 unit tests in `tests/test_slow.py` "
+                                "(libalpha; slowest 30.6 s vs 5 s budget)")
+    # Heart's id is never parsed: a truncated id with the full name keys the same.
+    rows = [dict(_ob("unit", "libalpha", LONG_TEST), id="unit:libalpha:tests/te…")]
+    assert _keys(_maintain.slow_findings(_ob_board(rows))) == [
+        "slow:unit:libalpha:tests/test_slow.py"]
+
+
+def test_m3b_a_release_workflow_row_is_skipped():
+    rows = [_ob("gate", "OrganA", "Nightly Release", measured=6000.0, budget=480.0),
+            _ob("gate", "OrganA", "Tests", measured=600.0, budget=480.0)]
+    assert _keys(_maintain.slow_findings(_ob_board(rows))) == ["slow:gate:OrganA:Tests"]
+
+
+def _imp_row(state="yellow", seconds=3.4):
+    return {"id": "import:libbeta:pkgbeta:3.13", "package": "pkgbeta", "repo": "libbeta",
+            "python": "3.13", "seconds": seconds, "baseline_s": 2.2, "ratio": 1.53,
+            "state": state, "run_url": "https://ci.example/libbeta/2", "run_id": 2,
+            "budget": {"budget_s": 2.5, "state": "within"}}
+
+
+def test_m3b_an_import_regression_and_an_over_budget_import_are_one_key():
+    mon = _mon("import_time", "libbeta/pkgbeta/3.13", "yellow", "2", dict(_imp_row()),
+               summary="yellow")
+    mon_norepo = _mon("import_time", "pkgbeta", "yellow", "",
+                      {"package": "pkgbeta", "latest_seconds": 3.4,
+                       "baseline_seconds": 2.2, "ratio": 1.53, "state": "yellow"})
+    board = _ob_board(mon=[mon, mon_norepo], perf={"unit": {"slowed_imports": [_imp_row()]}})
+    fs = [f for f in _maintain.timing_findings(board) if "pkgbeta" in f.key]
+    assert _keys(fs) == ["timing:import:libbeta:pkgbeta"]
+    ev = fs[0].evidence
+    assert ev["why"] == ["over budget", "regressed"] and ev["folded"] == []
+    assert {r["from"] for r in ev["regressed"]} == {"performance", "monitoring"}
+    assert "regressed x1.53" in fs[0].summary
+    # A regression alone (no over-budget row) is the same key; the monitoring
+    # adapter never lists import_time.
+    board = _ob_board(rows=[], mon=[mon], perf={"unit": {"slowed_imports": [_imp_row()]}})
+    fs = _maintain.timing_findings(board)
+    assert _keys(fs) == ["timing:import:libbeta:pkgbeta"]
+    assert fs[0].evidence["why"] == ["regressed"] and fs[0].tier_floor == "judge"
+    assert _maintain.monitoring_findings(board) == []
+
+
+def test_m3b_a_regressed_test_inside_a_slow_file_folds_one_outside_does_not():
+    inside = "tests/test_slow.py::test_b"
+    outside = "tests/test_fast.py::test_d"
+    perf = {"unit": {"slowed_tests": [
+        {"repo": "libalpha", "nodeid": inside, "seconds": 6.0, "prev_s": 2.0, "ratio": 3.0,
+         "state": "warn", "python": "3.12"},
+        {"repo": "libalpha", "nodeid": outside, "seconds": 4.0, "prev_s": 1.0, "ratio": 4.0,
+         "state": "warn", "python": "3.12"}]},
+        "gates": [{"repo": "libalpha", "workflow": "Tests", "state": "warn",
+                   "median_s": 554.0, "baseline_s": 300.0}],
+        "scripts": {"slowed": [{"repo": "ws_eps", "entry": "scripts/jit_grad.py",
+                                "seconds": 74.6, "prev_s": 30.0, "state": "slowed"}]}}
+    keys = _keys(_maintain.timing_findings(_ob_board(perf=perf)))
+    assert f"timing:unit:libalpha:{outside}" in keys
+    assert not any(k in keys for k in (f"timing:unit:libalpha:{inside}",
+                                       "timing:gate:libalpha:Tests",
+                                       "timing:script:ws_eps:scripts/jit_grad.py"))
+    by = {f.key: f for f in _maintain.timing_findings(_ob_board(perf=perf))}
+    f = by["slow:unit:libalpha:tests/test_slow.py"]
+    assert f.evidence["folded"] == [f"timing:unit:libalpha:{inside}"]
+    assert f.evidence["why"] == ["over budget", "regressed"]
+    assert by["slow:gate:libalpha:Tests"].evidence["folded"] == ["timing:gate:libalpha:Tests"]
+    # A folded key's old draft stays open: the fresh timing read carries it.
+    read = _maintain.timing_read(dict(OKR, data=_ob_board(perf=perf)))
+    raw = _maintain.collect_raw(board=_ob_board(perf=perf), sources=("timing",))
+    assert f"timing:unit:libalpha:{inside}" in _maintain.carried_keys(raw, {"timing": read})
+    # Without the over-budget rows nothing folds: the regressions stand alone.
+    keys = _keys(_maintain.timing_findings(_ob_board(rows=[], perf=perf)))
+    assert f"timing:unit:libalpha:{inside}" in keys and "timing:gate:libalpha:Tests" in keys
+
+
+def test_m3b_a_failing_smoke_script_never_folds():
+    mon = _mon("smoke_timings", "ws_eps/scripts/jit_grad.py/3.12", "red", "4242",
+               {"repo": "ws_eps", "entry": "scripts/jit_grad.py", "exit_code": 1,
+                "run_id": 4242})
+    by = {f.key: f for f in _maintain.timing_findings(_ob_board(mon=[mon]))}
+    assert "smoke:ws_eps:scripts/jit_grad.py" in by
+    assert by["slow:script:ws_eps:scripts/jit_grad.py"].evidence["folded"] == []
+
+
+def test_m3b_orphan_timing_rows_map_to_timing_script_keys():
+    cov = {**_mon("script_timing", "Script timing", "grey"), "id": "script_timing:coverage"}
+    grey = _mon("script_timing", "ws_alpha/scripts/a.py", "grey", "",
+                {"project": "ws_alpha", "file": "scripts/a.py"})
+    red = _mon("script_timing", "ws_alpha/scripts/b.py", "red", "",
+               {"project": "ws_alpha", "file": "scripts/b.py", "latest_seconds": 90.0,
+                "baseline_seconds": 20.0, "ratio": 4.5, "samples": 5, "state": "red"},
+               summary="red")
+    tm_cov = {**_mon("workspace_testmode_timing", "Workspace test-mode timing", "grey"),
+              "id": "workspace_testmode_timing:coverage"}
+    tm = _mon("workspace_testmode_timing", "workspace_testmode_timing/yellow/0", "yellow",
+              "", {"script": "ws_beta/scripts/start_here.py", "latest_seconds": 30.0,
+                   "baseline_seconds": 15.0, "ratio": 2.0, "samples": 4,
+                   "state": "yellow"}, summary="yellow")
+    board = {"ts": TS, "performance": {}, "monitoring": {"findings": [cov, grey, tm_cov]}}
+    assert _maintain.timing_findings(board) == []
+    board["monitoring"]["findings"] += [red, tm]
+    fs = _maintain.timing_findings(board)
+    assert _keys(fs) == ["timing:script:ws_alpha:scripts/b.py",
+                         "timing:script:ws_beta:scripts/start_here.py"]
+    assert fs[0].evidence["status"] == "red" and fs[0].witness == _maintain.TIMING_WITNESS
+    assert _maintain.monitoring_findings(board) == []
+
+
+def test_m3b_a_pre_m3a_board_gives_no_slow_keys_and_says_so():
+    board = _ob_board()
+    del board["performance"]["over_budget"]
+    assert _maintain.slow_findings(board) == []
+    assert not any(k.startswith("slow:") for k in _keys(_maintain.timing_findings(board)))
+    read = _maintain.timing_read(dict(OKR, data=board))
+    assert read["notes"] == [_maintain.PRE_M3A_NOTE]
+    assert "pre-M3a board" in _maintain._read_line("timing", read)
+    # Nothing is known about the slow: keys, so the read keeps a draft of any open.
+    assert _maintain.read_carries("slow:unit:libalpha:tests/test_slow.py",
+                                  {"timing": read})
+    assert not _maintain.read_carries("timing:unit:libalpha:x.py::t", {"timing": read})
+    assert not _maintain.read_carries("timing:import:libbeta:pkgbeta", {"timing": read})
+    full = _maintain.timing_read(dict(OKR, data=_ob_board()))
+    assert full["notes"] == [] and "pre-M3a" not in _maintain._read_line("timing", full)
