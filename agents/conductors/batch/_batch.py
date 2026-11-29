@@ -2639,7 +2639,14 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap: int, tiers: list
                             "reason": f"tier {f.tier_floor} not in the brief's tiers "
                                       f"({', '.join(tiers)})"})
     if preview:
-        wres = {"filed": [], "skipped": [], "cleared": [], "cap": cap, "notes": [],
+        # A preview files nothing, but still accounts for each in-tier finding.
+        held, done = [], set()
+        for f in found:
+            if f.key in in_tiers and f.key not in done:
+                done.add(f.key)
+                held.append({"key": f.key, "source": f.source,
+                             "reason": "preview: would be offered to the writer"})
+        wres = {"filed": [], "skipped": held, "cleared": [], "cap": cap, "notes": [],
                 "hold": "a preview (no --out) writes nothing"}
     else:
         wres = _maintain_write.file_findings(
