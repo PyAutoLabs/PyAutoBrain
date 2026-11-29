@@ -2268,6 +2268,12 @@ def _main_brief(mind: Path, a) -> int:
             print(f"batch brief --new: heart-green filed {len(heart['filed'])} "
                   f"draft(s) in {mind} (uncommitted — commit them with the "
                   "record): " + ", ".join(heart["filed"]), file=sys.stderr)
+        if heart.get("closed"):
+            print(f"batch brief --new: heart-green closed "
+                  f"{len({r['path'] for r in heart['closed']})} stale draft(s) in {mind} "
+                  "(uncommitted — commit them with the record): "
+                  + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
+                  file=sys.stderr)
         for line in goals_report(mind):
             print(line, file=sys.stderr)
         # The shift issue is made last, just before the write, so nothing that

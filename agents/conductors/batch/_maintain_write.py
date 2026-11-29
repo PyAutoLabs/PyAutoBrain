@@ -39,8 +39,9 @@ own filing and clearing) and the timing source files with timing's action text.
   queued). Once it is gone the row gets `gone_since`; 24 h later, if a fresh
   read still lists the key, the row is cleared and the key filed again. The
   grace keeps a merged fix whose board row has not refreshed yet (Heart ticks
-  daily) from being re-filed at once. A `complete/` record carrying the key
-  (`complete_keys`) is named in the new draft: closed, but still listed.
+  daily) from being re-filed at once. Any new draft whose key a `complete/`
+  record carries (`complete_keys`, read once per run on the first filing) names
+  that record: closed once, listed again.
 - **Close a stale generated draft (M8).** A `draft/` prompt with the writer's
   marks (`generated_keys`) and a known source (`source_of`) whose key a
   usable read of that source no longer lists is recorded in
@@ -112,6 +113,12 @@ RECHECK = {
                "as already back under its threshold and stop. Then confirm the slowdown "
                "is real (compare several post-merge runs, not one) before changing "
                "anything."),
+    # A `ci:` key the timing source files is a FAILING gate no ci_status row
+    # covers (M8 rule (c)), never a slowdown: its own re-check.
+    "gate": ("re-read the Heart board (`batch maintain --dry-run --sources "
+             "timing,monitoring`): if the gate is no longer failing, close this draft as "
+             "already fixed and stop. Then reproduce from the failing run's own log before "
+             "changing anything."),
     "smoke": ("re-read the Heart board (`batch maintain --dry-run --sources timing`): if "
               "the `smoke:` key is gone, close this draft as already fixed and stop. Then "
               "reproduce: run the script on main under the smoke cap and read its own "
@@ -385,12 +392,13 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
                  + ("age unknown" if when is None else f"{when:.1f} h old") + ").")
     body = [f"**Re-check first.** {read_line} Before any work, "
             + RECHECK.get("smoke" if f.key.startswith("smoke:")
+                          else "gate" if f.source == "timing" and f.key.startswith("ci:")
                           else _maintain.base_source(f.source),
                           "re-read the source; if the finding is gone, stop."),
             "", f"Finding (`{f.source}`, key `{f.key}`):", f"> {f.summary}", ""]
-    if refiled_from:  # rule (a), M8: closed once, yet the source still lists it
-        body += [f"Previously filed and closed as `{refiled_from}`, but the key is still "
-                 "listed; read that record before starting.", ""]
+    if refiled_from:  # M8: a complete/ record carries the key, yet it is listed again
+        body += [f"Previously filed and closed as `{refiled_from}`; the key is listed "
+                 "again — read that record before starting.", ""]
     if f.source == "release":
         body += [f"Heart reason ({ev.get('severity')}, verbatim):", f"> {ev.get('text')}",
                  "", f"Rule `{ev.get('rule')}` → fixable-dev: {ev.get('action')}.", ""]
@@ -681,7 +689,7 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     shut = close_stale(mind, reads, present, state, now)
     res["closed"], res["skipped"] = shut["closed"], res["skipped"] + shut["kept"]
     docs, queue = corpus(mind)
-    records = None   # complete_keys(mind), built only when a filed prompt is gone
+    records = None   # complete_keys(mind), built on the run's first filing
     seen = set()
     for f in rank(findings):
         if f.key in seen or (only is not None and f.key not in only):
@@ -706,7 +714,6 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         row = state["keys"].setdefault(f.key, {"first_seen": stamp})
         row.update(last_seen=stamp, source=f.source, summary=f.summary[:160])
         how, path = match(f.key, (needles or {}).get(f.key) or [f.key], docs, queue)
-        refiled_from = ""
         if how == "" and row.get("filed"):
             # Rule (a), M8: the prompt is gone. After `GRACE` the key is filed
             # again; until then the row still holds it.
@@ -714,9 +721,6 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             if gone is None:
                 row["gone_since"], gone = stamp, now
             if now - gone >= GRACE:
-                if records is None:
-                    records = complete_keys(mind)
-                refiled_from = records.get(f.key, "")
                 for k in ("filed", "filed_at", "gone_since"):
                     row.pop(k, None)
         if how == "exact":
@@ -736,6 +740,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             skip(f"deferred — {f.tier_floor} cap {caps.get(f.tier_floor, 0)} reached; "
                  "next run")
         else:
+            if records is None:
+                records = complete_keys(mind)
+            refiled_from = records.get(f.key, "")
             c = classify(f, read, mind, today, refiled_from)
             if c["refusal"]:
                 skip(c["refusal"])

@@ -895,7 +895,7 @@ def test_m8a_a_refiled_draft_points_to_the_complete_record(plain_mind):
     want = f"complete/2026/11/{Path(rel).name}"
     assert res["filed"][0]["refiled_from"] == want
     text = (plain_mind / res["filed"][0]["path"]).read_text()
-    assert (f"Previously filed and closed as `{want}`, but the key is still listed; "
+    assert (f"Previously filed and closed as `{want}`; the key is listed again — "
             "read that record before starting.") in text
     assert f"closed as {want}" in W.render(res)
 
@@ -1031,3 +1031,55 @@ def test_m8b_the_green_lane_closes_only_release_drafts(plain_mind):
                               now=NOW + h * H, guard=False, only=set())
     assert [r["path"] for r in res["closed"]] == [release_rel]
     assert (plain_mind / census_rel).is_file() and not (plain_mind / release_rel).exists()
+
+
+# --- M8 follow-ups -------------------------------------------------------------------
+
+def test_m8_a_key_closed_by_rule_b_that_comes_back_points_to_its_record(plain_mind):
+    rel = _filed_draft(plain_mind)
+    _at(plain_mind, [], NOW + H)
+    closed = _at(plain_mind, [], NOW + 26 * H)["closed"]
+    assert [r["key"] for r in closed] == [KEY0]
+    back = _at(plain_mind, FINDINGS[:1], NOW + 30 * H)
+    assert [r["key"] for r in back["filed"]] == [KEY0]
+    assert back["filed"][0]["refiled_from"] == closed[0]["record"]
+    text = (plain_mind / back["filed"][0]["path"]).read_text()
+    assert (f"Previously filed and closed as `{closed[0]['record']}`; the key is listed "
+            "again — read that record before starting.") in text
+
+
+def test_m8_a_timing_ci_gate_finding_gets_the_gate_failure_recheck(plain_mind):
+    f = _maintain.Finding(
+        key="ci:ws_eps:Smoke Tests", source="timing", repo="ws_eps", paths=[],
+        summary="[red] failing CI gate ws_eps: Smoke Tests — conclusion failure",
+        witness=_maintain.MONITORING_WITNESS, tier_floor="judge", lane="any",
+        evidence={"kind": "gate", "failure": "conclusion failure", "rows": []})
+    rel = _at(plain_mind, [f], NOW, reads={"timing": OK})["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    assert "`batch maintain --dry-run --sources timing,monitoring`" in text
+    assert "no longer failing" in text and "failing run's own log" in text
+    assert "confirm the slowdown" not in text
+    slow = _maintain.Finding(
+        key="timing:gate:ws_eps:Tests", source="timing", repo="ws_eps", paths=[],
+        summary="slow", witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="any",
+        evidence={"kind": "gate", "rows": []})
+    rel = _at(plain_mind, [slow], NOW, reads={"timing": OK})["filed"][0]["path"]
+    assert "confirm the slowdown" in (plain_mind / rel).read_text()
+
+
+def test_m8_the_green_lane_reports_what_the_writer_closed(plain_mind):
+    rel = _at(plain_mind, [_release_f(0, "judge")], NOW, reads={"release": OK})
+    rel = rel["filed"][0]["path"]
+    state = plain_mind.parent / "home" / W.STATE_NAME
+
+    def heart():
+        h = _green.from_doc({"verdict": "green", "ts": TS, "repository_reasons": [],
+                             "red_reasons": []})
+        h.update(source="fixture", why="", age_hours=1.0)
+        return h
+    _green.run(plain_mind, heart(), mode="file", cap=3, state_path=state, now=NOW + H)
+    res = _green.run(plain_mind, heart(), mode="file", cap=3, state_path=state,
+                     now=NOW + 26 * H)
+    assert [r["path"] for r in res["closed"]] == [rel]
+    assert not (plain_mind / rel).exists()
+    assert f"Closed (stale, M8): {rel} → {res['closed'][0]['record']}" in _green.section(res)
