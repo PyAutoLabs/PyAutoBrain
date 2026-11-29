@@ -178,8 +178,12 @@ CENSUS_ACTION = ("retime the script against the real cap, then fix its cost or r
                  "`no_run.yaml` entry. " + SPEED_EVIDENCE)
 #: M2b (PyAutoBrain#778): a glance census row already has a structured pass
 #: under its cap, so the fix is the marker removal alone.
-CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other change); "
-                        "the PR's own smoke run must pass the script under its cap")
+CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other change). "
+                        "Cite the census row's `run_url` (the weekly retime run that "
+                        "measured the pass under the cap) in the PR body as the evidence; "
+                        "a workspace PR's CI may not run a script absent from "
+                        "`smoke_tests.txt`, so where the PR's own smoke run does run it, "
+                        "it must also pass under the cap")
 
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
@@ -348,24 +352,13 @@ def _fresh_pass(row: dict, now=None) -> bool:
 
 
 def _census_tier(row: dict, now=None) -> str:
-    """Glance only for a real marker removal, proven by STRUCTURED evidence:
-    a SLOW row with `passed: true` and a numeric `seconds`/`measured_s` within
-    a numeric `cap_s`. Free text is never parsed for seconds; NEEDS_FIX is
-    never glance; a reason naming a kill or a timeout forces judge, unless
-    the row carries a fresh structured pass (`_fresh_pass`, M2b)."""
-    if row.get("marker") != "SLOW":
-        return "judge"
-    if _fresh_pass(row, now):
-        return "glance"
-    if KILLED_RX.search(str(row.get("reason") or "")):
-        return "judge"
-    secs = row.get("seconds", row.get("measured_s"))
-    cap = row.get("cap_s")
-    num = (int, float)
-    if row.get("passed") is True and isinstance(secs, num) and isinstance(cap, num) \
-            and not isinstance(secs, bool) and not isinstance(cap, bool) and secs <= cap:
-        return "glance"
-    return "judge"
+    """Glance if and only if the row is SLOW and carries a fresh STRUCTURED
+    pass (`_fresh_pass`, M2b): a real marker removal, proven by a recent
+    measurement under the smoke cap. Free text is never parsed for seconds,
+    and the reason text (even "times out") neither grants nor blocks glance
+    beside a fresh pass; a pass without a fresh, dated measurement is judge;
+    NEEDS_FIX is never glance."""
+    return "glance" if row.get("marker") == "SLOW" and _fresh_pass(row, now) else "judge"
 
 
 def _census_summary(row: dict, now=None) -> str:
