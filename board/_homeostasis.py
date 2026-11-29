@@ -215,11 +215,12 @@ _KIND_PREFIX = {"no_run": "no_run", "smoke": "smoke", "ci": "ci", "timing": "tim
                 "optdeps": "deps", "extras": "deps"}
 #: The "Next" column: the finding's status in plain words.
 #: A row exists only because a source still reports its key, so no row ever
-#: says "fixed": a closed task waits for a fresh check. Unattended runs wait
-#: for the M3 gate, so a glance row says so rather than promise a run.
+#: says "fixed": a closed task waits for a fresh check. A glance row runs
+#: unattended only in a live shift with a merge cap (M3 gate granted
+#: 2026-11-29), so it says so rather than promise a run.
 NEXT_PROMOTED = "Waiting on you — in Mind"
-NEXT_QUEUED = "Queued — runs unattended once the M3 gate opens"
-NEXT_GLANCE = "Not filed yet — could run unattended once the M3 gate opens"
+NEXT_QUEUED = "Queued — runs unattended in the next live shift with a merge cap"
+NEXT_GLANCE = "Not filed yet — could run unattended in a live shift"
 NEXT_HUMAN_ONLY = "Needs you — not filed automatically"
 NEXT_STALE = "Not checked fresh — re-check first"
 NEXT_JUDGE = "Needs you — not filed yet"
@@ -513,7 +514,7 @@ INTRO = (
     "Below are the problems the health boards (Heart, the hygiene ledger and the CI "
     "timings) report right now. Nothing runs from this page. "
     "\"Could run unattended\" means a maintenance shift may fix and merge it on its "
-    "own once unattended shifts are switched on (the M3 gate). "
+    "own in a live shift with a merge cap. "
     "\"Needs you\" means it waits for you: once filed, it appears in Mind's "
     "\"Promoted from Homeostasis\" group.")
 CLEARED_TITLE = "No longer reported"
