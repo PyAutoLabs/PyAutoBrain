@@ -257,7 +257,7 @@ def test_a_key_the_fresh_read_no_longer_lists_is_not_named(plain_mind, tmp_path)
 # --- cap and tiers ------------------------------------------------------------------
 
 def test_the_cap_holds(plain_mind, tmp_path):
-    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "2")
+    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "glance 1, judge 1")
     assert rc == 0, err
     brief = _parsed(tmp_path / "brief.md")
     assert len(_brief.tasks_of(brief)) == 2
@@ -593,7 +593,7 @@ def test_a_passed_over_draft_is_never_dipped_by_a_maintenance_brief(plain_mind, 
     earlier = _generated(plain_mind, ROWS[:3])
     (plain_mind / "active.md").write_text(
         f"# Active\n\n## {Path(earlier[0]).stem}\n- status: started\n", encoding="utf-8")
-    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "1")
+    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "glance 1, judge 0")
     assert rc == 0, err
     brief = _parsed(tmp_path / "brief.md")
     named = _brief.tasks_of(brief)
@@ -627,14 +627,16 @@ def test_rank_files_glance_then_red_then_source_order_then_input_order():
                                    ("z", "release", "judge", "red"),
                                    ("m", "monitoring", "glance", ""),
                                    ("c", "census", "glance", "")]]
-    # Within a tier, priority and source, the finding's own order (b before a).
-    assert [f.key for f in W.rank(fs)] == ["c", "m", "z", "b", "a"]
+    # Within a tier the sources round-robin in SOURCES order (census, then
+    # release), each by priority, then the finding's own order (b before a).
+    assert [f.key for f in W.rank(fs)] == ["c", "m", "b", "z", "a"]
 
 
 def test_with_a_small_cap_glance_organ_ci_findings_are_filed_first(plain_mind, tmp_path,
                                                                     monkeypatch):
     monkeypatch.setattr(_maintain, "glance_organs", lambda: {"OrganAlpha", "OrganBeta"})
-    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "3", board=_organ_board())
+    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "glance 2, judge 1",
+                      board=_organ_board())
     assert rc == 0, err
     filed = [p.relative_to(plain_mind).as_posix() for p in
              plain_mind.glob("draft/**/*.md")]
@@ -763,3 +765,86 @@ def test_check_accepts_the_new_sources_and_still_refuses_unknown_ones(plain_mind
     assert {"hygiene", "timing"} <= set(_brief.MAINTENANCE_SOURCES)
     rc, _, err = _new(tmp_path, plain_mind, "--sources", "hygiene,bogus")
     assert rc != 0 and "census,monitoring,release,hygiene,timing" in err
+
+
+# --- M1 (PyAutoBrain#770): `judge` maintenance tasks may start -------------------------
+
+#: Real reasons from the live no-run census (Heart board, 2026-11-29).
+SMOKE_CAP_REASON = "re-measured: times out at the 300s cap; JIT + full visualization pipeline"
+OOM_REASON = ("historically >300s cap; local re-measurement OOM-killed (SIGKILL) at 132s - "
+              "memory-heavy interferometer JIT")
+
+
+def _maint_brief(cap_line: str) -> dict:
+    return _brief.parse("- brief:\n  - goals:\n    - 1. maintenance: board findings\n"
+                        "  - maintenance:\n    - sources: census\n" + cap_line
+                        + "  - lanes: any\n")["brief"]
+
+
+def test_cap_reads_per_tier_and_a_bare_number_sets_every_tier():
+    assert _brief.parse_caps("glance 5, judge 3") == {"notify": 5, "glance": 5, "judge": 3}
+    assert _brief.parse_caps("8") == {"notify": 8, "glance": 8, "judge": 8}
+    assert _brief.parse_caps("judge 1") == {"notify": 5, "glance": 5, "judge": 1}
+    for bad in ("glance x", "urgent 3", "glance 5, glance 3", "-1", "5 judge", "glance 5;"):
+        assert _brief.parse_caps(bad) is None, bad
+    m = _brief.maintenance_of(_maint_brief("    - cap: glance 2, judge 1\n"))
+    assert m["caps"]["glance"] == 2 and m["caps"]["judge"] == 1 and m["cap"] == 3
+    assert _brief.maintenance_of(_maint_brief("    - cap: 8\n"))["caps"]["judge"] == 8
+    assert _brief.maintenance_of(_maint_brief(""))["caps"] == _brief.MAINTENANCE_DEFAULT_CAPS
+    ok = _brief.maintenance_errors(_maint_brief("    - cap: glance 5, judge 3\n"))
+    assert not [e for e in ok if "cap" in e], ok
+    bad = _brief.maintenance_errors(_maint_brief("    - cap: glance 5, urgent 3\n"))
+    assert any(e.startswith("brief.maintenance.cap") for e in bad), bad
+
+
+def _judge_timing(i: int) -> _maintain.Finding:
+    return _maintain.Finding(
+        key=f"timing:script:ws_t:scripts/t{i}.py", source="timing", repo="ws_t",
+        paths=[f"scripts/t{i}.py"], summary=f"[warn] slowed smoke script ws_t: t{i}",
+        witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="local-dev",
+        evidence={"kind": "script", "action": _maintain.TIMING_ACTION, "rows": []})
+
+
+def test_pick_generated_names_glance_then_judge_capped_per_tier_round_robin(plain_mind):
+    census = _maintain.census_findings({"rows": [_row(i, f"ws_{c}", glance=i < 3)
+                                                 for i, c in enumerate("abcdefg")]})
+    found = census + [_judge_timing(0), _judge_timing(1)]
+    ok = {"ok": True, "stale": False, "partial": False, "source": "fixture", "age_hours": 1.0}
+    reads = {"census": ok, "timing": ok}
+    W.file_findings(found, reads, plain_mind, cap=10,
+                    state_path=plain_mind.parent / "s" / W.STATE_NAME, now=NOW)
+    named, passed = _batch.pick_generated(plain_mind, reads, {f.key for f in found},
+                                          {"glance": 2, "judge": 3}, ["glance", "judge"])
+    assert [r["tier"] for r in named] == ["glance", "glance", "judge", "judge", "judge"]
+    assert [r["source"] for r in named[2:]] == ["census", "timing", "census"]
+    over = [why for _p, why in passed if why.startswith("over the")]
+    assert over.count("over the glance cap (2)") == 1
+    assert over.count("over the judge cap (3)") == 3
+
+
+def test_a_generated_judge_prompt_that_fits_one_run_enters_the_pool(plain_mind, tmp_path):
+    """End to end: the writer files a judge census row `ready`, so the
+    planner's pool gate no longer turns it away as `unattended: never`."""
+    (gen,) = _generated(plain_mind, [_row(1, "ws_b", glance=False)])
+    recs = _batch.survey(plain_mind)
+    rec = next(r for r in recs if r["path"] == gen)
+    assert rec["consequence"] == "judge" and rec["unattended"] == "ready"
+    path = tmp_path / "live.md"
+    path.write_text(LIVE.format(body=GATE + f"  - tasks:\n    - {gen}\n  - backlog: none\n"))
+    d = _batch.plan(recs, session_lane="local-dev", brief=_parsed(path), queue=["x"])
+    assert gen in [m["path"] for m in d["members"]], d["rejected"]
+
+
+def test_a_needs_ral_finding_is_listed_under_its_own_heading(plain_mind, tmp_path):
+    rows = [{"repo": "ws_a", "entry": "imaging/fits", "marker": "SLOW", "date": "2026-07-30",
+             "reason": SMOKE_CAP_REASON},
+            {"repo": "ws_b", "entry": "interferometer/heavy", "marker": "SLOW",
+             "date": "2026-07-30", "reason": OOM_REASON}]
+    rc, _, err = _new(tmp_path, plain_mind, board=_board(rows))
+    assert rc == 0, err
+    text = (tmp_path / "brief.md").read_text()
+    ral = _subsection(text, "Needs RAL or a human")
+    assert len(ral) == 1 and "no_run:ws_b/interferometer/heavy" in ral[0] and "OOM" in ral[0]
+    tasks = _brief.tasks_of(_parsed(tmp_path / "brief.md"))
+    assert len(tasks) == 1 and "imaging_fits" in tasks[0]
+    assert any("needs RAL or a human" in ln for ln in _subsection(text, "Passed over"))

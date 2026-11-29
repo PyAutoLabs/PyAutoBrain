@@ -42,9 +42,16 @@ SCOPED_SOURCES = ("maintenance",)
 #: `merge-cap:` above 0, as for a dev shift.
 MAINTENANCE_SOURCES = ("census", "monitoring", "release", "hygiene", "timing")
 MAINTENANCE_KEYS = ("sources", "cap", "tiers", "gate-open")
-MAINTENANCE_DEFAULT_CAP = 5
-#: Judge is nameable for a shadow shift; only glance ever merges unattended,
-#: which the merge gates (not this list) enforce.
+#: How many generated prompts a maintenance brief files and names, per
+#: Consequence tier (M1, PyAutoBrain#770); `notify` shares glance's number.
+#: `cap:` reads `glance 5, judge 3`; a bare integer (old briefs) sets every
+#: tier to it, and a tier the line leaves out keeps its default.
+MAINTENANCE_DEFAULT_CAPS = {"notify": 5, "glance": 5, "judge": 3}
+MAINTENANCE_CAP_TIERS = ("notify", "glance", "judge")
+#: `judge` is named and starts in a maintenance shift; it stops at an open PR
+#: for `/prm`. Only `glance` (and `notify`) merge unattended, which the merge
+#: gates enforce (AUTONOMY.md "`judge` maintenance tasks may start —
+#: 2026-11-29").
 MAINTENANCE_DEFAULT_TIERS = ("glance", "judge")
 #: The goal line that names a brief a maintenance shift (the digest reads it).
 MAINTENANCE_GOAL_PREFIX = "maintenance:"
@@ -254,20 +261,54 @@ def worker_mode_of(brief: dict) -> str:
     return brief.get("worker-mode", {}).get("value") or DEFAULT_WORKER_MODE
 
 
+_CAP_PART_RE = re.compile(r"^([a-z]+)\s+(\d+)$")
+
+
+def parse_caps(value) -> dict | None:
+    """A maintenance `cap:` as {tier: n}, or None when it is malformed.
+    `glance 5, judge 3` sets those tiers (the rest keep
+    `MAINTENANCE_DEFAULT_CAPS`); a bare whole number sets every tier; an
+    empty value is the defaults. An unknown tier, a repeated tier or a
+    number that is not a whole number is malformed."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return {t: value for t in MAINTENANCE_CAP_TIERS} if value >= 0 else None
+    value = str(value or "").strip()
+    if not value:
+        return dict(MAINTENANCE_DEFAULT_CAPS)
+    n = _nonneg_int(value)
+    if n is not None:
+        return {t: n for t in MAINTENANCE_CAP_TIERS}
+    caps, seen = dict(MAINTENANCE_DEFAULT_CAPS), set()
+    for part in [x.strip() for x in value.split(",")]:
+        m = _CAP_PART_RE.match(part)
+        if not m or m.group(1) not in MAINTENANCE_CAP_TIERS or m.group(1) in seen:
+            return None
+        seen.add(m.group(1))
+        caps[m.group(1)] = int(m.group(2))
+    return caps
+
+
+def caps_text(caps: dict, tiers=("glance", "judge")) -> str:
+    """{tier: n} as a `cap:` value for `tiers` (`glance 5, judge 3`)."""
+    return ", ".join(f"{t} {caps.get(t, 0)}" for t in tiers)
+
+
 def maintenance_of(brief: dict) -> dict | None:
-    """The `maintenance:` block as {sources, cap, tiers}, with the defaults
-    for what it omits; None when the brief has no such block. A retired
-    `gate-open:` line (PyAutoBrain#757) is accepted and ignored."""
+    """The `maintenance:` block as {sources, caps, cap, tiers}, with the
+    defaults for what it omits; None when the brief has no such block.
+    `caps` is {tier: n}; `cap` is their total over `tiers`, for display. A
+    retired `gate-open:` line (PyAutoBrain#757) is accepted and ignored."""
     node = (brief or {}).get("maintenance")
     if node is None:
         return None
     kv = _keyed(node["children"])
-    cap = _nonneg_int(kv.get("cap", {}).get("value", ""))
+    caps = parse_caps(kv.get("cap", {}).get("value", "")) \
+        or dict(MAINTENANCE_DEFAULT_CAPS)
+    tiers = _csv(kv["tiers"]["value"]) if "tiers" in kv else list(MAINTENANCE_DEFAULT_TIERS)
     return {"sources": _csv(kv["sources"]["value"]) if "sources" in kv
             else list(MAINTENANCE_SOURCES),
-            "cap": MAINTENANCE_DEFAULT_CAP if cap is None else cap,
-            "tiers": _csv(kv["tiers"]["value"]) if "tiers" in kv
-            else list(MAINTENANCE_DEFAULT_TIERS)}
+            "caps": caps, "cap": sum(caps.get(t, 0) for t in tiers),
+            "tiers": tiers}
 
 
 #: Why a maintenance brief (a `maintenance:` block, shadow or live) leaves a
@@ -351,8 +392,10 @@ def maintenance_errors(brief: dict) -> list[str]:
     if bad or not m["sources"]:
         errors.append(f"brief.maintenance.sources: {', '.join(bad) or 'empty'} — a "
                       "subset of " + ", ".join(MAINTENANCE_SOURCES))
-    if "cap" in kv and _nonneg_int(kv["cap"]["value"]) is None:
-        errors.append(f"brief.maintenance.cap: not a whole number ({kv['cap']['value']!r})")
+    if "cap" in kv and parse_caps(kv["cap"]["value"]) is None:
+        errors.append(f"brief.maintenance.cap: {kv['cap']['value']!r} — a whole number, "
+                      "or per tier as `glance 5, judge 3` (tiers "
+                      + " | ".join(MAINTENANCE_CAP_TIERS) + ")")
     bad = [t for t in m["tiers"] if t not in CONSEQUENCE_TIERS]
     if bad or not m["tiers"]:
         errors.append(f"brief.maintenance.tiers: {', '.join(bad) or 'empty'} — tiers are "
@@ -369,8 +412,8 @@ def maintenance_line(brief: dict) -> str:
     if m is None:
         return ""
     goal = maintenance_goal(brief) or MAINTENANCE_GOAL_PREFIX + " board findings"
-    return (f"Maintenance shift — goal: {goal} (cap {m['cap']}; tiers "
-            f"{', '.join(m['tiers'])})")
+    return (f"Maintenance shift — goal: {goal} (cap {caps_text(m['caps'], m['tiers'])}; "
+            f"tiers {', '.join(m['tiers'])})")
 
 
 def is_shadow(brief: dict) -> bool:

@@ -19,14 +19,18 @@ own filing and clearing) and the timing source files with timing's action text.
   and lane; a lane refusal is a skip, never a filing. Sizing
   (`parse_prompt`, `effective_difficulty`, `effective_unattended`,
   `effective_review_minutes`) fills Difficulty, Unattended and
-  Review-minutes. Consequence is the finding's tier floor (decision 2); a
-  `judge` finding is always `Unattended: never` — sizing's
-  `estimate_unattended` reads size, never consequence, so it would grade
-  most of these `ready`.
+  Review-minutes, sized from the finding itself (`size_probe`: title,
+  `Repos:`, summary, action and `Paths:`), never the writer's boilerplate.
+  Consequence is the finding's tier floor (decision 2) and alone decides
+  who merges. `Unattended:` means "fits one run": a `judge` finding is
+  `never` only when it needs RAL or a human (`_maintain.needs_ral_reason`:
+  a kill, a release cap, an hours-long run), else sizing's grade (M1,
+  PyAutoBrain#770).
 - **Dedupe.** The key mark, the `Source-key:` header, `_green`'s legacy
   `<!-- heart-key: … -->` mark or a mention in `draft/`, `active/` or
-  `queue.md`, or a state row that already filed it. At most `cap` new files
-  per run.
+  `queue.md`, or a state row that already filed it. At most `caps[tier]`
+  new files per tier per run (`glance 5, judge 3`), taken round-robin by
+  source inside a tier (`rank`).
 - **State.** `maintain.json` beside the old `heart_green.json` (whose rows
   are migrated once): first_seen / last_seen / filed / filed_at per key.
 - **Write guard.** Only into a Mind that is a linked worktree or not a git
@@ -46,6 +50,7 @@ import re
 import sys
 from pathlib import Path
 
+import _brief
 import _green
 import _maintain
 from _mind_guard import in_git_checkout, is_linked_worktree
@@ -57,7 +62,8 @@ from _sizing import (  # noqa: E402 — the caller puts the faculty on sys.path
 BRAIN = Path(__file__).resolve().parents[3]
 STATE_NAME = _green.STATE_NAME           # maintain.json
 LEGACY_STATE_NAME = _green.LEGACY_STATE_NAME  # heart_green.json, migrated once
-DEFAULT_CAP = 3
+#: New prompts per tier per run (M1): `notify` shares glance's number.
+DEFAULT_CAPS = dict(_brief.MAINTENANCE_DEFAULT_CAPS)
 KEY_MARK = "<!-- maint-key: {} -->"
 WORK_TYPE = "maintenance"
 _SOURCE_KEY_RX = re.compile(r"^Source-key:\s*(.+?)\s*$", re.M)
@@ -315,6 +321,18 @@ def prompt_priority(f) -> str:
     return own
 
 
+def action_of(f) -> str:
+    """The finding's action sentence: its evidence's own `action`, or for a
+    judge census SLOW row the census action (retime against the real cap;
+    speed evidence is CI, M1)."""
+    ev = f.evidence or {}
+    if ev.get("action"):
+        return str(ev["action"])
+    if f.source == "census" and f.tier_floor == "judge" and ev.get("marker") == "SLOW":
+        return _maintain.CENSUS_ACTION
+    return ""
+
+
 def draft_text(f, read: dict, today: str, *, target: str, lane: str,
                difficulty: str, unattended: str, review_minutes) -> str:
     ev = f.evidence or {}
@@ -338,8 +356,9 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     if f.source == "release":
         body += [f"Heart reason ({ev.get('severity')}, verbatim):", f"> {ev.get('text')}",
                  "", f"Rule `{ev.get('rule')}` → fixable-dev: {ev.get('action')}.", ""]
-    elif ev.get("action"):
-        body += [f"**Action.** {ev['action'][:1].upper()}{ev['action'][1:]}.", ""]
+    elif action_of(f):
+        action = action_of(f)
+        body += [f"**Action.** {action[:1].upper()}{action[1:]}.", ""]
     body += ["Evidence:", "```json",
              json.dumps(ev, indent=1, sort_keys=True, default=str)[:3000], "```", ""]
     if f.paths:
@@ -375,14 +394,9 @@ def classify(f, read: dict, mind: Path, today: str) -> dict:
         rel = rel[:-3] + "_" + hashlib.sha1(f.key.encode()).hexdigest()[:8] + ".md"
     text = draft_text(f, read, today, target=target, lane=lane, difficulty="medium",
                       unattended="never", review_minutes=10)
-    p = parse_prompt(mind / rel, mind, text=text)
-    p.update(declared_difficulty=None, declared_unattended=None,
-             declared_review_minutes=None)
-    level, _score, factors, derived = effective_difficulty(p)
-    grade = effective_unattended(p, level, factors, derived)[0]
-    if f.tier_floor == "judge":
-        grade = "never"  # explicit: sizing never raises a judge finding to ready
-    minutes = effective_review_minutes(p, f.tier_floor, level)[0]
+    level, grade, minutes = size(text, mind / rel, mind, f.tier_floor)
+    if _maintain.needs_ral_reason(f):
+        grade = "never"  # RAL or a human: never one unattended run (M1)
     text = draft_text(f, read, today, target=target, lane=lane, difficulty=level,
                       unattended=grade, review_minutes=minutes)
     return {"rel": rel, "text": text, "target": target, "lane": lane,
@@ -390,29 +404,86 @@ def classify(f, read: dict, mind: Path, today: str) -> dict:
             "refusal": ""}
 
 
+def size_probe(text: str) -> str:
+    """The part of a generated draft sizing reads (M1): its header (title,
+    Type, Target, Repos …), the finding's summary, its action and `Paths:`.
+    The re-check paragraph, the evidence JSON, the tier rule, the `Never:`
+    line and the marks are the writer's boilerplate and never count."""
+    head, _, body = text.partition("\n\n")
+    keep, lines = [head], body.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.startswith("> ") and i and lines[i - 1].startswith("Finding ("):
+            keep.append(ln[2:])
+        elif ln.startswith(("**Action.**", "Paths: ", "Rule `")):
+            keep.append(ln)
+    return "\n\n".join(keep) + "\n"
+
+
+def size(text: str, path: Path, mind: Path, tier: str) -> tuple[str, str, int]:
+    """(Difficulty, Unattended, Review-minutes) sizing gives a generated
+    draft, read from its `size_probe` with no declared grade of its own."""
+    p = parse_prompt(path, mind, text=size_probe(text))
+    p.update(declared_difficulty=None, declared_unattended=None,
+             declared_review_minutes=None)
+    level, _score, factors, derived = effective_difficulty(p)
+    grade = effective_unattended(p, level, factors, derived)[0]
+    return level, grade, effective_review_minutes(p, tier, level)[0]
+
+
 # --- the writer -----------------------------------------------------------------
+
+TIER_ORDER = ("notify", "glance", "judge")
+
+
+def round_robin(groups: list[list]) -> list:
+    """The groups' items interleaved: the first of each, then the second of
+    each, and so on (an empty group drops out)."""
+    out, i = [], 0
+    while any(i < len(g) for g in groups):
+        out += [g[i] for g in groups if i < len(g)]
+        i += 1
+    return out
+
 
 def rank(findings) -> list:
     """The order the writer files in, so `batch maintain --file` and the
-    maintenance brief agree on what one cap takes: tier (cheapest first:
-    glance before judge), then priority (a red or high-priority finding
-    first), then the source order (census, monitoring, release), then the
-    finding's own place in the list (Heart's order is kept). One cap, no
-    per-tier caps."""
-    tiers = {t: i for i, t in enumerate(("notify", "glance", "judge"))}
-    srcs = {s: i for i, s in enumerate(_maintain.SOURCES)}
-    order = sorted(enumerate(findings), key=lambda ix: (
-        tiers.get(ix[1].tier_floor, 9), 0 if _priority(ix[1]) == "high" else 1,
-        srcs.get(ix[1].source, 9), ix[0]))
-    return [f for _i, f in order]
+    maintenance brief agree on what each tier's cap takes: tier (cheapest
+    first: glance before judge); inside a tier the sources are interleaved
+    round-robin in `_maintain.SOURCES` order (census, monitoring, release,
+    hygiene, timing), so twenty census rows cannot crowd out timing (M1);
+    inside a source, priority (a red finding first), then the finding's own
+    place in the list (Heart's order is kept)."""
+    tiers = {t: i for i, t in enumerate(TIER_ORDER)}
+    srcs = list(_maintain.SOURCES)
+    out = []
+    for tier in sorted({f.tier_floor for f in findings}, key=lambda t: tiers.get(t, 9)):
+        by_src: dict = {}
+        for i, f in enumerate(findings):
+            if f.tier_floor == tier:
+                by_src.setdefault(_maintain.base_source(f.source), []).append((i, f))
+        order = sorted(by_src, key=lambda s: (srcs.index(s) if s in srcs else 9, s))
+        out += round_robin([[f for _i, f in sorted(
+            by_src[s], key=lambda ix: (0 if _priority(ix[1]) == "high" else 1, ix[0]))]
+            for s in order])
+    return out
 
 
-def file_findings(findings, reads: dict, mind: Path, *, cap: int = DEFAULT_CAP,
+def caps_of(cap) -> dict:
+    """A cap as {tier: n}: a dict (missing tiers keep `DEFAULT_CAPS`), or an
+    int, which applies to every tier (old callers, a bare `cap: 8`)."""
+    if isinstance(cap, dict):
+        return {**DEFAULT_CAPS, **cap}
+    return {t: int(cap) for t in TIER_ORDER}
+
+
+def file_findings(findings, reads: dict, mind: Path, *, cap=None,
                   state_path: Path | None = None, now=None, guard: bool = True,
                   only=None, needles: dict | None = None,
                   present: set | None = None) -> dict:
-    """File at most `cap` new prompts for `findings` (every finding the reads
-    listed). `reads` maps a source name to its read ({ok, stale, partial, …}).
+    """File at most `cap[tier]` new prompts per tier for `findings` (every
+    finding the reads listed). `cap` is {tier: n} (default `DEFAULT_CAPS`),
+    or an int that applies to every tier. `reads` maps a source name to its
+    read ({ok, stale, partial, …}).
 
     `only` (keys) limits which findings may be filed — the keep-Heart-green
     lane passes the ones its own dedupe left — while every finding still
@@ -428,7 +499,10 @@ def file_findings(findings, reads: dict, mind: Path, *, cap: int = DEFAULT_CAP,
     mind = Path(mind)
     now = now or _dt.datetime.now(_dt.timezone.utc)
     stamp, today = now.strftime("%Y-%m-%dT%H:%MZ"), now.date().isoformat()
-    res = {"filed": [], "skipped": [], "cleared": [], "hold": "", "cap": cap, "notes": []}
+    caps = caps_of(DEFAULT_CAPS if cap is None else cap)
+    res = {"filed": [], "skipped": [], "cleared": [], "hold": "",
+           "cap": _brief.caps_text(caps), "caps": caps, "notes": []}
+    per_tier: dict = {}
     hold = write_hold(mind) if guard else ""
     if hold:
         res["hold"] = hold
@@ -478,8 +552,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap: int = DEFAULT_CAP,
             skip(f"filed {row.get('filed_at')} as {row['filed']}, since left the backlog "
                  "while the source still lists it — not re-filed until a fresh read "
                  "clears it")
-        elif len(res["filed"]) >= cap:
-            skip(f"deferred — cap {cap} reached; next run")
+        elif per_tier.get(f.tier_floor, 0) >= caps.get(f.tier_floor, 0):
+            skip(f"deferred — {f.tier_floor} cap {caps.get(f.tier_floor, 0)} reached; "
+                 "next run")
         else:
             c = classify(f, read, mind, today)
             if c["refusal"]:
@@ -493,6 +568,7 @@ def file_findings(findings, reads: dict, mind: Path, *, cap: int = DEFAULT_CAP,
             with open(dest, "x", encoding="utf-8") as fh:
                 fh.write(c["text"])
             row.update(filed=c["rel"], filed_at=today, tier=f.tier_floor)
+            per_tier[f.tier_floor] = per_tier.get(f.tier_floor, 0) + 1
             res["filed"].append({"key": f.key, "path": c["rel"], "tier": f.tier_floor,
                                  "unattended": c["unattended"],
                                  "difficulty": c["difficulty"], "lane": c["lane"]})
@@ -500,6 +576,86 @@ def file_findings(findings, reads: dict, mind: Path, *, cap: int = DEFAULT_CAP,
     if note:
         res["notes"].append(note)
     return res
+
+
+# --- the one-off regrade (M1, PyAutoBrain#770) -----------------------------------
+
+_EVIDENCE_RX = re.compile(r"^Evidence:\n```json\n(.*?)\n```", re.M | re.S)
+_FINDING_RX = re.compile(r"^Finding \(.*\n> (.*)$", re.M)
+_UNATTENDED_NEVER_RX = re.compile(r"^Unattended: never[ \t]*$", re.M)
+
+
+def _draft_finding(text: str, key: str):
+    """The finding a generated draft was filed from, as far as
+    `needs_ral_reason` reads it: its summary and its evidence block (a block
+    the writer cut at 3000 characters is read as text)."""
+    m = _EVIDENCE_RX.search(text)
+    raw = m.group(1) if m else ""
+    try:
+        ev = json.loads(raw) if raw else {}
+    except ValueError:
+        ev = {"text": raw}
+    s = _FINDING_RX.search(text)
+    return _maintain.Finding(key=key, source=source_of(text), repo="", paths=[],
+                             summary=s.group(1) if s else "", witness="",
+                             tier_floor="judge", lane="",
+                             evidence=ev if isinstance(ev, dict) else {"text": raw})
+
+
+def regrade(mind: Path, *, write: bool = False) -> dict:
+    """Re-grade the generated `judge` drafts stamped `Unattended: never` under
+    the M1 rule. A draft counts only with a `Source-key:` header, the
+    writer's `<!-- maint-key -->` mark for it, `Consequence: judge` and
+    `Unattended: never`. Its grade is recomputed: `never` while it needs RAL
+    or a human (`_maintain.needs_ral_reason`), else sizing's grade from its
+    `size_probe`. A dry run (the default) lists what would change; `write`
+    rewrites only the `Unattended:` line, and only in a Mind `write_hold`
+    allows (a linked worktree or not a git checkout).
+
+    Returns {change: [{path, key, to}], keep: [{path, key, why}], hold}."""
+    mind = Path(mind)
+    res = {"change": [], "keep": [], "hold": "", "write": write}
+    if write:
+        res["hold"] = write_hold(mind)
+        if res["hold"]:
+            return res
+    for f in sorted((mind / "draft").glob("**/*.md")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        key = source_key_of(text)
+        if not key or key not in generated_keys(text):
+            continue
+        hdr = parse_prompt(f, mind, text=text)
+        if hdr.get("declared_consequence") != "judge" or \
+                not _UNATTENDED_NEVER_RX.search(text):
+            continue
+        rel = f.relative_to(mind).as_posix()
+        why = _maintain.needs_ral_reason(_draft_finding(text, key))
+        if why:
+            res["keep"].append({"path": rel, "key": key, "why": "needs RAL or a human: " + why})
+            continue
+        grade = size(text, f, mind, "judge")[1]
+        if grade == "never":
+            res["keep"].append({"path": rel, "key": key, "why": "sizing grades it never"})
+            continue
+        res["change"].append({"path": rel, "key": key, "to": grade})
+        if write:
+            f.write_text(_UNATTENDED_NEVER_RX.sub(f"Unattended: {grade}", text, count=1),
+                         encoding="utf-8")
+    return res
+
+
+def render_regrade(res: dict) -> str:
+    verb = "Rewrote" if res.get("write") else "Would rewrite"
+    if res.get("hold"):
+        return f"\nRegrade refused: {res['hold']}\n"
+    L = ["", f"{verb} ({len(res['change'])}): Unattended: never → the new grade"]
+    L += [f"  {r['path']}  never → {r['to']}  {r['key']}" for r in res["change"]] or ["  none"]
+    L += ["", f"Kept never ({len(res['keep'])}):"]
+    L += [f"  {r['path']}  {r['key']}: {r['why']}" for r in res["keep"]] or ["  none"]
+    if not res.get("write") and res["change"]:
+        L += ["", "Dry run: nothing written. `--write` rewrites only the `Unattended:` "
+                  "line, in a linked Mind worktree."]
+    return "\n".join(L) + "\n"
 
 
 def render(res: dict) -> str:

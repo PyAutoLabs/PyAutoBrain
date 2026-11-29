@@ -199,6 +199,24 @@ def pr_health(url: str, run=None) -> str:
                                         read_mergeable=False))
 
 
+def pr_body(url: str, run=None) -> str | None:
+    """One read-only `gh pr view --json body` (the gh access `pr_health` and
+    the close-out's `gh_pr_state` use), with a short timeout: the PR body, or
+    None when GitHub could not say. Only the "For /prm" block reads it."""
+    if "/pull/" not in url:
+        return None
+    run = run or subprocess.run
+    try:
+        res = run(["gh", "pr", "view", url, "--json", "body"],
+                  capture_output=True, text=True, timeout=20)
+        if res.returncode != 0:
+            return None
+        data = json.loads(res.stdout or "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return str(data.get("body") or "") if isinstance(data, dict) else None
+
+
 def health_word(verdict: dict) -> str:
     """A `ci_verdict.judge` result in the watcher's words."""
     codes = {r["code"] for r in verdict["reasons"]}
@@ -981,6 +999,91 @@ def _packet(task: str, slot: Path, counters: dict) -> str:
             "- revert: see the PR")
 
 
+# --- For /prm (M1, PyAutoBrain#770) -------------------------------------------
+
+FOR_PRM_HEADING = "### For /prm"
+FOR_PRM_NONE = "- none: no judge maintenance PR this shift"
+_EVIDENCE_RE = re.compile(r"^Evidence:\n```json\n(.*?)\n```", re.M | re.S)
+#: The worker's line in the PR body: `Before → after: <before> → <after> (<url>)`.
+_BEFORE_AFTER_RE = re.compile(r"Before\s*(?:→|->)\s*after\**\s*:\**\s*(.+)$", re.M | re.I)
+
+
+def before_figure(prompt_text: str) -> str:
+    """The before figure of a generated maintenance prompt, from its evidence
+    block: `seconds`, `median_s` or `p50_s` (its own, else its first timing
+    row's), then `ratio`, then the census reason; "" when it has none."""
+    m = _EVIDENCE_RE.search(prompt_text or "")
+    try:
+        ev = json.loads(m.group(1)) if m else {}
+    except ValueError:
+        ev = {}
+    if not isinstance(ev, dict):
+        return ""
+    rows = [ev] + [r for r in ev.get("rows") or [] if isinstance(r, dict)]
+    for r in rows:
+        for k in ("seconds", "median_s", "p50_s"):
+            v = r.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                return f"{v:g} s"
+    for r in rows:
+        v = r.get("ratio")
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return f"x{v:g}"
+    return str(ev.get("reason") or "").strip()[:120]
+
+
+def after_figure(body: str | None) -> str:
+    """The after figure from a PR body's `Before → after:` line: what follows
+    its last arrow; "not in the PR body" without one; "unread" when the body
+    could not be read."""
+    if body is None:
+        return "unread"
+    m = _BEFORE_AFTER_RE.search(body)
+    if not m:
+        return "not in the PR body"
+    tail = re.split(r"→|->", m.group(1))
+    return tail[-1].strip()[:160] or "not in the PR body"
+
+
+def for_prm_lines(brief: dict, counters: dict, tiers: dict, slot, mind,
+                  body=None) -> list[str]:
+    """The "For /prm" block of a maintenance shift's digest: one line per
+    task whose tier is `judge` and which has an open PR — the PR, the
+    prompt's `Source-key:`, the before figure from the finding and the after
+    figure from the PR body (`body`, default `pr_body`). [] for any other
+    brief. It never breaks the digest: a failed read says "unread"."""
+    if not _brief.maintenance_line(brief):
+        return []
+    body = body or pr_body
+    picks = counters.get("picks", {})
+    paths = {Path(p).stem: p for p in _brief.tasks_of(brief)}
+    merged = {m["url"] for m in merged_prs(counters)} | settled_prs(counters)
+    out = []
+    for task, o in (counters.get("outcomes") or {}).items():
+        tier = (tiers or {}).get(task) or picks.get(task, {}).get("tier") or "?"
+        if tier != "judge":
+            continue
+        prs = [u for u in o.get("prs") or [] if "/pull/" in u and u not in merged
+               and u not in (o.get("merged") or [])]
+        if not prs:
+            continue
+        text = ""
+        rel = paths.get(task) or picks.get(task, {}).get("prompt") or ""
+        f = _brief._resolve(Path(mind), rel) if (mind and rel) else None
+        if f is not None:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        key = _brief.source_key(text) or "?"
+        before = before_figure(text) or "?"
+        for url in prs:
+            try:
+                after = after_figure(body(url))
+            except Exception:  # noqa: BLE001 — never break the digest
+                after = "unread"
+            out.append(f"- [{pr_ref(url)}]({url}) · {key} · before: {before} · "
+                       f"after: {after}")
+    return [FOR_PRM_HEADING, ""] + (out or [FOR_PRM_NONE]) + [""]
+
+
 def _memo(health):
     """`health`, read once per URL."""
     seen: dict = {}
@@ -993,7 +1096,7 @@ def _memo(health):
 
 
 def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
-          health=None, issue: str = "", mind=None) -> str:
+          health=None, issue: str = "", mind=None, body=None) -> str:
     """The `## Digest` block for one shift, as Markdown. `mind` is the
     watcher's Mind checkout, read locally for the prompt links."""
     tiers = tiers or {}
@@ -1029,6 +1132,10 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         state, _ = task_state(t, counters, health, lease=held.get(t))
         rows.append(review_row(t, counters, state, tier, links))
     lines += review_table_lines(rows)
+    try:   # a maintenance shift's judge PRs, with before and after (M1)
+        lines += for_prm_lines(brief, counters, tiers, slot, mind, body=body)
+    except Exception as e:  # noqa: BLE001 — never break the digest
+        lines += [FOR_PRM_HEADING, "", f"- unread: {type(e).__name__}: {e}"[:200], ""]
     lines += ["### Brief work"]
     lines += [_line(t, counters, tiers.get(t, picks.get(t, {}).get("tier", "?")), health, links,
                     lease=held.get(t)) for t in named] or [NO_PICKS]

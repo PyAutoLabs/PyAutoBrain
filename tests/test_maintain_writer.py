@@ -5,7 +5,7 @@ exactly once (Source-key header, key mark and `maintain.json` dedupe); every
 file passes Mind's `lifecycle.py check` and is graded by sizing; the cap
 holds; queue.md and active/ dedupe; an unread, stale or partial read files
 nothing and clears nothing; a fixed finding releases its key; a judge finding
-is `Unattended: never`; a main git checkout is refused; and the
+is `Unattended: ready` unless it needs RAL or a human (M1); a main git checkout is refused; and the
 keep-Heart-green lane files through this writer. Placeholder repos and
 fixture boards only — nothing reads a real Heart, the network or the shared
 Mind.
@@ -18,6 +18,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -165,19 +166,210 @@ def test_filed_prompts_pass_lifecycle_check_and_are_graded_by_sizing(plain_mind)
         assert p["declared_consequence"] == r["tier"]
 
 
-def test_judge_is_unattended_never_even_when_sizing_says_ready(plain_mind):
-    res = _file(plain_mind, FINDINGS)
+# --- M1 (PyAutoBrain#770): `judge` maintenance tasks may start -------------------
+
+#: Real reasons from the live no-run census (Heart board, 2026-11-29).
+SMOKE_CAP_REASON = "re-measured: times out at the 300s cap; JIT + full visualization pipeline"
+FULL_SEARCH_REASON = ("re-measured: times out at the real 300s cap (full search, no test "
+                      "mode)")
+OOM_REASON = ("historically >300s cap; local re-measurement OOM-killed (SIGKILL) at 132s - "
+              "memory-heavy interferometer JIT")
+RELEASE_CAP_REASON = ("real-search JAX shapelet fit exceeds the 1800s mode=release cap "
+                      "(>30min); speedup tracked by the Profiling Agent (PyAutoHeart#72). "
+                      "Not a bug.")
+HOURS_REASON = ("evidence-grid acceptance test of PyAutoLens#672 (156-point one-shot + "
+                "25-point iterative-to-convergence scan): ~1-2h by design; run by hand, "
+                "results recorded on the issue. Deliberately a manual validation script, "
+                "not a smoke/release entry - its 300s-scale sibling "
+                "imaging/subhalo_recovery.py stays the automated gate.")
+CLUSTER_REASON = ("per-plane critical-curve + caustic computation on the required "
+                  "full-extent 250x250 viz_grid (multi-plane marching squares) totals "
+                  "~580s, over the 300s cap; same perf family as the "
+                  "modeling_visualization_jit scripts.")
+EP_REASON = ("EP parked as not release-ready alongside graphical/ep.py. Passes today, but "
+             "shares the EP machinery whose message projection is unstable. See PyAutoFit "
+             "#1332 F10.")
+
+
+def _census(entry, reason, repo="ws_alpha", marker="SLOW"):
+    row = {"repo": repo, "entry": entry, "marker": marker, "date": "2026-07-30",
+           "reason": reason}
+    return _maintain.census_findings({"rows": [row]})[0]
+
+
+@pytest.mark.parametrize("reason,ral", [
+    (SMOKE_CAP_REASON, False), (FULL_SEARCH_REASON, False), (CLUSTER_REASON, False),
+    (EP_REASON, False), (OOM_REASON, True), (RELEASE_CAP_REASON, True),
+    (HOURS_REASON, True)])
+def test_needs_ral_reason_reads_real_census_reasons(reason, ral):
+    """A timeout at the 300 s smoke cap is a laptop run; a kill, a release cap
+    or an hours-long run needs RAL or a human."""
+    f = _census("imaging/x", reason, marker="SLOW" if "EP" not in reason else "NEEDS_FIX")
+    assert f.tier_floor == "judge"
+    assert bool(_maintain.needs_ral_reason(f)) is ral, _maintain.needs_ral_reason(f)
+
+
+def test_a_judge_finding_that_fits_one_run_is_filed_ready(plain_mind):
+    """The writer no longer forces `never` on judge: a census timeout at the
+    smoke cap is filed `Unattended: ready`, and stays `Consequence: judge`."""
+    f = _census("imaging/visualization/modeling_visualization_jit", SMOKE_CAP_REASON)
+    res = _file(plain_mind, [f])
+    [r] = res["filed"]
+    text = (plain_mind / r["path"]).read_text()
+    assert r["tier"] == "judge" and r["unattended"] == "ready"
+    assert "Unattended: ready" in text and "Consequence: judge" in text
+
+
+@pytest.mark.parametrize("reason", [OOM_REASON, RELEASE_CAP_REASON, HOURS_REASON])
+def test_a_ral_sized_judge_finding_is_filed_never(plain_mind, reason):
+    res = _file(plain_mind, [_census("imaging/heavy", reason)])
+    [r] = res["filed"]
+    assert r["unattended"] == "never"
+    assert "Unattended: never" in (plain_mind / r["path"]).read_text()
+
+
+def test_judge_census_and_timing_actions_say_speed_evidence_is_ci(plain_mind):
+    t = _maintain.Finding(
+        key="timing:gate:ws_alpha:Smoke Tests", source="timing", repo="ws_alpha",
+        paths=[], summary="[warn] slowed CI gate ws_alpha: Smoke Tests: 341s vs 183s "
+                          "baseline", witness=_maintain.TIMING_WITNESS, tier_floor="judge",
+        lane="any", evidence={"kind": "gate", "name": "Smoke Tests", "status": "yellow",
+                              "action": _maintain.TIMING_ACTION, "rows": []})
+    res = _file(plain_mind, [_census("imaging/slow", SMOKE_CAP_REASON), t],
+                reads={"census": OK, "timing": OK})
+    assert len(res["filed"]) == 2
+    for r in res["filed"]:
+        text = (plain_mind / r["path"]).read_text()
+        assert "Speed evidence is CI" in text and "Laptop wall-clock is advisory" in text
+        assert "Before → after: <before> → <after> (<CI run URL>)" in text
+
+
+def test_caps_are_per_tier(plain_mind):
+    glance = [_f(f"ci:Organ{i}:tests", source="monitoring", repo=f"Organ{i}", tier="glance",
+                 lane="any", paths=[".github/workflows/tests.yml"],
+                 summary=f"[red] ci_status: Organ{i}/workflows/tests — failure")
+              for i in range(7)]
+    judge = [_f(f"no_run:ws_alpha/j{i}.py") for i in range(5)]
+    res = _file(plain_mind, glance + judge, cap={"glance": 5, "judge": 3})
+    tiers = [r["tier"] for r in res["filed"]]
+    assert tiers.count("glance") == 5 and tiers.count("judge") == 3
+    assert sum("judge cap 3 reached" in s["reason"] for s in res["skipped"]) == 2
+    assert sum("glance cap 5 reached" in s["reason"] for s in res["skipped"]) == 2
+
+
+def _timing_f(i):
+    return _maintain.Finding(
+        key=f"timing:script:ws_alpha:scripts/t{i}.py", source="timing", repo="ws_alpha",
+        paths=[f"scripts/t{i}.py"], summary=f"[warn] slowed smoke script ws_alpha: t{i}",
+        witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="local-dev",
+        evidence={"kind": "script", "action": _maintain.TIMING_ACTION, "rows": []})
+
+
+def test_a_tier_round_robins_by_source(plain_mind):
+    """Six census rows cannot crowd out the two timing ones."""
+    census = [_f(f"no_run:ws_alpha/c{i}.py") for i in range(6)]
+    res = _file(plain_mind, census + [_timing_f(0), _timing_f(1)],
+                reads={"census": OK, "timing": OK}, cap={"glance": 5, "judge": 3})
+    assert [r["key"].split(":")[0] for r in res["filed"]] == ["no_run", "timing", "no_run"]
+
+
+def _escapes_finding():
+    file = "scripts/imaging/features/pixelization/likelihood_function.py"
+    return _maintain.Finding(
+        key=f"escapes:autolens_workspace:{file}:latex-escapes", source="hygiene:escapes",
+        repo="autolens_workspace", paths=[file],
+        summary=f"LaTeX eaten by string escapes in autolens_workspace/{file}",
+        witness=_maintain.HYGIENE_WITNESS, tier_floor="glance", lane="local-dev",
+        evidence={"mode": "escapes", "date": "2026-11-27", "sha": "abc1234",
+                  "mode_status": "finding", "mode_count": 1, "reference": "latex-escapes",
+                  "action": _maintain.HYGIENE_ACTION["escapes"]})
+
+
+def test_sizing_reads_the_finding_not_the_boilerplate(plain_mind):
+    """A one-file escapes fix in a likelihood script is not `large`: sizing
+    reads the finding (title, Repos, summary, action, Paths), never the
+    re-check paragraph, the evidence JSON or the tier rule."""
+    unit = _maintain.Finding(
+        key="timing:unit:PyAutoLens:test_autolens/imaging/test_likelihood_function.py::"
+            "test_pixelization", source="timing", repo="PyAutoLens",
+        paths=["test_autolens/imaging/test_likelihood_function.py"],
+        summary="[warn] slowed unit test PyAutoLens: test_autolens/imaging/"
+                "test_likelihood_function.py::test_pixelization: 12s vs 4s baseline",
+        witness=_maintain.TIMING_WITNESS, tier_floor="judge", lane="local-dev",
+        evidence={"kind": "unit", "action": _maintain.TIMING_ACTION, "status": "yellow",
+                  "rows": [{"from": "performance", "seconds": 12, "baseline_s": 4,
+                            "state": "warn"}]})
+    res = _file(plain_mind, [_escapes_finding(), unit],
+                reads={"hygiene:escapes": OK, "timing": OK})
     by = {r["key"]: r for r in res["filed"]}
-    judge = by["no_run:ws_alpha/imaging/slow_one"]
-    p = _batch.parse_prompt(plain_mind / judge["path"], plain_mind)
-    p["declared_unattended"] = None
-    level, _s, factors, derived = _batch.effective_difficulty(p)
-    assert _batch.effective_unattended(p, level, factors, derived)[0] == "ready", \
-        "the fixture must be one sizing alone would grade ready"
-    assert judge["unattended"] == "never"
-    assert "Unattended: never" in (plain_mind / judge["path"]).read_text()
-    glance = by["ci:OrganA:tests"]
-    assert glance["tier"] == "glance" and glance["unattended"] == "ready"
+    assert by[_escapes_finding().key]["difficulty"] in ("small", "medium"), by
+    r = by[unit.key]
+    assert r["difficulty"] in ("small", "medium"), r
+    # A judge finding's review minutes follow its size: no longer the large nudge.
+    text = (plain_mind / r["path"]).read_text()
+    minutes = int(re.search(r"^Review-minutes: (\d+)$", text, re.M).group(1))
+    from _sizing import estimate_review_minutes
+    assert minutes < estimate_review_minutes("judge", "large")
+
+
+# --- the one-off regrade ----------------------------------------------------------
+
+def _old_never(mind, findings):
+    """Drafts as the pre-M1 writer filed them: judge stamped `never`."""
+    res = _file(mind, findings, guard=False)
+    for r in res["filed"]:
+        p = mind / r["path"]
+        p.write_text(re.sub(r"^Unattended: \w[\w-]*$", "Unattended: never", p.read_text(),
+                            count=1, flags=re.M))
+    return [r["path"] for r in res["filed"]]
+
+
+def test_regrade_dry_run_lists_and_writes_nothing(wt_mind):
+    fit, oom = _old_never(wt_mind, [_census("imaging/a", SMOKE_CAP_REASON),
+                                    _census("interferometer/b", OOM_REASON)])
+    before = {p: (wt_mind / p).read_text() for p in (fit, oom)}
+    res = W.regrade(wt_mind)
+    assert [(r["path"], r["to"]) for r in res["change"]] == [(fit, "ready")]
+    assert [r["path"] for r in res["keep"]] == [oom]
+    assert "needs RAL or a human: killed" in res["keep"][0]["why"]
+    assert {p: (wt_mind / p).read_text() for p in (fit, oom)} == before
+
+
+def test_regrade_write_changes_only_the_unattended_line(wt_mind):
+    fit, oom = _old_never(wt_mind, [_census("imaging/a", SMOKE_CAP_REASON),
+                                    _census("interferometer/b", OOM_REASON)])
+    before = (wt_mind / fit).read_text().splitlines()
+    oom_text = (wt_mind / oom).read_text()
+    res = W.regrade(wt_mind, write=True)
+    assert not res["hold"] and [r["path"] for r in res["change"]] == [fit]
+    after = (wt_mind / fit).read_text().splitlines()
+    diff = [(a, b) for a, b in zip(before, after) if a != b]
+    assert len(before) == len(after) and diff == [("Unattended: never", "Unattended: ready")]
+    assert (wt_mind / oom).read_text() == oom_text
+    assert W.regrade(wt_mind)["change"] == []          # idempotent
+
+
+def test_regrade_write_is_refused_in_a_main_checkout(main_mind, tmp_path):
+    (path,) = _old_never(main_mind, [_census("imaging/a", SMOKE_CAP_REASON)])
+    text = (main_mind / path).read_text()
+    res = W.regrade(main_mind, write=True)
+    assert "main git checkout" in res["hold"] and res["change"] == []
+    assert (main_mind / path).read_text() == text
+    rc, out, err = _cli(["maintain", "--regrade", "--write", "--mind", str(main_mind)])
+    assert rc == 2 and "refused" in err
+    rc, out, _ = _cli(["maintain", "--regrade", "--mind", str(main_mind)])
+    assert rc == 0 and "Would rewrite (1)" in out and path in out
+    assert (main_mind / path).read_text() == text
+
+
+def test_regrade_leaves_hand_written_and_glance_prompts_alone(wt_mind):
+    hand = wt_mind / "draft" / "maintenance" / "x" / "hand.md"
+    hand.parent.mkdir(parents=True)
+    hand.write_text("# Hand\n\nType: maintenance\nConsequence: judge\nUnattended: never\n"
+                    "Source-key: no_run:ws_alpha/imaging/a\n\nBody.\n")
+    res = W.regrade(wt_mind, write=True)
+    assert res["change"] == [] and res["keep"] == []
+    assert "Unattended: never" in hand.read_text()
 
 
 def test_the_cap_holds_and_the_rest_file_next_run(plain_mind):
@@ -318,7 +510,7 @@ def _cli_args(tmp_path, mind, *extra):
 def test_cli_files_once_then_nothing(plain_mind, tmp_path):
     rc, out, err = _cli(_cli_args(tmp_path, plain_mind))
     assert rc == 0, err
-    assert "Filed (2, cap 3)" in out and "maint_no_run_ws_alpha_imaging_slow_one.md" in out
+    assert "Filed (2, cap glance 5, judge 3)" in out and "maint_no_run_ws_alpha_imaging_slow_one.md" in out
     rc, out, _ = _cli(_cli_args(tmp_path, plain_mind, "--json"))
     doc = json.loads(out)
     assert rc == 0 and doc["write"]["filed"] == []
@@ -361,8 +553,10 @@ def test_green_file_mode_goes_through_the_writer(plain_mind, monkeypatch):
     assert calls[0][1]["release"]["ok"] and not calls[0][1]["release"]["stale"]
     assert res["filed"] == ["draft/maintenance/repox/maint_ci_repox.md"]
     text = (plain_mind / res["filed"][0]).read_text()
+    # A judge CI fix fits one run: `Unattended: ready`; it still stops at an
+    # open PR for /prm (M1, PyAutoBrain#770).
     assert "Source-key: ci:RepoX" in text and "Consequence: judge" in text \
-        and "Unattended: never" in text
+        and "Unattended: ready" in text
     assert _state(plain_mind)["ci:RepoX"]["source"] == "release"
 
 
