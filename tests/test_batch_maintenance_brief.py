@@ -275,6 +275,43 @@ def test_tiers_filter_what_is_named(plain_mind, tmp_path):
     assert "not in the brief's tiers" in (tmp_path / "brief.md").read_text()
 
 
+def _subsection(text: str, title: str) -> list[str]:
+    """The `- ` lines under `### <title> (…)` of the `## Maintenance` section."""
+    out, on = [], False
+    for line in text.splitlines():
+        if line.startswith("### "):
+            on = line.startswith(f"### {title} (")
+        elif on and line.startswith("- ") and line != "- none":
+            out.append(line)
+    return out
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_out_of_tier_findings_are_listed_never_dropped(plain_mind, tmp_path, preview):
+    """PyAutoBrain#767: every finding read is accounted for. Under tiers glance
+    the three judge census rows appear under `### Out of tier`, and filed +
+    skipped + out of tier covers all seven rows exactly once."""
+    out = None if preview else "brief.md"
+    rc, stdout, err = _new(tmp_path, plain_mind, "--maintenance-tiers", "glance",
+                           "--maintenance-cap", "7", out=out)
+    assert rc == 0, err
+    text = stdout if preview else (tmp_path / "brief.md").read_text()
+    oot = _subsection(text, "Out of tier")
+    assert len(oot) == 3
+    assert all("tier judge not in the brief's tiers (glance)" in ln for ln in oot)
+    keys = [ln[2:].split(" ")[0] for ln in oot]
+    accounted = (_subsection(text, "Filed") + _subsection(text, "Skipped by the writer")
+                 + oot)
+    subjects = {f"{r['repo']}/{r['entry']}" for r in ROWS}
+    hit = [s for s in subjects for ln in accounted if s in ln]
+    if preview:                                       # a preview files nothing
+        assert {s for s in subjects for k in keys if s in k} == \
+            {f"{r['repo']}/{r['entry']}" for r in ROWS if r["marker"] == "NEEDS_FIX"}
+    else:
+        assert sorted(hit) == sorted(subjects)        # each row exactly once
+    assert "### Out of tier (3)" in text
+
+
 # --- claimed and blocked ------------------------------------------------------------
 
 def test_claimed_and_blocked_prompts_are_passed_over(plain_mind, tmp_path):

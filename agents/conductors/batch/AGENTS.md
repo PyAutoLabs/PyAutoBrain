@@ -528,6 +528,12 @@ already open alike, anything with a `Source-key:` header.
   key the fresh read no longer lists (its re-check would close it); one
   claimed in `active.md`; blocked (`Blocked-by:` or `Status: blocked`) or
   done; a tier outside `tiers:`; past the cap.
+- **Out of tier is listed, never dropped** (PyAutoBrain#767). A finding
+  whose tier floor is outside `tiers:` is not filed. It is listed under
+  `### Out of tier (N)` with the reason "tier judge not in the brief's tiers
+  (glance)", in a preview too. Filed, skipped by the writer, and out of tier
+  together account for every finding read. Before this, a `tiers: glance`
+  brief hid every census and timing (`judge`) finding without a line.
 - **Backlog: none.** A maintenance brief runs only its named tasks, so a
   prompt passed over (stale source, key no longer listed, claimed, past the
   cap) never comes back as a dip. The schema keeps `scoped:`/`exclude:`
