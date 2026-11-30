@@ -3,8 +3,9 @@
 Witness: a finding whose `maint_<slug>.md` name is already taken in
 `complete/`, `active/` or another `draft/` folder by a file a DIFFERENT key
 owns (or no readable key) is filed under the hashed name
-`maint_<slug>_<sha1(key)[:8]>.md`; a name its own key owns, or a free name,
-keeps the plain form. Placeholder repos only — no real Mind.
+`maint_<slug>_<sha1(key)[:8]>.md` (then `_2`, `_3`, …); a `complete/` record
+takes the name even when the finding's own key owns it (a re-filed key);
+a free name keeps the plain form. Placeholder repos only — no real Mind.
 """
 
 from __future__ import annotations
@@ -100,10 +101,39 @@ def test_a_file_with_no_readable_key_counts_as_another_owner(mind):
     assert W.classify(_f(), OK, mind, TODAY)["rel"] == _hashed(rel)
 
 
-def test_a_record_its_own_key_owns_keeps_the_plain_name(mind):
+def test_a_record_its_own_key_owns_still_takes_the_hashed_name(mind):
+    # A re-filed key: its earlier draft was closed into complete/ under the
+    # plain name, so the new draft must not reuse it (its close would collide).
     rel = _plain(mind)
     _put(mind, f"complete/2026/10/{Path(rel).name}",
          "Closed unfixed.\n\n## Original prompt\n\n" + _owned_by(KEY))
+    assert W.classify(_f(), OK, mind, TODAY)["rel"] == _hashed(rel)
+
+
+def test_a_hashed_name_already_in_complete_moves_on_to_the_next_candidate(mind):
+    rel = _plain(mind)
+    _put(mind, f"complete/2026/09/{Path(rel).name}", _owned_by(OTHER))
+    _put(mind, f"complete/2026/10/{Path(_hashed(rel)).name}", _owned_by(KEY))
+    assert W.classify(_f(), OK, mind, TODAY)["rel"] == _hashed(rel)[:-3] + "_2.md"
+
+
+def test_every_candidate_taken_is_a_refusal_not_a_loop(mind, monkeypatch):
+    monkeypatch.setattr(W, "NAME_TRIES", 3)
+    rel = _plain(mind)
+    h = _hashed(rel)
+    for name in (Path(rel).name, Path(h).name, Path(h).stem + "_2.md",
+                 Path(h).stem + "_3.md"):
+        _put(mind, f"complete/2026/10/{name}", "# taken\n")
+    c = W.classify(_f(), OK, mind, TODAY)
+    assert "no free name" in c["refusal"] and "rel" not in c
+
+
+def test_an_own_key_prompt_in_active_does_not_take_the_name(mind):
+    # Unreachable through file_findings (the dedupe skips an own-key prompt
+    # before classify); the rule itself only counts other owners outside
+    # complete/.
+    rel = _plain(mind)
+    _put(mind, f"active/{Path(rel).name}", _owned_by(KEY))
     assert W.classify(_f(), OK, mind, TODAY)["rel"] == rel
 
 

@@ -278,13 +278,15 @@ then by filename anywhere under `draft/` and `active/`; a `--prompt` that
 matches nothing **exits 1**. With no `--prompt`, `record` finds
 `active/<slug>.md`, then the registries' own `prompt:` path, then `draft/`.
 It refuses to overwrite a record of that slug in any month, folds a `draft/`
-prompt as readily as an `active/` one, and drops registry rows pointing at the
-folded prompt. Success prints `(+folds <path>)`. Still verify all three
-effects:
+prompt as readily as an `active/` one, and drops the task's registry rows (its
+slug heading, or a row pointing at the folded prompt). Success prints
+`(+folds <path>)`. With no `--prompt` and nothing resolvable it still writes
+the record, without `## Original prompt`, and **exits 0** — the first check
+below is the guard. Verify all four:
 
 ```bash
 grep -c "## Original prompt" complete/<YYYY>/<MM>/<slug>.md   # want 1
-ls active/<prompt>.md                                         # want "No such file"
+test ! -e <the path +folds printed> && echo gone              # want "gone"
 grep -n "^## <task>" active.md                                # want no match
 python3 scripts/lifecycle.py check                            # want clean exit
 ```
@@ -355,7 +357,7 @@ only as far as *proof*:
 `record` serves a `draft/` prompt too: pass `--prompt draft/<work-type>/<target>/<name>.md`
 (or the bare filename) and it folds the draft under `## Original prompt` and
 removes it, like an `active/` one. Everything else (`complete/index.md`, the
-`active.md` prune, registry rows for the folded prompt) is folded into
+`active.md` prune, the task's registry rows) is folded into
 `record` already.
 
 **Why this is a skill step and not a `record` step.** Two chores that used to sit

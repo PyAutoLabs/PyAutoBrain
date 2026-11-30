@@ -36,10 +36,12 @@ repo Heart lists as missing, or over the block's top-N cut, is never closed
   `never` only when it needs RAL or a human (`_maintain.needs_ral_reason`:
   a kill, a release cap, an hours-long run), else sizing's grade (M1,
   PyAutoBrain#770).
-- **Name.** `maint_<slug(key)>.md`, or `maint_<slug>_<sha1(key)[:8]>.md` when
-  that name is already taken anywhere in `draft/`, `active/` or `complete/`
-  by a file another key owns (`stem_taken`, PyAutoBrain#785): a slug is not
-  unique, and a reused name would close the new task onto the old record.
+- **Name.** `maint_<slug(key)>.md`, else `maint_<slug>_<sha1(key)[:8]>.md`,
+  else `…_<h>_2.md`, `_3`, … (`draft_name`, PyAutoBrain#785): a name is taken
+  by any `complete/` record of that name, whoever owns it, or by a `draft/` /
+  `active/` prompt another key owns (`stem_taken`). A slug is not unique, and
+  a reused name would close the new task onto an old record — another key's,
+  or a re-filed key's own.
 - **Dedupe.** The key mark, the `Source-key:` header, `_green`'s legacy
   `<!-- heart-key: … -->` mark or a mention in `draft/`, `active/` or
   `queue.md`, or a state row that already filed it. At most `caps[tier]`
@@ -468,16 +470,22 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     return "\n".join(head) + "\n\n" + "\n".join(body) + "\n"
 
 
+#: Hashed-name candidates tried before a finding is skipped (`draft_name`).
+NAME_TRIES = 100
+
+
 def stem_taken(mind: Path, name: str, key: str) -> bool:
-    """True when a prompt or record named `name` anywhere under `draft/`,
-    `active/` or `complete/` belongs to a key other than `key`
-    (PyAutoBrain#785): a slug is not unique, so a new finding could take a
-    finished record's filename and its close would land on that record.
-    Ownership is `generated_keys` (header + mark, or the legacy mark); a file
-    with no readable key counts as someone else's. A file `key` owns keeps
-    the plain name, as before."""
+    """True when a file named `name` blocks a new draft of `key`
+    (PyAutoBrain#785): any record under `complete/` (whoever owns it — a
+    re-filed key's close would land on its own old record too), or a prompt
+    under `draft/` or `active/` that another key owns. Ownership is
+    `generated_keys` (header + mark, or the legacy mark); a file with no
+    readable key counts as another key's. (A prompt `key` owns in `draft/`
+    or `active/` never reaches here: the dedupe skips the finding.)"""
     mind = Path(mind)
-    for sub in ("draft", "active", "complete"):
+    if any((mind / "complete").glob(f"**/{name}")):
+        return True
+    for sub in ("draft", "active"):
         for hit in (mind / sub).glob(f"**/{name}"):
             try:
                 text = hit.read_text(encoding="utf-8", errors="replace")
@@ -488,12 +496,28 @@ def stem_taken(mind: Path, name: str, key: str) -> bool:
     return False
 
 
+def draft_name(mind: Path, folder: str, key: str) -> str:
+    """The new draft's rel path: `<folder>/maint_<slug>.md`, else
+    `maint_<slug>_<sha1(key)[:8]>.md`, else `…_<h>_2.md`, `_3`, … — the first
+    that neither exists nor is `stem_taken`; "" after `NAME_TRIES`."""
+    mind = Path(mind)
+    base = f"maint_{slug(key)}"
+    h = hashlib.sha1(key.encode()).hexdigest()[:8]
+    names = [f"{base}.md", f"{base}_{h}.md"] + \
+        [f"{base}_{h}_{n}.md" for n in range(2, NAME_TRIES + 1)]
+    for name in names:
+        rel = f"{folder}/{name}"
+        if not (mind / rel).exists() and not stem_taken(mind, name, key):
+            return rel
+    return ""
+
+
 def classify(f, read: dict, mind: Path, today: str, closed_as=()) -> dict:
     """Intake + sizing for one finding: {rel, text, target, lane, difficulty,
     unattended, refusal}. Never writes. `closed_as` (the `complete/` records
-    carrying the key) adds the re-file pointer line to the draft. The name
-    takes the `_<sha1(key)[:8]>` suffix when its plain form is taken in
-    `draft/`, `active/` or `complete/` by another key (`stem_taken`)."""
+    carrying the key) adds the re-file pointer line to the draft. The name is
+    `draft_name`'s: the plain form unless a `complete/` record or another
+    key's prompt holds it (`stem_taken`)."""
     target0 = normalise_repo(f.repo) if f.repo else "workspaces"
     probe = draft_text(f, read, today, target=target0, lane=f.lane or "any",
                        difficulty="medium", unattended="never", review_minutes=10)
@@ -508,9 +532,10 @@ def classify(f, read: dict, mind: Path, today: str, closed_as=()) -> dict:
         else WORK_TYPE
     target = dec["target"] if dec.get("target_source") == "declared" else target0
     lane = dec["lane"]
-    rel = f"draft/{work_type}/{target}/maint_{slug(f.key)}.md"
-    if (mind / rel).exists() or stem_taken(mind, Path(rel).name, f.key):
-        rel = rel[:-3] + "_" + hashlib.sha1(f.key.encode()).hexdigest()[:8] + ".md"
+    rel = draft_name(mind, f"draft/{work_type}/{target}", f.key)
+    if not rel:
+        return {"refusal": f"no free name for maint_{slug(f.key)} after "
+                           f"{NAME_TRIES} tries — not filed"}
     text = draft_text(f, read, today, target=target, lane=lane, difficulty="medium",
                       unattended="never", review_minutes=10)
     level, grade, minutes = size(text, mind / rel, mind, f.tier_floor)
