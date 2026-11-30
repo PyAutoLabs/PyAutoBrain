@@ -836,10 +836,10 @@ def test_m3b_a_pre_m3a_board_gives_no_slow_keys_and_says_so():
 
 def _m4_line():
     return {"date": "2026-11-29", "sha": "x",
-            "rows": {"crlf": 1, "artifacts": 1, "config": 2, "tokens": 1, "deps": 12},
+            "rows": {"crlf": 1, "artifacts": 1, "config": 2, "tokens": 1, "packaging": 12},
             "status": {"crlf": "debris", "artifacts": "debris", "config": "finding",
-                       "tokens": "finding", "deps": "surface"},
-            "not_scanned": {}, "absent_repos": {}, "unkeyed": ["deps"],
+                       "tokens": "finding", "packaging": "debris"},
+            "not_scanned": {}, "absent_repos": {}, "unkeyed": ["packaging"],
             "findings": {
                 "crlf": ["crlf:lib_a:bin/run.sh"],
                 "artifacts": ["artifacts:ws_a:outputs/r.json"],
@@ -875,9 +875,9 @@ def test_m4_unkeyed_hygiene_lists_non_keyed_non_clean_modes_with_counts():
     line["rows"].update({"perf": None, "tidy": 0})
     line["status"].update({"perf": "deferred", "tidy": "clean"})
     rows = _maintain.unkeyed_hygiene(line)
-    assert [(m, n, st) for m, n, st, _ in rows] == [("deps", 12, "surface"),
+    assert [(m, n, st) for m, n, st, _ in rows] == [("packaging", 12, "debris"),
                                                      ("perf", None, "deferred")]
-    assert "M5" in rows[0][3]
+    assert "decision 6" in rows[0][3]
 
 
 def test_m4_a_colon_in_a_crlf_or_artifacts_path_stays_in_the_file():
@@ -906,3 +906,29 @@ def test_m6_a_docs_finding_is_glance_and_says_its_diff_stays_in_docs():
     assert "`demopkg.Gone`" in f.summary and "line 21" in f.summary
     assert "docs" not in _maintain.HYGIENE_UNKEYED_WHY
     assert [m for m, *_ in _maintain.unkeyed_hygiene(line)] == []
+
+
+# --- M5b: a stale dependency cap is judge, one cap per PR --------------------------
+
+def test_m5b_a_deps_finding_is_judge_and_bumps_one_cap_after_a_recheck():
+    key = "deps:lib_a:pyproject.toml:alpha"
+    ev = {"specifier": "==1.2.3", "latest": "1.4.0", "compatible_stable": "1.4.0"}
+    line = {"date": "2026-11-30", "sha": "x", "rows": {"deps": 1},
+            "status": {"deps": "finding"}, "not_scanned": {}, "absent_repos": {},
+            "unkeyed": [], "findings": {"deps": [key]}, "evidence": {key: ev}}
+    (f,) = _maintain.hygiene_findings(line)["hygiene:deps"]
+    assert f.tier_floor == "judge" and not f.stale
+    assert f.paths == ["pyproject.toml"] and f.repo == "lib_a"
+    action = f.evidence["action"]
+    assert "re-check" in action and "`caps.json`" in action
+    assert "one cap in one PR" in action and "own CI on the PR head" in action
+    assert "Never touch an exempt pin or another package" in action
+    assert f.evidence["ledger_evidence"] == ev
+    assert "`alpha`" in f.summary and "`==1.2.3`" in f.summary and "1.4.0" in f.summary
+    assert "deps" in _maintain.HYGIENE_JUDGE_MODES
+    assert "deps" not in _maintain.HYGIENE_UNKEYED_WHY
+    assert [m for m, *_ in _maintain.unkeyed_hygiene(line)] == []
+    # A partial deps scan lists its findings but never files them.
+    line["status"]["deps"] = "partial"
+    (f,) = _maintain.hygiene_findings(line)["hygiene:deps"]
+    assert f.stale

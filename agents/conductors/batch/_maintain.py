@@ -189,9 +189,10 @@ CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other c
 #: `docs/api/*.rst` entry — glance only while the diff stays under `docs/`
 #: (`bin/docs_scope.py` refuses an unattended merge of a `docs:` task otherwise);
 #: optdeps/extras change dependencies, artifacts removes a tracked file, config
-#: changes what a workspace configures, and tokens moves agent-file text (judge).
+#: changes what a workspace configures, tokens moves agent-file text, and deps
+#: bumps a library's dependency cap (judge).
 HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes", "crlf", "docs")
-HYGIENE_JUDGE_MODES = ("optdeps", "extras", "artifacts", "config", "tokens")
+HYGIENE_JUDGE_MODES = ("optdeps", "extras", "artifacts", "config", "tokens", "deps")
 HYGIENE_ACTION = {
     "refs": "fix the dead reference (or name the undocumented folder) in this file",
     "docstrings": "merge or remove the adjacent docstrings in this file",
@@ -219,11 +220,13 @@ HYGIENE_ACTION = {
               "is removed",
     "docs": "fix the rst entry; glance only while the diff is `docs/` only — any "
             "source change raises it to judge",
+    "deps": "re-check DNA's `caps.json` first (the cap may already be bumped or "
+            "exempt), then bump this one cap in one PR; the library's own CI on the "
+            "PR head is the proof. Never touch an exempt pin or another package",
 }
 #: The non-keyed hygiene modes and why each has no per-finding keys, for the
 #: maintenance brief's `Unkeyed hygiene modes` list.
 HYGIENE_UNKEYED_WHY = {
-    "deps": "keys planned in slice M5",
     "noise": "keys planned in slice M7",
     "perf": "read by the timing source instead (slice M3b)",
     "tidy": "left unkeyed by design (decision 6)",
@@ -657,6 +660,11 @@ def _hygiene_summary(mode: str, repo: str, file: str, ref: str, ev: dict) -> str
     if mode == "docs":
         at = f" (line {ev['line']})" if "line" in ev else ""
         return f"API-doc entry `{ref}` in {where}{at} no longer resolves to a module or name"
+    if mode == "deps":
+        spec = f" `{ev['specifier']}`" if ev.get("specifier") else ""
+        latest = ev.get("compatible_stable") or ev.get("latest")
+        out = f" excludes the newest stable release {latest}" if latest else " is stale"
+        return f"dependency cap on `{ref}`{spec} in {where}{out}"
     return f"{mode}: {where} {ref}".strip()
 
 

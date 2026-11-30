@@ -13,7 +13,7 @@
 # Each mode does a cheap, read-only local PRE-SCAN and DELEGATES the full audit +
 # any execution to the owning skill:
 #   tidy  -> /repo_cleanup (Brain)         perf  -> /refactor (+ Heart timing legs)
-#   noise -> /cli_noise_clean (Heart)      deps  -> /dep_audit (Heart)
+#   noise -> /cli_noise_clean (Heart)      deps  -> /dep_audit (Heart; DNA caps.json findings here)
 #   docs  -> /audit_docs (Heart; AST findings here)  packaging -> clean_slate.sh (Brain)
 #   docstrings -> /refactor (exact findings; Hygiene remains read-only)
 #   escapes -> /refactor (LaTeX eaten by string escapes; the SILENT class has no
@@ -34,7 +34,7 @@
 #   hygiene.sh tidy            # git debris pre-scan -> condemn into condemned.md (async, no per-item gate)
 #   hygiene.sh sweep           # void condemned.md entries past sweep-after -> pyauto-gut void (repo_cleanup gates)
 #   hygiene.sh noise           # CLI-noise route -> /cli_noise_clean
-#   hygiene.sh deps            # dependency-cap pre-scan -> /dep_audit
+#   hygiene.sh deps            # stale dependency caps from DNA's published caps.json (one finding each) -> /dep_audit
 #   hygiene.sh docs            # docs/api/*.rst entries that no longer resolve (AST, one finding each) -> /audit_docs
 #   hygiene.sh crlf            # executable scripts w/ CRLF break on HPC (+ cosmetic .py) -> /refactor
 #   hygiene.sh docstrings      # adjacent top-level script documentation -> /refactor
@@ -106,12 +106,10 @@ BODY_MAP_OK=1
 CODE_REPOS=("${LIB_REPOS[@]}" "${ORG_REPOS[@]}")
 SCAN_REPOS=("${CODE_REPOS[@]}" "${WS_REPOS[@]}")
 
-# `deps` wants a narrower set than "code repo", and takes it from what the
-# checkout actually CONTAINS rather than from a category — because category
-# alone gets it wrong. The config layer is an ORGAN in the body map yet ships a
-# real distribution, so keying `deps` off `category: library` would silently
-# drop it: the very bug this change repairs, re-created one line down. (`docs`
-# reads every library + organ repo's tracked docs/api/*.rst in its helper.)
+# The checkouts under $ROOT, by name. (`docs` reads every library + organ
+# repo's tracked docs/api/*.rst in its helper; `deps` reads DNA's published
+# caps.json, which covers the library + organ pyprojects, so laptop and cloud
+# read one record.)
 declare -A CHECKOUT_DIRS=()
 CHECKOUT_LIST="$(pyauto_repo_list "$ROOT")" || exit $?
 while IFS=$'\t' read -r _checkout_name _checkout_path; do
@@ -119,7 +117,6 @@ while IFS=$'\t' read -r _checkout_name _checkout_path; do
 done <<< "$CHECKOUT_LIST"
 repo_dir() { printf '%s' "${CHECKOUT_DIRS[$1]:-$ROOT/$1}"; }
 repo_is_checked_out() { local dir; dir="$(repo_dir "$1")" || return 1; [[ -e "$dir/.git" ]]; }
-repo_ships_distribution() { [[ -f "$(repo_dir "$1")/pyproject.toml" ]]; }
 
 # MANAGED_PRESENT — how many declared repos are actually checked out under
 # $ROOT. Zero means the repo-array modes saw NOTHING, and their counts would be
@@ -191,7 +188,7 @@ declare -A MODE_DELEGATE=(
 declare -A MODE_KIND=(
   [perf]="timing" [tidy]="debris" [crlf]="debris" [artifacts]="debris" [packaging]="debris"
   [docstrings]="finding" [escapes]="finding" [refs]="finding" [optdeps]="finding" [extras]="finding" [tokens]="finding"
-  [config]="finding" [docs]="finding" [deps]="surface" [noise]="advisory"
+  [config]="finding" [docs]="finding" [deps]="finding" [noise]="advisory"
 )
 
 # --- Pre-scan helpers (read-only; each echoes "count|one-line summary"). -------
@@ -223,22 +220,14 @@ prescan_tidy() {
   echo "${total}|${scanned}/${#CODE_REPOS[@]} code repos: ${branches} stale branches, ${stashes} stashes, ${gone} [gone] refs, ${dirty} dirty checkouts"
 }
 
-# deps: count capped dependency specifiers (<, <=, ==) in every managed repo
-# that ships a distribution. A cheap "how many caps could be stale" signal;
-# /dep_audit does the PyPI compare.
+# deps: stale dependency caps, read from PyAutoDNA's published caps.json (one
+# daily record of every capped or pinned specifier in the library + organ
+# pyprojects, judged against PyPI by DNA). Each stale row is a finding
+# (`deps:<repo>:pyproject.toml:<package>`); exempt rows are never filed. A
+# missing, unreachable or >36 h old record, an error row, or an unexpected
+# not_scanned repo makes the row partial, never clean.
 prescan_deps() {
-  local caps=0 files=0 scanned=0 repo pj
-  for repo in "${CODE_REPOS[@]}"; do
-    repo_is_checked_out "$repo" || continue
-    scanned=$((scanned + 1))
-    repo_ships_distribution "$repo" || continue
-    pj="$(repo_dir "$repo")/pyproject.toml"
-    files=$((files + 1))
-    local c
-    c=$(grep -oE '[<>=!~]=?[[:space:]]*[0-9]' "$pj" 2>/dev/null | grep -cE '<|==' || true)
-    caps=$((caps + c))
-  done
-  echo "${caps}|${caps} capped/pinned specifiers across ${files} pyproject.toml (${scanned}/${#CODE_REPOS[@]} code repos present)"
+  python3 "$HERE/_hygiene_deps.py" --root "$ROOT" --summary
 }
 
 # docs: every entry a tracked top-level docs/api/*.rst names (currentmodule +
@@ -689,6 +678,7 @@ emit_json_row() { # mode
   if [[ "$m" == "extras"     ]]; then helper_row _hygiene_extras.py extras "$TOML_PY"; return; fi
   if [[ "$m" == "crlf"       ]]; then helper_row _hygiene_crlf.py crlf; return; fi
   if [[ "$m" == "docs"       ]]; then helper_row _hygiene_docs.py docs; return; fi
+  if [[ "$m" == "deps"       ]]; then helper_row _hygiene_deps.py deps; return; fi
   if [[ "$m" == "artifacts"  ]]; then helper_row _hygiene_artifacts.py artifacts; return; fi
   if [[ "$m" == "config"     ]]; then helper_row _hygiene_config.py config; return; fi
   if [[ "$m" == "tokens"     ]]; then
@@ -766,6 +756,7 @@ render_row() { # mode
   local res count summary kind tag
   res="$(prescan "$m")"; count="${res%%|*}"; summary="${res#*|}"; kind="${MODE_KIND[$m]}"
   if [[ "$m" == "docstrings" && "$summary" != *"; 0 parse errors" ]]; then tag="partial"
+  elif [[ "$m" == "deps" && ( "$summary" == *"PARTIAL"* || "$summary" == *"NOT CHECKED"* ) ]]; then tag="partial"
   elif [[ "$kind" == "advisory" || "$count" == "-1" ]]; then tag="advisory"
   elif [[ "$kind" == "surface" ]]; then tag="surface"
   elif [[ "$count" == "0" ]]; then tag="clean"
@@ -819,6 +810,12 @@ elif [[ "$mode" == "docs" ]]; then
   echo
   echo "→ fix each rst entry (the class moved or was renamed: re-point it, or drop a"
   echo "  removed one); an unknown entry is not a finding — /audit_docs imports to settle it."
+elif [[ "$mode" == "deps" ]]; then
+  echo "Stale dependency caps (DNA's published caps.json; read-only):"
+  python3 "$HERE/_hygiene_deps.py" --root "$ROOT"
+  echo
+  echo "→ bump one cap per PR; the library's own CI on the PR head is the proof. Never"
+  echo "  touch an exempt pin or another package; re-check caps.json before starting."
 elif [[ "$mode" == "tokens" ]]; then
   echo "Token-load budgets (read-only measurement):"
   python3 "$HERE/_hygiene_tokens.py" --root "$ROOT" --mind "$(repo_dir PyAutoMind)" --detail
@@ -831,7 +828,7 @@ elif [[ "$mode" == "default" ]]; then
   # timing is deferred here — too slow for the fast scan). Rank across them and
   # recommend the mode with the largest confirmed workload.
   best=""; best_n=0
-  for m in tidy crlf docstrings escapes refs optdeps extras config docs tokens artifacts packaging; do
+  for m in tidy crlf docstrings escapes refs optdeps extras config docs deps tokens artifacts packaging; do
     local_n="$(prescan "$m")"; local_n="${local_n%%|*}"
     if [[ "$local_n" -gt "$best_n" ]]; then best_n="$local_n"; best="$m"; fi
   done
@@ -842,7 +839,7 @@ elif [[ "$mode" == "default" ]]; then
     # the helper-backed modes discover their own targets, so their findings are
     # genuine. The caveat says the RANKING is partial, not that the work is.
     echo "Recommended next: hygiene ${best} (${best_n} items), then run ${MODE_DELEGATE[$best]}."
-    echo "  Then 'hygiene perf' for import timings; deps/noise are periodic audits (surface only)."
+    echo "  Then 'hygiene perf' for import timings; noise is a periodic audit (advisory only)."
     if [[ -n "$UNSCANNED_REASON" ]]; then
       echo "  CAVEAT: the repo-array modes scanned 0 of ${#SCAN_REPOS[@]} declared repos, so this"
       echo "  ranking is partial — ${UNSCANNED_REASON}."
@@ -852,7 +849,7 @@ elif [[ "$mode" == "default" ]]; then
     echo "  The repo-array modes scanned 0 of ${#SCAN_REPOS[@]} declared repos under $ROOT:"
     echo "  ${UNSCANNED_REASON}."
   else
-    echo "Recommended next: no direct findings or removable debris — run 'hygiene perf' for import timings, and deps/noise audits periodically."
+    echo "Recommended next: no direct findings or removable debris — run 'hygiene perf' for import timings, and the noise audit periodically."
   fi
   echo "Design: PyAutoMind complete/2026/07/hygiene-agent-decision.md."
 else

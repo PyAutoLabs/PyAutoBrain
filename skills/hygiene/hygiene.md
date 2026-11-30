@@ -17,7 +17,8 @@ Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
    does a cheap read-only pre-scan and emits a `HygieneDecision` naming the
    skill to run for the full audit. Nothing is executed or mutated. (`crlf` =
    executable scripts w/ CRLF that break on HPC — library `.py` CRLF reported as
-   cosmetic; `config` = library→workspace config-key drift; `tokens` =
+   cosmetic; `config` = library→workspace config-key drift; `deps` = stale
+   caps read from DNA's published `caps.json`, one cap per PR; `tokens` =
    broken token-load budgets (AGENTS.md, start_dev/prm lines, skills > 200 lines); `artifacts` =
    tracked leaked outputs/data; `packaging` = ignored, fully-untracked top-level
    `*.egg-info/` and `build/` directories in managed library repositories;

@@ -124,3 +124,13 @@ def _no_shift_brief(monkeypatch):
     slot would then trip the ledger/brief slot guard. A test that wants the
     brief sets it itself."""
     monkeypatch.delenv("PYAUTO_SHIFT_BRIEF", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dna_caps(monkeypatch, tmp_path_factory):
+    """The hygiene `deps` mode fetches PyAutoDNA's published `caps.json`
+    (M5b, PyAutoBrain#782). Every test reads a saved record instead — by
+    default one that does not exist, which reads `partial`, never clean. A
+    test that wants a record points `HYGIENE_DEPS_CAPS_JSON` at its own."""
+    missing = tmp_path_factory.getbasetemp() / "no_caps.json"
+    monkeypatch.setenv("HYGIENE_DEPS_CAPS_JSON", str(missing))
