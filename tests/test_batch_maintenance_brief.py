@@ -949,10 +949,10 @@ def test_m3b_r_the_maintenance_lane_passes_fold_needles(plain_mind, tmp_path, mo
 
 def test_m4_the_brief_lists_unkeyed_hygiene_modes_with_their_counts(plain_mind, tmp_path):
     line = json.loads(json.dumps(CLEAN_LEDGER))
-    line["rows"].update({"deps": 12, "perf": None, "tidy": 0, "noise": None})
-    line["status"].update({"deps": "surface", "perf": "deferred", "tidy": "clean",
+    line["rows"].update({"packaging": 2, "perf": None, "tidy": 0, "noise": None})
+    line["status"].update({"packaging": "debris", "perf": "deferred", "tidy": "clean",
                            "noise": "advisory"})
-    line["unkeyed"] = ["deps", "noise", "perf"]
+    line["unkeyed"] = ["noise", "packaging", "perf"]
     led = tmp_path / "m4_ledger.jsonl"
     led.write_text(json.dumps(line) + "\n")
     rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
@@ -960,7 +960,7 @@ def test_m4_the_brief_lists_unkeyed_hygiene_modes_with_their_counts(plain_mind, 
     assert rc == 0, err
     section = out.split("### Unkeyed hygiene modes", 1)[1]
     assert section.startswith(" (3)")
-    assert "- deps: 12 (surface) — keys planned in slice M5" in section
+    assert "- packaging: 2 (debris) — left unkeyed by design (decision 6)" in section
     assert "- noise: ? (advisory) — keys planned in slice M7" in section
     assert "- perf: ? (deferred) — read by the timing source instead" in section
     assert "tidy" not in section                    # clean: nothing to list
@@ -978,17 +978,39 @@ def test_m4_the_unkeyed_section_says_when_the_ledger_was_not_read(plain_mind, tm
 def test_m6_the_brief_files_docs_and_leaves_it_out_of_the_unkeyed_list(plain_mind, tmp_path):
     line = json.loads(json.dumps(CLEAN_LEDGER))
     key = "docs:demo_lib:docs/api/data.rst:demopkg.Gone"
-    line["rows"].update({"docs": 1, "deps": 12})
-    line["status"].update({"docs": "finding", "deps": "surface"})
+    line["rows"].update({"docs": 1, "packaging": 2})
+    line["status"].update({"docs": "finding", "packaging": "debris"})
     line["findings"]["docs"] = [key]
     line["evidence"][key] = {"line": 21}
-    line["unkeyed"] = ["deps"]
+    line["unkeyed"] = ["packaging"]
     led = tmp_path / "m6_ledger.jsonl"
     led.write_text(json.dumps(line) + "\n")
     rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
                         "--hygiene-json", str(led), out="")
     assert rc == 0, err
     section = out.split("### Unkeyed hygiene modes", 1)[1]
-    assert section.startswith(" (1)") and "- deps: 12 (surface)" in section
+    assert section.startswith(" (1)") and "- packaging: 2 (debris)" in section
     assert "docs" not in section
+    assert key in out.split("### Unkeyed hygiene modes", 1)[0]
+
+
+# --- M5b: deps is keyed, so the unkeyed list no longer carries it ----------------------
+
+def test_m5b_the_brief_files_deps_and_leaves_it_out_of_the_unkeyed_list(plain_mind, tmp_path):
+    line = json.loads(json.dumps(CLEAN_LEDGER))
+    key = "deps:lib_a:pyproject.toml:alpha"
+    line["rows"].update({"deps": 1, "noise": None})
+    line["status"].update({"deps": "finding", "noise": "advisory"})
+    line["findings"]["deps"] = [key]
+    line["evidence"][key] = {"specifier": "==1.2.3", "latest": "1.4.0",
+                             "compatible_stable": "1.4.0"}
+    line["unkeyed"] = ["noise"]
+    led = tmp_path / "m5b_ledger.jsonl"
+    led.write_text(json.dumps(line) + "\n")
+    rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
+                        "--hygiene-json", str(led), out="")
+    assert rc == 0, err
+    section = out.split("### Unkeyed hygiene modes", 1)[1]
+    assert section.startswith(" (1)") and "- noise: ? (advisory)" in section
+    assert "deps" not in section
     assert key in out.split("### Unkeyed hygiene modes", 1)[0]

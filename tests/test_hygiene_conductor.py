@@ -86,7 +86,7 @@ def test_default_json_is_a_hygiene_decision_with_all_modes(empty_root_default):
     assert kinds["optdeps"] == "finding"
     assert kinds["extras"] == "finding"
     assert kinds["tokens"] == "finding"
-    assert kinds["deps"] == "surface" and kinds["docs"] == "finding"
+    assert kinds["deps"] == "finding" and kinds["docs"] == "finding"
     assert kinds["config"] == "finding"
     assert kinds["noise"] == "advisory"
     perf = next(row for row in doc["rows"] if row["mode"] == "perf")

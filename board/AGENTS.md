@@ -43,13 +43,14 @@ pre-scan: `{date, sha, rows, status, not_scanned, absent_repos, unkeyed,
 findings, evidence}`.
 `sha` is the Brain commit that rendered, not the scanned repos' commits.
 Keyed modes (`KEYED_MODES`): `refs`, `docstrings`, `escapes`, `optdeps`,
-`extras`, `crlf`, `artifacts`, `config`, `tokens`, `docs`; keys are
+`extras`, `crlf`, `artifacts`, `config`, `tokens`, `docs`, `deps`; keys are
 `<mode>:<repo>:<file>:<ref>` without line numbers (rules in `finding_key`;
 `docstrings`/`escapes` are per file, `extras` is `extras:::<dependency>` with
 the declaring repos in `evidence`, `crlf`/`artifacts` are `<mode>:<repo>:<path>`,
 `config`'s ref is the drifted key path or `orphan`, and `tokens`' ref is a fixed
 budget id with the measured number in `evidence`, and `docs`' ref is the
-rst entry's dotted `<module>.<Name>`, its line in `evidence`). Any other
+rst entry's dotted `<module>.<Name>`, its line in `evidence`; `deps` is
+`deps:<repo>:pyproject.toml:<package>`, versions in `evidence`). Any other
 non-clean mode is listed in `unkeyed`. A same-day re-run replaces that day's
 line, except that a partial, unscanned, errored or unkeyed mode (or one with
 `absent_repos`) never replaces
