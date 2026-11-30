@@ -273,11 +273,14 @@ git rev-parse --abbrev-ref HEAD          # must be main — check BEFORE writing
 python3 scripts/lifecycle.py record <slug>   --date <YYYY-MM-DD> --from-file <body.md> --prompt <prompt.md> --apply
 ```
 
-`--prompt` takes a **bare filename** (it resolves as `active/<prompt>`); a path
-like `active/foo.md` becomes `active/active/foo.md`, **exits 0 anyway**, and
-leaves you with a record missing `## Original prompt` plus an orphan in
-`active/`. Success prints `(+folds active/<name>)`. Verify all three effects —
-none of them is announced on failure:
+`--prompt` is tried as a Mind-root-relative path, then as `active/<prompt>`,
+then by filename anywhere under `draft/` and `active/`; a `--prompt` that
+matches nothing **exits 1**. With no `--prompt`, `record` finds
+`active/<slug>.md`, then the registries' own `prompt:` path, then `draft/`.
+It refuses to overwrite a record of that slug in any month, folds a `draft/`
+prompt as readily as an `active/` one, and drops registry rows pointing at the
+folded prompt. Success prints `(+folds <path>)`. Still verify all three
+effects:
 
 ```bash
 grep -c "## Original prompt" complete/<YYYY>/<MM>/<slug>.md   # want 1
@@ -349,11 +352,11 @@ only as far as *proof*:
 | The sibling's issue was closed by this PR (`Closes #N`), or its scope sits inside the record you just wrote, or its own body names a now-merged PR | Write its record (`lifecycle.py record …`), `git rm` the prompt, repoint references |
 | `shared-identifiers` / `rare-topic-overlap` / `stale-status` only | Leave it filed; name it in the ledger with the prefix to re-run |
 
-`record` serves a `draft/` prompt too, with one catch: `--prompt` resolves under
-`active/` only, so the fold does not happen — append the draft's full text under
-a `## Original prompt` heading in the `--from-file` body yourself, then `git rm`
-the draft. Everything else (`complete/index.md`, the `active.md` prune) is
-folded into `record` already.
+`record` serves a `draft/` prompt too: pass `--prompt draft/<work-type>/<target>/<name>.md`
+(or the bare filename) and it folds the draft under `## Original prompt` and
+removes it, like an `active/` one. Everything else (`complete/index.md`, the
+`active.md` prune, registry rows for the folded prompt) is folded into
+`record` already.
 
 **Why this is a skill step and not a `record` step.** Two chores that used to sit
 here were folded into `lifecycle.py record` precisely because a separate step was

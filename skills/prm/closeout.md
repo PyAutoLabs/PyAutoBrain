@@ -38,7 +38,7 @@ in step 6. Order is forced by the tooling, so do not reorder:
    removes, the entry it drops and every cross-reference you must repoint
    (`draft/`, `active/`, `epics.md`, the registries — it never rewrites those
    itself). It refuses a record that already exists and a slug it cannot
-   resolve; `--prompt <bare-filename>` names the prompt when the slug does
+   resolve; `--prompt <path or filename>` names the prompt when the slug does
    not. `lifecycle.py record …` remains underneath for the record alone.
 
    **Record the scope you merged, not the scope you filed.** On a partial merge,
