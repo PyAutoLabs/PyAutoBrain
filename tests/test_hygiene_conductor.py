@@ -1929,3 +1929,29 @@ def test_m6_missing_and_never_checked_out_repos_make_the_row_partial(tmp_path):
     subprocess.run(["git", "-C", str(root / names[1]), "checkout", "-q"], check=True)
     _, row = _docs_row(root, _rst("demopkg", "Model"))
     assert row["status"] == "clean" and "not_scanned" not in row
+
+
+# --- M6 review: what the AST cannot settle is unknown, never broken ---------------
+
+def test_m6_a_package_two_repos_ship_and_an_external_bare_name_are_unknown(tmp_path):
+    names = [n for c in ("library", "organ") for n in _derived(c, tmp_path)[1]]
+    other = tmp_path / names[1]
+    _init_git_repo(other)
+    (other / "demopkg").mkdir()
+    (other / "demopkg" / "__init__.py").write_text("")         # demopkg twice: ambiguous
+    rst = _rst("demopkg", "Gone", "numpy.ndarray")
+    _, row = _docs_row(tmp_path, rst)
+    assert row["findings"] == [] and row["unknown"] == 2 and row["status"] == "clean"
+
+
+def test_m6_an_external_bare_name_under_currentmodule_is_not_broken(tmp_path):
+    _, row = _docs_row(tmp_path, _rst("demopkg", "numpy.ndarray", "Gone"))
+    assert _refs(row) == ["demopkg.Gone"] and row["unknown"] == 1
+
+
+def test_m6_scanning_a_library_with_invalid_escapes_prints_nothing_on_stderr(tmp_path):
+    _docs_row(tmp_path, _rst("demopkg", "noisy.PATTERN"),
+              extra={"demopkg/noisy.py": 'PATTERN = "\\d+"\n'})
+    r = subprocess.run([sys.executable, str(HYG_DIR / "_hygiene_docs.py"), "--root",
+                        str(tmp_path), "--json-row"], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stderr == ""

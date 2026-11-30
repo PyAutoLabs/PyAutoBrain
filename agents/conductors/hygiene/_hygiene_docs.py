@@ -9,17 +9,43 @@ library is imported, so the scan needs no science stack and reads the same on a
 laptop and in the cloud.
 
 Resolution of ``a.b.Name``: the longest dotted prefix that is a module file in
-a present repository; the next part must be a ``def``, ``class``, assignment,
-import alias or submodule of it, a name an in-repo star import brings in
-(followed), or a name in a CLOSED module ``__getattr__`` — one that returns
-only under a guard testing the name against literals (``name == "plot"``,
-``name in ("a", "b")``) or against the keys of a module-level literal dict
+a present repository; the next part must be bound in it — by a ``def`` or
+``class``, any assignment form (unpacking, ``for`` / ``with`` / ``except``
+targets, walrus, ``match`` captures, through every ``if`` / ``try`` /
+``try*`` / ``match`` body), an import alias, a submodule, a ``global`` a
+module function declares, a name an in-repo star import brings in (followed),
+or a name in a CLOSED module ``__getattr__``. Closed means a ``def`` that
+returns only under a guard testing the name against literals (``name ==
+"plot"``, ``name in ("a", "b")``) or against the keys of a module-level literal
 (``_LAZY_ATTRS[name]`` under ``except KeyError: raise AttributeError``), and
-raises ``AttributeError`` otherwise. ``Class.member`` is checked in the body
-of the class, found through in-repo imports and star imports. Anything else the AST cannot settle is UNKNOWN, never broken: an open
-``__getattr__``, a star import from outside the scanned repositories, a member
-of a class with bases (it may be inherited), a package no present repository
-ships. Unknowns are counted in the summary and never filed.
+raises ``AttributeError`` otherwise. ``Class.member`` is checked in the class
+body (walked the same way, plus every ``self.<name> = ...`` a method stores),
+the class found through in-repo imports and star imports.
+
+Anything the AST cannot settle is UNKNOWN, never broken — a broken entry
+becomes a glance task to "fix" the docs, so a false one costs a wrong edit:
+
+* an open namespace: ``__getattr__`` bound any way but one closed ``def``
+  (``lazy.attach(...)``, an import, an assignment), a module-level
+  ``setattr`` / ``vars()`` / ``locals()`` / ``globals()`` / ``exec`` call, a
+  store on ``sys.modules[...]`` (a ``__class__`` swap), or a function that
+  writes globals other than by ``global`` (``globals()[k] = v``);
+* a closed ``__getattr__`` whose literal another module of the same package
+  grows in place (``from .pkg import _LAZY; _LAZY["X"] = ...``). A literal
+  grown from another top-level package, or through an indirection the import
+  scan does not follow, is NOT seen: such a name reads broken;
+* a member of a class with bases, decorators or keywords (it may be
+  inherited), of a class patched at module level (``Cls.attr = ...``), or of
+  one that defines ``__getattr__`` / ``__getattribute__`` or sets attributes
+  dynamically (``setattr(self, ...)``, ``self.__dict__``);
+* a star import from outside the scanned repositories, a package no present
+  repository ships or that two of them ship, and under a ``currentmodule`` a
+  dotted name whose first segment is neither a scanned package nor bound in
+  that module (``numpy.ndarray``).
+
+Unknowns are counted in the summary and never filed. A literal block (the
+indented text after a paragraph ending ``::``, or a code directive's body)
+and an rst comment are never parsed for entries.
 
 The package-to-repository map comes from each present repository's own
 top-level packages (a directory holding ``__init__.py``), never a list here.
@@ -43,6 +69,7 @@ import ast
 import re
 import subprocess
 import sys
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -84,12 +111,21 @@ class ModuleInfo:
     defs: set = field(default_factory=set)
     stars: list = field(default_factory=list)          # [(level, module)]
     getattr_names: set | None = None                   # closed __getattr__'s names
-    open_namespace: bool = False                       # open __getattr__ / globals()
+    getattr_literals: set = field(default_factory=set) # module literals it reads
+    open_namespace: bool = False                       # names the AST cannot list
     classes: dict = field(default_factory=dict)        # {name: ast.ClassDef}
     origins: dict = field(default_factory=dict)        # {alias: (level, module, name)}
+    patched: set = field(default_factory=set)          # classes given `Cls.attr = ...`
 
 
 _NAMESPACE = object()   # a package directory without __init__.py
+
+#: Calls that write a namespace the AST cannot list (`setattr(module, ...)`,
+#: `vars()[...] = ...`, `globals().update(...)`, `exec(...)`).
+_DYNAMIC_CALLS = ("globals", "exec", "vars", "locals", "setattr")
+#: Methods that grow a literal in place.
+_MUTATORS = ("update", "setdefault", "add", "append", "extend", "insert", "__setitem__",
+             "__ior__")
 
 
 class Index:
@@ -98,6 +134,7 @@ class Index:
     def __init__(self, packages: dict[str, Path]):
         self.packages = packages        # {top-level package: repository path}
         self._cache: dict[Path, ModuleInfo | None] = {}
+        self._mutated: dict[tuple, bool] = {}
 
     def module_file(self, module: str):
         """The module's file, ``_NAMESPACE``, None (no such module in a known
@@ -117,69 +154,277 @@ class Index:
 
     def info(self, path: Path) -> ModuleInfo | None:
         if path not in self._cache:
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-            except (OSError, SyntaxError, ValueError):
-                self._cache[path] = None
-            else:
-                self._cache[path] = module_info(tree)
+            tree = _parse(path)
+            self._cache[path] = module_info(tree) if tree is not None else None
         return self._cache[path]
+
+    def mutated_elsewhere(self, modname: str, path: Path, names: set) -> bool:
+        """Whether any other module of the same top-level package grows one of
+        ``names`` — the literals of module ``modname`` — in place, through
+        ``from <modname> import NAME`` (``NAME[k] = v``, ``NAME.update(...)``,
+        ``NAME += ...``) or an import of ``modname`` itself
+        (``mod.NAME[k] = v``): a closed ``__getattr__`` reading that literal
+        is then open. A growth from another top-level package is not seen."""
+        if not names:
+            return False
+        key = (modname, frozenset(names))
+        if key not in self._mutated:
+            top = modname.split(".")[0]
+            repo = self.packages[top]
+            self._mutated[key] = any(
+                _grows(other, _module_name(repo, other), modname, names)
+                for other in sorted((repo / top).rglob("*.py")) if other != path)
+        return self._mutated[key]
+
+
+def _module_name(repo: Path, path: Path) -> str:
+    parts = list(path.relative_to(repo).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _parse(path: Path) -> ast.Module | None:
+    """The module's AST, or None when unreadable. Warnings (a library's
+    invalid string escapes) are silenced: this scan prints no CLI noise."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return ast.parse(text)
+    except (OSError, SyntaxError, ValueError):
+        return None
+
+
+def _grows(path: Path, own: str, modname: str, names: set) -> bool:
+    """Whether module ``own`` (at ``path``) grows a literal of ``modname``."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if not any(n in text for n in names):
+        return False
+    tree = _parse(path)
+    if tree is None:
+        return True       # cannot read it: it may grow the literal
+    local, aliases = set(), set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            source = _absolute(path, n.level, n.module, own)
+            for a in n.names:
+                if source == modname and a.name in names:
+                    local.add(a.asname or a.name)
+                elif f"{source}.{a.name}" == modname:
+                    aliases.add(a.asname or a.name)
+        elif isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name == modname and a.asname:
+                    aliases.add(a.asname)
+    if not local and not aliases:
+        return False
+    return any(_grows_node(n, local, aliases, names) for n in ast.walk(tree))
+
+
+def _named(node: ast.AST, local: set, aliases: set, names: set) -> bool:
+    """``NAME`` imported from the module, or ``alias.NAME`` of it."""
+    return (isinstance(node, ast.Name) and node.id in local) or (
+        isinstance(node, ast.Attribute) and node.attr in names
+        and isinstance(node.value, ast.Name) and node.value.id in aliases)
+
+
+def _grows_node(n: ast.AST, local: set, aliases: set, names: set) -> bool:
+    if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) \
+            and _named(n.value, local, aliases, names):
+        return True
+    if isinstance(n, ast.AugAssign) and _named(n.target, local, aliases, names):
+        return True
+    return isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+        and n.func.attr in _MUTATORS and _named(n.func.value, local, aliases, names)
+
+
+class Scope:
+    """What one module or class body binds, walked through every compound
+    statement (``if``/``try``/``try*``/``with``/``for``/``while``/``match``)
+    and every binding form (unpacking, ``for``/``with``/``except`` targets,
+    walrus, ``match`` captures, imports)."""
+
+    def __init__(self):
+        self.defs: set = set()
+        self.assigned: set = set()      # bound by anything but a def / class
+        self.functions: list = []
+        self.classes: dict = {}
+        self.stars: list = []
+        self.origins: dict = {}
+        self.patched: set = set()       # `Cls.attr = ...` stores
+        self.open = False
+
+    def bind(self, name: str) -> None:
+        self.defs.add(name)
+        self.assigned.add(name)
+
+    def target(self, node: ast.AST) -> None:
+        if isinstance(node, ast.Name):
+            self.bind(node.id)
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for e in node.elts:
+                self.target(e)
+        elif isinstance(node, ast.Starred):
+            self.target(node.value)
+        elif isinstance(node, (ast.Attribute, ast.Subscript)):
+            if _touches_sys_modules(node) or (
+                    isinstance(node, ast.Attribute) and node.attr in ("__class__", "__dict__")):
+                self.open = True          # the module object itself is swapped
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                self.patched.add(node.value.id)
+
+    def walk(self, body) -> None:
+        for stmt in body:
+            self.statement(stmt)
+
+    def statement(self, stmt: ast.AST) -> None:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.defs.add(stmt.name)
+            self.functions.append(stmt)
+            self.expressions(stmt.decorator_list)
+            return
+        if isinstance(stmt, ast.ClassDef):
+            self.defs.add(stmt.name)
+            self.classes[stmt.name] = stmt
+            self.expressions(stmt.decorator_list + stmt.bases)
+            return
+        if isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                self.bind(alias.asname or alias.name.split(".")[0])
+            return
+        if isinstance(stmt, ast.ImportFrom):
+            for alias in stmt.names:
+                if alias.name == "*":
+                    self.stars.append((stmt.level, stmt.module))
+                else:
+                    self.bind(alias.asname or alias.name)
+                    self.origins[alias.asname or alias.name] = (
+                        stmt.level, stmt.module, alias.name)
+            return
+        if isinstance(stmt, ast.Assign):
+            for t in stmt.targets:
+                self.target(t)
+        elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)):
+            self.target(stmt.target)
+        elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+            self.target(stmt.target)
+        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+            for item in stmt.items:
+                if item.optional_vars is not None:
+                    self.target(item.optional_vars)
+        elif isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+            for handler in stmt.handlers:
+                if handler.name:
+                    self.bind(handler.name)
+                self.walk(handler.body)
+        elif isinstance(stmt, ast.Match):
+            for case in stmt.cases:
+                for n in ast.walk(case.pattern):
+                    for attr in ("name", "rest"):
+                        if isinstance(getattr(n, attr, None), str):
+                            self.bind(getattr(n, attr))
+                self.walk(case.body)
+        for attr in ("body", "orelse", "finalbody"):
+            sub = getattr(stmt, attr, None)
+            if isinstance(sub, list) and sub and isinstance(sub[0], ast.stmt):
+                self.walk(sub)
+        self.expressions([stmt], shallow=True)
+
+    def expressions(self, nodes, shallow: bool = False) -> None:
+        """Walrus targets and dynamic namespace writes in this scope's
+        expressions; nested function, class and lambda bodies are skipped
+        (``shallow`` also skips the statement's nested statement bodies,
+        which ``walk`` visits itself)."""
+        stack = list(nodes)
+        while stack:
+            node = stack.pop()
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
+                                      ast.Lambda)):
+                    continue
+                if shallow and isinstance(child, ast.stmt):
+                    continue
+                if isinstance(child, (ast.excepthandler, ast.match_case)):
+                    continue
+                if isinstance(child, ast.NamedExpr):
+                    self.target(child.target)
+                elif isinstance(child, ast.Call) and isinstance(child.func, ast.Name) \
+                        and child.func.id in _DYNAMIC_CALLS:
+                    self.open = True
+                stack.append(child)
+
+
+def _touches_sys_modules(node: ast.AST) -> bool:
+    return any(isinstance(n, ast.Attribute) and n.attr == "modules"
+               and isinstance(n.value, ast.Name) and n.value.id == "sys"
+               for n in ast.walk(node))
+
+
+def _function_writes_globals(fn: ast.AST) -> bool:
+    """A function (or anything nested in it) that writes module globals the
+    AST cannot list: ``globals()[k] = v``, ``globals().update(...)``,
+    ``exec(...)``, or a store or ``setattr`` on ``sys.modules[...]``. A
+    ``globals()`` read (``sorted(globals())``) and a ``setattr`` on an
+    ordinary object are not."""
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            if n.func.id == "exec":
+                return True
+            if n.func.id == "setattr" and n.args and _touches_sys_modules(n.args[0]):
+                return True
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and _is_globals(n.value):
+            return True
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+                and n.func.attr in _MUTATORS and _is_globals(n.func.value):
+            return True
+        if isinstance(n, (ast.Subscript, ast.Attribute)) and isinstance(
+                getattr(n, "ctx", None), ast.Store) and _touches_sys_modules(n):
+            return True
+    return False
+
+
+def _is_globals(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+        and node.func.id in ("globals", "vars", "locals")
+
+
+def _declared_global(fn: ast.AST) -> set:
+    """The names a function's ``global`` statements declare: it binds them
+    at module level when it runs."""
+    return {name for n in ast.walk(fn) if isinstance(n, ast.Global) for name in n.names}
 
 
 def module_info(tree: ast.Module) -> ModuleInfo:
-    info = ModuleInfo()
-
-    def walk(body):
-        for node in body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                info.defs.add(node.name)
-                if isinstance(node, ast.ClassDef):
-                    info.classes[node.name] = node
-                elif node.name == "__getattr__":
-                    names = closed_getattr(node, tree)
-                    if names is None:
-                        info.open_namespace = True
-                    else:
-                        info.getattr_names = names
-            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                for target in targets:
-                    for e in ast.walk(target):
-                        if isinstance(e, ast.Name):
-                            info.defs.add(e.id)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    info.defs.add(alias.asname or alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    if alias.name == "*":
-                        info.stars.append((node.level, node.module))
-                    else:
-                        info.defs.add(alias.asname or alias.name)
-                        info.origins[alias.asname or alias.name] = (
-                            node.level, node.module, alias.name)
-            elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
-                walk(getattr(node, "body", []))
-                walk(getattr(node, "orelse", []))
-                for handler in getattr(node, "handlers", []):
-                    walk(handler.body)
-                walk(getattr(node, "finalbody", []))
-            if _uses_globals(node):
-                info.open_namespace = True
-
-    walk(tree.body)
+    scope = Scope()
+    scope.walk(tree.body)
+    info = ModuleInfo(defs=scope.defs, stars=scope.stars, classes=scope.classes,
+                      origins=scope.origins, patched=scope.patched,
+                      open_namespace=scope.open)
+    getattr_defs = [f for f in scope.functions if f.name == "__getattr__"]
+    if "__getattr__" in scope.assigned or len(getattr_defs) > 1:
+        # Bound by an import, an assignment (`lazy.attach(...)`) or more than
+        # one def: what it admits cannot be read.
+        info.open_namespace = True
+    elif getattr_defs:
+        used: set = set()
+        names = closed_getattr(getattr_defs[0], tree, used)
+        if names is None:
+            info.open_namespace = True
+        else:
+            info.getattr_names, info.getattr_literals = names, used
+    for fn in scope.functions:
+        # `global X` in a function binds X at module level (a def of X); a
+        # function that writes globals by any other way (`globals()[k] = v`,
+        # `exec`) binds names the AST cannot list. `__getattr__`'s own caching
+        # (`globals()[name] = value`) only stores a name it already admitted.
+        info.defs |= _declared_global(fn)
+        if fn.name != "__getattr__" and _function_writes_globals(fn):
+            info.open_namespace = True
     return info
-
-
-def _uses_globals(node: ast.AST) -> bool:
-    """A module-level ``globals()`` / ``exec`` call (outside any function or
-    class body) writes names the AST cannot list."""
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-        return False
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
-            and node.func.id in ("globals", "exec"):
-        return True
-    return any(_uses_globals(child) for child in ast.iter_child_nodes(node))
 
 
 # --- a closed module __getattr__ ----------------------------------------------------
@@ -226,13 +471,13 @@ def _module_literal(tree: ast.Module, name: str) -> set | None:
     return _literal_strings(values[0])
 
 
-def _guard(test: ast.AST, param: str, tree: ast.Module) -> set | None:
+def _guard(test: ast.AST, param: str, tree: ast.Module, used: set) -> set | None:
     """The names a guard admits: ``param == "x"``, ``param in <literal>`` or
     ``param in <module-level literal>``, or an ``or`` of guards."""
     if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
         out: set = set()
         for value in test.values:
-            names = _guard(value, param, tree)
+            names = _guard(value, param, tree, used)
             if names is None:
                 return None
             out |= names
@@ -248,6 +493,7 @@ def _guard(test: ast.AST, param: str, tree: ast.Module) -> set | None:
         return None
     if isinstance(op, ast.In) and isinstance(left, ast.Name) and left.id == param:
         if isinstance(right, ast.Name):
+            used.add(right.id)
             return _module_literal(tree, right.id)
         return _literal_strings(right)
     return None
@@ -260,7 +506,7 @@ def _raises_attribute_error(node: ast.AST) -> bool:
     return isinstance(exc, ast.Name) and exc.id == "AttributeError"
 
 
-def _keyed_try(node: ast.Try, param: str, tree: ast.Module) -> set | None:
+def _keyed_try(node: ast.Try, param: str, tree: ast.Module, used: set) -> set | None:
     """``try: ... = LIT[param] except KeyError: raise AttributeError`` — the
     try body only reads the literal dict by the name; every handler raises."""
     lookups = [n for stmt in node.body for n in ast.walk(stmt)
@@ -279,6 +525,7 @@ def _keyed_try(node: ast.Try, param: str, tree: ast.Module) -> set | None:
         return None
     names: set = set()
     for n in lookups:
+        used.add(n.value.id)
         keys = _module_literal(tree, n.value.id)
         if keys is None:
             return None
@@ -286,12 +533,17 @@ def _keyed_try(node: ast.Try, param: str, tree: ast.Module) -> set | None:
     return names
 
 
-def closed_getattr(fn: ast.FunctionDef, tree: ast.Module) -> set | None:
+def closed_getattr(fn: ast.FunctionDef, tree: ast.Module, used: set | None = None,
+                   ) -> set | None:
     """The names a module ``__getattr__`` can return, when it is CLOSED: its
     top-level statements are guards (``if`` on literals, or a keyed ``try``
     on a literal dict) and it ends by raising ``AttributeError``. None when it
     is open — any other statement before the raise, a guard the AST cannot
-    reduce to literals (``name in other_module.NAMES``), or no final raise."""
+    reduce to literals (``name in other_module.NAMES``), or no final raise.
+    ``used`` collects the module-level literals it reads: another module that
+    grows one in place (``reg._LAZY["X"] = ...``) makes it open
+    (`Index.mutated_elsewhere`)."""
+    used = set() if used is None else used
     if not fn.args.args:
         return None
     param = fn.args.args[0].arg
@@ -302,7 +554,7 @@ def closed_getattr(fn: ast.FunctionDef, tree: ast.Module) -> set | None:
         if _raises_attribute_error(stmt):
             return names
         if isinstance(stmt, ast.If):
-            admitted = _guard(stmt.test, param, tree)
+            admitted = _guard(stmt.test, param, tree, used)
             if admitted is None or (stmt.orelse and not (
                     len(stmt.orelse) == 1 and _raises_attribute_error(stmt.orelse[0]))):
                 return None
@@ -311,7 +563,7 @@ def closed_getattr(fn: ast.FunctionDef, tree: ast.Module) -> set | None:
                 return names
             continue
         if isinstance(stmt, ast.Try):
-            admitted = _keyed_try(stmt, param, tree)
+            admitted = _keyed_try(stmt, param, tree, used)
             if admitted is None:
                 return None
             return names | admitted   # past the try, only these names remain
@@ -357,6 +609,9 @@ def has_name(index: Index, modname: str, name: str, seen: frozenset = frozenset(
             return True
         if r == UNKNOWN:
             result = UNKNOWN
+    if info.getattr_names is not None and \
+            index.mutated_elsewhere(modname, f, info.getattr_literals):
+        return UNKNOWN          # another module grows the literal it reads
     if info.getattr_names is not None and name in info.getattr_names:
         return True
     if info.open_namespace:
@@ -370,9 +625,10 @@ def _submodule(index: Index, modname: str, name: str):
 
 
 def find_class(index: Index, modname: str, name: str, seen: frozenset = frozenset()):
-    """The ``ClassDef`` that ``modname.name`` is, followed through in-repo
-    ``from x import name`` aliases and star imports; None when it is not a
-    class defined in a scanned repository (or the trail cannot be read)."""
+    """``(ClassDef, the defining module's info)`` for ``modname.name``,
+    followed through in-repo ``from x import name`` aliases and star imports;
+    None when it is not a class defined in a scanned repository (or the trail
+    cannot be read)."""
     f = index.module_file(modname)
     if not isinstance(f, Path) or modname in seen or len(seen) > 16:
         return None
@@ -380,7 +636,7 @@ def find_class(index: Index, modname: str, name: str, seen: frozenset = frozense
     if info is None:
         return None
     if name in info.classes:
-        return info.classes[name]
+        return info.classes[name], info
     seen = seen | {modname}
     if name in info.origins:
         level, module, original = info.origins[name]
@@ -392,16 +648,35 @@ def find_class(index: Index, modname: str, name: str, seen: frozenset = frozense
     return None
 
 
-def _class_members(cls: ast.ClassDef) -> set:
-    members = set()
-    for node in cls.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            members.add(node.name)
-        elif isinstance(node, ast.Assign):
-            members |= {t.id for t in node.targets if isinstance(t, ast.Name)}
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            members.add(node.target.id)
-    return members
+def class_members(cls: ast.ClassDef) -> tuple[set, bool]:
+    """``(members, open)`` of a class: its body walked as a module body is
+    (unpacking, ``if``/``try`` bodies, nested defs), plus every
+    ``self.<name> = ...`` a method stores. Open when the body writes names
+    dynamically or defines ``__getattr__`` / ``__getattribute__``."""
+    scope = Scope()
+    scope.walk(cls.body)
+    members = set(scope.defs)
+    for fn in scope.functions:
+        if not fn.args.args:
+            continue
+        me = fn.args.args[0].arg
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) \
+                    and isinstance(n.value, ast.Name) and n.value.id == me:
+                members.add(n.attr)
+        if any(_sets_self_dynamically(n, me) for n in ast.walk(fn)):
+            # `setattr(self, k, v)` / `self.__dict__.update(...)`: instance
+            # attributes the AST cannot list.
+            scope.open = True
+    dynamic = scope.open or bool({"__getattr__", "__getattribute__"} & members)
+    return members, dynamic
+
+
+def _sets_self_dynamically(n: ast.AST, me: str) -> bool:
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr":
+        return bool(n.args) and isinstance(n.args[0], ast.Name) and n.args[0].id == me
+    return isinstance(n, ast.Attribute) and n.attr == "__dict__" \
+        and isinstance(n.value, ast.Name) and n.value.id == me
 
 
 def resolve(index: Index, full: str) -> tuple[str, str]:
@@ -426,30 +701,50 @@ def resolve(index: Index, full: str) -> tuple[str, str]:
             return BROKEN, f"module {module} defines no {rest[0]}"
         if len(rest) == 1:
             return OK, ""
-        cls = find_class(index, module, rest[0])
-        if cls is None:
+        found_cls = find_class(index, module, rest[0])
+        if found_cls is None:
             return UNKNOWN, "member of a re-exported name"
-        if rest[1] in _class_members(cls):
+        cls, owner = found_cls
+        members, dynamic = class_members(cls)
+        if rest[1] in members:
             return (OK, "") if len(rest) == 2 else (UNKNOWN, "nested member")
         if cls.bases or cls.keywords or cls.decorator_list:
             return UNKNOWN, "member may be inherited"
+        if dynamic or cls.name in owner.patched or owner.open_namespace:
+            return UNKNOWN, "members set dynamically"
         return BROKEN, f"{rest[0]} has no member {rest[1]}"
     return BROKEN, f"no module file for {full}"
 
 
 # --- rst parsing ------------------------------------------------------------------
 
+#: Directives whose indented body is literal text (code), never rst to read.
+_LITERAL_DIRECTIVES = ("code-block", "code", "sourcecode", "literalinclude",
+                       "parsed-literal", "doctest", "testcode", "testoutput", "testsetup",
+                       "ipython", "jupyter-execute", "raw", "highlight")
+
+
 def entries(text: str) -> list[tuple[int, list[str]]]:
     """``[(line number, candidate references)]`` for every entry in one rst.
-    The first candidate is the reference a finding names."""
+    The first candidate is the reference a finding names. A literal block
+    (the indented text after a paragraph ending ``::``, or a code
+    directive's body) and an rst comment are skipped: a directive written
+    there is an example, not a real one."""
     out: list[tuple[int, list[str]]] = []
     current: str | None = None
     block_indent: int | None = None     # inside an autosummary body
+    skip_indent: int | None = None      # inside a literal block or comment
     for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if skip_indent is not None:
+            if not stripped or indent > skip_indent:
+                continue
+            skip_indent = None
         m = _DIRECTIVE.match(line)
         if m:
             block_indent = None
-            indent, directive, arg = len(m.group(1)), m.group(2).split(":")[-1], m.group(3)
+            directive, arg = m.group(2).split(":")[-1], m.group(3)
             if directive in _MODULE_DIRECTIVES:
                 current = None if arg in ("", "None") else arg
             elif directive == "autosummary":
@@ -458,14 +753,21 @@ def entries(text: str) -> list[tuple[int, list[str]]]:
                 out.append((number, [arg]))
             elif directive in _NAME_DIRECTIVES and arg:
                 out.append((number, _candidates(arg, current)))
+            elif directive in _LITERAL_DIRECTIVES:
+                skip_indent = indent
+            continue
+        if stripped.startswith("..") and not stripped.startswith(".. _") \
+                and "::" not in stripped:
+            block_indent, skip_indent = None, indent      # an rst comment
+            continue
+        if block_indent is not None and stripped and indent <= block_indent:
+            block_indent = None
+        if stripped.endswith("::") and not stripped.startswith(".."):
+            block_indent, skip_indent = None, indent      # a literal block follows
             continue
         if block_indent is None:
             continue
-        stripped = line.strip()
         if not stripped or stripped.startswith(":") or stripped.startswith(".. "):
-            continue
-        if len(line) - len(line.lstrip()) <= block_indent:
-            block_indent = None
             continue
         name = stripped.split()[0].lstrip("~")
         out.append((number, _candidates(name, current)))
@@ -481,12 +783,22 @@ def _candidates(name: str, current: str | None) -> list[str]:
 
 def judge(index: Index, candidates: list[str]) -> tuple[str, str]:
     """The best verdict over an entry's candidates (ok, then unknown, then
-    broken). An absolute candidate whose package no scanned repository ships
-    is dropped when a candidate under ``currentmodule`` names a known one:
-    ``Thing.run`` under ``demopkg`` is ``demopkg.Thing.run``, not a package
-    ``Thing``."""
-    known = [c for c in candidates if c.split(".")[0] in index.packages]
-    results = [resolve(index, c) for c in (known or candidates)]
+    broken). With a ``currentmodule``, the candidates are ``current.name``
+    and, for a dotted name, the bare ``name``. The bare reading is resolved
+    when its first segment is a scanned package; dropped when that segment is
+    bound in the current module (``Thing.run`` under ``demopkg`` means
+    ``demopkg.Thing.run``); otherwise it stays UNKNOWN (``numpy.ndarray``
+    under ``currentmodule:: pkg`` is a real external name, never broken)."""
+    results = [resolve(index, candidates[0])]
+    if len(candidates) == 2:
+        bare = candidates[1]
+        current = candidates[0][: -len(bare) - 1]
+        first = bare.split(".")[0]
+        if first in index.packages:
+            results.append(resolve(index, bare))
+        elif has_name(index, current, first) is not True:
+            results.append((UNKNOWN, f"{first} is neither a scanned package nor bound "
+                                     f"in {current}"))
     for status in (OK, UNKNOWN):
         for r in results:
             if r[0] == status:

@@ -114,12 +114,15 @@ so the gitignored `_autosummary/`/`generated/` Sphinx output never counts and a
 laptop agrees with the cloud) and files each broken one as
 `docs:<repo>:docs/api/<f>.rst:<module>.<Name>`, its line as evidence. What
 the AST cannot settle (an open module `__getattr__`, an external star import, a
-member of a class with bases, a package no present repo ships) is counted
-`unknown` in the summary, never broken; a module `__getattr__` is closed only
-on literal dispatch or a module-level literal dict. The package-to-repo map is
+member of a class with bases, a package no present repo ships or two ship, a
+dynamic namespace write such as `setattr`/`globals()`/`sys.modules`, a class
+patched or given `__getattr__`) is counted `unknown` in the summary, never
+broken; a module `__getattr__` is closed only when it is one `def` on literal
+dispatch or a module-level literal no other module of the package grows. The package-to-repo map is
 each present repo's own top-level packages. Missing and never-checked-out repos
 are `not_scanned` (`partial`). Its fixes are `glance` while the diff is `docs/`
-only; the watcher refuses a `docs:` glance close-out that touches anything else.
+only; `pyauto-brain docs-scope` refuses a `docs:` task's PR that touches
+anything else, run by the watcher before a close-out and by `/prm`'s tiered merge.
 Still count-only: `tidy`, `packaging`, `deps`, `noise`, `perf`.
 
 | Mode | Pre-scan (kind) | Delegates to |
