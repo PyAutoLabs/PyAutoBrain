@@ -27,10 +27,10 @@ kinds, which is what makes its count comparable (or not):
 - **debris** — finds directly-removable items; a real, rankable count (`tidy`,
   `crlf`, `artifacts`, `packaging`).
 - **finding** — confirms a source-quality defect; a real, rankable count
-  (`docstrings`, `escapes`, `refs`, `optdeps`, `extras`, `config`, `tokens`).
+  (`docstrings`, `escapes`, `refs`, `optdeps`, `extras`, `config`, `tokens`, `docs`).
 - **timing** — measures import cost; a real, rankable count of *slow* imports (`perf`).
 - **surface** — only *sizes* the audit; the real problems emerge when the
-  delegated skill runs, so the count is **not** a problem count (`deps`, `docs`).
+  delegated skill runs, so the count is **not** a problem count (`deps`).
 - **advisory** — no cheap local signal at all (`noise`).
 
 A mode also carries a **status**, and one of them is not a count at all:
@@ -62,7 +62,7 @@ than its category — because category alone gets it wrong. The config layer is 
 | code repos | `library` + `organ` | `tidy`, `deps`, `docs`, `packaging` |
 | scanned repos | code repos + `workspace` | `crlf`, `artifacts` |
 | ships a distribution | has a `pyproject.toml` | `deps` |
-| ships api docs | has a `docs/api/` tree | `docs` |
+| ships api docs | tracks a top-level `docs/api/*.rst` | `docs` |
 
 The helper-backed modes (`optdeps`, `extras`, `config`, `tokens`) are **not**
 on this list: they find their own targets under the scan root, and keep
@@ -108,7 +108,19 @@ never checked out (empty index, `HEAD` resolves) counts as missing, a pair's rep
 `config`, an organ for `tokens`), an unreadable YAML or ambiguous checkout
 layout (`config`), or no PyYAML (`config`). A partial mode is never filed or
 cleared, so a missing repo can never close a draft.
-Still count-only: `tidy`, `packaging`, `deps`, `docs`, `noise`, `perf`.
+`docs` (`_hygiene_docs.py`, stdlib `ast`, no import) resolves every entry of
+each library + organ repo's TRACKED top-level `docs/api/*.rst` (`git ls-files`,
+so the gitignored `_autosummary/`/`generated/` Sphinx output never counts and a
+laptop agrees with the cloud) and files each broken one as
+`docs:<repo>:docs/api/<f>.rst:<module>.<Name>`, its line as evidence. What
+the AST cannot settle (an open module `__getattr__`, an external star import, a
+member of a class with bases, a package no present repo ships) is counted
+`unknown` in the summary, never broken; a module `__getattr__` is closed only
+on literal dispatch or a module-level literal dict. The package-to-repo map is
+each present repo's own top-level packages. Missing and never-checked-out repos
+are `not_scanned` (`partial`). Its fixes are `glance` while the diff is `docs/`
+only; the watcher refuses a `docs:` glance close-out that touches anything else.
+Still count-only: `tidy`, `packaging`, `deps`, `noise`, `perf`.
 
 | Mode | Pre-scan (kind) | Delegates to |
 |------|-----------------|--------------|
@@ -118,7 +130,7 @@ Still count-only: `tidy`, `packaging`, `deps`, `docs`, `noise`, `perf`.
 | `sweep` | reads `condemned.md`, classifies entries by their transit clock (**due** / pending / undated) | `pyauto-gut void` for past-due entries, behind the existing `repo_cleanup` safety gates |
 | `noise` | none — needs a pytest + workspace-script run (**advisory**) | `/cli_noise_clean` (Heart) |
 | `deps` | capped/pinned specifiers in every managed repo that ships a `pyproject.toml` (**surface**) | `/dep_audit` (Heart, hits PyPI) |
-| `docs` | `docs/api/*.rst` + `currentmodule` counts across every managed repo shipping a `docs/api/` tree (**surface**) | `/audit_docs` (Heart, imports) |
+| `docs` | every entry of the tracked top-level `docs/api/*.rst` in the library + organ repos, resolved by AST against the source — one finding per entry that no longer resolves; unknowns counted, never filed (**finding**) | fix the rst entry; `/audit_docs` (Heart, imports) settles an unknown |
 | `crlf` | executable scripts (`.sh` + shebang-`755` `.py`) with CRLF — the shebang breaks on Linux/HPC (**debris**, the ranked count); plain `.py` CRLF is reported separately as *cosmetic* (Python reads it fine — don't mass-normalise) | `/refactor` + `.gitattributes eol=lf` |
 | `docstrings` | consecutive module-level triple-quoted expressions separated only by whitespace in user-facing `*_workspace` and `HowTo*` root `*.py` entry scripts and `scripts/**/*.py` files (**finding**) | `/refactor` (mechanically merge each confirmed boundary) |
 | `escapes` | LaTeX in non-raw docstrings eaten by Python's escape handling in user-facing `*_workspace` and `HowTo*` `scripts/**/*.py`, in **two** classes (**finding**). `\s`/`\l`/`\[` are escapes Python does not recognise: it keeps them literal but warns. `\t` in `\theta`, `\f` in `\frac`, `\r` in `\rm`, `\b` in `\beta` are escapes it **does** recognise: the value is silently corrupted (`\theta_E` becomes TAB + `heta_E`) with **no diagnostic of any kind**, so a warning-only sweep reports a clean repo over a corrupted one. Both classes are counted separately and files with **only** silent damage are marked, because those are exactly the ones a warning sweep misses. The scan collects `DeprecationWarning` as well as `SyntaxWarning`: invalid escapes are only the latter on Python 3.12+, so a `SyntaxWarning`-only sweep returns a vacuous zero on 3.11 that is indistinguishable from "already fixed" | `/refactor` (prefix `r` on the enclosing docstring — **not** doubling the backslashes, which would leak into the rendered notebook prose) |
@@ -129,7 +141,7 @@ Still count-only: `tidy`, `packaging`, `deps`, `docs`, `noise`, `perf`.
 | `tokens` | the organism's token-load budgets, from PyAutoMind `scripts/token_load.py`'s per-file sizes (organ AGENTS.md total ≤ 7500 tokens, start_dev ≤ 400 / prm ≤ 450 procedure lines) plus skills whose SKILL.md + body exceed 200 lines (`bin/check_skill_line_counts.sh`); measured inside the declared repos only, and a file token_load cannot find there makes the row partial (**finding**; advisory when no Mind checkout is present) | `/refactor` (move detail verbatim into the skill's `reference.md`; no rule removed) |
 | `artifacts` | tracked files that look like leaked run outputs / stray data (under `output/`, or data-ext outside fixtures) (**debris**) | `/repo_cleanup` (gitignore + `git rm --cached`) |
 | `packaging` | ignored, fully-untracked top-level `*.egg-info/` and `build/` directories in the managed code repos (**debris**) | preview then run `PyAutoBrain/bin/clean_slate.sh --packaging`; repo-set, exact-name, root-depth and tracked-file guards apply |
-| *(default)* | all of the above (**perf timing deferred** — it spawns real imports) | a ranked `HygieneDecision` worklist — recommends the highest-count direct mode (`tidy`/`crlf`/`docstrings`/`escapes`/`refs`/`optdeps`/`extras`/`config`/`tokens`/`artifacts`/`packaging`), then `hygiene perf`, then the periodic surface audits |
+| *(default)* | all of the above (**perf timing deferred** — it spawns real imports) | a ranked `HygieneDecision` worklist — recommends the highest-count direct mode (`tidy`/`crlf`/`docstrings`/`escapes`/`refs`/`optdeps`/`extras`/`config`/`docs`/`tokens`/`artifacts`/`packaging`), then `hygiene perf`, then the periodic surface audits |
 
 ```
 pyauto-brain hygiene              # pre-scan across modes → ranked worklist
@@ -140,7 +152,7 @@ pyauto-brain hygiene tidy         # git debris → condemn into condemned.md (as
 pyauto-brain hygiene sweep        # void condemned.md entries past sweep-after → pyauto-gut void (repo_cleanup gates)
 pyauto-brain hygiene noise        # CLI noise → /cli_noise_clean
 pyauto-brain hygiene deps         # dependency-cap surface → /dep_audit
-pyauto-brain hygiene docs         # API-docs surface → /audit_docs
+pyauto-brain hygiene docs         # broken docs/api/*.rst entries (AST) → fix the rst; /audit_docs imports
 pyauto-brain hygiene crlf         # CRLF .py files → /refactor
 pyauto-brain hygiene docstrings   # adjacent top-level documentation → /refactor
 pyauto-brain hygiene escapes      # LaTeX eaten by string escapes (warned + SILENT) → /refactor

@@ -86,7 +86,7 @@ def test_default_json_is_a_hygiene_decision_with_all_modes(empty_root_default):
     assert kinds["optdeps"] == "finding"
     assert kinds["extras"] == "finding"
     assert kinds["tokens"] == "finding"
-    assert kinds["deps"] == "surface" and kinds["docs"] == "surface"
+    assert kinds["deps"] == "surface" and kinds["docs"] == "finding"
     assert kinds["config"] == "finding"
     assert kinds["noise"] == "advisory"
     perf = next(row for row in doc["rows"] if row["mode"] == "perf")
@@ -1787,3 +1787,145 @@ def test_a_clone_never_checked_out_is_not_scanned_and_a_checked_out_one_is(tmp_p
     for module in ("_hygiene_crlf.py", "_hygiene_artifacts.py"):
         row = _helper_row(module, root)
         assert row["status"] == "clean" and "not_scanned" not in row, module
+
+
+# --- M6: docs — stale docs/api/*.rst entries, resolved by AST (PyAutoBrain#780) ---
+
+#: A neutral package the fixtures document: a star import, a closed module
+#: `__getattr__` on literal dispatch, one on a literal dict, an open one, and
+#: classes with and without bases.
+_DEMOPKG = {
+    "demopkg/__init__.py": (
+        "from .core import *\n"
+        "from demopkg.models import Model\n\n"
+        "def __getattr__(name):\n"
+        "    if name == 'plot':\n"
+        "        from . import plot\n"
+        "        return plot\n"
+        "    raise AttributeError(name)\n"),
+    "demopkg/core.py": (
+        "class Base:\n    pass\n\n"
+        "class Thing:\n    def run(self):\n        pass\n\n"
+        "class Child(Base):\n    pass\n\n"
+        "def helper():\n    pass\n"),
+    "demopkg/models.py": "class Model:\n    pass\n",
+    "demopkg/plot.py": "",
+    "demopkg/lazydict.py": (
+        "_LAZY = {'Fast': ('demopkg.core', 'Thing')}\n\n"
+        "def __getattr__(name):\n"
+        "    try:\n"
+        "        module, attr = _LAZY[name]\n"
+        "    except KeyError:\n"
+        "        raise AttributeError(name)\n"
+        "    import importlib\n"
+        "    return getattr(importlib.import_module(module), attr)\n"),
+    "demopkg/lazyopen/__init__.py": (
+        "from demopkg import core as _core\n\n"
+        "def __getattr__(name):\n"
+        "    return getattr(_core, name)\n"),
+}
+
+
+def _docs_row(root, rst, extra=None, all_present=True, add_force=True):
+    """The first declared library holds `demopkg` and `docs/api/api.rst`;
+    with `all_present`, every other library + organ is an empty git repo, so
+    the row is complete. Returns the helper's JSON row."""
+    names = [n for c in ("library", "organ") for n in _derived(c, root)[1]]
+    repo = root / names[0]
+    if not repo.exists():
+        _init_git_repo(repo)
+    for rel, body in {**_DEMOPKG, "docs/api/api.rst": rst, **(extra or {})}.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+    subprocess.run(["git", "-C", str(repo), "add", "-A", *(["-f"] if add_force else [])],
+                   check=True)
+    if all_present:
+        for name in names[1:]:
+            if not (root / name).exists():
+                _init_git_repo(root / name)
+    return names[0], _helper_row("_hygiene_docs.py", root)
+
+
+def _rst(module, *entries):
+    body = "\n".join(f"   {e}" for e in entries)
+    return (f"API\n===\n\n.. currentmodule:: {module}\n\n.. autosummary::\n"
+            f"   :toctree: _autosummary\n\n{body}\n")
+
+
+def _refs(row):
+    return sorted(f["reference"] for f in row["findings"])
+
+
+def test_m6_a_seeded_broken_entry_is_found_and_a_valid_one_resolves(tmp_path):
+    repo, row = _docs_row(tmp_path, _rst("demopkg", "Model", "core.helper", "Gone"))
+    assert row["mode"] == "docs" and row["kind"] == "finding"
+    assert row["status"] == "finding" and row["count"] == 1
+    (finding,) = row["findings"]
+    assert finding == {"repo": repo, "file": "docs/api/api.rst",
+                       "reference": "demopkg.Gone", "line": 11}
+    assert (row["entries"], row["resolved"], row["unknown"]) == (3, 2, 0)
+    assert "1 broken API-doc entries" in row["summary"] and "2 resolved" in row["summary"]
+    json_row = json.loads(_run(["docs", "--json"], tmp_path).stdout)["row"]
+    assert json_row["findings"] == row["findings"] and json_row["kind"] == "finding"
+
+
+def test_m6_a_closed_getattr_admits_only_its_own_names(tmp_path):
+    rst = _rst("demopkg", "plot", "Missing") + "\n" + _rst("demopkg.lazydict", "Fast", "Slow")
+    _, row = _docs_row(tmp_path, rst)
+    assert _refs(row) == ["demopkg.Missing", "demopkg.lazydict.Slow"]
+    assert (row["resolved"], row["unknown"]) == (2, 0)
+
+
+def test_m6_an_open_getattr_is_unknown_never_broken(tmp_path):
+    _, row = _docs_row(tmp_path, _rst("demopkg.lazyopen", "Anything", "Else"))
+    assert row["findings"] == [] and row["status"] == "clean"
+    assert row["unknown"] == 2 and "2 unknown" in row["summary"]
+
+
+def test_m6_a_star_import_is_followed(tmp_path):
+    # `Thing` and `Child` reach `demopkg` only through `from .core import *`.
+    _, row = _docs_row(tmp_path, _rst("demopkg", "Thing", "Child", "Thing.run"))
+    assert row["findings"] == [] and row["resolved"] == 3
+
+
+def test_m6_a_member_of_a_class_with_bases_is_unknown(tmp_path):
+    _, row = _docs_row(tmp_path, _rst("demopkg.core", "Child.inherited", "Thing.missing"))
+    assert _refs(row) == ["demopkg.core.Thing.missing"]    # no bases: truly absent
+    assert row["unknown"] == 1                              # may be inherited
+
+
+def test_m6_ignored_autosummary_output_does_not_change_the_count(tmp_path):
+    rst = _rst("demopkg", "Model", "Gone")
+    _, cloud = _docs_row(tmp_path, rst, extra={".gitignore": "docs/api/_autosummary/\n"},
+                         add_force=False)
+    generated = {"docs/api/_autosummary/demopkg.Model.rst":
+                 ".. currentmodule:: demopkg\n\n.. autoclass:: NotThere\n",
+                 "docs/api/_autosummary/extra.rst": _rst("demopkg", "AlsoGone")}
+    _, laptop = _docs_row(tmp_path, rst, extra=generated, add_force=False)
+    assert laptop == cloud
+    assert _refs(laptop) == ["demopkg.Gone"] and laptop["entries"] == 2
+
+
+def test_m6_missing_and_never_checked_out_repos_make_the_row_partial(tmp_path):
+    names = [n for c in ("library", "organ") for n in _derived(c, tmp_path)[1]]
+    source = tmp_path / "source"
+    _init_git_repo(source)
+    (source / "x.txt").write_text("x")
+    subprocess.run(["git", "-C", str(source), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "x"], check=True)
+    root = tmp_path / "root"
+    root.mkdir()
+    subprocess.run(["git", "clone", "-q", "--no-checkout", str(source), str(root / names[1])],
+                   check=True)
+    _, row = _docs_row(root, _rst("demopkg", "Model"), all_present=False)
+    assert row["status"] == "partial" and row["count"] == 0
+    assert names[1] in row["not_scanned"] and names[0] not in row["not_scanned"]
+    assert set(names[2:]) <= set(row["not_scanned"])
+    assert "NOT SCANNED" in row["summary"]
+    for name in names[2:]:
+        _init_git_repo(root / name)
+    subprocess.run(["git", "-C", str(root / names[1]), "checkout", "-q"], check=True)
+    _, row = _docs_row(root, _rst("demopkg", "Model"))
+    assert row["status"] == "clean" and "not_scanned" not in row

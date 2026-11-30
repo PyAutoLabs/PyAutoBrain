@@ -971,3 +971,24 @@ def test_m4_the_unkeyed_section_says_when_the_ledger_was_not_read(plain_mind, tm
                         "--hygiene-json", str(tmp_path / "absent.jsonl"), out="")
     assert rc == 0, err
     assert "### Unkeyed hygiene modes (0)\n\n- hygiene ledger not read" in out
+
+
+# --- M6: docs is keyed, so the unkeyed list no longer carries it -----------------------
+
+def test_m6_the_brief_files_docs_and_leaves_it_out_of_the_unkeyed_list(plain_mind, tmp_path):
+    line = json.loads(json.dumps(CLEAN_LEDGER))
+    key = "docs:demo_lib:docs/api/data.rst:demopkg.Gone"
+    line["rows"].update({"docs": 1, "deps": 12})
+    line["status"].update({"docs": "finding", "deps": "surface"})
+    line["findings"]["docs"] = [key]
+    line["evidence"][key] = {"line": 21}
+    line["unkeyed"] = ["deps"]
+    led = tmp_path / "m6_ledger.jsonl"
+    led.write_text(json.dumps(line) + "\n")
+    rc, out, err = _new(tmp_path, plain_mind, "--sources", "hygiene",
+                        "--hygiene-json", str(led), out="")
+    assert rc == 0, err
+    section = out.split("### Unkeyed hygiene modes", 1)[1]
+    assert section.startswith(" (1)") and "- deps: 12 (surface)" in section
+    assert "docs" not in section
+    assert key in out.split("### Unkeyed hygiene modes", 1)[0]
