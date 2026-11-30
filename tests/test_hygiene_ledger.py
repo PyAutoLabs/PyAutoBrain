@@ -560,3 +560,21 @@ def test_a_clean_m4_mode_is_complete_and_a_tokens_key_survives_a_new_measurement
     assert line["findings"]["tokens"] == [key]
     assert line["evidence"][key]["measured"] == 260      # the new number, same key
     assert line["findings"]["crlf"] == [] and ledger.mode_complete(line, "crlf")
+
+
+# --- M6: docs is keyed; the rst line is evidence, never the key -------------------
+
+def test_m6_docs_is_keyed_with_its_line_as_evidence():
+    assert "docs" in ledger.KEYED_MODES
+    rows = [{"mode": "docs", "status": "finding", "count": 1, "findings": [
+                {"repo": "demo_lib", "file": "docs/api/data.rst",
+                 "reference": "demopkg.Gone", "line": 21}]},
+            {"mode": "deps", "status": "surface", "count": 12}]
+    line = ledger.day_line(rows, "2026-11-30", "abc")
+    key = "docs:demo_lib:docs/api/data.rst:demopkg.Gone"
+    assert line["findings"]["docs"] == [key]
+    assert line["evidence"][key] == {"line": 21}
+    assert line["unkeyed"] == ["deps"]
+    assert ledger.mode_complete(line, "docs")
+    rows[0]["findings"][0]["line"] = 40                     # lines moved: same key
+    assert ledger.day_line(rows, "2026-12-01", "abd")["findings"]["docs"] == [key]

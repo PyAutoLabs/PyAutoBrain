@@ -26,6 +26,12 @@ Executable tooling for the PyAuto organism.
   watcher refuses on 1 or 2 before any close-out session spawns, the
   close-out and the in-turn tiered merge stop on them too, and the review
   faculty lists the delta in its ReviewSurface.
+- **`docs_scope.py`** — `pyauto-brain docs-scope <owner/repo>#<n> --prompt <p>`
+  (or `--source-key <k>`): a `docs:` hygiene task (a stale `docs/api/*.rst`
+  entry, M6) merges unattended only while every path its PR changes is under
+  `docs/`; exit 0 passes (or not a `docs:` task) · 1 outside `docs/` · 2
+  cannot tell. The watcher refuses a close-out on 1 or 2, and the in-turn
+  tiered merge stops on them.
 - **`merge_slot.py`** — `pyauto-brain merge-slot take|release|status <pr-url> --task <slug>`:
   inside a shift, one merge slot against the brief's `merge-cap:`
   (PyAutoBrain#661; AUTONOMY.md ruling R3, 2026-11-17). A worker runs `take`

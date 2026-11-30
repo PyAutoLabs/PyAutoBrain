@@ -889,3 +889,20 @@ def test_m4_a_colon_in_a_crlf_or_artifacts_path_stays_in_the_file():
     assert "lib_a/bin/odd:name.sh" in by["crlf:lib_a:bin/odd:name.sh"].summary
     assert by["artifacts:ws_a:outputs/t=1:2/r.json"].paths == ["outputs/t=1:2/r.json"]
     assert by["artifacts:ws_a:outputs/t=1:2/r.json"].evidence["reference"] == ""
+
+
+# --- M6: docs findings are glance, with the docs/-only condition stated -------------
+
+def test_m6_a_docs_finding_is_glance_and_says_its_diff_stays_in_docs():
+    key = "docs:lib_a:docs/api/data.rst:demopkg.Gone"
+    line = {"date": "2026-11-30", "sha": "x", "rows": {"docs": 1},
+            "status": {"docs": "finding"}, "not_scanned": {}, "absent_repos": {},
+            "unkeyed": [], "findings": {"docs": [key]}, "evidence": {key: {"line": 21}}}
+    (f,) = _maintain.hygiene_findings(line)["hygiene:docs"]
+    assert f.tier_floor == "glance" and not f.stale
+    assert f.paths == ["docs/api/data.rst"] and f.repo == "lib_a"
+    assert f.evidence["action"] == ("fix the rst entry; glance only while the diff is "
+                                    "`docs/` only — any source change raises it to judge")
+    assert "`demopkg.Gone`" in f.summary and "line 21" in f.summary
+    assert "docs" not in _maintain.HYGIENE_UNKEYED_WHY
+    assert [m for m, *_ in _maintain.unkeyed_hygiene(line)] == []

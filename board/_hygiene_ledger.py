@@ -66,15 +66,16 @@ FILE_LEVEL_DEFECT = {
     "escapes": "latex-escapes",
 }
 #: The modes whose rows carry per-finding detail, hence keys. Every other mode
-#: (tidy, packaging, deps, docs, perf, noise) reports a count only; when such a
+#: (tidy, packaging, deps, perf, noise) reports a count only; when such a
 #: mode is not clean it is `unkeyed`.
 KEYED_MODES = ("refs", "docstrings", "escapes", "optdeps", "extras",
-               "crlf", "artifacts", "config", "tokens")
+               "crlf", "artifacts", "config", "tokens", "docs")
 #: Modes whose finding is the file itself: the key is `<mode>:<repo>:<path>`.
 FILE_ONLY_MODES = ("crlf", "artifacts")
 #: Finding fields kept as a key's evidence, never in the key (measured numbers).
 EVIDENCE_FIELDS = {"extras": ("repos", "declared_by"),
-                   "tokens": ("measured", "budget", "unit")}
+                   "tokens": ("measured", "budget", "unit"),
+                   "docs": ("line",)}
 #: Row statuses that mean the scan did not read everything it should have.
 INCOMPLETE_STATUSES = frozenset({"partial", "unscanned", "error", "deferred"})
 
@@ -104,6 +105,8 @@ def finding_key(mode: str, finding: dict) -> str:
     * ``tokens`` — ``repo``, ``file`` and a fixed budget id (``agents-total``,
       ``start_dev-lines``, ``prm-lines``, ``skill-200``); the measured number
       and the budget are evidence, never the key.
+    * ``docs`` — ``repo``, ``file`` (``docs/api/<f>.rst``) and the entry's
+      dotted ``reference`` (``<module>.<Name>``); its rst line is evidence.
     * any other mode — ``repo``, ``file``, ``reference`` when present, else
       the remaining non-line fields as sorted ``k=v`` pairs.
     """

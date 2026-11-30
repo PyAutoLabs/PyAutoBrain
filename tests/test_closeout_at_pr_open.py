@@ -425,3 +425,44 @@ def test_autonomy_records_s2_s5_s6_and_their_revert_conditions():
     assert "M3.7b" in net and "--json files" in net and "mergeable" in net
     glance = text.split("### Unattended `glance` merges — 2026-11-03", 1)[1].split("\n### ", 1)[0]
     assert "S5" in glance and "S6" in glance
+
+
+# --- M6: a `docs:` glance task is closed out only while its diff is docs/ only ------
+
+class DocsFilesSpawner(KwSpawner):
+    def __init__(self, files):
+        super().__init__()
+        self.files = files
+
+    def pr_files(self, url):
+        return self.files.get(url)
+
+
+@pytest.mark.parametrize("tier", ["glance", "notify"])
+@pytest.mark.parametrize("files, starts", [
+    pytest.param(["docs/api/data.rst"], True, id="docs-only"),
+    pytest.param(["docs/api/data.rst", "demopkg/core.py"], False, id="a-source-file"),
+    pytest.param(None, False, id="files-unreadable"),
+])
+def test_m6_a_docs_glance_closeout_starts_only_while_the_diff_is_docs_only(
+        tmp_path, files, starts, tier):
+    mind = tc.t._mind(tmp_path / "mind")
+    brief = tmp_path / "shift.md"
+    brief.write_text(tc.t.BRIEF.format(issue=tc.t.ISSUE, packet="")
+                     .replace("merge-cap: 1", "merge-cap: 2"))
+    home = tmp_path / "home"
+    # PR1 (`named`) is not a docs: task and touches source: never gated here.
+    sp = DocsFilesSpawner({PR1: ["demopkg/core.py"], **({PR2: files} if files else {})})
+    orch.tick(brief, mind, home=home, now=NOW, spawner=sp, agents=Agents(),
+              health=tc._health({}))
+    slot = orch.slot_dir(brief, home)
+    c = orch.read_counters(slot)
+    c["picks"]["picked"]["source_key"] = "docs:demo_lib:docs/api/data.rst:demopkg.Gone"
+    c["picks"]["picked"]["tier"] = tier
+    orch._write_counters(slot, c)
+    tc._tick(brief, mind, home, sp, 1, health=tc._health({PR1: "RUNNING", PR2: "RUNNING"}))
+    started = sorted(pr for _, pr in sp.closeouts)
+    assert started == ([PR1, PR2] if starts else [PR1])
+    if not starts:
+        why = orch.read_counters(slot)["closeouts"][PR2]["why"]
+        assert why == orch.DOCS_SCOPE_WHY and "docs/ only" in why

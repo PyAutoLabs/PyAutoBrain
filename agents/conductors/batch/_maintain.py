@@ -185,10 +185,12 @@ CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other c
 
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
-#: key names, and crlf only converts one file's line endings (glance);
+#: key names, crlf only converts one file's line endings, and docs fixes one
+#: `docs/api/*.rst` entry — glance only while the diff stays under `docs/`
+#: (`bin/docs_scope.py` refuses an unattended merge of a `docs:` task otherwise);
 #: optdeps/extras change dependencies, artifacts removes a tracked file, config
 #: changes what a workspace configures, and tokens moves agent-file text (judge).
-HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes", "crlf")
+HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes", "crlf", "docs")
 HYGIENE_JUDGE_MODES = ("optdeps", "extras", "artifacts", "config", "tokens")
 HYGIENE_ACTION = {
     "refs": "fix the dead reference (or name the undocumented folder) in this file",
@@ -215,12 +217,13 @@ HYGIENE_ACTION = {
     "tokens": "trim the file under its budget: move detail verbatim into the skill's "
               "`reference.md` (or the organ's REFERENCE.md); no rule, gate or refusal "
               "is removed",
+    "docs": "fix the rst entry; glance only while the diff is `docs/` only — any "
+            "source change raises it to judge",
 }
 #: The non-keyed hygiene modes and why each has no per-finding keys, for the
 #: maintenance brief's `Unkeyed hygiene modes` list.
 HYGIENE_UNKEYED_WHY = {
     "deps": "keys planned in slice M5",
-    "docs": "keys planned in slice M6",
     "noise": "keys planned in slice M7",
     "perf": "read by the timing source instead (slice M3b)",
     "tidy": "left unkeyed by design (decision 6)",
@@ -651,6 +654,9 @@ def _hygiene_summary(mode: str, repo: str, file: str, ref: str, ev: dict) -> str
         over = (f" ({ev['measured']} > {ev['budget']} {ev.get('unit') or ''}".rstrip() + ")"
                 if "measured" in ev and "budget" in ev else "")
         return f"{where} breaks the `{ref}` token-load budget{over}"
+    if mode == "docs":
+        at = f" (line {ev['line']})" if "line" in ev else ""
+        return f"API-doc entry `{ref}` in {where}{at} no longer resolves to a module or name"
     return f"{mode}: {where} {ref}".strip()
 
 

@@ -37,7 +37,9 @@ Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
    `optdeps` = smoke-listed scripts that build an optional-dependency-gated API
    with no `find_spec` skip guard; `extras` = its complement, an optional
    dependency a library declares in the `[optional]` extra that the
-   workspace-validation **smoke** leg never installs.)
+   workspace-validation **smoke** leg never installs; `docs` = tracked
+   `docs/api/*.rst` entries that no longer resolve, by AST — unknowns counted,
+   never filed.)
 2. Execute the emitted plan: run the named delegate — `/repo_cleanup` (git
    debris), `/cli_noise_clean`, `/dep_audit`, `/audit_docs` — for the full audit,
    or for `perf` route slow imports/functions to `/refactor` / `/bug` (JAX-adapt
