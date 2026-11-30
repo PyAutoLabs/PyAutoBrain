@@ -438,13 +438,14 @@ class DocsFilesSpawner(KwSpawner):
         return self.files.get(url)
 
 
+@pytest.mark.parametrize("tier", ["glance", "notify"])
 @pytest.mark.parametrize("files, starts", [
     pytest.param(["docs/api/data.rst"], True, id="docs-only"),
     pytest.param(["docs/api/data.rst", "demopkg/core.py"], False, id="a-source-file"),
     pytest.param(None, False, id="files-unreadable"),
 ])
 def test_m6_a_docs_glance_closeout_starts_only_while_the_diff_is_docs_only(
-        tmp_path, files, starts):
+        tmp_path, files, starts, tier):
     mind = tc.t._mind(tmp_path / "mind")
     brief = tmp_path / "shift.md"
     brief.write_text(tc.t.BRIEF.format(issue=tc.t.ISSUE, packet="")
@@ -457,6 +458,7 @@ def test_m6_a_docs_glance_closeout_starts_only_while_the_diff_is_docs_only(
     slot = orch.slot_dir(brief, home)
     c = orch.read_counters(slot)
     c["picks"]["picked"]["source_key"] = "docs:demo_lib:docs/api/data.rst:demopkg.Gone"
+    c["picks"]["picked"]["tier"] = tier
     orch._write_counters(slot, c)
     tc._tick(brief, mind, home, sp, 1, health=tc._health({PR1: "RUNNING", PR2: "RUNNING"}))
     started = sorted(pr for _, pr in sp.closeouts)

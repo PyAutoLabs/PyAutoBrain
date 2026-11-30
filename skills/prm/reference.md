@@ -150,10 +150,12 @@ differences:
   refuses: report its first line and stop; the human runs `/prm`
   (`AUTONOMY.md` "Public-name narrowing of `glance` — 2026-11-16"). A repo
   outside the five libraries prints CLEAN, exit 0.
-- **`docs:` scope (step 4, `glance`).** A task whose `Source-key:` starts
-  `docs:` (a stale `docs/api/*.rst` entry) merges only while every path in
-  `gh pr diff <n> --name-only` is under `docs/`; any other path → stop, the
-  human runs `/prm`. The watcher refuses such a close-out the same way (M6).
+- **`docs:` scope (step 4, every tier).** Run `pyauto-brain docs-scope
+  <owner/repo>#<n> --prompt <the task's prompt>` on each PR
+  (`bin/docs_scope.py`, M6). Exit 1 — a `docs:` hygiene task whose PR touches
+  a path outside `docs/` — or 2 — it cannot tell — refuses: report its line
+  and stop; the human runs `/prm`. A task that is not `docs:` exits 0. The
+  watcher runs the same check before a close-out.
 - **R3 witness condition (step 4).** A `notify` task whose work-type cap
   lowered its level (`bug · safe` runs `supervised`) merges under `--auto`
   only with its `Witness:` held; with none declared, stop — the human runs

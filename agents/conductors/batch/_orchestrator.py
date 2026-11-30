@@ -662,14 +662,21 @@ def run_scoped(run, argv: list[str], task: str, **kw):
 
 #: A generated `docs:` hygiene task (its `Source-key:`) is closed out
 #: unattended only while every changed path is under `docs/` (M6,
-#: PyAutoBrain#780); the watcher refuses it otherwise, with this why.
-DOCS_SCOPE_KEY = "docs:"
+#: PyAutoBrain#780; `bin/docs_scope.py`, the check `/prm`'s tiered merge runs
+#: too); the watcher refuses it otherwise, with this why.
 DOCS_SCOPE_WHY = ("docs: hygiene fix touches files outside docs/ (or its files cannot be "
                   "read) — glance only while the diff is docs/ only → your /prm")
 
 #: The verdict fields of a close-out the watcher refused before any session.
 PRESPAWN_GATE = "public-name check (watcher, before spawn)"
 PRESPAWN_MODEL = "none — no close-out session started"
+
+
+def _docs_scope():
+    """`bin/docs_scope.py`, the one docs/-only check (beside ci_verdict.py)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bin"))
+    import docs_scope  # noqa: E402
+    return docs_scope
 
 
 def public_names_gate(pr_url: str, check=None) -> str:
@@ -5152,12 +5159,13 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
                 refuse(pr, task, f"head moved after the branch update ({co['head'][:12]} → "
                                  f"{head[:12]}) → your /prm", held=True)
                 continue
-        if tier == "glance" and str((counters["picks"].get(task) or {}).get("source_key")
-                                    or "").startswith(DOCS_SCOPE_KEY):
-            # A `docs:` hygiene fix is glance only while its diff is docs/ only
-            # (M6): any other path, or files GitHub cannot list, is the human's.
-            files = _pr_files_once(counters, pr_files, pr)
-            if files is None or any(not f.startswith("docs/") for f in files):
+        key = (counters["picks"].get(task) or {}).get("source_key")
+        if _docs_scope().applies(key):
+            # A `docs:` hygiene fix merges unattended (glance or notify) only
+            # while its diff is docs/ only (M6): any other path, or files
+            # GitHub cannot list, is the human's.
+            code, _ = _docs_scope().verdict(key, _pr_files_once(counters, pr_files, pr))
+            if code:
                 refuse(pr, task, DOCS_SCOPE_WHY, held=again)
                 continue
         verdict = health(pr)

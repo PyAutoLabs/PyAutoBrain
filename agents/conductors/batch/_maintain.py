@@ -187,7 +187,7 @@ CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other c
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
 #: key names, crlf only converts one file's line endings, and docs fixes one
 #: `docs/api/*.rst` entry — glance only while the diff stays under `docs/`
-#: (the watcher refuses a glance close-out of a `docs:` task otherwise);
+#: (`bin/docs_scope.py` refuses an unattended merge of a `docs:` task otherwise);
 #: optdeps/extras change dependencies, artifacts removes a tracked file, config
 #: changes what a workspace configures, and tokens moves agent-file text (judge).
 HYGIENE_GLANCE_MODES = ("refs", "docstrings", "escapes", "crlf", "docs")
