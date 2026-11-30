@@ -257,7 +257,9 @@ else:
     time.sleep(30)
 ''' % str(child_path)
     sid, home = launch(tmp_path, monkeypatch, body)
-    wait_for(child_path.exists)
+    # The leader creates the file before it writes the pid, so wait for the
+    # pid itself: reading on mere existence raced to int('') in CI (#787).
+    wait_for(lambda: child_path.exists() and child_path.read_text().strip())
     child = int(child_path.read_text())
     try:
         assert _codex.stop(sid, home)[0]
