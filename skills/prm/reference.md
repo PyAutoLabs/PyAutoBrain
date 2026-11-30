@@ -152,10 +152,11 @@ differences:
   outside the five libraries prints CLEAN, exit 0.
 - **`docs:` scope (step 4, every tier).** Run `pyauto-brain docs-scope
   <owner/repo>#<n> --prompt <the task's prompt>` on each PR
-  (`bin/docs_scope.py`, M6). Exit 1 — a `docs:` hygiene task whose PR touches
-  a path outside `docs/` — or 2 — it cannot tell — refuses: report its line
-  and stop; the human runs `/prm`. A task that is not `docs:` exits 0. The
-  watcher runs the same check before a close-out.
+  (`bin/docs_scope.py`, M6). Any non-zero exit refuses: 1 — a `docs:`
+  hygiene task whose PR touches a path outside `docs/` — 2 — it cannot tell —
+  or a usage error (a wrong prompt path). Report its line and stop; the human
+  runs `/prm`. A task that is not `docs:` exits 0. The watcher runs the same
+  check before a close-out.
 - **R3 witness condition (step 4).** A `notify` task whose work-type cap
   lowered its level (`bug · safe` runs `supervised`) merges under `--auto`
   only with its `Witness:` held; with none declared, stop — the human runs
