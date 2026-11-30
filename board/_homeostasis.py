@@ -159,12 +159,15 @@ def cleared_keys(marks: dict, listed: set, reads: dict) -> list:
     """[{key, where, path, source}] — keys the Mind carries that no source
     lists now, where a fresh, complete read of the key's source says so: its
     own source when the prompt names one (a hygiene key: that mode), else
-    every requested source. A key no read could have reported stays out."""
+    every requested source. A key no read could have reported stays out, and
+    so does one a usable read cannot know (`_maintain.read_carries`: a `slow:`
+    key of a budget-incomplete repo, a `noise:` key of an uncovered or over-cut
+    repo) — M8 keeps that draft open, so it is never "probably fixed"."""
     _m, W = _batch()
     usable = {s for s, r in reads.items() if not W.unusable(r)}
     out = []
     for key in sorted(marks):
-        if key in listed:
+        if key in listed or _m.read_carries(key, reads):
             continue
         for row in marks[key]:
             src = row["source"]
@@ -206,13 +209,17 @@ KINDS = (
      "A smoke test needs an optional package that is not installed, or a script "
      "uses one without a skip guard. Fixing one means adding the install or the "
      "guard."),
+    ("noise", "Warnings and log noise in test output",
+     "These warnings or log lines show up in a library's test output on main. Fixing "
+     "one means changing the code that emits it, or filtering that one message with a "
+     "written reason."),
     ("other", "Other",
      "Problems that fit none of the groups above. Each row says what was found."),
 )
 KIND_TITLE = {k: t for k, t, _s in KINDS}
 _KIND_PREFIX = {"no_run": "no_run", "smoke": "smoke", "ci": "ci", "timing": "timing",
                 "escapes": "escapes", "docstrings": "docstrings", "refs": "refs",
-                "optdeps": "deps", "extras": "deps"}
+                "optdeps": "deps", "extras": "deps", "noise": "noise"}
 #: The "Next" column: the finding's status in plain words.
 #: A row exists only because a source still reports its key, so no row ever
 #: says "fixed": a closed task waits for a fresh check. A glance row runs
@@ -528,6 +535,7 @@ SOURCE_NAMES = {
     "monitoring": "Heart board",
     "release": "Heart release check",
     "timing": "CI timings on the Heart board",
+    "noise": "CLI noise on the Heart board",
     "hygiene": "hygiene ledger",
     "hygiene:refs": "hygiene ledger: broken references",
     "hygiene:docstrings": "hygiene ledger: docstring formatting",

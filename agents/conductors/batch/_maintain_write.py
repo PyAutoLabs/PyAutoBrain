@@ -144,12 +144,14 @@ RECHECK = {
               "reproduce: run the script on main under the smoke cap and read its own "
               "error before changing anything."),
     # CLI noise (M7d, PyAutoBrain#784): a `noise:` key, chosen by prefix.
-    "noise": ("re-read the Heart board (`batch maintain --dry-run --sources noise`): if "
-              "the key is gone and its repo is covered (read, not listed missing, not "
-              "over the top-N cut), close this draft as already fixed and stop. If the "
-              "repo is not covered, the key's state is unknown: check the repo's newest "
-              "main `cli_noise.json` artifact before any edit. Then reproduce: run the "
-              "named test (`first_nodeid`) with `-W default` and find the call site."),
+    "noise": ("re-read the Heart board (`batch maintain --dry-run --sources noise`). "
+              "Close this draft as already fixed only when the key is gone AND its repo "
+              "is fully covered: in `repos_read`, not named on the read line's \"not "
+              "covered\" (missing, a leg missing, a plugin error) or \"over the top-N "
+              "cut\" lists. If the repo is named there, the key's state is unknown: "
+              "never close it by hand; check the repo's newest main `cli_noise.json` "
+              "artifact before any edit. Then reproduce: run the named test "
+              "(`first_nodeid`) with `-W default` and find the call site."),
 }
 
 
@@ -413,7 +415,9 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     lead = "Heart green" if f.source == "release" else "Maintenance"
     title = f"{lead}: {(ev.get('text') or f.summary)[:90]}"
     head = [f"# {title}", "", f"Type: {WORK_TYPE}", f"Target: {target}"]
+    owner = str(ev.get("path_repo") or "") if f.source == "noise" else ""
     head += ["Repos:", f"- {f.repo}"] if f.repo else []
+    head += [f"- {owner}"] if owner and owner != f.repo else []
     head += [f"Difficulty: {difficulty}", "Autonomy: supervised",
              f"Priority: {prompt_priority(f)}", "Status: draft", f"Filed: {today}",
              f"Consequence: {f.tier_floor}", f"Witness: {f.witness}",
@@ -443,6 +447,10 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     elif action_of(f):
         action = action_of(f)
         body += [f"**Action.** {action[:1].upper()}{action[1:]}.", ""]
+    if f.source == "noise" and owner and owner != f.repo:
+        body += [f"**Owning library.** The call site is in `{owner}` (`{ev.get('module')}`), "
+                 f"not in `{f.repo}`, whose tests only observe it: the fix lands in "
+                 f"`{owner}`. `{f.repo}`'s next `main` run is still the witness.", ""]
     body += ["Evidence:", "```json",
              json.dumps(ev, indent=1, sort_keys=True, default=str)[:3000], "```", ""]
     if f.paths:

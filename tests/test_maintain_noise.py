@@ -17,13 +17,19 @@ import copy
 import datetime as dt
 import io
 import json
+import sys
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 
 import pytest
 
 from _shift_fixtures import _batch  # noqa: F401 — puts the batch package on sys.path
 import _maintain  # noqa: E402
 import _maintain_write as W  # noqa: E402
+
+BRAIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BRAIN / "board"))
+import _homeostasis as Hb  # noqa: E402
 
 NOW = dt.datetime(2026, 11, 27, 15, 0, tzinfo=dt.timezone.utc)
 TS = "2026-11-27T14:00:00+00:00"
@@ -123,16 +129,21 @@ def test_m7d_noise_is_a_source_after_timing():
     assert "noise" in _brief.MAINTENANCE_SOURCES
 
 
+#: The body map's packages, as `noise_packages` gives them (placeholders).
+PK = {"pkgalpha": "libalpha", "pkggamma": "libgamma"}
+
+
 def test_m7d_one_judge_finding_per_key_with_paths_and_evidence():
-    fs = {f.key: f for f in _maintain.noise_findings(_board())}
+    fs = {f.key: f for f in _maintain.noise_findings(_board(), packages=PK)}
     assert set(fs) == {K_FORK, K_ENRICH, K_TOP, K_TEST, K_GAMMA}
     assert all(f.source == "noise" and f.tier_floor == "judge" and f.lane == "local-dev"
                and f.witness == _maintain.NOISE_WITNESS for f in fs.values())
-    # first party: the module's file, repo-relative
-    assert fs[K_ENRICH].paths == ["pkgalpha/results/enrich.py"]
+    # first party, no checkout: only what is certain maps (a library's top-level
+    # package, a pytest file); a dotted module could be a package, so no guess
+    assert fs[K_ENRICH].paths == []
     assert fs[K_TOP].paths == ["pkgalpha/__init__.py"]
     assert fs[K_TEST].paths == ["test_pkgalpha/non_linear/test_fitness.py"]
-    assert fs[K_GAMMA].repo == "libgamma" and fs[K_GAMMA].paths == ["pkggamma/plot/mle.py"]
+    assert fs[K_GAMMA].repo == "libgamma" and fs[K_GAMMA].paths == []
     # third party: no path; the first test that triggered it is the call site
     fork = fs[K_FORK]
     assert fork.paths == []
@@ -152,15 +163,42 @@ def test_m7d_a_local_checkout_tells_a_package_from_a_module(tmp_path):
     co = tmp_path / "libalpha"
     (co / "pkgalpha" / "results" / "enrich").mkdir(parents=True)
     (co / "pkgalpha" / "results" / "enrich" / "__init__.py").write_text("")
-    fs = {f.key: f for f in _maintain.noise_findings(_board(), {"LibAlpha": co})}
+    fs = {f.key: f for f in _maintain.noise_findings(_board(), {"LibAlpha": co}, PK)}
     assert fs[K_ENRICH].paths == ["pkgalpha/results/enrich/__init__.py"]
+    gco = tmp_path / "libgamma"
+    (gco / "pkggamma" / "plot").mkdir(parents=True)
+    (gco / "pkggamma" / "plot" / "mle.py").write_text("")
+    fs = {f.key: f for f in _maintain.noise_findings(_board(), {"libgamma": gco}, PK)}
+    assert fs[K_GAMMA].paths == ["pkggamma/plot/mle.py"]
+    # a checkout with neither file: not known, no path
+    assert fs[K_ENRICH].paths == []
     assert _maintain.noise_module_path("<frozen importlib._bootstrap>", "third_party") == ""
-    # a first-party module of another library: its path is relative to that library
-    fs = {f.key: f for f in _maintain.noise_findings(_board(), packages={"pkgalpha": "libdelta"})}
-    assert fs[K_ENRICH].repo == "libalpha" and fs[K_ENRICH].paths == ["pkgalpha/results/enrich.py"]
-    assert fs[K_ENRICH].evidence["path_repo"] == "libdelta"
-    assert "path_repo" not in fs[K_GAMMA].evidence and "path_repo" not in fs[K_FORK].evidence
+    assert _maintain.noise_module_path("pkgalpha.sub", "first_party", checkout=gco) == ""
     assert _maintain.noise_module_path("<script>", "first_party", "scripts/a.py") == "scripts/a.py"
+
+
+def test_m7d_r_an_unknown_owner_has_no_path():
+    # no body-map package for the module (a package with no library row): no path
+    fs = {f.key: f for f in _maintain.noise_findings(_board(), packages={})}
+    assert all(f.paths == [] for f in fs.values())
+    assert "path_repo" not in fs[K_TOP].evidence
+
+
+def test_m7d_r_another_librarys_module_names_its_owner_in_paths_and_repos(plain_mind):
+    pk = {"pkgalpha": "libdelta", "pkggamma": "libgamma"}
+    fs = {f.key: f for f in _maintain.noise_findings(_board(), packages=pk)}
+    top = fs[K_TOP]
+    assert top.repo == "libalpha" and top.paths == ["libdelta: pkgalpha/__init__.py"]
+    assert top.evidence["path_repo"] == "libdelta"
+    assert "path_repo" not in fs[K_FORK].evidence
+    # the owner is known even when its file is not: still named
+    assert fs[K_ENRICH].paths == [] and fs[K_ENRICH].evidence["path_repo"] == "libdelta"
+    board = _board()
+    rel = _at(plain_mind, [top], NOW, reads={"noise": _read(board)})["filed"][0]["path"]
+    text = (plain_mind / rel).read_text()
+    assert "Repos:\n- libalpha\n- libdelta\n" in text          # the key's repo kept first
+    assert "Paths: `libdelta: pkgalpha/__init__.py`" in text
+    assert "the fix lands in `libdelta`" in text
 
 
 # --- honest reads, per repo ---------------------------------------------------------
@@ -269,3 +307,59 @@ def test_m7d_the_brief_counts_third_party_noise_on_its_own_line(plain_mind, tmp_
     assert "### CLI noise" in text
     assert "- third-party: 1 of 5 noise finding(s)" in text
     assert "- not covered: libbeta" in text
+
+
+# --- review fixes ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("gap,why", [
+    ({"legs_missing": [{"repo": "libgamma", "source": "unit", "python": "3.13",
+                        "reason": "download failed"}]}, "leg unit/3.13 missing"),
+    ({"errors": [{"repo": "libgamma", "source": "unit", "python": "3.12",
+                  "error": "boom", "count": 1}]}, "plugin error on unit/3.12"),
+    ({"repos_read": ["libalpha"]}, "not in repos_read"),
+])
+def test_m7d_r_a_leg_gap_an_error_or_an_unread_repo_carries_and_is_named(gap, why):
+    block = _block()
+    block["coverage"].update(gap)
+    reads = {"noise": _read(_board(block))}
+    gone = "noise:libgamma:UserWarning:pkggamma.x:a fixed key"
+    assert _maintain.read_carries(gone, reads)
+    assert not _maintain.read_carries(
+        "noise:libalpha:UserWarning:pkgalpha.x:a fixed key", reads)
+    line = _maintain._read_line("noise", reads["noise"])
+    assert "not covered:" in line and "libgamma (" in line and why in line
+    assert {"libgamma", "libbeta"} <= {m["repo"] for m in reads["noise"]["uncovered"]}
+
+
+def test_m7d_r_the_recheck_closes_only_a_fully_covered_repos_key():
+    text = W.RECHECK["noise"]
+    assert "only when the key is gone AND its repo is fully covered" in text
+    assert "a leg missing, a plugin error" in text and "never close it by hand" in text
+
+
+def _marks(key, source):
+    return {key: [{"where": "draft", "path": f"draft/maintenance/x/{source}.md",
+                   "source": source}]}
+
+
+def test_m7d_r_the_board_never_lists_a_carried_key_as_no_longer_reported():
+    reads = {"noise": _read(_board(_block(alpha_distinct=40)))}
+    below = "noise:libalpha:UserWarning:pkgalpha.other:a key below the cut"
+    assert Hb.cleared_keys(_marks(below, "noise"), set(), reads) == []
+    missing = "noise:libbeta:UserWarning:pkgbeta.grid:an old warning"
+    assert Hb.cleared_keys(_marks(missing, "noise"), set(), reads) == []
+    gone = "noise:libgamma:UserWarning:pkggamma.x:a fixed key"     # covered: cleared
+    assert [r["key"] for r in Hb.cleared_keys(_marks(gone, "noise"), set(), reads)] == [gone]
+    # a slow: key of a budget-incomplete repo (M3b) is carried as well
+    board = {"ts": TS, "performance": {"over_budget": [],
+                                       "budget": {"complete": {"libalpha/3.12": False}}}}
+    treads = {"timing": dict(OK, data=board)}
+    slow = "slow:unit:libalpha:tests/test_x.py"
+    assert Hb.cleared_keys(_marks(slow, "timing"), set(), treads) == []
+    other = "slow:unit:libbeta:tests/test_y.py"
+    assert [r["key"] for r in Hb.cleared_keys(_marks(other, "timing"), set(), treads)] == [other]
+
+
+def test_m7d_r_the_board_names_the_noise_kind_and_source():
+    assert Hb.kind_of(K_ENRICH) == "noise" and "noise" in Hb.KIND_TITLE
+    assert Hb.source_name("noise") == "CLI noise on the Heart board"

@@ -458,13 +458,16 @@ reads Heart's advisory CLI-noise block, `performance.noise` (M7c): the top
   `noise:<repo>:<warncls>:<module>:<msg>`; one finding per key; judge always
   (decision 5), lane `local-dev`. Evidence: count, `legs` (`by_leg`), origin,
   `first_nodeid`, message and the repo's run URLs.
-- **Paths.** A first-party module maps to its repo-relative file
-  (`pkg.sub.mod` → `pkg/sub/mod.py`, a package → `pkg/sub/__init__.py`; a
-  local checkout decides when found, else a bare top-level name is a
-  package). A first-party module of another library (one library's warning
-  raised in another library's test, read from the body map's `package:`) keeps the
-  noise repo as the finding's repo and names the library its path is
-  relative to as `path_repo`. A third-party module has no path: `first_nodeid`, the first test
+- **Paths.** A first-party module maps to its file in the library that owns
+  its package (the body map's `package:`; none known, no path): `pkg.sub.mod`
+  → `pkg/sub/mod.py`, a package → `pkg/sub/__init__.py`. A local checkout
+  decides; without one only what is certain maps (a top-level package's
+  `__init__.py`, a `test_*` pytest file), never a guess. A module of another
+  library (one library's warning raised in another library's test) keeps the
+  noise repo as the finding's repo, lists the owner under `Repos:` too, writes
+  the path as `<owner>: <path>` with `path_repo` in the evidence, and the
+  draft says the fix lands in the owner. One such call site gives one key per
+  observing repo; the judge cap round-robins across sources. A third-party module has no path: `first_nodeid`, the first test
   that triggered it, is where the call site lives. Third-party rows are filed
   too, and the brief's `### CLI noise` counts them on their own line.
 - **Honest reads, per repo.** A repo under `coverage.repos_missing` (no
@@ -474,11 +477,15 @@ reads Heart's advisory CLI-noise block, `performance.noise` (M7c): the top
   never closes a key below the cut. Both are `read_carries`, by the
   `noise:<repo>:` prefix, read from the board itself. A board with no
   `performance.noise` (pre-M7c) is a PARTIAL read: nothing filed or closed.
-  The read line names the uncovered and over-cut repos.
+  The read line names every uncovered repo with why (missing, a leg missing,
+  a plugin error, not in `repos_read`) and the over-cut repos; the Brain
+  board's "No longer reported" list skips every key `read_carries` keeps
+  (`noise:` and M3b's `slow:` alike), and names the `noise` kind and source.
 - **Guard.** The monitoring families `cli_noise` and `noise` are in
   `EXCLUDED_FAMILIES`: a stray monitoring row is never a generic finding.
 - **Prompt text.** `RECHECK["noise"]` (by the `noise:` prefix): re-read
-  `--sources noise`; gone from a covered repo means fixed. `NOISE_ACTION`:
+  `--sources noise`; close only when the key is gone AND its repo is fully
+  covered (read, all legs, no errors, within the cut), never by hand otherwise. `NOISE_ACTION`:
   fix the call site (or the deprecation), or add one narrow
   `filterwarnings` entry with a written reason; never silence a whole
   category. `NOISE_WITNESS`: the key is absent from the next `main` run's

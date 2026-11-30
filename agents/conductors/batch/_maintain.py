@@ -1264,20 +1264,37 @@ def noise_over_cut(board) -> list[str]:
     return sorted(out)
 
 
-def noise_unknown_repos(board) -> set:
-    """The repos whose `noise:` keys a read of this board cannot close: listed
-    missing, not in `repos_read`, with a leg missing or a plugin error, or over
-    the published cut (`noise_over_cut`)."""
+def noise_uncovered(board) -> list[dict]:
+    """[{repo, reason}], one per repo the block does not fully cover: listed
+    missing (Heart's reason), a leg missing, a plugin error, or rows of a repo
+    absent from `repos_read`. The over-cut repos are `noise_over_cut`'s."""
     block = noise_block(board) or {}
     cov = block.get("coverage") if isinstance(block.get("coverage"), dict) else {}
     read = {str(r).strip() for r in cov.get("repos_read") or []}
-    out = {m["repo"] for m in noise_missing(board)} | set(noise_over_cut(board))
-    for k in ("legs_missing", "errors"):
-        out |= {str(m.get("repo")).strip() for m in cov.get(k) or []
-                if isinstance(m, dict) and m.get("repo")}
-    rows = {str(r.get("repo")).strip() for r in block.get("rows") or []
-            if isinstance(r, dict) and r.get("repo")}
-    return out | (rows - read)
+    why: dict = {}
+    for m in noise_missing(board):
+        why.setdefault(m["repo"], []).append(m["reason"] or "listed missing")
+    for m in cov.get("legs_missing") or []:
+        if isinstance(m, dict) and str(m.get("repo") or "").strip():
+            why.setdefault(str(m["repo"]).strip(), []).append(
+                f"leg {m.get('source') or '?'}/{m.get('python') or '?'} missing"
+                + (f" ({str(m['reason'])[:60]})" if m.get("reason") else ""))
+    for m in cov.get("errors") or []:
+        if isinstance(m, dict) and str(m.get("repo") or "").strip():
+            why.setdefault(str(m["repo"]).strip(), []).append(
+                f"plugin error on {m.get('source') or '?'}/{m.get('python') or '?'}")
+    for r in block.get("rows") or []:
+        repo = str(r.get("repo") or "").strip() if isinstance(r, dict) else ""
+        if repo and repo not in read and "not in repos_read" not in why.get(repo, []):
+            why.setdefault(repo, []).append("not in repos_read")
+    return [{"repo": r, "reason": "; ".join(why[r])} for r in sorted(why)]
+
+
+def noise_unknown_repos(board) -> set:
+    """The repos whose `noise:` keys a read of this board cannot close:
+    `noise_uncovered` (listed missing, a leg missing, a plugin error, not in
+    `repos_read`) and the over-cut ones (`noise_over_cut`)."""
+    return {m["repo"] for m in noise_uncovered(board)} | set(noise_over_cut(board))
 
 
 def _noise_unread(key: str, board) -> bool:
@@ -1322,12 +1339,24 @@ def noise_packages() -> dict:
         return {}
 
 
+def noise_owner(module: str, packages) -> str:
+    """The library a first-party module belongs to, from {package: repo}
+    (`noise_packages`): its top-level package, or for a test module
+    (`test_<pkg>.…`) that package's library; "" when unknown."""
+    top = str(module or "").split(".", 1)[0]
+    pk = packages or {}
+    return pk.get(top) or (pk.get(top[5:]) if top.startswith("test_") else "") or ""
+
+
 def noise_module_path(module: str, origin: str, path: str = "", checkout=None) -> str:
     """The repo-relative file a FIRST-PARTY module lives in (`pkg.sub.mod` →
     `pkg/sub/mod.py`, a package → `pkg/sub/__init__.py`), "" for a third-party
-    or non-file module (`<frozen …>`, `<unknown>`). A workspace `<script>` takes
-    the row's own `path`. With a local checkout the file on disk decides;
-    without, a bare top-level name is a package and a dotted one a module."""
+    or non-file module (`<frozen …>`, `<unknown>`) or when it is not known. A
+    workspace `<script>` takes the row's own `path`. A local checkout's files
+    decide; without one, only what is certain maps: a bare top-level name (a
+    library's package, `pkg/__init__.py`) and a pytest file (a last part
+    `test_*`, `….py`). Any other dotted module could be a module or a
+    package, so it has no path rather than a guess."""
     module = str(module or "").strip()
     if origin != "first_party":
         return ""
@@ -1344,7 +1373,12 @@ def noise_module_path(module: str, origin: str, path: str = "", checkout=None) -
                 return f"{rel}/__init__.py"
         except OSError:
             pass
-    return f"{rel}/__init__.py" if "." not in module else f"{rel}.py"
+        return ""   # the checkout has neither file: not known
+    if "." not in module:
+        return f"{rel}/__init__.py"
+    if module.rsplit(".", 1)[1].startswith("test_"):
+        return f"{rel}.py"
+    return ""
 
 
 def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
@@ -1353,10 +1387,17 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
     party module carries its file as the path; a third-party one has none, and
     its evidence's `first_nodeid` (the first test that triggered it) is where
     the call site lives. Third-party rows are filed too (human choice 1). A
-    first-party module of another library (`packages`, {package: repo}) keeps
-    the noise repo as the finding's repo (the key's) and names the library the
-    path is relative to as `path_repo` in the evidence. A board with no block
-    gives none (the read says so, `noise_read`)."""
+    first-party module's library comes from `packages` ({package: repo},
+    `noise_owner`); with none known it has no path. A module of ANOTHER library
+    keeps the noise repo as the finding's repo (the key's), names the owning
+    library as `path_repo` and writes its path as `<owner>: <path>` (the writer
+    lists the owner under `Repos:` and says the fix lands there).
+
+    One cross-library call site observed by several libraries' tests gives one
+    key per observing repo (Heart keys per repo), so it may file more than one
+    draft; the judge cap (3 per run) round-robins across sources, so noise
+    never crowds the others out. A board with no block gives none (the read
+    says so, `noise_read`)."""
     block = noise_block(board)
     if block is None:
         return []
@@ -1372,9 +1413,9 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
         seen.add(key)
         module = str(row.get("module") or "").strip()
         origin = "first_party" if row.get("origin") == "first_party" else "third_party"
-        owner = (packages or {}).get(module.split(".", 1)[0]) or repo
+        owner = repo if module == "<script>" else noise_owner(module, packages)
         path = noise_module_path(module, origin, row.get("path") or "",
-                                 cos.get(owner.lower()))
+                                 cos.get(owner.lower())) if owner else ""
         count = row.get("count") if _num(row.get("count")) else None
         warncls = str(row.get("warncls") or "Warning")
         who = "first-party" if origin == "first_party" else "third-party"
@@ -1383,7 +1424,8 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
                    + str(row.get("msg") or "").strip())
         entry = per.get(repo) if isinstance(per.get(repo), dict) else {}
         out.append(Finding(
-            key=key, source="noise", repo=repo, paths=[path] if path else [],
+            key=key, source="noise", repo=repo,
+            paths=[] if not path else [path] if owner == repo else [f"{owner}: {path}"],
             summary=summary[:240], witness=NOISE_WITNESS, tier_floor="judge",
             lane="local-dev",
             evidence={"warncls": warncls, "module": module, "origin": origin,
@@ -1393,14 +1435,15 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
                       "first_nodeid": str(row.get("first_nodeid") or ""),
                       "run_urls": list(entry.get("run_urls") or [])[:4],
                       "observed_at": block.get("observed_at"),
-                      **({"path_repo": owner} if path and owner != repo else {}),
+                      **({"path_repo": owner} if owner and owner != repo else {}),
                       "action": NOISE_ACTION}))
     return out
 
 
 def noise_read(board_read: dict | None) -> dict | None:
     """The noise source's read: the board read plus `has_noise` and
-    `repos_missing` ([{repo, reason}], `noise_missing`) and `over_cut`
+    `repos_missing` ([{repo, reason}], `noise_missing`), `uncovered` (every
+    repo not fully covered, with why: `noise_uncovered`) and `over_cut`
     (`noise_over_cut`), M7d. A board with no `performance.noise` (pre-M7c) is
     PARTIAL: nothing filed, nothing closed. A missing repo files and closes
     nothing for that repo only (`read_carries`); the others still file."""
@@ -1408,10 +1451,10 @@ def noise_read(board_read: dict | None) -> dict | None:
         return board_read
     board = board_read["data"]
     if not has_noise(board):
-        return dict(board_read, has_noise=False, repos_missing=[], over_cut=[],
-                    partial=True, stale=True, why=PRE_M7C_NOTE)
+        return dict(board_read, has_noise=False, repos_missing=[], uncovered=[],
+                    over_cut=[], partial=True, stale=True, why=PRE_M7C_NOTE)
     return dict(board_read, has_noise=True, repos_missing=noise_missing(board),
-                over_cut=noise_over_cut(board),
+                uncovered=noise_uncovered(board), over_cut=noise_over_cut(board),
                 observed_at=(noise_block(board) or {}).get("observed_at"))
 
 
@@ -1952,9 +1995,9 @@ def _read_line(name, r) -> str:
     if r.get("budget_incomplete"):
         flag += (f" — budget incomplete: {', '.join(r['budget_incomplete'])} (their slow: "
                  "and timing:import: keys are never closed)")
-    if r.get("repos_missing"):
+    if r.get("uncovered"):
         flag += (" — not covered: " + "; ".join(
-            f"{m['repo']} ({m['reason'][:80] or 'no reason'})" for m in r["repos_missing"])
+            f"{m['repo']} ({m['reason'][:80] or 'no reason'})" for m in r["uncovered"])
             + " (their noise: keys are neither filed nor closed)")
     if r.get("over_cut"):
         flag += (f" — over the top-N cut: {', '.join(r['over_cut'])} (their unlisted "

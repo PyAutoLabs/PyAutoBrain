@@ -2770,7 +2770,7 @@ def maintenance_section(res: dict) -> str:
             L.append(f"- third-party: {len(third)} of {len(nf)} noise finding(s) come from "
                      "a module outside PyAuto (no path; the call site is in the evidence's "
                      "`first_nodeid`)")
-            missing = nread.get("repos_missing") or []
+            missing = nread.get("uncovered") or []
             if missing:
                 L.append(f"- not covered: {', '.join(m['repo'] for m in missing)} — "
                          "nothing filed or closed for them")
