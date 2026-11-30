@@ -91,9 +91,11 @@ def scan_set(root: Path) -> tuple[list[Path], list[str]]:
 CODE_SCAN_CATEGORIES = ("library", "organ", "workspace")
 
 
-def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+def code_scan_set(root: Path, categories: tuple[str, ...] = CODE_SCAN_CATEGORIES,
+                  ) -> tuple[list[tuple[str, Path]], list[str]]:
     """``([(name, checkout path)] present, [declared names missing])`` for
-    SCAN_REPOS. A caller passes the missing names to `finding_row` as
+    SCAN_REPOS, or for the narrower ``categories`` a scanner names (`docs`
+    reads library + organ only). A caller passes the missing names to `finding_row` as
     ``not_scanned``, so a missing repo makes the row `partial`, never `clean`.
     A clone that was never checked out counts as missing.
 
@@ -108,7 +110,7 @@ def code_scan_set(root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     if path is None:
         raise ValueError("body map unreachable")
     grouped = load_categories(path)
-    names = [n for category in CODE_SCAN_CATEGORIES for n in grouped.get(category, [])]
+    names = [n for category in categories for n in grouped.get(category, [])]
     checkouts = {p.name: p for p in iter_checkouts(root)}
     present, missing = [], []
     for name in names:

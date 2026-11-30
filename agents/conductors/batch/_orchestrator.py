@@ -660,6 +660,13 @@ def run_scoped(run, argv: list[str], task: str, **kw):
     return res
 
 
+#: A generated `docs:` hygiene task (its `Source-key:`) is closed out
+#: unattended only while every changed path is under `docs/` (M6,
+#: PyAutoBrain#780); the watcher refuses it otherwise, with this why.
+DOCS_SCOPE_KEY = "docs:"
+DOCS_SCOPE_WHY = ("docs: hygiene fix touches files outside docs/ (or its files cannot be "
+                  "read) — glance only while the diff is docs/ only → your /prm")
+
 #: The verdict fields of a close-out the watcher refused before any session.
 PRESPAWN_GATE = "public-name check (watcher, before spawn)"
 PRESPAWN_MODEL = "none — no close-out session started"
@@ -5144,6 +5151,14 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
             if head != co["head"]:
                 refuse(pr, task, f"head moved after the branch update ({co['head'][:12]} → "
                                  f"{head[:12]}) → your /prm", held=True)
+                continue
+        if tier == "glance" and str((counters["picks"].get(task) or {}).get("source_key")
+                                    or "").startswith(DOCS_SCOPE_KEY):
+            # A `docs:` hygiene fix is glance only while its diff is docs/ only
+            # (M6): any other path, or files GitHub cannot list, is the human's.
+            files = _pr_files_once(counters, pr_files, pr)
+            if files is None or any(not f.startswith("docs/") for f in files):
+                refuse(pr, task, DOCS_SCOPE_WHY, held=again)
                 continue
         verdict = health(pr)
         if verdict == "NO-CHECKS":
