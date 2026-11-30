@@ -384,12 +384,14 @@ def prompt_priority(f) -> str:
 def action_of(f) -> str:
     """The finding's action sentence: its evidence's own `action`, or for a
     judge census SLOW row the census action (retime against the real cap;
-    speed evidence is CI, M1)."""
+    speed evidence is CI, M1), for a glance one the marker removal alone (M2b)."""
     ev = f.evidence or {}
     if ev.get("action"):
         return str(ev["action"])
     if f.source == "census" and f.tier_floor == "judge" and ev.get("marker") == "SLOW":
         return _maintain.CENSUS_ACTION
+    if f.source == "census" and f.tier_floor == "glance" and ev.get("marker") == "SLOW":
+        return _maintain.CENSUS_GLANCE_ACTION
     return ""
 
 

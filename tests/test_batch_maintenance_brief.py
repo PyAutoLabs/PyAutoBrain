@@ -41,7 +41,8 @@ ISSUE = "https://github.com/example-org/ExampleMind/issues/7"
 def _row(i: int, repo: str, glance: bool) -> dict:
     row = {"repo": repo, "entry": f"scripts/s{i}.py", "date": "2026-07-30",
            "reason": "slow"}
-    row.update({"marker": "SLOW", "passed": True, "seconds": 10, "cap_s": 60} if glance
+    row.update({"marker": "SLOW", "passed": True, "status": "passed", "seconds": 10,
+                "cap_s": 60, "measured_at": "2026-11-26T03:00:00Z"} if glance
                else {"marker": "NEEDS_FIX"})
     return row
 
@@ -150,7 +151,7 @@ def _check(tmp_path, brief: Path, mind: Path):
 
 def _generated(mind: Path, rows=ROWS, cap=10) -> list[str]:
     """File generated prompts with the writer directly (an earlier run)."""
-    raw = {"census": _maintain.census_findings({"rows": rows})}
+    raw = {"census": _maintain.census_findings({"rows": rows}, now=NOW)}
     reads = {"census": {"ok": True, "stale": False, "partial": False,
                         "source": "fixture", "age_hours": 1.0}}
     res = W.file_findings(raw["census"], reads, mind, cap=cap,
@@ -807,7 +808,8 @@ def _judge_timing(i: int) -> _maintain.Finding:
 
 def test_pick_generated_names_glance_then_judge_capped_per_tier_round_robin(plain_mind):
     census = _maintain.census_findings({"rows": [_row(i, f"ws_{c}", glance=i < 3)
-                                                 for i, c in enumerate("abcdefg")]})
+                                                 for i, c in enumerate("abcdefg")]},
+                                       now=NOW)
     found = census + [_judge_timing(0), _judge_timing(1)]
     ok = {"ok": True, "stale": False, "partial": False, "source": "fixture", "age_hours": 1.0}
     reads = {"census": ok, "timing": ok}

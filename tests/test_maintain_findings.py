@@ -155,7 +155,13 @@ def test_census_findings_shape_and_tiers():
     f = fs[0]
     assert (f.source, f.repo) == ("census", "ws_alpha")
     assert "no_run.yaml" in f.witness and "smoke cap" in f.witness
-    glance = _maintain.census_findings({"rows": [dict(BOARD_ONLY_ROW, repo="ws_gamma")]})
+    # a pass with no dated measurement is not a fresh pass (M2b)
+    undated = _maintain.census_findings({"rows": [dict(BOARD_ONLY_ROW, repo="ws_gamma")]},
+                                        now=NOW)
+    assert [f.tier_floor for f in undated] == ["judge"]
+    glance = _maintain.census_findings(
+        {"rows": [dict(BOARD_ONLY_ROW, repo="ws_gamma", measured_at="2026-11-25T00:00:00Z")]},
+        now=NOW)
     assert [f.tier_floor for f in glance] == ["glance"]
 
 
@@ -173,6 +179,116 @@ def test_census_findings_shape_and_tiers():
 ])
 def test_census_tier_judge_without_structured_pass(row):
     assert _maintain.census_findings({"rows": [row]})[0].tier_floor == "judge"
+
+
+# --- M2b: a fresh structured pass (PyAutoBrain#778) ---------------------------
+
+#: A parked SLOW row (its reason still says "times out") with Heart's retime
+#: fields (PyAutoHeart#384): measured 3 days before NOW, after its marker date.
+FRESH_ROW = dict(CENSUS_ROWS[0], measured=True, passed=True, status="passed",
+                 seconds=212.4, cap_s=300.0, exit_code=0, env_profile="ci-smoke",
+                 measured_at="2026-11-24T03:10:00Z", retime=True,
+                 run_url="https://example.invalid/runs/42")
+
+
+def _tier(row, now=NOW):
+    return _maintain.census_findings({"rows": [row]}, now=now)[0]
+
+
+def test_fresh_pass_overrides_times_out_reason():
+    f = _tier(FRESH_ROW)
+    assert "times out" in f.evidence["reason"]
+    assert f.tier_floor == "glance"
+    assert f.summary == ("SLOW since 2026-07-30: passes in 212.4s under its 300s cap "
+                         "(measured 2026-11-24)")
+    assert f.evidence == FRESH_ROW and not _maintain.needs_ral_reason(f)
+
+
+@pytest.mark.parametrize("change", [
+    {"measured_at": "2026-11-12T14:59:00Z"},            # stale: over 14 days before NOW
+    {"measured_at": "2026-11-28T16:00:00Z"},            # over 1 day after NOW
+    {"measured_at": None},                              # never measured
+    {"measured_at": "2026-07-29T10:00:00+00:00"},       # measured before the marker date
+    {"measured_at": "2026-07-30T10:00:00+00:00"},       # the day it was parked
+    {"measured_at": "2026-11-24T03:10:00"},             # no timezone
+    {"measured_at": "not a time"},
+    {"passed": False},
+    {"status": "failed"},
+    {"status": "timeout"},
+    {"seconds": 301.0},                                 # over the cap
+    {"seconds": True},                                  # a bool is not a number
+    {"date": None},                                     # no marker date to beat
+], ids=["stale", "future", "missing", "pre-marker", "marker-day", "naive", "unparseable",
+        "passed-false", "status-failed", "status-timeout", "over-cap", "bool-seconds", "no-date"])
+@pytest.mark.parametrize("reason", ["times out at the 300s cap", "takes 400s on a laptop"],
+                         ids=["timeout-reason", "neutral-reason"])
+def test_census_without_fresh_pass_stays_judge(change, reason):
+    """Glance only with a fresh pass, whatever the reason says: a neutral
+    reason with a stale, undated or failed pass is judge too."""
+    f = _tier(dict(FRESH_ROW, reason=reason, **change))
+    assert f.tier_floor == "judge"
+    assert "passes in" not in f.summary
+
+
+@pytest.mark.parametrize("reason", ["times out at the 300s cap", "takes 400s on a laptop"])
+def test_fresh_pass_is_glance_whatever_the_reason(reason):
+    assert _tier(dict(FRESH_ROW, reason=reason)).tier_floor == "glance"
+
+
+def test_fresh_pass_reads_measured_s_when_seconds_is_absent():
+    row = {k: v for k, v in FRESH_ROW.items() if k != "seconds"}
+    f = _tier(dict(row, measured_s=250.0))
+    assert f.tier_floor == "glance" and "passes in 250s under its 300s cap" in f.summary
+    assert _tier(dict(row, measured_s=350.0)).tier_floor == "judge"
+
+
+def test_release_cap_pass_is_judge_and_needs_ral():
+    f = _tier(dict(FRESH_ROW, seconds=1200.0, cap_s=1800.0))
+    assert f.tier_floor == "judge"
+    assert _maintain.needs_ral_reason(f)
+
+
+def test_fresh_pass_with_a_kill_reason_is_glance_but_still_needs_ral():
+    # The tier floor follows the fresh evidence; the RAL guard still reads the
+    # reason, so a killed script is never one unattended run.
+    f = _tier(dict(FRESH_ROW, reason="killed (OOM) at the 300s cap"))
+    assert f.tier_floor == "glance"
+    assert "killed" in _maintain.needs_ral_reason(f)
+
+
+def test_needs_fix_with_fresh_pass_is_judge():
+    assert _tier(dict(FRESH_ROW, marker="NEEDS_FIX")).tier_floor == "judge"
+
+
+def test_fresh_pass_now_is_injectable():
+    assert _tier(FRESH_ROW, now=NOW + dt.timedelta(days=20)).tier_floor == "judge"
+
+
+def test_fresh_pass_through_board_census_rows():
+    """Heart's `no_run_census` monitoring evidence is the whole row."""
+    row = {k: v for k, v in FRESH_ROW.items() if k != "repo"}
+    board = {"ts": TS, "monitoring": {"findings": [
+        _mon("no_run_census", f"ws_alpha/{row['entry']}", "yellow", evidence=row,
+             summary=row["reason"]),
+        _mon("no_run_census", "ws_alpha/imaging/stale_one", "yellow",
+             evidence=dict(row, entry="imaging/stale_one",
+                           measured_at="2026-10-01T00:00:00Z"), summary=row["reason"])]}}
+    rows = _maintain.board_census_rows(board)
+    fs = {f.key: f for f in _maintain.census_findings({"rows": rows}, now=NOW)}
+    assert fs["no_run:ws_alpha/imaging/slow_one"].tier_floor == "glance"
+    assert fs["no_run:ws_alpha/imaging/stale_one"].tier_floor == "judge"
+    via = {f.key: f.tier_floor for f in
+           _maintain.collect(board=board, sources=("census",), now=NOW)}
+    assert via["no_run:ws_alpha/imaging/slow_one"] == "glance"
+
+
+def test_fresh_pass_draft_action_is_the_marker_removal_only():
+    import _maintain_write as W
+    f = _tier(FRESH_ROW)
+    action = W.action_of(f)
+    assert "`no_run.yaml` line only" in action and "under the cap" in action
+    assert "`run_url`" in action and "smoke_tests.txt" in action
+    assert W.action_of(_tier(dict(FRESH_ROW, passed=False))) == _maintain.CENSUS_ACTION
 
 
 def test_census_rows_from_one_whole_source():
