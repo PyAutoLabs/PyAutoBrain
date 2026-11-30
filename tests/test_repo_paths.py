@@ -170,3 +170,49 @@ def test_manifest_homes_and_majority_owner():
 def test_the_reader_needs_no_pyyaml():
     source = MODULE.read_text()
     assert 'import yaml' not in source and 'from yaml' not in source
+
+
+def _mind_with_manifest(mind, body):
+    checkout(mind)
+    (mind / 'repos.yaml').write_text('repos:\n' + body)
+    return mind
+
+
+def _list_declared(root):
+    return subprocess.run(['python3', str(MODULE), 'list', '--declared', '--root', str(root)],
+                          text=True, capture_output=True, check=True)
+
+
+@pytest.mark.parametrize('layout', ['flat', 'grouped'])
+def test_declared_listing_is_the_same_in_either_layout(tmp_path, layout):
+    grouped = layout == 'grouped'
+    mind = _mind_with_manifest(tmp_path / ('organs/PyAutoMind' if grouped else 'PyAutoMind'),
+                               '  PyAutoMind:\n    path: organs/PyAutoMind\n'
+                               '  Demo:\n    path: science/Demo\n')
+    demo = checkout(tmp_path / ('science/Demo' if grouped else 'Demo'))
+    assert paths.declared_checkouts(tmp_path) == [mind, demo]
+    result = _list_declared(tmp_path)
+    assert result.stdout.splitlines() == [f'PyAutoMind\t{mind}', f'Demo\t{demo}']
+    assert result.stderr == ''
+
+
+def test_declared_listing_leaves_out_undeclared_and_missing_checkouts(tmp_path):
+    mind = _mind_with_manifest(tmp_path / 'organs/PyAutoMind',
+                               '  PyAutoMind:\n    path: organs/PyAutoMind\n'
+                               '  Demo:\n    path: science/Demo\n'
+                               '  Absent:\n    path: science/Absent\n')
+    demo = checkout(tmp_path / 'science/Demo')
+    scratch = checkout(tmp_path / 'tmp/scratch-clone')
+    assert scratch in paths.iter_checkouts(tmp_path)
+    assert paths.declared_checkouts(tmp_path) == [mind, demo]
+    assert paths.declared_or_all(tmp_path) == ([mind, demo], True)
+
+
+def test_declared_listing_without_a_manifest_lists_everything_and_warns(tmp_path):
+    a = checkout(tmp_path / 'science/Demo')
+    b = checkout(tmp_path / 'Other')
+    assert paths.declared_checkouts(tmp_path) == []
+    assert paths.declared_or_all(tmp_path) == (paths.iter_checkouts(tmp_path), False)
+    result = _list_declared(tmp_path)
+    assert sorted(result.stdout.splitlines()) == sorted([f'Demo\t{a}', f'Other\t{b}'])
+    assert 'no repos.yaml' in result.stderr

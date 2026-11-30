@@ -7,3 +7,6 @@ pyauto_repo_path() {
 pyauto_repo_list() {
     python3 "$_pyauto_repo_module" list --root "${1:-${PYAUTO_ROOT:-.}}"
 }
+pyauto_repo_list_declared() {
+    python3 "$_pyauto_repo_module" list --declared --root "${1:-${PYAUTO_ROOT:-.}}"
+}

@@ -218,6 +218,28 @@ def repo_path(root: Path, name: str, required: bool = False) -> Path:
     return result
 
 
+def declared_checkouts(root: Path) -> list[Path]:
+    """Checkouts of the repositories the body map names, in manifest order.
+
+    A checkout on disk that the manifest does not name (a scratch clone, a
+    personal repo) is left out, so a caller acting on every repo touches only
+    the organism's own. With no manifest on disk this is empty;
+    `declared_or_all` then falls back to every discovered checkout.
+    """
+    root = Path(root)
+    return [path for path in (repo_path(root, name) for name in manifest_paths(root))
+            if is_checkout(path)]
+
+
+def declared_or_all(root: Path) -> tuple[list[Path], bool]:
+    """`(checkouts, from_manifest)`: the declared checkouts when the body map
+    is on disk, otherwise every discovered checkout and `False`."""
+    root = Path(root)
+    if manifest_text(root):
+        return declared_checkouts(root), True
+    return iter_checkouts(root), False
+
+
 def repo_paths(root: Path) -> dict[str, Path]:
     """All manifest identities, retaining missing paths so coverage cannot shrink."""
     return {name: repo_path(root, name) for name in manifest_paths(Path(root))}
@@ -238,7 +260,11 @@ def main(argv=None) -> int:
     one = commands.add_parser('path')
     one.add_argument('name')
     one.add_argument('--required', action='store_true')
-    for cmd in (one, commands.add_parser('list'), commands.add_parser('pythonpath')):
+    listing = commands.add_parser('list')
+    listing.add_argument('--declared', action='store_true',
+                         help='only checkouts of repositories named in repos.yaml '
+                              '(every checkout, with a warning, when it is not on disk)')
+    for cmd in (one, listing, commands.add_parser('pythonpath')):
         cmd.add_argument('--root', type=Path, default=Path(os.environ.get('PYAUTO_ROOT', '.')))
     args = parser.parse_args(argv)
     try:
@@ -247,7 +273,14 @@ def main(argv=None) -> int:
         elif args.command == 'pythonpath':
             print(os.pathsep.join(str(p) for p in package_paths(args.root) if p.is_dir()))
         else:
-            for path in iter_checkouts(args.root):
+            if args.declared:
+                found, from_manifest = declared_or_all(args.root)
+                if not from_manifest:
+                    print(f'repository lookup: no repos.yaml under {args.root}; '
+                          'listing every checkout', file=sys.stderr)
+            else:
+                found = iter_checkouts(args.root)
+            for path in found:
                 print(f'{path.name}\t{path}')
     except (ValueError, OSError) as error:
         print(f'repository lookup: {error}', file=sys.stderr)
