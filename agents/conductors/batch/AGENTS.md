@@ -465,7 +465,7 @@ reads Heart's advisory CLI-noise block, `performance.noise` (M7c): the top
   `__init__.py`, a `test_*` pytest file), never a guess. A module of another
   library (one library's warning raised in another library's test) keeps the
   noise repo as the finding's repo, lists the owner under `Repos:` too, writes
-  the path as `<owner>: <path>` with `path_repo` in the evidence, and the
+  the path as `<owner>/<path>` with `path_repo` in the evidence, and the
   draft says the fix lands in the owner. One such call site gives one key per
   observing repo; the judge cap round-robins across sources. A third-party module has no path: `first_nodeid`, the first test
   that triggered it, is where the call site lives. Third-party rows are filed

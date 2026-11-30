@@ -1390,7 +1390,7 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
     first-party module's library comes from `packages` ({package: repo},
     `noise_owner`); with none known it has no path. A module of ANOTHER library
     keeps the noise repo as the finding's repo (the key's), names the owning
-    library as `path_repo` and writes its path as `<owner>: <path>` (the writer
+    library as `path_repo` and writes its path as `<owner>/<path>` (the writer
     lists the owner under `Repos:` and says the fix lands there).
 
     One cross-library call site observed by several libraries' tests gives one
@@ -1425,7 +1425,7 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
         entry = per.get(repo) if isinstance(per.get(repo), dict) else {}
         out.append(Finding(
             key=key, source="noise", repo=repo,
-            paths=[] if not path else [path] if owner == repo else [f"{owner}: {path}"],
+            paths=[] if not path else [path] if owner == repo else [f"{owner}/{path}"],
             summary=summary[:240], witness=NOISE_WITNESS, tier_floor="judge",
             lane="local-dev",
             evidence={"warncls": warncls, "module": module, "origin": origin,

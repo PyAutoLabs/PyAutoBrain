@@ -188,7 +188,7 @@ def test_m7d_r_another_librarys_module_names_its_owner_in_paths_and_repos(plain_
     pk = {"pkgalpha": "libdelta", "pkggamma": "libgamma"}
     fs = {f.key: f for f in _maintain.noise_findings(_board(), packages=pk)}
     top = fs[K_TOP]
-    assert top.repo == "libalpha" and top.paths == ["libdelta: pkgalpha/__init__.py"]
+    assert top.repo == "libalpha" and top.paths == ["libdelta/pkgalpha/__init__.py"]
     assert top.evidence["path_repo"] == "libdelta"
     assert "path_repo" not in fs[K_FORK].evidence
     # the owner is known even when its file is not: still named
@@ -197,7 +197,7 @@ def test_m7d_r_another_librarys_module_names_its_owner_in_paths_and_repos(plain_
     rel = _at(plain_mind, [top], NOW, reads={"noise": _read(board)})["filed"][0]["path"]
     text = (plain_mind / rel).read_text()
     assert "Repos:\n- libalpha\n- libdelta\n" in text          # the key's repo kept first
-    assert "Paths: `libdelta: pkgalpha/__init__.py`" in text
+    assert "Paths: `libdelta/pkgalpha/__init__.py`" in text
     assert "the fix lands in `libdelta`" in text
 
 
