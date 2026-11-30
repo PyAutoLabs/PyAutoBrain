@@ -121,12 +121,13 @@ are `not_scanned` (`partial`). Its fixes are `glance` while the diff is `docs/`
 only; `pyauto-brain docs-scope` refuses a `docs:` task's PR that touches
 anything else, run by the watcher before a close-out and by `/prm`'s tiered merge.
 `deps` (`_hygiene_deps.py`) reads PyAutoDNA's published `caps.json` (Pages base
-plus `boards: dna`, fetched with no-cache; `--caps-json`/`HYGIENE_DEPS_CAPS_JSON`
+plus `boards: dna`, fetched with `?ts=` to miss the CDN; `--caps-json`/`HYGIENE_DEPS_CAPS_JSON`
 replays a saved one), so laptop and cloud share one record and never ask PyPI.
 Each `stale` row is `deps:<repo>:pyproject.toml:<package>`, its specifier and
 versions as evidence; `exempt` rows are never filed. It is `partial` when the
-record is missing (404 included), unreachable, older than 36 h, has an `error`
-row, or names a `not_scanned` repo for any reason but "no pyproject.toml".
+record is missing (404 included), unreachable, older than 36 h or dated over
+1 h ahead, has an `error` or unkeyable row, or names a `not_scanned` repo for
+any reason but "no pyproject.toml"; DNA's `withheld` count is summary only.
 Still count-only: `tidy`, `packaging`, `noise`, `perf`.
 
 | Mode | Pre-scan (kind) | Delegates to |

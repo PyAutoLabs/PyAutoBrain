@@ -15,11 +15,17 @@ key. ``exempt`` rows (a recorded reason) are never filed.
 
 The row is ``partial``, never ``clean``, when the record is missing or
 unreachable (DNA writes no file for a partial run, so a missing record means
-"not checked"), older than 36 h, holds an ``error`` row, or names a repository
-in ``not_scanned`` for any reason other than "no pyproject.toml".
+"not checked"), older than 36 h or dated more than an hour ahead (clock
+skew), holds an ``error`` row or a row it cannot key, or names a repository in
+``not_scanned`` for any reason other than "no pyproject.toml". DNA's
+``withheld`` count (repositories outside its public allowlist) is shown in the
+summary only.
 
 URL: the Pages base the Heart feed URL derives from (``BOARD_PAGES_BASE``
-overrides it) plus the policy's ``board: boards: dna``, then ``caps.json``.
+overrides it) plus the policy's ``board: boards: dna``, then ``caps.json``,
+fetched with ``?ts=<epoch>`` and no-cache headers: the headers alone are served
+from the Pages CDN cache (``x-cache: HIT``), the query string misses it, as in
+``brain_board.yml``.
 ``--caps-json PATH`` (or ``HYGIENE_DEPS_CAPS_JSON``) reads a saved record
 instead, for tests and offline runs. Stdlib only; read-only.
 
@@ -36,6 +42,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -52,6 +59,8 @@ CAPS_ENV = "HYGIENE_DEPS_CAPS_JSON"
 SCHEMA = "dna_caps/1"
 #: DNA publishes daily (03:41 UTC); a record older than this missed a run.
 MAX_AGE_HOURS = 36
+#: A record dated further ahead than this is clock skew, never fresh.
+MAX_SKEW_HOURS = 1
 #: The one `not_scanned` reason that is not a gap: the repository ships no
 #: distribution, so it has no caps to read.
 EXPECTED_NOT_SCANNED = "no pyproject.toml"
@@ -83,14 +92,30 @@ def _heart_feed():
 
 
 def dna_board(policy_path: Path = POLICY_PATH) -> str | None:
-    """`board: boards: dna` from the policy, by the same one-pair-per-line
-    regex `heart_feed.heart_board_repo` uses (no PyYAML)."""
+    """`board: boards: dna` from the policy — read inside the `board:` block's
+    `boards:` mapping only, never another `dna:` key elsewhere. Stdlib (the
+    board's `load_policy` needs PyYAML, which hygiene helpers never import);
+    the block keeps one `name: Repo` pair per line, as the policy says."""
     try:
-        text = Path(policy_path).read_text(encoding="utf-8")
+        lines = Path(policy_path).read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
-    m = re.search(r"^\s+dna:\s*([A-Za-z0-9_.-]+)\s*$", text, re.MULTILINE)
-    return m.group(1) if m else None
+    pair = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):\s*([^#\s]*)\s*(?:#.*)?$")
+    path: list[tuple[int, str]] = []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = pair.match(line)
+        if not m:
+            continue
+        indent, key, value = len(m.group(1)), m.group(2), m.group(3)
+        while path and path[-1][0] >= indent:
+            path.pop()
+        if [k for _, k in path] == ["board", "boards"] and key == "dna":
+            return value or None
+        if not value:
+            path.append((indent, key))
+    return None
 
 
 def caps_url() -> tuple[str | None, str]:
@@ -137,7 +162,7 @@ def load_record(caps_json: str | None) -> tuple[dict | None, str, str]:
         if not url:
             return None, f"caps record URL unknown ({why})", "?"
         source = url
-        text, why = fetch_text(url)
+        text, why = fetch_text(f"{url}?ts={int(time.time())}")
         if text is None:
             return None, why, source
     try:
@@ -179,12 +204,20 @@ def row_for(root: Path, caps_json: str | None = None,
         elif age > MAX_AGE_HOURS:
             errors.append(ScanError("", f"caps record is {age:.0f} h old "
                                         f"(> {MAX_AGE_HOURS} h; DNA missed its daily run)"))
+        elif age < -MAX_SKEW_HOURS:
+            errors.append(ScanError("", f"caps record is dated {-age:.1f} h in the future "
+                                        "(clock skew; its age is unknown)"))
         seen: dict[tuple[str, str], int] = {}
         exempt = error = 0
-        for row in record["rows"]:
+        for i, row in enumerate(record["rows"]):
             if not isinstance(row, dict):
+                errors.append(ScanError("", f"caps row {i} is not an object"))
                 continue
             state = row.get("state")
+            if state == "stale" and not (row.get("repo") and row.get("package")):
+                errors.append(ScanError(str(row.get("repo") or ""),
+                                        f"stale caps row {i} has no repo or package"))
+                continue
             if state == "exempt":
                 exempt += 1
             elif state == "error":
@@ -220,6 +253,9 @@ def row_for(root: Path, caps_json: str | None = None,
         summary = (f"{len(findings)} stale dependency caps (DNA {record.get('date')}, "
                    f"python {record.get('python')}): {detail or '-'}; {exempt} exempt, "
                    f"{error} unread")
+        withheld = record.get("withheld")
+        if isinstance(withheld, int) and not isinstance(withheld, bool) and withheld:
+            summary += f"; {withheld} withheld outside DNA's public allowlist"
         if errors:
             more = f" (+{len(errors) - 1} more)" if len(errors) > 1 else ""
             where = f"{errors[0].repo}: " if errors[0].repo else ""

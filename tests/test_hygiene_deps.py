@@ -35,7 +35,7 @@ def _record(rows, *, date="2026-11-30T03:41:00Z", not_scanned=None):
             "sources": {"lib_a": "a" * 40, "lib_b": "b" * 40},
             "not_scanned": not_scanned if not_scanned is not None else [
                 {"repo": "organ_c", "reason": "no pyproject.toml"}],
-            "withheld": 0, "counts": counts, "rows": rows}
+            "withheld": 0, "counts": counts, "rows": json.loads(json.dumps(rows))}
 
 
 BASE_ROWS = [
@@ -223,3 +223,79 @@ def test_the_ledger_keys_deps_with_versions_as_evidence():
     assert "deps" not in line["unkeyed"] and ledger.mode_complete(line, "deps")
     partial = [dict(rows[0], status="partial")]
     assert not ledger.mode_complete(ledger.day_line(partial, "2026-11-30", "abc"), "deps")
+
+
+# --- review nits ------------------------------------------------------------------
+
+def test_the_fetch_adds_a_cache_busting_query(tmp_path, monkeypatch):
+    monkeypatch.delenv(deps.CAPS_ENV, raising=False)
+    url = "https://pages.invalid/dna/caps.json"
+    monkeypatch.setattr(deps, "caps_url", lambda: (url, ""))
+    seen = []
+
+    def not_found(req, timeout=None):
+        seen.append(req.full_url)
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+    monkeypatch.setattr(deps.urllib.request, "urlopen", not_found)
+    deps.row_for(tmp_path, now=NOW)
+    assert len(seen) == 1 and seen[0].startswith(url + "?ts=")
+    assert seen[0].split("?ts=", 1)[1].isdigit()
+
+
+@pytest.mark.parametrize("hours_ahead,status", [(0.5, "finding"), (2, "partial")])
+def test_a_future_dated_record_reads_partial(tmp_path, hours_ahead, status):
+    date = (NOW + dt.timedelta(hours=hours_ahead)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    row = _scan(tmp_path, _record(BASE_ROWS, date=date))
+    assert row["status"] == status
+    if status == "partial":
+        assert "in the future" in row["summary"]
+
+
+def test_the_summary_shows_withheld_without_making_it_partial(tmp_path):
+    record = _record(BASE_ROWS)
+    record["withheld"] = 8
+    row = _scan(tmp_path, record)
+    assert row["status"] == "finding"
+    assert "8 withheld outside DNA's public allowlist" in row["summary"]
+
+
+@pytest.mark.parametrize("bad", ["not-a-row",
+                                 {"repo": "lib_a", "state": "stale", "specifier": "<1"},
+                                 {"package": "zeta", "state": "stale", "specifier": "<1"}])
+def test_an_unkeyable_row_reads_partial_and_is_never_keyed(tmp_path, bad):
+    record = _record(BASE_ROWS)
+    record["rows"].append(bad)
+    row = _scan(tmp_path, record)
+    assert row["status"] == "partial" and row["count"] == 2
+    assert any("row 4" in e["error"] for e in row["parse_errors"])
+    keys = [ledger.finding_key("deps", f) for f in row["findings"]]
+    assert all("::" not in k and not k.endswith(":") for k in keys)
+
+
+def test_two_stale_rows_for_one_package_merge_into_one_finding(tmp_path):
+    rows = [*BASE_ROWS, _row("lib_a", "alpha", "stale", specifier="<1.3",
+                             latest="1.4.0", markers=['sys_platform == "darwin"'])]
+    row = _scan(tmp_path, _record(rows))
+    alphas = [f for f in row["findings"] if f["reference"] == "alpha"]
+    assert len(alphas) == 1 and row["count"] == 2
+    assert alphas[0]["specifier"] == "==1.2.3; <1.3"
+
+
+def test_a_record_of_another_schema_reads_partial(tmp_path):
+    record = _record(BASE_ROWS)
+    record["schema"] = "dna_caps/2"
+    row = _scan(tmp_path, record)
+    assert row["status"] == "partial" and row["count"] == 0
+    assert "is not dna_caps/1" in row["summary"]
+
+
+def test_dna_is_read_from_the_boards_mapping_only(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "elsewhere:\n  dna: WrongRepo\n"
+        "board:\n  heart_board: HeartRepo\n  other:\n    dna: AlsoWrong\n"
+        "  boards:\n    brain: BrainRepo\n    dna: DnaRepo  # the genome board\n"
+        "    gut: GutRepo\n")
+    assert deps.dna_board(policy) == "DnaRepo"
+    policy.write_text("elsewhere:\n  dna: WrongRepo\nboard:\n  boards:\n    brain: B\n")
+    assert deps.dna_board(policy) is None
