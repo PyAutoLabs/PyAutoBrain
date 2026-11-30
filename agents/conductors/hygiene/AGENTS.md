@@ -128,7 +128,9 @@ versions as evidence; `exempt` rows are never filed. It is `partial` when the
 record is missing (404 included), unreachable, older than 36 h or dated over
 1 h ahead, has an `error` or unkeyable row, or names a `not_scanned` repo for
 any reason but "no pyproject.toml"; DNA's `withheld` count is summary only.
-Still count-only: `tidy`, `packaging`, `noise`, `perf`.
+Still count-only: `tidy`, `packaging`, `noise`, `perf`. The `noise` mode's
+keys come instead from the maintenance `noise` source (M7d, PyAutoBrain#784),
+which reads Heart's `performance.noise` board block.
 
 | Mode | Pre-scan (kind) | Delegates to |
 |------|-----------------|--------------|

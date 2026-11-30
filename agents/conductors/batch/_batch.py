@@ -1243,7 +1243,8 @@ def main(argv=None) -> int:
         prog="batch",
         epilog="batch maintain --dry-run | --file --mind DIR [--cap 'glance 5, judge 3'] "
                "| --regrade --mind DIR [--write] "
-               "[--sources census,monitoring,release,hygiene,timing] [--json]: list maintenance "
+               "[--sources census,monitoring,release,hygiene,timing,noise] [--json]: list "
+               "maintenance "
                "findings, or file them as draft prompts (Phases 14.1-14.2; "
                "`batch maintain -h`). batch deltas <record> [--refresh]: append a "
                "maintenance shift's `## Board deltas` (Phase 14.4; `batch deltas -h`)")
@@ -2756,6 +2757,23 @@ def maintenance_section(res: dict) -> str:
           f"Witness: {r['witness']}" for r in res["named"]] or ["- none"]
     L += ["", f"### Passed over ({len(res['passed'])})", ""]
     L += [f"- {p}: {why}" for p, why in res["passed"]] or ["- none"]
+    # CLI noise (M7d, PyAutoBrain#784): third-party rows are filed too (human
+    # choice 1), and counted on their own line so they never pass unseen.
+    if "noise" in res["sources"]:
+        nf = (res.get("raw") or {}).get("noise") or []
+        third = [f for f in nf if (f.evidence or {}).get("origin") != "first_party"]
+        nread = res["reads"].get("noise") or {}
+        L += ["", "### CLI noise", ""]
+        if not nread.get("ok") or not nread.get("has_noise"):
+            L.append("- no CLI-noise block read")
+        else:
+            L.append(f"- third-party: {len(third)} of {len(nf)} noise finding(s) come from "
+                     "a module outside PyAuto (no path; the call site is in the evidence's "
+                     "`first_nodeid`)")
+            missing = nread.get("uncovered") or []
+            if missing:
+                L.append(f"- not covered: {', '.join(m['repo'] for m in missing)} — "
+                         "nothing filed or closed for them")
     # Non-keyed hygiene modes are never filed; they are listed with their count
     # so they do not vanish from the brief (M4, PyAutoBrain#776).
     if "hygiene" in res["sources"]:

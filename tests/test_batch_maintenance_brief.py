@@ -961,7 +961,8 @@ def test_m4_the_brief_lists_unkeyed_hygiene_modes_with_their_counts(plain_mind, 
     section = out.split("### Unkeyed hygiene modes", 1)[1]
     assert section.startswith(" (3)")
     assert "- packaging: 2 (debris) — left unkeyed by design (decision 6)" in section
-    assert "- noise: ? (advisory) — keys planned in slice M7" in section
+    assert "- noise: ? (advisory) — keyed by the maintenance `noise` source (M7d)" \
+        in section
     assert "- perf: ? (deferred) — read by the timing source instead" in section
     assert "tidy" not in section                    # clean: nothing to list
 

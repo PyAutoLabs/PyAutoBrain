@@ -72,7 +72,11 @@ HEART_BOARD = {
         _mon("ci_status", "OrganB/workflows/Docs", {"conclusion": "failure", "on_head": True}),
     ] + [_mon("no_run_census", f"{r['repo']}/{r['entry']}", dict(r), "yellow")
          for r in CENSUS_ROWS]},
-    "performance": {"no_run": {"rows": CENSUS_ROWS[:1], "totals": {}}},
+    "performance": {"no_run": {"rows": CENSUS_ROWS[:1], "totals": {}},
+                    # A quiet CLI-noise block (M7d): the noise source reads it.
+                    "noise": {"schema": 1, "top_n": 10, "rows": [], "repos": {},
+                              "totals": {}, "coverage": {"repos_read": [],
+                                                         "repos_missing": []}}},
 }
 HEART_VERDICT = {"verdict": "GREEN", "ts": TS, "red_reasons": [], "yellow_reasons": [],
                  "stale_reasons": []}

@@ -319,7 +319,7 @@ same declared set (`workspace` + `howto` from the body map).
 
 ## Maintenance findings (`_maintain.py`, Phase 14.1, PyAutoBrain#731)
 
-`batch maintain --dry-run [--sources census,monitoring,release,hygiene,timing] [--json]`
+`batch maintain --dry-run [--sources census,monitoring,release,hygiene,timing,noise] [--json]`
 lists what needs fixing on `main` as one `Finding` shape — `key`, `source`,
 `repo`, `paths`, `summary`, `witness`, `tier_floor`, `lane`, `evidence`,
 `stale`. `--dry-run` writes nothing; `--file` hands the findings to the 14.2
@@ -446,6 +446,52 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   mode is complete. Timing: as above; `slow:` and `timing:import:`: the key
   is gone from a fresh board read (every row back under 0.8 × budget, none
   flagged slowed).
+
+### The noise source (M7d, PyAutoBrain#784)
+
+In the default `--sources` and the brief's `sources:`, after `timing`. It
+reads Heart's advisory CLI-noise block, `performance.noise` (M7c): the top
+`top_n` (10) keys per repo, per-repo totals and `coverage`
+(`repos_read`, `repos_missing` with reasons, `legs_missing`, `errors`).
+
+- **Key and tier.** Heart's key verbatim,
+  `noise:<repo>:<warncls>:<module>:<msg>`; one finding per key; judge always
+  (decision 5), lane `local-dev`. Evidence: count, `legs` (`by_leg`), origin,
+  `first_nodeid`, message and the repo's run URLs.
+- **Paths.** A first-party module maps to its file in the library that owns
+  its package (the body map's `package:`; none known, no path): `pkg.sub.mod`
+  → `pkg/sub/mod.py`, a package → `pkg/sub/__init__.py`. A local checkout
+  decides; without one only what is certain maps (a top-level package's
+  `__init__.py`, a `test_*` pytest file), never a guess. A module of another
+  library (one library's warning raised in another library's test) keeps the
+  noise repo as the finding's repo, lists the owner under `Repos:` too, writes
+  the path as `<owner>/<path>` with `path_repo` in the evidence, and the
+  draft says the fix lands in the owner. One such call site gives one key per
+  observing repo; the judge cap round-robins across sources. A third-party module has no path: `first_nodeid`, the first test
+  that triggered it, is where the call site lives. Third-party rows are filed
+  too, and the brief's `### CLI noise` counts them on their own line.
+- **Honest reads, per repo.** A repo under `coverage.repos_missing` (no
+  `cli_noise.json` since M7a), or not in `repos_read`, or with a leg missing
+  or a plugin error, files nothing and closes nothing; the other repos still
+  file. A repo with more keys than the block shows (`distinct` over `shown`)
+  never closes a key below the cut. Both are `read_carries`, by the
+  `noise:<repo>:` prefix, read from the board itself. A board with no
+  `performance.noise` (pre-M7c) is a PARTIAL read: nothing filed or closed.
+  The read line names every uncovered repo with why (missing, a leg missing,
+  a plugin error, not in `repos_read`) and the over-cut repos; the Brain
+  board's "No longer reported" list skips every key `read_carries` keeps
+  (`noise:` and M3b's `slow:` alike), and names the `noise` kind and source.
+- **Guard.** The monitoring families `cli_noise` and `noise` are in
+  `EXCLUDED_FAMILIES`: a stray monitoring row is never a generic finding.
+- **Prompt text.** `RECHECK["noise"]` (by the `noise:` prefix): re-read
+  `--sources noise`; close only when the key is gone AND its repo is fully
+  covered (read, all legs, no errors, within the cut), never by hand otherwise. `NOISE_ACTION`:
+  fix the call site (or the deprecation), or add one narrow
+  `filterwarnings` entry with a written reason; never silence a whole
+  category. `NOISE_WITNESS`: the key is absent from the next `main` run's
+  `cli_noise.json`, the PR's own CI leg as proof.
+- **Hygiene.** The ledger's `noise` mode stays count-only; its
+  `HYGIENE_UNKEYED_WHY` reason says the noise source keys it.
 
 ## The maintenance prompt writer (`_maintain_write.py`, Phase 14.2, PyAutoBrain#733)
 
