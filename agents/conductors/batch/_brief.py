@@ -40,7 +40,7 @@ SCOPED_SOURCES = ("maintenance",)
 #: was granted 2026-11-29, PyAutoBrain#757): an old brief carrying it still
 #: parses, and the line has no effect. A live shift's word is `--live` plus
 #: `merge-cap:` above 0, as for a dev shift.
-MAINTENANCE_SOURCES = ("census", "monitoring", "release", "hygiene", "timing")
+MAINTENANCE_SOURCES = ("census", "monitoring", "release", "hygiene", "timing", "noise")
 MAINTENANCE_KEYS = ("sources", "cap", "tiers", "gate-open")
 #: How many generated prompts a maintenance brief files and names, per
 #: Consequence tier (M1, PyAutoBrain#770); `notify` shares glance's number.

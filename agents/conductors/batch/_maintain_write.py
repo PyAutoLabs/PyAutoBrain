@@ -16,6 +16,10 @@ failure re-check for a timing `ci:` key) and the slow/import action text; a
 budget-incomplete repo's `slow:` or `timing:import:` draft is never closed
 (`_maintain.read_carries`), and a draft already filed for a key folded into a
 `slow:` finding stops it being filed (the callers pass `fold_needles`).
+Since M7d (PyAutoBrain#784) a `noise:` draft gets the CLI-noise re-check
+(`RECHECK["noise"]`, by key prefix) and `_maintain.NOISE_ACTION`; a draft of a
+repo Heart lists as missing, or over the block's top-N cut, is never closed
+(`_maintain.read_carries`).
 
 - **Read gating.** Nothing is filed from a source whose read is not `ok`, or
   is `stale` or `partial`, nor from a finding flagged `stale`; each is listed
@@ -139,6 +143,13 @@ RECHECK = {
               "the `smoke:` key is gone, close this draft as already fixed and stop. Then "
               "reproduce: run the script on main under the smoke cap and read its own "
               "error before changing anything."),
+    # CLI noise (M7d, PyAutoBrain#784): a `noise:` key, chosen by prefix.
+    "noise": ("re-read the Heart board (`batch maintain --dry-run --sources noise`): if "
+              "the key is gone and its repo is covered (read, not listed missing, not "
+              "over the top-N cut), close this draft as already fixed and stop. If the "
+              "repo is not covered, the key's state is unknown: check the repo's newest "
+              "main `cli_noise.json` artifact before any edit. Then reproduce: run the "
+              "named test (`first_nodeid`) with `-W default` and find the call site."),
 }
 
 
@@ -412,7 +423,8 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     read_line = (f"Filed from the `{f.source}` source ({read.get('source') or '?'}, "
                  + ("age unknown" if when is None else f"{when:.1f} h old") + ").")
     body = [f"**Re-check first.** {read_line} Before any work, "
-            + RECHECK.get("smoke" if f.key.startswith("smoke:")
+            + RECHECK.get("noise" if f.key.startswith("noise:")
+                          else "smoke" if f.key.startswith("smoke:")
                           else "gate" if f.source == "timing" and f.key.startswith("ci:")
                           else "slow" if f.source == "timing" and f.key.startswith(
                               ("slow:", "timing:import:"))

@@ -1,7 +1,7 @@
 """Maintenance finding adapters — Phase 14.1 (PyAutoBrain#731), with the
 hygiene and timing sources of Phase 14.5 (PyAutoBrain#739). Read-only.
 
-One `Finding` shape over five sources of "something on main needs fixing":
+One `Finding` shape over six sources of "something on main needs fixing":
 
 - the no-run census (Heart's `no_run_census.json`, the board's
   `performance.no_run`, and the board's `no_run_census` monitoring rows — all
@@ -21,7 +21,12 @@ One `Finding` shape over five sources of "something on main needs fixing":
   a regression of an over-budget target folded into its `slow:` finding, and
   the dev-box `script_timing` / `workspace_testmode_timing` rows as
   `timing:script:` keys. A budget-incomplete repo/leg never closes its
-  `slow:` keys (`carried_keys`).
+  `slow:` keys (`carried_keys`);
+- CLI noise (M7d, PyAutoBrain#784): Heart's advisory `performance.noise` block
+  (M7c), one `judge` finding per `noise:<repo>:<warncls>:<module>:<msg>` key.
+  A repo Heart lists as missing (or did not read) files and closes nothing,
+  and a repo with more keys than the block shows never closes its keys
+  (`read_carries`).
 
 Each finding carries a STABLE key, so two reads of the same board — or two
 boards whose only difference is a run id — give the same keys, and the same
@@ -62,7 +67,7 @@ from pathlib import Path
 
 import _green
 
-SOURCES = ("census", "monitoring", "release", "hygiene", "timing")
+SOURCES = ("census", "monitoring", "release", "hygiene", "timing", "noise")
 #: Local Heart evidence, the same default Heart and the profiling conductor use.
 HEART_STATE_DIR = Path(os.environ.get("HEART_STATE_DIR", Path.home() / ".pyauto-heart"))
 CENSUS_NAME = "no_run_census.json"
@@ -89,9 +94,12 @@ TIMING_ROW_FAMILIES = ("ci_timing", "smoke_timings", "unit_test_timing", "script
 #: (decision 3: one filing path); `open_prs` are a human's /prm; the census
 #: rows go through the census adapter (one key shape). The timing families go
 #: through the timing adapter (`TIMING_FAMILIES`, skipped by the monitoring
-#: adapter, not excluded from maintenance).
+#: adapter, not excluded from maintenance). CLI noise (`cli_noise`/`noise`,
+#: M7d) is the noise source's alone (`performance.noise`, one key shape): Heart
+#: publishes no such monitoring row today, and a stray one is never filed as a
+#: generic judge finding.
 EXCLUDED_FAMILIES = frozenset({"worktree_drift", "repo_state", "release", "open_prs",
-                               "no_run_census"})
+                               "no_run_census", "cli_noise", "noise"})
 #: Statuses that are a defect on main. `grey`/`stale` mean the evidence is
 #: missing or old — a collector refresh, not a fix — so they are left out.
 FILED_STATUSES = ("red", "yellow")
@@ -183,6 +191,21 @@ CENSUS_GLANCE_ACTION = ("remove the script's `no_run.yaml` line only (no other c
                         "`smoke_tests.txt`, so where the PR's own smoke run does run it, "
                         "it must also pass under the cap")
 
+#: M7d (PyAutoBrain#784): CLI noise, Heart's advisory `performance.noise`
+#: block (M7c). Every noise finding is judge (decision 5): a warning filter or
+#: a call-site change can hide a real signal, so a human reads the diff.
+NOISE_ACTION = ("fix the call site that emits it (or the deprecated call it warns "
+                "about), so the warning or log line no longer fires; where it cannot be "
+                "fixed here (a third-party library's own warning), add one narrow "
+                "`filterwarnings` entry matching this message and module, with a written "
+                "reason beside it. Never silence a whole category or module, and never "
+                "drop a test to quiet it")
+NOISE_WITNESS = ("the key is absent from the next `main` run's `cli_noise.json` (Heart's "
+                 "`performance.noise` block, with the repo read and not over the "
+                 "published cut); the PR's own CI leg's `cli_noise.json` is the proof")
+#: The read line's note for a board with no `performance.noise` (pre-M7c).
+PRE_M7C_NOTE = "Heart publishes no `performance.noise` block (pre-M7c board)"
+
 #: The hygiene ledger's keyed modes (`_hygiene_ledger.KEYED_MODES`) by tier:
 #: refs/docstrings/escapes are text or documentation fixes in the one file the
 #: key names, crlf only converts one file's line endings, and docs fixes one
@@ -227,7 +250,7 @@ HYGIENE_ACTION = {
 #: The non-keyed hygiene modes and why each has no per-finding keys, for the
 #: maintenance brief's `Unkeyed hygiene modes` list.
 HYGIENE_UNKEYED_WHY = {
-    "noise": "keys planned in slice M7",
+    "noise": "keyed by the maintenance `noise` source (M7d)",
     "perf": "read by the timing source instead (slice M3b)",
     "tidy": "left unkeyed by design (decision 6)",
     "packaging": "left unkeyed by design (decision 6)",
@@ -1190,6 +1213,208 @@ def timing_findings(board: dict) -> list[Finding]:
     return list(slow.values()) + list(found.values())
 
 
+# --- CLI noise (M7d) -------------------------------------------------------------
+
+#: A dotted Python module name (a first-party module maps to a file).
+_MODULE_RX = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
+
+
+def noise_block(board) -> dict | None:
+    """The board's `performance.noise` block (Heart M7c), or None."""
+    perf = (board or {}).get("performance")
+    block = perf.get("noise") if isinstance(perf, dict) else None
+    return block if isinstance(block, dict) else None
+
+
+def has_noise(board) -> bool:
+    """Whether the board publishes Heart's CLI-noise block (M7c)."""
+    return noise_block(board) is not None
+
+
+def noise_missing(board) -> list[dict]:
+    """[{repo, reason}]: the repos Heart lists under `coverage.repos_missing`
+    (no `cli_noise.json` since M7a, a failed listing or download, no main
+    artifact). Their noise is unknown, never "quiet"."""
+    cov = (noise_block(board) or {}).get("coverage")
+    rows = (cov.get("repos_missing") if isinstance(cov, dict) else None) or []
+    return [{"repo": str(m.get("repo")).strip(), "reason": str(m.get("reason") or "")}
+            for m in rows if isinstance(m, dict) and str(m.get("repo") or "").strip()]
+
+
+def noise_over_cut(board) -> list[str]:
+    """The read repos with more keys than the block shows (`distinct` over
+    `shown`, at most `top_n`): a key below the cut is unlisted, not fixed."""
+    block = noise_block(board) or {}
+    top = block.get("top_n") if _num(block.get("top_n")) else None
+    per = block.get("repos") if isinstance(block.get("repos"), dict) else {}
+    shown_rows: dict = {}
+    for r in block.get("rows") or []:
+        if isinstance(r, dict) and r.get("repo"):
+            shown_rows[str(r["repo"]).strip()] = shown_rows.get(str(r["repo"]).strip(), 0) + 1
+    out = set()
+    for repo in set(per) | set(shown_rows):
+        entry = per.get(repo) if isinstance(per.get(repo), dict) else {}
+        shown = entry.get("shown") if _num(entry.get("shown")) else shown_rows.get(repo, 0)
+        if _num(entry.get("distinct")):
+            over = entry["distinct"] > shown
+        else:   # no count: a full top-N page may hide more
+            over = top is not None and shown >= top
+        if over:
+            out.add(str(repo).strip())
+    return sorted(out)
+
+
+def noise_unknown_repos(board) -> set:
+    """The repos whose `noise:` keys a read of this board cannot close: listed
+    missing, not in `repos_read`, with a leg missing or a plugin error, or over
+    the published cut (`noise_over_cut`)."""
+    block = noise_block(board) or {}
+    cov = block.get("coverage") if isinstance(block.get("coverage"), dict) else {}
+    read = {str(r).strip() for r in cov.get("repos_read") or []}
+    out = {m["repo"] for m in noise_missing(board)} | set(noise_over_cut(board))
+    for k in ("legs_missing", "errors"):
+        out |= {str(m.get("repo")).strip() for m in cov.get(k) or []
+                if isinstance(m, dict) and m.get("repo")}
+    rows = {str(r.get("repo")).strip() for r in block.get("rows") or []
+            if isinstance(r, dict) and r.get("repo")}
+    return out | (rows - read)
+
+
+def _noise_unread(key: str, board) -> bool:
+    """Whether `key` (a `noise:<repo>:` key) is of a repo the block cannot speak for:
+    `noise_unknown_repos`, or a repo absent from `repos_read`."""
+    repo = key.split(":", 2)[1] if key.count(":") >= 2 else ""
+    if not repo:
+        return False
+    cov = (noise_block(board) or {}).get("coverage")
+    read = {str(r).strip() for r in ((cov or {}).get("repos_read") or [])} \
+        if isinstance(cov, dict) else set()
+    return repo not in read or repo in noise_unknown_repos(board)
+
+
+def noise_checkouts() -> dict:
+    """{lower-cased repo name: local checkout}, best effort (the workspace
+    root, `PYAUTO_ROOT` first): only to tell a package's `__init__.py` from a
+    module file. No root, no checkouts — never an error."""
+    try:
+        agents = Path(__file__).resolve().parents[2]
+        if str(agents) not in sys.path:
+            sys.path.insert(0, str(agents))
+        from _repo_paths import iter_checkouts
+        root = os.environ.get("PYAUTO_ROOT")
+        if not root:
+            from _pyauto_root import pyauto_root
+            root = pyauto_root()
+        return {p.name.lower(): p for p in iter_checkouts(Path(root))}
+    except Exception:  # noqa: BLE001 — paths are a hint, never a gate
+        return {}
+
+
+def noise_packages() -> dict:
+    """{package: repo} from the body map's `package:` fields, best effort: a
+    first-party module of ANOTHER library (one library's warning raised in
+    another library's test) lives in that library's checkout. No body map, {}."""
+    try:
+        from _sizing import _body_map_specs
+        return {str(s["package"]).strip(): n for n, s in _body_map_specs().items()
+                if isinstance(s, dict) and s.get("package")}
+    except Exception:  # noqa: BLE001 — paths are a hint, never a gate
+        return {}
+
+
+def noise_module_path(module: str, origin: str, path: str = "", checkout=None) -> str:
+    """The repo-relative file a FIRST-PARTY module lives in (`pkg.sub.mod` →
+    `pkg/sub/mod.py`, a package → `pkg/sub/__init__.py`), "" for a third-party
+    or non-file module (`<frozen …>`, `<unknown>`). A workspace `<script>` takes
+    the row's own `path`. With a local checkout the file on disk decides;
+    without, a bare top-level name is a package and a dotted one a module."""
+    module = str(module or "").strip()
+    if origin != "first_party":
+        return ""
+    if module == "<script>":
+        return str(path or "").strip()
+    if not _MODULE_RX.match(module):
+        return ""
+    rel = module.replace(".", "/")
+    if checkout is not None:
+        try:
+            if (Path(checkout) / f"{rel}.py").is_file():
+                return f"{rel}.py"
+            if (Path(checkout) / rel / "__init__.py").is_file():
+                return f"{rel}/__init__.py"
+        except OSError:
+            pass
+    return f"{rel}/__init__.py" if "." not in module else f"{rel}.py"
+
+
+def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
+    """Heart's `performance.noise` rows → one judge finding per noise key
+    (`noise:<repo>:<warncls>:<module>:<msg>`, Heart's key verbatim). A first-
+    party module carries its file as the path; a third-party one has none, and
+    its evidence's `first_nodeid` (the first test that triggered it) is where
+    the call site lives. Third-party rows are filed too (human choice 1). A
+    first-party module of another library (`packages`, {package: repo}) keeps
+    the noise repo as the finding's repo (the key's) and names the library the
+    path is relative to as `path_repo` in the evidence. A board with no block
+    gives none (the read says so, `noise_read`)."""
+    block = noise_block(board)
+    if block is None:
+        return []
+    per = block.get("repos") if isinstance(block.get("repos"), dict) else {}
+    cos = {str(k).lower(): v for k, v in (checkouts or {}).items()}
+    out, seen = [], set()
+    for row in block.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        repo, key = str(row.get("repo") or "").strip(), str(row.get("key") or "").strip()
+        if not repo or not key.startswith(f"noise:{repo}:") or key in seen:
+            continue
+        seen.add(key)
+        module = str(row.get("module") or "").strip()
+        origin = "first_party" if row.get("origin") == "first_party" else "third_party"
+        owner = (packages or {}).get(module.split(".", 1)[0]) or repo
+        path = noise_module_path(module, origin, row.get("path") or "",
+                                 cos.get(owner.lower()))
+        count = row.get("count") if _num(row.get("count")) else None
+        warncls = str(row.get("warncls") or "Warning")
+        who = "first-party" if origin == "first_party" else "third-party"
+        summary = (f"[noise] {warncls} from {module or '?'} ({repo}, {who}"
+                   + (f", {count:g} records" if count is not None else "") + "): "
+                   + str(row.get("msg") or "").strip())
+        entry = per.get(repo) if isinstance(per.get(repo), dict) else {}
+        out.append(Finding(
+            key=key, source="noise", repo=repo, paths=[path] if path else [],
+            summary=summary[:240], witness=NOISE_WITNESS, tier_floor="judge",
+            lane="local-dev",
+            evidence={"warncls": warncls, "module": module, "origin": origin,
+                      "kind": row.get("kind"), "msg": row.get("msg"), "count": count,
+                      "legs": row.get("by_leg") if isinstance(row.get("by_leg"), dict)
+                      else {},
+                      "first_nodeid": str(row.get("first_nodeid") or ""),
+                      "run_urls": list(entry.get("run_urls") or [])[:4],
+                      "observed_at": block.get("observed_at"),
+                      **({"path_repo": owner} if path and owner != repo else {}),
+                      "action": NOISE_ACTION}))
+    return out
+
+
+def noise_read(board_read: dict | None) -> dict | None:
+    """The noise source's read: the board read plus `has_noise` and
+    `repos_missing` ([{repo, reason}], `noise_missing`) and `over_cut`
+    (`noise_over_cut`), M7d. A board with no `performance.noise` (pre-M7c) is
+    PARTIAL: nothing filed, nothing closed. A missing repo files and closes
+    nothing for that repo only (`read_carries`); the others still file."""
+    if not board_read or not isinstance(board_read.get("data"), dict):
+        return board_read
+    board = board_read["data"]
+    if not has_noise(board):
+        return dict(board_read, has_noise=False, repos_missing=[], over_cut=[],
+                    partial=True, stale=True, why=PRE_M7C_NOTE)
+    return dict(board_read, has_noise=True, repos_missing=noise_missing(board),
+                over_cut=noise_over_cut(board),
+                observed_at=(noise_block(board) or {}).get("observed_at"))
+
+
 def release_timing_key(f: Finding, timing_keys) -> str:
     """The `timing:unit:` key a release-verdict unit-test timing line is about,
     when the timing source lists it, else "" — so one slow test is one key."""
@@ -1225,7 +1450,8 @@ def dedupe(findings) -> list[Finding]:
 
 
 def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
-                organs=frozenset(), hygiene=None, now=None) -> dict:
+                organs=frozenset(), hygiene=None, now=None, checkouts=None,
+                packages=None) -> dict:
     """{source: [Finding]} before the cross-source dedupe — what each source
     itself lists. The writer clears a key only when no freshly read source
     lists it, whichever source won the dedupe. The hygiene source lists
@@ -1245,6 +1471,8 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
         out["monitoring"] = monitoring_findings(board, organs)
     if "timing" in sources and board is not None:
         out["timing"] = timing_findings(board)
+    if "noise" in sources and board is not None:
+        out["noise"] = noise_findings(board, checkouts, packages)
     if "release" in sources and heart is not None:
         rel = release_findings(heart, organs, board)
         tkeys = {f.key for f in out.get("timing") or []}
@@ -1279,7 +1507,18 @@ def read_carries(key: str, reads: dict) -> bool:
     budget-incomplete leg (`budget_incomplete`: budget legs are library/python
     legs, where imports are measured too), or any `slow:` key on a board with
     no `over_budget` (pre-M3a). `close_stale` keeps such a draft open; it is
-    read from the board itself, so `carried_keys` stays a plain set."""
+    read from the board itself, so `carried_keys` stays a plain set.
+
+    M7d: a `noise:<repo>:` key the noise read cannot know — its repo missing
+    (`coverage.repos_missing`), unread, with a leg missing or a plugin error,
+    or over the block's top-N cut (`noise_unknown_repos`) — or any `noise:` key
+    on a board with no `performance.noise`."""
+    if key.startswith("noise:"):
+        r = (reads or {}).get("noise")
+        if not (r and r.get("ok") and not r.get("stale") and not r.get("partial")
+                and isinstance(r.get("data"), dict)):
+            return False
+        return not has_noise(r["data"]) or _noise_unread(key, r["data"])
     r = (reads or {}).get("timing")
     if not (r and r.get("ok") and not r.get("stale") and not r.get("partial")
             and isinstance(r.get("data"), dict)):
@@ -1660,7 +1899,7 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
     (`batch brief --new --maintenance`, Phase 14.3) share it."""
     reads = {}
     board_read = None
-    if {"monitoring", "census", "timing"} & set(sources):
+    if {"monitoring", "census", "timing", "noise"} & set(sources):
         board_read = load_board(board_json, now)
     if "census" in sources:
         reads["census"] = load_census(census_json, board_read, now)
@@ -1670,6 +1909,8 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
         reads["release"] = load_release(heart_json, now)
     if "timing" in sources:
         reads["timing"] = timing_read(board_read)
+    if "noise" in sources:
+        reads["noise"] = noise_read(board_read)
     hread = None
     if "hygiene" in sources:
         hread = load_hygiene(hygiene_json, now)
@@ -1681,7 +1922,8 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
                       heart=(reads.get("release") or {}).get("data"),
                       sources=sources, organs=glance_organs(),
                       hygiene=(hread or {}).get("data") if (hread or {}).get("ok") else None,
-                      now=now)
+                      now=now, checkouts=noise_checkouts() if "noise" in sources else None,
+                      packages=noise_packages() if "noise" in sources else None)
     return reads, raw, collect(sources=sources, stale_sources=stale, raw=raw)
 
 
@@ -1710,6 +1952,13 @@ def _read_line(name, r) -> str:
     if r.get("budget_incomplete"):
         flag += (f" — budget incomplete: {', '.join(r['budget_incomplete'])} (their slow: "
                  "and timing:import: keys are never closed)")
+    if r.get("repos_missing"):
+        flag += (" — not covered: " + "; ".join(
+            f"{m['repo']} ({m['reason'][:80] or 'no reason'})" for m in r["repos_missing"])
+            + " (their noise: keys are neither filed nor closed)")
+    if r.get("over_cut"):
+        flag += (f" — over the top-N cut: {', '.join(r['over_cut'])} (their unlisted "
+                 "noise: keys are never closed)")
     for note in r.get("notes") or []:
         flag += f" — {note}"
     return f"  {name:<18} {r['source']} ({age}{status}){flag}"
@@ -1736,8 +1985,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="batch maintain",
         description="List maintenance findings from the no-run census, Heart's "
-                    "monitoring inventory, its release verdict, the hygiene ledger "
-                    "and Heart-flagged slowed CI timings (--dry-run), or "
+                    "monitoring inventory, its release verdict, the hygiene ledger, "
+                    "Heart-flagged slowed CI timings and Heart's CLI-noise block "
+                    "(--dry-run), or "
                     "file them as draft prompts into a Mind (--file --mind). "
                     "Exit 3 when a requested source could not be read.")
     mode = ap.add_mutually_exclusive_group()

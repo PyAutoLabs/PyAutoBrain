@@ -453,7 +453,7 @@ def test_rank_is_unchanged_for_the_first_three_sources():
     assert [f.key for f in W.rank([a, b])] == ["b", "a"]
     assert _maintain.SOURCES[:3] == ("census", "monitoring", "release")
     assert _maintain.SOURCES == ("census", "monitoring", "release", "hygiene",
-                                            "timing")
+                                            "timing", "noise")
 
 
 # --- review fixes: failures are never slowdowns -------------------------------------------
