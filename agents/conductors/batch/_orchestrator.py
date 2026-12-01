@@ -1746,12 +1746,14 @@ def _fetch_for_answers(mind: Path, counters: dict, now: _dt.datetime,
     this shift is parked on a question, more than `INSHIFT_RESTART_S` remain
     before `review-at:`, and at most every `ANSWER_FETCH_EVERY_S`: an answer
     from the phone moves only the remote, and the inbox is read from the
-    local `origin/main`."""
+    local `origin/main`. A named task waiting on the human's `/prm` of a
+    claim's green PR (`prm_waits`) refetches the same way, so the claim's
+    release is seen."""
     last = counters.get("origin_fetch")
     if not last:
         _fetch_once(mind, counters, now)
         return
-    if not _open_parks(counters) or review_at is None \
+    if not (_open_parks(counters) or counters.get("prm_waits")) or review_at is None \
             or (review_at - now).total_seconds() <= INSHIFT_RESTART_S:
         return
     at = _parse_iso(last.get("at") or "") if last.get("at") else None
@@ -2235,8 +2237,8 @@ def released_picks(counters: dict, live: set[str] | None = None,
 
 def on_origin(records: list[dict], mind: Path, own: set[str],
               fetch=None, resumes: dict | None = None, released: set[str] | None = None,
-              slot_name: str = "", parked: dict[str, str] | None = None
-              ) -> tuple[list[dict], dict]:
+              slot_name: str = "", parked: dict[str, str] | None = None,
+              holders: dict | None = None) -> tuple[list[dict], dict]:
     """`records` without the drafts Mind origin/main no longer holds as
     unclaimed: a path not under its `draft/` (moved to `active/`, retired, or
     never pushed — the writer's claim move would fail) or a task with a
@@ -2263,7 +2265,11 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
     words of its hold (`park_hold_reasons`): a claim their own shift worker
     left holds, and the reason says why and, inside the grace, until when
     ("repo autogalaxy held by X (parked) until 08:49Z"). Only when no other
-    claim holds the repo: another claim is named instead."""
+    claim holds the repo: another claim is named instead.
+
+    `holders`, when given, gets {path: {"slug", "repo", "prs"}} for each
+    draft kept out by another claim (not a park of this shift): the PRs that
+    claim names, for `prm_waits`."""
     claims = origin_claims(mind, fetch=fetch)
     if claims is None:
         return records, {}
@@ -2286,6 +2292,12 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
             # `repo ` first, as every repo-held reason: the digest buckets by it.
             return f"repo {repo} held by {waits[slug][0]}{waits[slug][1]}"
         return f"repo {repo} claimed by `{slug}` in active.md on Mind origin/main"
+
+    def hold(path: str, repo: str, slug: str) -> str:
+        if holders is not None and slug not in waits:
+            holders[path] = {"slug": slug, "repo": repo,
+                             "prs": list(claims["sections"].get(slug, {}).get("prs") or [])}
+        return claimed_by(repo, slug)
 
     def first_hold(holds):
         """The first hold that is not a park in its grace, else the first:
@@ -2320,7 +2332,7 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
                                     for repo in sec2["repos"] if _repo_key(repo) in mine):
                 # Every other claim on the repo counts, not only the first
                 # (`claimed_repos` keeps one per repo): its own does not.
-                out[r["path"]] = claimed_by(*held)
+                out[r["path"]] = hold(r["path"], *held)
             else:
                 kept.append(r)
         elif r["path"] not in claims["drafts"]:
@@ -2333,7 +2345,7 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
                       or _held_for(claims.get("sections") or {}, task,
                                    r.get("declared_repos") or r.get("repos") or [],
                                    ignore=spent)):
-            out[r["path"]] = claimed_by(*held)
+            out[r["path"]] = hold(r["path"], *held)
         else:
             kept.append(r)
     return kept, out
@@ -2348,6 +2360,25 @@ def _held_for(sections: dict[str, dict], task: str, repos,
     return next(((repo, slug) for slug, sec in sections.items()
                  if slug not in ignore and not coordinated_for(sec, task)
                  for repo in sec["repos"] if _repo_key(repo) in mine), None)
+
+
+def prm_waits(brief: dict, holders: dict, health, counters: dict) -> dict[str, str]:
+    """{path: "waiting on your /prm of <repo>#<n> to start <task>"} for each
+    named task kept out by another task's claim (`on_origin`'s `holders`)
+    whose every PR reads HEALTHY (`health`, the `gh pr checks` read): the
+    human's /prm releases the claim, and the task starts on the next tick.
+    A claim with no PR, or a red, pending or unreadable one, is final."""
+    named = {task_id(t) for t in _brief.tasks_of(brief)}
+    out = {}
+    for path, h in holders.items():
+        task = task_id(path)
+        prs = h.get("prs") or []
+        if task not in named or task in (counters.get("dropped") or {}) or not prs:
+            continue
+        if all(health(u) == "HEALTHY" for u in prs):
+            out[path] = (f"waiting on your /prm of "
+                         f"{', '.join(_digest.pr_ref(u) for u in prs)} to start {task}")
+    return out
 
 
 def parked_elsewhere(slot: Path, inbox: dict | None = None,
@@ -2606,10 +2637,11 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             holds = park_hold_reasons(counters, set(active_leases(slot)), now)
             why = {t: r[0] for t, r in holds.items()}
             generated = {r["path"] for r in recs if r.get("source_key")}
+            planned["holders"] = {}
             recs, claimed = on_origin(recs, mind, set(counters["picks"]) - carried,
                                       fetch=lambda: _fetch_once(mind, counters, now),
                                       resumes=resumes, released=freed, slot_name=slot.name,
-                                      parked=why)
+                                      parked=why, holders=planned["holders"])
             planned["claimed"] = claimed
             # The generated (maintenance) drafts among them, so the digest
             # counts them apart from the backlog's (M8, PyAutoBrain#772).
@@ -2721,9 +2753,16 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     max_sessions = _brief.cap_of(brief, "max-sessions")
 
     d = plan()
+    # A named task held only by a claim whose PR is green waits on the
+    # human's /prm: it can start this shift, so it keeps the shift open.
+    prm = {} if _brief.is_shadow(brief) else prm_waits(
+        brief, planned.get("holders") or {}, health or _digest.pr_health, counters)
+    counters["prm_waits"] = {task_id(p): w for p, w in prm.items()}
+    origin = {p: (f"{w} — {prm[p]}" if p in prm else w)
+              for p, w in (planned.get("claimed") or {}).items()}
     counters["backlog_gates"] = {"lane_absent": sorted(d["lane_absent"]),
                                  "queue_stop": d["queue_stop"],
-                                 "origin": planned.get("claimed") or {},
+                                 "origin": origin,
                                  # Which of `origin` are generated drafts (M8).
                                  "origin_generated": planned.get("claimed_generated") or [],
                                  "parked": planned.get("parked") or {},
@@ -2918,6 +2957,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     startable += [t for t in planned.get("park_waits") or []
                   if t not in final and t not in live and t not in startable
                   and t not in counters["dropped"]]
+    startable += [t for t in counters["prm_waits"]
+                  if t not in final and t not in live and t not in startable]
     out = {"action": "ticked", "reaped": reaped, "spawned": spawned,
            "refused": refused, "live": sorted(live), "ledger": ledger,
            "closeouts": closeouts}
@@ -4292,7 +4333,8 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
     a carried PR), so a plan that could not be read never closes it; no
     worker holds a lease (a parked one does not count); no pick could still
     start (`startable`: a failed launch, an unreadable spend, an expired
-    login, a re-dispatch no cap refused); no close-out or branch update is
+    login, a re-dispatch no cap refused, a named task waiting on the human's
+    /prm of a claim's green PR); no close-out or branch update is
     running or waiting on the updated head's CI; and every open PR of the
     shift is judged — refused, merged, or waiting in merge order behind an
     earlier PR (a wait behind a /prm-bound PR does not hold the shift open)."""
