@@ -26,7 +26,11 @@ One `Finding` shape over six sources of "something on main needs fixing":
   (M7c), one `judge` finding per `noise:<repo>:<warncls>:<module>:<msg>` key.
   A repo Heart lists as missing (or did not read) files and closes nothing,
   and a repo with more keys than the block shows never closes its keys
-  (`read_carries`).
+  (`read_carries`). A row matching the reviewed expected-message list
+  (`noise_expected.yaml`, PyAutoBrain#791: a message the code emits on
+  purpose) is dropped before it is keyed and counted as "expected: N"; each
+  entry carries a `why` and lands by a reviewed PR, and a malformed list
+  makes the noise read UNREAD (fail closed: nothing filed, nothing closed).
 
 Each finding carries a STABLE key, so two reads of the same board — or two
 boards whose only difference is a run id — give the same keys, and the same
@@ -1219,6 +1223,79 @@ def timing_findings(board: dict) -> list[Finding]:
 _MODULE_RX = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
 
 
+#: PyAutoBrain#791: the reviewed list of expected noise messages (intended
+#: log lines and warnings), dropped before keying. Format and review rule: the
+#: file's own header.
+NOISE_EXPECTED_PATH = Path(__file__).resolve().parent / "noise_expected.yaml"
+NOISE_EXPECTED_FIELDS = ("warncls", "module", "msg", "why", "added")
+_ADDED_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def load_noise_expected(path=None) -> tuple[list[dict] | None, str]:
+    """(entries, "") from the reviewed expected-message list, or (None, why)
+    when it is malformed — unreadable, not `expected: [...]`, an entry with a
+    missing, extra or empty field, an `added` that is not YYYY-MM-DD, a `msg`
+    that is not an anchored (`^...$`) valid regex, or a duplicate entry. Never
+    a partial list: one bad entry refuses the whole file (fail closed). Each
+    entry comes back with its compiled `rx`."""
+    path = Path(path) if path is not None else NOISE_EXPECTED_PATH
+    try:
+        import yaml
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001 — any failure refuses, never all-clear
+        return None, f"expected-message list {path.name} unreadable ({type(e).__name__}: {e})"
+    if not isinstance(doc, dict) or set(doc) != {"expected"} \
+            or not isinstance(doc["expected"], list):
+        return None, f"expected-message list {path.name} is not one `expected:` list"
+    out, seen = [], set()
+    for i, e in enumerate(doc["expected"]):
+        where = f"expected-message list {path.name} entry {i + 1}"
+        if not isinstance(e, dict) or set(e) != set(NOISE_EXPECTED_FIELDS):
+            return None, f"{where}: fields must be exactly {', '.join(NOISE_EXPECTED_FIELDS)}"
+        vals = {k: str(e[k]).strip() if e[k] is not None else "" for k in NOISE_EXPECTED_FIELDS}
+        empty = [k for k, v in vals.items() if not v]
+        if empty:
+            return None, f"{where}: empty {', '.join(empty)}"
+        if not _ADDED_RX.match(vals["added"]):
+            return None, f"{where}: added {vals['added']!r} is not YYYY-MM-DD"
+        if not (vals["msg"].startswith("^") and vals["msg"].endswith("$")):
+            return None, f"{where}: msg {vals['msg']!r} is not anchored (^...$)"
+        try:
+            rx = re.compile(vals["msg"])
+        except re.error as err:
+            return None, f"{where}: msg {vals['msg']!r} is not a regex ({err})"
+        trip = (vals["warncls"], vals["module"], vals["msg"])
+        if trip in seen:
+            return None, f"{where}: duplicates an earlier entry"
+        seen.add(trip)
+        out.append(dict(vals, rx=rx))
+    return out, ""
+
+
+def noise_is_expected(row: dict, expected) -> bool:
+    """Whether a `performance.noise` row matches an expected entry: `warncls`
+    and `module` exactly, `msg` as a full match of the anchored regex."""
+    warncls = str(row.get("warncls") or "").strip()
+    module = str(row.get("module") or "").strip()
+    msg = str(row.get("msg") or "").strip()
+    return any(e["warncls"] == warncls and e["module"] == module and e["rx"].fullmatch(msg)
+               for e in expected or ())
+
+
+def noise_expected_keys(board, expected) -> list[str]:
+    """The distinct, well-formed noise keys of the block's rows that match
+    `expected` (`noise_is_expected`): dropped before keying, counted apart."""
+    out = []
+    for row in (noise_block(board) or {}).get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        repo, key = str(row.get("repo") or "").strip(), str(row.get("key") or "").strip()
+        if repo and key.startswith(f"noise:{repo}:") and key not in out \
+                and noise_is_expected(row, expected):
+            out.append(key)
+    return out
+
+
 def noise_block(board) -> dict | None:
     """The board's `performance.noise` block (Heart M7c), or None."""
     perf = (board or {}).get("performance")
@@ -1381,7 +1458,8 @@ def noise_module_path(module: str, origin: str, path: str = "", checkout=None) -
     return ""
 
 
-def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
+def noise_findings(board: dict, checkouts=None, packages=None,
+                   expected=None) -> list[Finding]:
     """Heart's `performance.noise` rows → one judge finding per noise key
     (`noise:<repo>:<warncls>:<module>:<msg>`, Heart's key verbatim). A first-
     party module carries its file as the path; a third-party one has none, and
@@ -1397,10 +1475,19 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
     key per observing repo (Heart keys per repo), so it may file more than one
     draft; the judge cap (3 per run) round-robins across sources, so noise
     never crowds the others out. A board with no block gives none (the read
-    says so, `noise_read`)."""
+    says so, `noise_read`).
+
+    A row matching the reviewed expected-message list (`expected`, else
+    `load_noise_expected()`; PyAutoBrain#791) is dropped before it is keyed.
+    A malformed list gives NO findings (fail closed; `noise_read` makes the
+    read UNREAD and says why)."""
     block = noise_block(board)
     if block is None:
         return []
+    if expected is None:
+        expected, _ = load_noise_expected()
+        if expected is None:
+            return []
     per = block.get("repos") if isinstance(block.get("repos"), dict) else {}
     cos = {str(k).lower(): v for k, v in (checkouts or {}).items()}
     out, seen = [], set()
@@ -1411,6 +1498,8 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
         if not repo or not key.startswith(f"noise:{repo}:") or key in seen:
             continue
         seen.add(key)
+        if noise_is_expected(row, expected):
+            continue
         module = str(row.get("module") or "").strip()
         origin = "first_party" if row.get("origin") == "first_party" else "third_party"
         owner = repo if module == "<script>" else noise_owner(module, packages)
@@ -1440,22 +1529,35 @@ def noise_findings(board: dict, checkouts=None, packages=None) -> list[Finding]:
     return out
 
 
-def noise_read(board_read: dict | None) -> dict | None:
+def noise_read(board_read: dict | None, expected=None,
+               expected_why: str = "") -> dict | None:
     """The noise source's read: the board read plus `has_noise` and
     `repos_missing` ([{repo, reason}], `noise_missing`), `uncovered` (every
     repo not fully covered, with why: `noise_uncovered`) and `over_cut`
     (`noise_over_cut`), M7d. A board with no `performance.noise` (pre-M7c) is
     PARTIAL: nothing filed, nothing closed. A missing repo files and closes
-    nothing for that repo only (`read_carries`); the others still file."""
+    nothing for that repo only (`read_carries`); the others still file.
+
+    PyAutoBrain#791: `expected` (the reviewed expected-message list, else
+    `load_noise_expected()`) adds `expected` (how many keys it dropped) and
+    `expected_keys`. A malformed list (`expected_why`) makes the read UNREAD:
+    nothing filed, nothing closed, exit 3."""
     if not board_read or not isinstance(board_read.get("data"), dict):
         return board_read
     board = board_read["data"]
     if not has_noise(board):
         return dict(board_read, has_noise=False, repos_missing=[], uncovered=[],
                     over_cut=[], partial=True, stale=True, why=PRE_M7C_NOTE)
+    if expected is None and not expected_why:
+        expected, expected_why = load_noise_expected()
+    if expected is None:
+        return dict(board_read, ok=False, stale=True, has_noise=True,
+                    why=f"refused: {expected_why or 'expected-message list not loaded'}")
+    keys = noise_expected_keys(board, expected)
     return dict(board_read, has_noise=True, repos_missing=noise_missing(board),
                 uncovered=noise_uncovered(board), over_cut=noise_over_cut(board),
-                observed_at=(noise_block(board) or {}).get("observed_at"))
+                observed_at=(noise_block(board) or {}).get("observed_at"),
+                expected=len(keys), expected_keys=keys)
 
 
 def release_timing_key(f: Finding, timing_keys) -> str:
@@ -1494,7 +1596,7 @@ def dedupe(findings) -> list[Finding]:
 
 def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
                 organs=frozenset(), hygiene=None, now=None, checkouts=None,
-                packages=None) -> dict:
+                packages=None, noise_expected=None) -> dict:
     """{source: [Finding]} before the cross-source dedupe — what each source
     itself lists. The writer clears a key only when no freshly read source
     lists it, whichever source won the dedupe. The hygiene source lists
@@ -1515,7 +1617,7 @@ def collect_raw(census=None, board=None, heart=None, sources=SOURCES,
     if "timing" in sources and board is not None:
         out["timing"] = timing_findings(board)
     if "noise" in sources and board is not None:
-        out["noise"] = noise_findings(board, checkouts, packages)
+        out["noise"] = noise_findings(board, checkouts, packages, noise_expected)
     if "release" in sources and heart is not None:
         rel = release_findings(heart, organs, board)
         tkeys = {f.key for f in out.get("timing") or []}
@@ -1952,8 +2054,9 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
         reads["release"] = load_release(heart_json, now)
     if "timing" in sources:
         reads["timing"] = timing_read(board_read)
+    nexp, nwhy = load_noise_expected() if "noise" in sources else (None, "")
     if "noise" in sources:
-        reads["noise"] = noise_read(board_read)
+        reads["noise"] = noise_read(board_read, nexp, nwhy)
     hread = None
     if "hygiene" in sources:
         hread = load_hygiene(hygiene_json, now)
@@ -1966,7 +2069,8 @@ def read_sources(sources=SOURCES, board_json: str = "", census_json: str = "",
                       sources=sources, organs=glance_organs(),
                       hygiene=(hread or {}).get("data") if (hread or {}).get("ok") else None,
                       now=now, checkouts=noise_checkouts() if "noise" in sources else None,
-                      packages=noise_packages() if "noise" in sources else None)
+                      packages=noise_packages() if "noise" in sources else None,
+                      noise_expected=nexp)
     return reads, raw, collect(sources=sources, stale_sources=stale, raw=raw)
 
 
@@ -2002,6 +2106,9 @@ def _read_line(name, r) -> str:
     if r.get("over_cut"):
         flag += (f" — over the top-N cut: {', '.join(r['over_cut'])} (their unlisted "
                  "noise: keys are never closed)")
+    if "expected" in r:
+        flag += (f" — expected: {r['expected']} (intended messages on the reviewed "
+                 "list, noise_expected.yaml: not filed)")
     for note in r.get("notes") or []:
         flag += f" — {note}"
     return f"  {name:<18} {r['source']} ({age}{status}){flag}"

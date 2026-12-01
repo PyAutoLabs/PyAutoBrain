@@ -1,0 +1,39 @@
+# Expected CLI-noise messages (PyAutoBrain#791): log lines and warnings the
+# code emits on purpose. The maintenance `noise` source (`_maintain.py`, M7d)
+# drops a Heart `performance.noise` row matching an entry here before it is
+# keyed, so it files no `judge` draft, and counts it as "expected: N" in the
+# noise read line and `batch maintain --dry-run`.
+#
+# Review rule: this is a reviewed list. Every entry names why the message is
+# intended (`why`) and when it was added (`added`, YYYY-MM-DD), and lands by a
+# reviewed PR, never by a maintenance run. An entry matches a row only when
+# `warncls` and `module` are EXACTLY the row's and `msg` (an anchored regex,
+# `^...$`, against Heart's normalised text, where numbers read `<n>`)
+# matches the whole message. The same text from another module is kept.
+#
+# A malformed file (unreadable, wrong shape, a missing or empty field, an
+# unanchored or invalid regex, a duplicate entry) makes the noise source
+# refuse: it is UNREAD, files nothing and closes nothing.
+
+expected:
+  - warncls: log.WARNING
+    module: autofit.non_linear.search.test_mode_bypass
+    msg: '^TEST MODE (?:<n>|\d+) \(bypass \+ likelihood\): .*$'
+    why: >-
+      PYAUTO_TEST_MODE announces that the sampler is bypassed and the
+      likelihood is called once; it appears in every smoke run by design.
+    added: "2026-12-01"
+  - warncls: log.WARNING
+    module: autofit.non_linear.search.test_mode_bypass
+    msg: '^TEST MODE (?:<n>|\d+) \(reduced iterations\): .*$'
+    why: >-
+      PYAUTO_TEST_MODE announces the reduced sampler settings it applies; it
+      appears in every smoke run by design.
+    added: "2026-12-01"
+  - warncls: log.WARNING
+    module: autofit.non_linear.search.runtime
+    msg: '^The non-linear search is using multiprocessing \(number_of_cores>(?:<n>|\d+)\), but the following environment variables are not.*$'
+    why: >-
+      The multiprocessing hint tells users to pin the thread-count environment
+      variables; it is advice to the user, not a defect in the code.
+    added: "2026-12-01"
