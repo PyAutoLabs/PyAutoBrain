@@ -1406,14 +1406,20 @@ shift watcher (`bin/orchestrator_watch.py`, `agents/conductors/batch/_orchestrat
 the exemption it runs under is `PyAutoMind/policy/shift_watcher.md`).
 
 - **What it may reach, and nothing else:** read-only `gh pr checks` for PRs its
-  own leases name; read-only `claude agents --json` for the workers it started;
+  own leases name, and for the PRs named in another task's `active.md` claim
+  that holds a repo of one of the brief's named tasks (to tell a claim waiting
+  only on the human's `/prm` from a final one; human-approved 2026-12-01,
+  PyAutoBrain#790); read-only `claude agents --json` for the workers it started;
   and **one comment per shift** on the brief's `issue:` (the digest, phase 3d);
   and, inside "One Mind writer per shift", the writer's own `git fetch` of
   PyAutoMind `main` — at each commit, and once per shift before its first plan
   (2026-11-14, PyAutoBrain#632); and again, at most every 10 minutes, only
   while a task of the shift is parked on a question and more than 30 minutes
   remain before `review-at:`, so an answer given from the phone can restart it
-  in-shift (human-approved 2026-11-17, M3.6c, PyAutoBrain#669).
+  in-shift (human-approved 2026-11-17, M3.6c, PyAutoBrain#669), or while a
+  named task waits on the human's `/prm` of such a claim's green PR, so the
+  claim's release can start it in-shift (same cadence and cut-off;
+  human-approved 2026-12-01, PyAutoBrain#790).
   It starts worker sessions (`claude --bg`, phase 3b) — that is dispatch, ruled
   by "Shift briefs and unattended `glance`", not a network read. Workers and
   close-outs start as Opus at medium effort (`WORKER_MODEL`/`WORKER_EFFORT`,
