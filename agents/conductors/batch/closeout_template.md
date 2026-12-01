@@ -62,12 +62,20 @@ targeted smoke, and the full sweep runs in the cloud after the merge.
 
    It reads every check-run, workflow run and job on the REST head sha, and
    mergeability, and prints `GREEN`, `PENDING` or `RED` with reasons (exit 0,
-   2, 1). While CI is pending it re-judges every 30 s for up to 9 minutes,
+   2, 1), or `MERGED (<sha>, <when>, by <who>)` (exit 3) when the PR is
+   already merged. While CI is pending it re-judges every 30 s for up to 9 minutes,
    then exits 2. Run it with a Bash timeout of 600000 ms (the default 120 s
    would kill it), and again, as a bare call, while it exits 2 and the
    deadline has not passed. `PENDING` at the deadline refuses with why
    `CI not finished by {ci_until} → /prm`. `RED` refuses with its first
-   reason line (`CI RED: …`): no re-run. Only `GREEN` passes. A `GREEN` that
+   reason line (`CI RED: …`): no re-run. Only `GREEN` passes to the merge.
+   `MERGED`: someone else merged it. Take no merge slot and run no merge;
+   if the task's `active.md` section is still on Mind main and no other
+   session is closing it out, queue the Mind ops of step 8 and do step 9;
+   if the section is gone, another session closed it out: queue nothing.
+   Either way write `"result": "refused"` with why
+   `already merged by <who> at <when>` (the watcher records it as merged
+   outside the close-out, never as an unattended merge). A `GREEN` that
    names a skipped **test** leg refuses too (a tiered merge stops on a
    skipped test leg, `skills/prm/reference.md` "Tiered merge").
 6. Read `gh pr view {pr_url} --json headRefOid` again. If it is not the head

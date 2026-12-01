@@ -331,6 +331,19 @@ class FakeGh:
         return subprocess.CompletedProcess(argv, 0, out, "")
 
 
+def test_an_already_merged_pr_passes_so_its_close_out_goes_on():
+    """PyAutoBrain#790: a merged PR has no merge left to gate."""
+    gh = FakeGh(files=[{"filename": "autolens/new.py", "status": "added"}],
+                sources={("autolens/new.py", "h"): "def new():\n    pass\n"})
+    merged = lambda argv, **kw: (subprocess.CompletedProcess(
+        argv, 0, json.dumps({"base": "b" * 40, "head": "h" * 40, "merged": True}), "")
+        if next(a for a in argv[2:] if a.startswith("repos/")).endswith("/pulls/7")
+        else gh(argv, **kw))
+    v = pn.for_pr("ExampleOrg/LibLens#7", run=merged, libs=LIBS)
+    assert v["verdict"] == pn.CLEAN and v["already_merged"], v
+    assert "already merged" in pn.summary(v) and pn.reason(v) == ""
+
+
 def test_a_pr_is_read_from_its_merge_base_and_head():
     gh = FakeGh(
         files=[{"filename": "autolens/lens.py", "status": "modified"},

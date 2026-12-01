@@ -28,18 +28,21 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     green).
   * GREEN — at least one completed check, every completed check `success`
     (or skipped/neutral, which are listed by name), and `mergeable_state`
-    `clean`. A merged PR's mergeability is not judged (GitHub stops computing
-    it), and the summary says so.
+    `clean`.
+  * MERGED — the PR is already merged: `MERGED (<sha>, <when>, by <who>)`,
+    from the PR read alone (its checks decide nothing now), never GREEN.
+    `/prm` skips the merge and goes on to the close-out (PyAutoBrain#790).
 
 The watcher's network surface is `gh pr checks` only (AUTONOMY.md "The
 watcher's network surface"), so `pr_health` keeps that read and hands its rows
 to `judge` with mergeability not read (`from_pr_checks`).
 
-Exit status: 0 GREEN, 1 RED, 2 PENDING, 64 usage. `--json` prints one object.
+Exit status: 0 GREEN, 1 RED, 2 PENDING, 3 MERGED, 64 usage. `--json` prints
+one object.
 
 `--until <iso8601>` is the close-out's in-turn CI wait: while the verdict is
 PENDING and the deadline has not
-passed, sleep 30 s and judge again. One call runs for at most about 540 s of
+passed, sleep 30 s and judge again (MERGED returns at once). One call runs for at most about 540 s of
 wall time from its start, gh reads included (it reads again only while
 the next sleep plus its longest read so far still fits), so a single Bash
 call run with a 600000 ms timeout never meets it; the caller repeats it
@@ -60,8 +63,8 @@ import subprocess
 import sys
 import time
 
-GREEN, PENDING, RED = "GREEN", "PENDING", "RED"
-EXIT = {GREEN: 0, RED: 1, PENDING: 2}
+GREEN, PENDING, RED, MERGED = "GREEN", "PENDING", "RED", "MERGED"
+EXIT = {GREEN: 0, RED: 1, PENDING: 2, MERGED: 3}
 EXIT_USAGE = 64
 #: `--until`: seconds between judgements, and the most one call polls for.
 UNTIL_POLL_S = 30
@@ -235,7 +238,9 @@ def _gh(run, *args) -> list:
 
 
 PR_JQ = ("{sha: .head.sha, state: .state, merged: .merged, mergeable: .mergeable, "
-         "mergeable_state: .mergeable_state, draft: .draft, url: .html_url}")
+         "mergeable_state: .mergeable_state, draft: .draft, url: .html_url, "
+         "merged_at: .merged_at, merged_by: .merged_by.login, "
+         "merge_sha: .merge_commit_sha}")
 
 
 def read_pr(repo: str, number: int, run, sleep=time.sleep) -> dict:
@@ -305,6 +310,8 @@ def verdict_for(ref: str, run=None, sleep=time.sleep) -> dict:
         sha = str(pr.get("sha") or "").strip()
         out.update(sha=sha or None, pr_state=pr.get("state"), merged=bool(pr.get("merged")),
                    url=pr.get("url"))
+        if pr.get("merged"):
+            return {**out, **_merged(pr)}
         if not sha:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
@@ -318,6 +325,14 @@ def verdict_for(ref: str, run=None, sleep=time.sleep) -> dict:
     return out
 
 
+def _merged(pr: dict) -> dict:
+    """A merged PR's verdict: when, by whom and the merge commit, no checks."""
+    return {"verdict": MERGED, "reasons": [], "counts": {}, "skipped": [],
+            "mergeable_state": None, "note": "PR already merged: nothing to judge",
+            "checks": [], "merged_at": pr.get("merged_at"), "merged_by": pr.get("merged_by"),
+            "merge_sha": pr.get("merge_sha")}
+
+
 def _refused(code: str, detail: str) -> dict:
     return {"verdict": RED, "reasons": [{"level": RED, "code": code, "detail": detail}],
             "counts": {}, "skipped": [], "mergeable_state": None, "note": None,
@@ -326,6 +341,10 @@ def _refused(code: str, detail: str) -> dict:
 
 def summary(v: dict) -> str:
     sha = (v.get("sha") or "")[:10] or "no sha"
+    if v["verdict"] == MERGED:
+        return (f"{v['pr']} @ {sha} — MERGED ({(v.get('merge_sha') or '?')[:10]}, "
+                f"{v.get('merged_at') or '?'}, by {v.get('merged_by') or '?'})\n"
+                "  merge: already merged — skip the merge, go to the close-out")
     lines = [f"{v['pr']} @ {sha} — {v['verdict']}"]
     c = v.get("counts") or {}
     if c:
@@ -362,8 +381,8 @@ def _utcnow() -> _dt.datetime:
 
 def main(argv=None, run=None, sleep=time.sleep, now=_utcnow) -> int:
     p = _Parser(prog="pyauto-brain ci-verdict",
-                description="Judge one PR's CI: GREEN, PENDING or RED, with reasons. "
-                            "Exit 0 GREEN, 1 RED, 2 PENDING.")
+                description="Judge one PR's CI: GREEN, PENDING, RED or MERGED, with "
+                            "reasons. Exit 0 GREEN, 1 RED, 2 PENDING, 3 MERGED.")
     p.add_argument("pr", help="owner/repo#N, owner/repo/pull/N or the PR URL")
     p.add_argument("--json", action="store_true", help="print one JSON object")
     p.add_argument("--until", metavar="ISO8601",

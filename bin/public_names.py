@@ -46,7 +46,9 @@ name removed and another added in the same module, paired best-effort (same
 kind, alike spelling). Either is a HIT. A removal with no
 addition beside it is not covered by the ruling: it is listed as info. A file
 that cannot be read or parsed on either side means the check cannot tell — it
-fails closed (`/prm`), as does an unreadable `gh` reply.
+fails closed (`/prm`), as does an unreadable `gh` reply. A PR that is
+already merged has no merge left to gate: it passes, and says so, so a
+close-out that meets one goes on (`ci-verdict` MERGED, PyAutoBrain#790).
 
 Exit status: 0 CLEAN (or not a library repo), 1 HIT, 2 CANNOT-TELL, 64 usage.
 `--json` prints one object. `gh` and `git` are behind the `run` seam (a
@@ -439,6 +441,8 @@ def summary(v: dict) -> str:
     if v.get("not_library"):
         return (f"{CLEAN}: {head} is not a library repo — the public-name ruling "
                 "does not apply")
+    if v.get("already_merged"):
+        return f"{CLEAN}: {head} is already merged — no merge left to gate"
     if v["verdict"] == CLEAN:
         lines = [f"{CLEAN}: no public name added or renamed in {head} "
                  f"({v['modules_compared']} library module(s) compared)"]
@@ -601,8 +605,10 @@ def for_pr(ref: str, run=None, libs: dict | None = None) -> dict:
         return _not_library(subject)
     try:
         got = _gh(run, f"repos/{repo}/pulls/{number}", "--jq",
-                  "{base: .base.sha, head: .head.sha}")
+                  "{base: .base.sha, head: .head.sha, merged: .merged}")
         pr = got[0] if got and isinstance(got[0], dict) else {}
+        if pr.get("merged"):
+            return dict(_not_library(subject), not_library=False, already_merged=True)
         base_sha, head = str(pr.get("base") or ""), str(pr.get("head") or "")
         if not base_sha or not head:
             return _cannot(subject, "the PR read gave an empty base or head sha")

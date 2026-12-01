@@ -35,7 +35,9 @@ the mergeability of the PR).
 ## CI: every run, every leg
 
 `pyauto-brain ci-verdict <owner/repo>#<n>` (`bin/ci_verdict.py`,
-PyAutoBrain#628) runs this recipe and judges it; step 2 obeys its verdict. The
+PyAutoBrain#628) runs this recipe and judges it; step 2 obeys its verdict. A
+merged PR reads MERGED (exit 3) from the PR read alone, never GREEN: skip the
+merge and close out once no other session holds it (PyAutoBrain#790). The
 recipe stays here for a surface where it cannot run and for reading one leg
 by hand.
 

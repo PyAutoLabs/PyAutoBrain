@@ -69,7 +69,11 @@ least one completed check, every one `success` or a named skip, and
 `mergeable_state` `clean`. **PENDING** (exit 2) — a check or run not
 completed, or mergeability not computed yet. **RED** (exit 1) — a check
 failed, was cancelled or timed out; no check at all, or only skipped ones;
-`conflicting` / `behind` / `blocked` / draft. Each case prints its reason.
+`conflicting` / `behind` / `blocked` / draft. **MERGED** (exit 3,
+`MERGED (<sha>, <when>, by <who>)`) — already merged, often by another
+session: skip the merge. Check that no other session holds the close-out (the
+task's `active.md` row is still there, and no other open close-out names this
+PR), then do the close-out (step 5). Each case prints its reason.
 Obey the verdict: never re-judge GREEN as red or RED as green by hand. A
 GREEN that names a skipped **test** leg: say so — a tiered merge stops on it.
 Where `pyauto-brain` cannot run (mcp), apply the same rules by hand
