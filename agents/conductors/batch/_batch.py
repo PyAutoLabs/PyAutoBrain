@@ -2357,6 +2357,9 @@ def _main_brief(mind: Path, a) -> int:
             res["notes"] += [f"maintenance task: {m['path']} [{m['tier']}] "
                              f"Witness: {m['witness'] or 'NONE'} · Source-key: "
                              f"{m['source_key'] or 'NONE'}" for m in res["maintenance"]]
+            res["warnings"] += [f"brief.tasks: {Path(m['path']).stem} will not start — "
+                                f"{m['claimed']}" for m in res["maintenance"]
+                                if m["claimed"] and m["path"] not in why_not]
         for t in _brief.tasks_of(rec["brief"]):
             f = _brief._resolve(mind, t)
             if f is not None:
@@ -2522,19 +2525,46 @@ MAINTENANCE_LANES = "any local-dev"
 
 
 def maintenance_tasks(brief: dict, mind: Path) -> list[dict]:
-    """Each named task of a brief with its tier, Witness and `Source-key:`, as
-    `brief --check` lists them for a maintenance brief."""
+    """Each named task of a brief with its tier, Witness, `Source-key:` and
+    the repo claim in `active.md` that keeps it from starting ("" when none),
+    as `brief --check` lists them for a maintenance brief."""
     out = []
+    sections = _active_claims(mind)
     for t in _brief.tasks_of(brief):
         f = _brief._resolve(mind, t)
         if f is None:
-            out.append({"path": t, "tier": "?", "witness": "", "source_key": ""})
+            out.append({"path": t, "tier": "?", "witness": "", "source_key": "",
+                        "claimed": ""})
             continue
         g = grade(f, mind)
         out.append({"path": t, "tier": g["consequence"], "witness": g.get("witness") or "",
                     "source_key": _brief.source_key(
-                        f.read_text(encoding="utf-8", errors="replace"))})
+                        f.read_text(encoding="utf-8", errors="replace")),
+                    "claimed": repo_claim(sections, f.stem, g["declared_repos"])})
     return out
+
+
+def _active_claims(mind: Path) -> dict[str, dict]:
+    """The claim sections of `mind`'s `active.md` (`_claims.claim_sections`),
+    or {} when it is unreadable."""
+    import _orchestrator  # noqa: E402 — deferred: it imports this module
+    try:
+        text = (mind / "active.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return _orchestrator.claim_sections(text)
+
+
+def repo_claim(sections: dict[str, dict], task: str, repos) -> str:
+    """Why `task` cannot start on `repos`: "repo <repo> claimed by `<slug>`
+    in active.md", or "". The watcher's own rule (`_orchestrator._held_for`):
+    a claim's `coordination:` / `conflict-override:` line frees its repos
+    only for the task it names, and the task's own claim holds nothing."""
+    import _orchestrator  # noqa: E402 — deferred: it imports this module
+    own = _orchestrator.claim_of(sections, task)
+    held = _orchestrator._held_for(sections, task, repos,
+                                   ignore={own[0]} if own else frozenset())
+    return f"repo {held[0]} claimed by `{held[1]}` in active.md" if held else ""
 
 
 def _claimed_in_active(mind: Path) -> set[str]:
@@ -2556,7 +2586,8 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     already open alike. A prompt is passed over, with why, when its source
     is unread, stale or partial this run (`_maintain_write.unusable`), when the
     fresh read no longer lists its key, when `active.md` claims it, when it is
-    blocked or done, when its tier is outside `tiers`, when its key needs RAL
+    blocked or done, when a claim in `active.md` holds one of its repos
+    (`repo_claim`), when its tier is outside `tiers`, when its key needs RAL
     or a human (`ral`: key → `_maintain.needs_ral_reason`), or past its
     tier's cap. Order: cheapest tier first (glance before judge, so one shift
     takes both); inside a tier the sources round-robin in `SOURCES` order,
@@ -2566,6 +2597,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     caps = _maintain_write.caps_of(cap)
     ral = ral or {}
     claimed = _claimed_in_active(mind)
+    sections = _active_claims(mind)
     cands, passed = [], []
     for f in sorted(mind.glob("draft/**/*.md")):
         text = f.read_text(encoding="utf-8", errors="replace")
@@ -2589,6 +2621,10 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             passed.append((rel, "claimed in active.md"))
             continue
         g = grade(f, mind)
+        held = repo_claim(sections, f.stem, g["declared_repos"])
+        if held:
+            passed.append((rel, held))
+            continue
         if _is_done(text):
             passed.append((rel, "Status: says the work is already done"))
             continue
