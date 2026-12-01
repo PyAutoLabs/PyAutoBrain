@@ -201,10 +201,30 @@ def test_mergeability_computed_on_the_second_read_is_used():
     assert verdict(gh)["verdict"] == cv.GREEN
 
 
-def test_a_merged_pr_is_judged_on_its_checks_alone():
-    v = verdict(FakeGh(GREEN_RUNS, pr={"state": "closed", "merged": True,
-                                       "mergeable": None, "mergeable_state": "unknown"}))
-    assert v["verdict"] == cv.GREEN and "already merged" in v["note"]
+MERGED_PR = {"state": "closed", "merged": True, "mergeable": None,
+             "mergeable_state": "unknown", "merged_at": "2026-11-30T19:18:02Z",
+             "merged_by": "other-login", "merge_sha": "fedcba9876543210" * 2 + "fedcba98"}
+
+
+def test_a_merged_pr_is_merged_never_green():
+    """PyAutoBrain#790: a merged PR (#789 on 2026-11-30, merged by another
+    session) read GREEN, and `/prm` then tried to merge it again."""
+    gh = FakeGh(GREEN_RUNS, pr=MERGED_PR)
+    v = verdict(gh)
+    assert v["verdict"] == cv.MERGED and v["reasons"] == []
+    assert (v["merged_at"], v["merged_by"]) == ("2026-11-30T19:18:02Z", "other-login")
+    assert cv.summary(v).splitlines()[0] == (
+        f"{REF} @ {SHA[:10]} — MERGED (fedcba9876, 2026-11-30T19:18:02Z, by other-login)")
+    # Nothing past the PR read: a merged PR's checks decide nothing.
+    assert [c for c in gh.calls if "/pulls/" not in " ".join(c)] == []
+
+
+def test_a_merged_pr_has_its_own_exit_code_and_until_returns_at_once(capsys):
+    slept = []
+    rc = cv.main([REF, "--until", "2999-01-01T00:00:00Z"], run=FakeGh(GREEN_RUNS, pr=MERGED_PR),
+                 sleep=slept.append)
+    assert rc == cv.EXIT[cv.MERGED] == 3 and slept == []
+    assert "MERGED (fedcba9876, 2026-11-30T19:18:02Z, by other-login)" in capsys.readouterr().out
 
 
 def test_a_closed_unmerged_pr_is_red():
@@ -279,3 +299,17 @@ def test_the_merge_paths_name_the_script():
     assert "{ci_verdict_cmd}" in tmpl.read_text(encoding="utf-8")
     digest = (BRAIN_HOME / "agents" / "conductors" / "batch" / "_digest.py")
     assert "ci_verdict.judge(" in digest.read_text(encoding="utf-8")
+
+
+def test_every_close_out_path_knows_merged():
+    """The close-out template and /prm step 2 say what MERGED means; the
+    watcher's word for it is never HEALTHY."""
+    tmpl = (BRAIN_HOME / "agents" / "conductors" / "batch" / "closeout_template.md")
+    text = tmpl.read_text(encoding="utf-8")
+    assert "MERGED (<sha>, <when>, by <who>)" in text and "(exit 3)" in text
+    prm = (BRAIN_HOME / "skills" / "prm" / "prm.md").read_text(encoding="utf-8")
+    step2 = prm.split("## 2.", 1)[1].split("## 3.", 1)[0]
+    assert "**MERGED** (exit 3" in step2 and "skip the merge" in step2
+    sys.path.insert(0, str(BRAIN_HOME / "agents" / "conductors" / "batch"))
+    import _digest  # noqa: E402
+    assert _digest.health_word({"verdict": cv.MERGED, "reasons": []}) == "MERGED"

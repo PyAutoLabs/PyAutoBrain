@@ -218,7 +218,10 @@ def pr_body(url: str, run=None) -> str | None:
 
 
 def health_word(verdict: dict) -> str:
-    """A `ci_verdict.judge` result in the watcher's words."""
+    """A `ci_verdict.judge` result in the watcher's words. MERGED (only the
+    full read gives it) is its own word, never HEALTHY."""
+    if verdict["verdict"] == ci_verdict.MERGED:
+        return "MERGED"
     codes = {r["code"] for r in verdict["reasons"]}
     if codes & {"check-failed", "check-cancelled", "check-timed-out"}:
         return "FAILED"

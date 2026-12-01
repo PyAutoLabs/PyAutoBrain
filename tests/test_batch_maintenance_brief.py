@@ -333,6 +333,90 @@ def test_claimed_and_blocked_prompts_are_passed_over(plain_mind, tmp_path):
     assert "claimed in active.md" in text and "blocked (ExampleOrg#1)" in text
 
 
+#: The claim that held a workspace at the 2026-11-30-pm launch
+#: (PyAutoMind#617), with the instance's repo and owner names swapped for
+#: the tenant firewall's placeholders: its `coordination:` line names other tasks.
+CLAIM_1130 = """\
+# Active
+
+## maint-escapes-interferometer-pixelization
+- issue: https://github.com/ExampleOrg/demo_workspace/issues/721
+- issued: 2026-11-29
+- session: shift worker 2026-11-29-pm (9ae1d7fb-2eb7-450b-ae55-b0c5b43ff9c2)
+- status: workspace-shipped, awaiting-merge (glance: close-out runs the Witness and merges on green)
+- workspace-pr: https://github.com/ExampleOrg/demo_workspace/pull/726
+- worktree: ~/Code/example-wt/maint-escapes-interferometer-pixelization
+- repos:
+  - demo_workspace: feature/maint-escapes-interferometer-pixelization
+- prompt: active/maint_escapes_demo_workspace_scripts_interferometer_features_p.md
+- coordination: shift 2026-11-29-pm runs maint_escapes_demo_workspace_scripts_interferometer_features_{a,l,m,p} in parallel on demo_workspace; each edits one disjoint likelihood_function.py on its own branch
+"""
+
+
+@pytest.fixture
+def demo_repos(monkeypatch):
+    """The placeholder workspaces count as known repos, as the real ones do,
+    so a prompt's `Repos:` declares them (`grade()["declared_repos"]`)."""
+    import _sizing  # noqa: E402
+    monkeypatch.setattr(_sizing, "KNOWN_REPOS",
+                        _sizing.KNOWN_REPOS | {"demo_workspace", "demo_workspace_test"})
+
+
+def _claimed_repo_mind(mind: Path) -> tuple[list[str], dict, set]:
+    """Two judge prompts, demo_workspace's first in order, and the
+    2026-11-30-pm claim on demo_workspace."""
+    found = _maintain.census_findings({"rows": [
+        _row(1, "demo_workspace", glance=False),
+        _row(3, "demo_workspace_test", glance=False)]}, now=NOW)
+    reads = {"census": {"ok": True, "stale": False, "partial": False,
+                        "source": "fixture", "age_hours": 1.0}}
+    res = W.file_findings(found, reads, mind, cap=10,
+                          state_path=mind.parent / "s" / W.STATE_NAME, now=NOW)
+    (mind / "active.md").write_text(CLAIM_1130, encoding="utf-8")
+    return sorted(r["path"] for r in res["filed"]), reads, {f.key for f in found}
+
+
+def test_a_prompt_whose_repo_is_claimed_is_passed_over_and_the_next_named(plain_mind, demo_repos):
+    """Replay of 2026-11-30-pm: the demo_workspace task is passed over
+    for the claim, and the next eligible judge prompt takes the slot."""
+    (al, af), reads, present = _claimed_repo_mind(plain_mind)
+    assert "/demo_workspace/" in al and "demo_workspace_test" in af
+    named, passed = _batch.pick_generated(plain_mind, reads, present, {"judge": 1},
+                                          ["judge"])
+    assert [r["path"] for r in named] == [af]
+    assert (al, "repo demo_workspace claimed by "
+                "`maint-escapes-interferometer-pixelization` in active.md") in passed
+
+
+def test_a_coordination_line_naming_the_task_frees_its_repo(plain_mind, demo_repos):
+    (al, _af), reads, present = _claimed_repo_mind(plain_mind)
+    active = plain_mind / "active.md"
+    active.write_text(active.read_text() + f"- conflict-override: {Path(al).stem}\n")
+    named, _ = _batch.pick_generated(plain_mind, reads, present, {"judge": 1}, ["judge"])
+    assert [r["path"] for r in named] == [al]
+
+
+def test_check_warns_on_a_named_task_whose_repo_is_claimed(plain_mind, demo_repos):
+    (al, af), _reads, _ = _claimed_repo_mind(plain_mind)
+    brief = {"maintenance": {"value": "", "children": []},
+             "tasks": {"value": "", "children": [{"text": al}, {"text": af}]}}
+    rows = {m["path"]: m["claimed"] for m in _batch.maintenance_tasks(brief, plain_mind)}
+    assert rows[al].startswith("repo demo_workspace claimed by "
+                               "`maint-escapes-interferometer-pixelization`")
+    assert rows[af] == ""
+
+
+def test_brief_check_prints_the_claimed_repo_warning(plain_mind, demo_repos, tmp_path):
+    (al, _af), _reads, _ = _claimed_repo_mind(plain_mind)
+    _new(tmp_path, plain_mind)
+    path = tmp_path / "brief.md"
+    path.write_text(path.read_text().replace("  - tasks:", f"  - tasks:\n    - {al}", 1))
+    rc, out, err = _check(tmp_path, path, plain_mind)
+    warns = json.loads(out)["warnings"]
+    assert any(w.startswith(f"brief.tasks: {Path(al).stem} will not start — repo "
+                            "demo_workspace claimed by") for w in warns), warns
+
+
 # --- backlog: scoped + sources ------------------------------------------------------
 
 def _rec(name, *, key="", tier="glance", epic=""):
@@ -530,6 +614,55 @@ def test_a_live_brief_with_the_block_deleted_may_name_generated_tasks(plain_mind
     path.write_text(text[:start] + text[end:])          # the block deleted, tasks kept
     res = _brief.check(path, plain_mind)
     assert not any("Source-key" in e for e in res["errors"]), res["errors"]
+
+
+# --- ruling (a) of 2026-12-01: the rehearsal gap is not judged at a maintenance launch --
+
+REHEARSAL_GAP = "release validation incomplete: no rehearsal for current source"
+
+
+def _stale_check(tmp_path, mind, stale, *, maintenance=True):
+    """`brief --check` of a live maintenance brief (or, with
+    `maintenance=False`, the same brief without its block) against a fresh
+    STALE Heart read with these stale reasons, and no `heart-ack:`."""
+    rc, _, err = _new(tmp_path, mind, "--live", "--issue", ISSUE)
+    assert rc == 0, err
+    path = tmp_path / "brief.md"
+    if not maintenance:
+        text = path.read_text()
+        path.write_text(text[:text.index("  - maintenance:\n")]
+                        + text[text.index("  - tasks:"):])
+    h = tmp_path / "stale.json"
+    h.write_text(json.dumps({"verdict": "STALE", "ts": TS, "red_reasons": [],
+                             "yellow_reasons": [], "stale_reasons": list(stale),
+                             "repository_reasons": []}))
+    rc, out, _ = _cli(["brief", "--check", str(path), "--mind", str(mind),
+                       "--heart-json", str(h), "--no-premise", "--at", NOW.isoformat(),
+                       "--json"])
+    return rc, json.loads(out)
+
+
+def test_ruling_a_a_maintenance_brief_with_only_the_rehearsal_gap_needs_no_ack(
+        plain_mind, tmp_path):
+    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP])
+    assert rc == 0 and not any("heart-ack" in e for e in res["errors"]), res["errors"]
+    assert res["heart"]["not_judged"] == [REHEARSAL_GAP]
+    assert any("not judged (ruling a, 2026-12-01)" in n for n in res["notes"]), res["notes"]
+
+
+@pytest.mark.parametrize("stale", [
+    [REHEARSAL_GAP, "release validation stale: source moved since rehearsal"],
+    ["release validation incomplete: no rehearsal for current source (partial)"],
+], ids=["another-reason", "not-the-exact-text"])
+def test_ruling_a_any_other_stale_reason_still_needs_the_ack(plain_mind, tmp_path, stale):
+    rc, res = _stale_check(tmp_path, plain_mind, stale)
+    assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
+
+
+def test_ruling_a_a_non_maintenance_brief_still_needs_the_ack(plain_mind, tmp_path):
+    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP],
+                           maintenance=False)
+    assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
 
 
 def test_a_live_brief_may_scope_or_exclude_by_sources(plain_mind, tmp_path):

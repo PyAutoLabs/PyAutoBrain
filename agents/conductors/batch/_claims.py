@@ -31,6 +31,8 @@ from pathlib import PurePath
 _COORDINATION_RE = re.compile(r"^- (coordination|conflict-override):\s*\S", re.M)
 _CLAIM_REPO_RE = re.compile(r"^\s+- ([A-Za-z0-9_.-]+)")
 _COORDINATION_LINE_RE = re.compile(r"(?m)^- (?:coordination|conflict-override):(.*)$")
+#: A PR URL anywhere in a claim (`workspace-pr:`, `library-pr:`, `prs:`).
+_CLAIM_PR_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
 def _slug_form(text: str) -> str:
@@ -72,8 +74,8 @@ def claim_sections(active_text: str) -> dict[str, dict]:
     """The `## slug` sections of an `active.md`: each one's claimed repos (its
     `- repos:` block, in either schema `worktree.sh` reads) and whether it
     records human-authorized coordination (`coordination:` or
-    `conflict-override:`). Entries that are not claims (`_not_a_claim`) are
-    left out of `repos`."""
+    `conflict-override:`), and the PR URLs it names (`prs`). Entries that
+    are not claims (`_not_a_claim`) are left out of `repos`."""
     out: dict[str, dict] = {}
     slug, body = None, []
 
@@ -103,7 +105,8 @@ def claim_sections(active_text: str) -> dict[str, dict]:
                      "coordinated": bool(_COORDINATION_RE.search("\n".join(body))),
                      "coordination": " ".join(m.group(1) for m in
                                               _COORDINATION_LINE_RE.finditer("\n".join(body))),
-                     "session": keys.get("session", ""), "prompt": keys.get("prompt", "")}
+                     "session": keys.get("session", ""), "prompt": keys.get("prompt", ""),
+                     "prs": sorted(set(_CLAIM_PR_RE.findall(text)))}
     for ln in active_text.splitlines():
         if ln.startswith("## "):
             flush()
