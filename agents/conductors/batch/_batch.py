@@ -2056,6 +2056,12 @@ def _launch_findings(heart: dict, severities) -> list[dict]:
             for f in _green.classify(r)]
 
 
+#: The one STALE reason a maintenance brief leaves out of leg 4 (ruling (a),
+#: 2026-12-01): its tasks never touch the release path. Matched exactly.
+RULING_A_REASON = "release validation incomplete: no rehearsal for current source"
+RULING_A_NOTE = "not judged (ruling a, 2026-12-01)"
+
+
 def heart_launch(top: dict, brief: dict | None, mind: Path, a,
                  planned: dict | None = None) -> tuple[dict, list[str], list[str]]:
     """(result, errors, warnings) of Heart at a shift launch (AUTONOMY.md,
@@ -2065,7 +2071,10 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     is refused — except a fresh RED or YELLOW whose every red and yellow
     reason is local-checkout `report only` and names no repo the brief
     touches: then `r1` is set and the reason set goes into the record
-    (`write_launch_read`). A shadow brief starts no worker and is not read."""
+    (`write_launch_read`). A maintenance brief whose fresh STALE read has
+    `RULING_A_REASON` as its only reason needs no `heart-ack:` either: that
+    reason is listed in `not_judged` (ruling (a), 2026-12-01). A shadow brief
+    starts no worker and is not read."""
     res = {"state": "skipped", "r1": False, "findings": [], "stale": []}
     if brief is None or _brief.is_shadow(brief):
         return res, [], []
@@ -2088,6 +2097,12 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     res.update(state=status, heart=heart)
     if status == "green":
         return res, [], []
+    reasons = heart.get("reasons") or []
+    if (status == "stale" and "maintenance" in brief and reasons
+            and all(r.get("severity") == "stale" and r.get("text") == RULING_A_REASON
+                    for r in reasons)
+            and age is not None and age <= _green.MAX_AGE_HOURS):
+        return dict(res, not_judged=[RULING_A_REASON]), [], []
     need = "heart-ack: missing — "
     tail = " (AUTONOMY.md, leg 4 under a batch launch, rulings of 2026-11-27)"
     if status not in ("red", "yellow"):
@@ -2394,6 +2409,10 @@ def _main_brief(mind: Path, a) -> int:
             elif changed and not heart["r1"]:
                 res["notes"].append("heart: removed the earlier R1 launch read — this "
                                     "read does not qualify")
+        if heart.get("not_judged"):
+            res["heart"]["not_judged"] = heart["not_judged"]
+            res["notes"] += [f"heart: [stale] {r} — {RULING_A_NOTE}; no heart-ack needed "
+                             "for a maintenance brief" for r in heart["not_judged"]]
         if heart["r1"]:
             res["notes"].append(f"heart: {heart['state'].upper()}, every reason report "
                                 "only and none on a touched repo — no heart-ack needed "

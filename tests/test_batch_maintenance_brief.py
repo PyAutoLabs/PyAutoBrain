@@ -606,6 +606,55 @@ def test_a_live_brief_with_the_block_deleted_may_name_generated_tasks(plain_mind
     assert not any("Source-key" in e for e in res["errors"]), res["errors"]
 
 
+# --- ruling (a) of 2026-12-01: the rehearsal gap is not judged at a maintenance launch --
+
+REHEARSAL_GAP = "release validation incomplete: no rehearsal for current source"
+
+
+def _stale_check(tmp_path, mind, stale, *, maintenance=True):
+    """`brief --check` of a live maintenance brief (or, with
+    `maintenance=False`, the same brief without its block) against a fresh
+    STALE Heart read with these stale reasons, and no `heart-ack:`."""
+    rc, _, err = _new(tmp_path, mind, "--live", "--issue", ISSUE)
+    assert rc == 0, err
+    path = tmp_path / "brief.md"
+    if not maintenance:
+        text = path.read_text()
+        path.write_text(text[:text.index("  - maintenance:\n")]
+                        + text[text.index("  - tasks:"):])
+    h = tmp_path / "stale.json"
+    h.write_text(json.dumps({"verdict": "STALE", "ts": TS, "red_reasons": [],
+                             "yellow_reasons": [], "stale_reasons": list(stale),
+                             "repository_reasons": []}))
+    rc, out, _ = _cli(["brief", "--check", str(path), "--mind", str(mind),
+                       "--heart-json", str(h), "--no-premise", "--at", NOW.isoformat(),
+                       "--json"])
+    return rc, json.loads(out)
+
+
+def test_ruling_a_a_maintenance_brief_with_only_the_rehearsal_gap_needs_no_ack(
+        plain_mind, tmp_path):
+    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP])
+    assert rc == 0 and not any("heart-ack" in e for e in res["errors"]), res["errors"]
+    assert res["heart"]["not_judged"] == [REHEARSAL_GAP]
+    assert any("not judged (ruling a, 2026-12-01)" in n for n in res["notes"]), res["notes"]
+
+
+@pytest.mark.parametrize("stale", [
+    [REHEARSAL_GAP, "release validation stale: source moved since rehearsal"],
+    ["release validation incomplete: no rehearsal for current source (partial)"],
+], ids=["another-reason", "not-the-exact-text"])
+def test_ruling_a_any_other_stale_reason_still_needs_the_ack(plain_mind, tmp_path, stale):
+    rc, res = _stale_check(tmp_path, plain_mind, stale)
+    assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
+
+
+def test_ruling_a_a_non_maintenance_brief_still_needs_the_ack(plain_mind, tmp_path):
+    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP],
+                           maintenance=False)
+    assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
+
+
 def test_a_live_brief_may_scope_or_exclude_by_sources(plain_mind, tmp_path):
     for body in ("  - backlog: scoped\n  - scoped:\n    - sources: maintenance\n",
                  "  - backlog: fill-idle\n  - exclude:\n    - sources: maintenance\n"):

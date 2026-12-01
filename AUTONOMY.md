@@ -527,6 +527,14 @@ member's own leg-4 check is the scoped dev-ship gate
 (`consult_vitals_verdict --repos`), unchanged by R1. Unchanged too: a run
 still parks on a new RED, and nothing is acknowledged autonomously.
 
+**The human's ruling of 2026-12-01 on maintenance launches (PyAutoBrain#790,
+option (a)).** A maintenance shift's tasks never touch the release path, so
+for a brief with a `maintenance:` block `batch brief --check` leaves the
+STALE reason "release validation incomplete: no rehearsal for current
+source" out of leg 4. It is listed as "not judged (ruling a, 2026-12-01)".
+The match is that exact reason on a fresh read. Any other reason still needs
+`heart-ack:`, and a brief without a `maintenance:` block is unchanged.
+
 ## Shift speed — 2026-11-19
 
 The human's rulings, 2026-11-19, on the orchestrator speed review
