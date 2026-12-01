@@ -333,31 +333,41 @@ def test_claimed_and_blocked_prompts_are_passed_over(plain_mind, tmp_path):
     assert "claimed in active.md" in text and "blocked (ExampleOrg#1)" in text
 
 
-#: The claim that held autolens_workspace at the 2026-11-30-pm launch
-#: (PyAutoMind#617), verbatim: its `coordination:` line names other tasks.
+#: The claim that held a workspace at the 2026-11-30-pm launch
+#: (PyAutoMind#617), with the instance's repo and owner names swapped for
+#: the tenant firewall's placeholders: its `coordination:` line names other tasks.
 CLAIM_1130 = """\
 # Active
 
 ## maint-escapes-interferometer-pixelization
-- issue: https://github.com/PyAutoLabs/autolens_workspace/issues/721
+- issue: https://github.com/ExampleOrg/demo_workspace/issues/721
 - issued: 2026-11-29
 - session: shift worker 2026-11-29-pm (9ae1d7fb-2eb7-450b-ae55-b0c5b43ff9c2)
 - status: workspace-shipped, awaiting-merge (glance: close-out runs the Witness and merges on green)
-- workspace-pr: https://github.com/PyAutoLabs/autolens_workspace/pull/726
-- worktree: ~/Code/PyAutoLabs-wt/maint-escapes-interferometer-pixelization
+- workspace-pr: https://github.com/ExampleOrg/demo_workspace/pull/726
+- worktree: ~/Code/example-wt/maint-escapes-interferometer-pixelization
 - repos:
-  - autolens_workspace: feature/maint-escapes-interferometer-pixelization
-- prompt: active/maint_escapes_autolens_workspace_scripts_interferometer_features_p.md
-- coordination: shift 2026-11-29-pm runs maint_escapes_autolens_workspace_scripts_interferometer_features_{a,l,m,p} in parallel on autolens_workspace; each edits one disjoint likelihood_function.py on its own branch
+  - demo_workspace: feature/maint-escapes-interferometer-pixelization
+- prompt: active/maint_escapes_demo_workspace_scripts_interferometer_features_p.md
+- coordination: shift 2026-11-29-pm runs maint_escapes_demo_workspace_scripts_interferometer_features_{a,l,m,p} in parallel on demo_workspace; each edits one disjoint likelihood_function.py on its own branch
 """
 
 
+@pytest.fixture
+def demo_repos(monkeypatch):
+    """The placeholder workspaces count as known repos, as the real ones do,
+    so a prompt's `Repos:` declares them (`grade()["declared_repos"]`)."""
+    import _sizing  # noqa: E402
+    monkeypatch.setattr(_sizing, "KNOWN_REPOS",
+                        _sizing.KNOWN_REPOS | {"demo_workspace", "demo_workspace_test"})
+
+
 def _claimed_repo_mind(mind: Path) -> tuple[list[str], dict, set]:
-    """Two judge prompts, autolens_workspace's first in order, and the
-    2026-11-30-pm claim on autolens_workspace."""
+    """Two judge prompts, demo_workspace's first in order, and the
+    2026-11-30-pm claim on demo_workspace."""
     found = _maintain.census_findings({"rows": [
-        _row(1, "autolens_workspace", glance=False),
-        _row(3, "autolens_workspace_test", glance=False)]}, now=NOW)
+        _row(1, "demo_workspace", glance=False),
+        _row(3, "demo_workspace_test", glance=False)]}, now=NOW)
     reads = {"census": {"ok": True, "stale": False, "partial": False,
                         "source": "fixture", "age_hours": 1.0}}
     res = W.file_findings(found, reads, mind, cap=10,
@@ -366,19 +376,19 @@ def _claimed_repo_mind(mind: Path) -> tuple[list[str], dict, set]:
     return sorted(r["path"] for r in res["filed"]), reads, {f.key for f in found}
 
 
-def test_a_prompt_whose_repo_is_claimed_is_passed_over_and_the_next_named(plain_mind):
-    """Replay of 2026-11-30-pm: the autolens_workspace task is passed over
+def test_a_prompt_whose_repo_is_claimed_is_passed_over_and_the_next_named(plain_mind, demo_repos):
+    """Replay of 2026-11-30-pm: the demo_workspace task is passed over
     for the claim, and the next eligible judge prompt takes the slot."""
     (al, af), reads, present = _claimed_repo_mind(plain_mind)
-    assert "/autolens_workspace/" in al and "autolens_workspace_test" in af
+    assert "/demo_workspace/" in al and "demo_workspace_test" in af
     named, passed = _batch.pick_generated(plain_mind, reads, present, {"judge": 1},
                                           ["judge"])
     assert [r["path"] for r in named] == [af]
-    assert (al, "repo autolens_workspace claimed by "
+    assert (al, "repo demo_workspace claimed by "
                 "`maint-escapes-interferometer-pixelization` in active.md") in passed
 
 
-def test_a_coordination_line_naming_the_task_frees_its_repo(plain_mind):
+def test_a_coordination_line_naming_the_task_frees_its_repo(plain_mind, demo_repos):
     (al, _af), reads, present = _claimed_repo_mind(plain_mind)
     active = plain_mind / "active.md"
     active.write_text(active.read_text() + f"- conflict-override: {Path(al).stem}\n")
@@ -386,17 +396,17 @@ def test_a_coordination_line_naming_the_task_frees_its_repo(plain_mind):
     assert [r["path"] for r in named] == [al]
 
 
-def test_check_warns_on_a_named_task_whose_repo_is_claimed(plain_mind):
+def test_check_warns_on_a_named_task_whose_repo_is_claimed(plain_mind, demo_repos):
     (al, af), _reads, _ = _claimed_repo_mind(plain_mind)
     brief = {"maintenance": {"value": "", "children": []},
              "tasks": {"value": "", "children": [{"text": al}, {"text": af}]}}
     rows = {m["path"]: m["claimed"] for m in _batch.maintenance_tasks(brief, plain_mind)}
-    assert rows[al].startswith("repo autolens_workspace claimed by "
+    assert rows[al].startswith("repo demo_workspace claimed by "
                                "`maint-escapes-interferometer-pixelization`")
     assert rows[af] == ""
 
 
-def test_brief_check_prints_the_claimed_repo_warning(plain_mind, tmp_path):
+def test_brief_check_prints_the_claimed_repo_warning(plain_mind, demo_repos, tmp_path):
     (al, _af), _reads, _ = _claimed_repo_mind(plain_mind)
     _new(tmp_path, plain_mind)
     path = tmp_path / "brief.md"
@@ -404,7 +414,7 @@ def test_brief_check_prints_the_claimed_repo_warning(plain_mind, tmp_path):
     rc, out, err = _check(tmp_path, path, plain_mind)
     warns = json.loads(out)["warnings"]
     assert any(w.startswith(f"brief.tasks: {Path(al).stem} will not start — repo "
-                            "autolens_workspace claimed by") for w in warns), warns
+                            "demo_workspace claimed by") for w in warns), warns
 
 
 # --- backlog: scoped + sources ------------------------------------------------------
