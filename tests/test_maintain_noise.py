@@ -363,3 +363,97 @@ def test_m7d_r_the_board_never_lists_a_carried_key_as_no_longer_reported():
 def test_m7d_r_the_board_names_the_noise_kind_and_source():
     assert Hb.kind_of(K_ENRICH) == "noise" and "noise" in Hb.KIND_TITLE
     assert Hb.source_name("noise") == "CLI noise on the Heart board"
+
+
+# --- expected messages (PyAutoBrain#791) -------------------------------------------
+
+#: Live-board rows (2026-12-01) of messages the code emits on purpose.
+_TM = "autofit.non_linear.search.test_mode_bypass"
+_RT = "autofit.non_linear.search.runtime"
+_MSG_BYPASS = ("TEST MODE <n> (bypass + likelihood): Skipping sampler, calling likelihood "
+               "function once to verify it works.")
+_MSG_REDUCED = ("TEST MODE <n> (reduced iterations): Nautilus will run with n_like_max=<n> "
+                "for faster completion.")
+_MSG_HINT = ("The non-linear search is using multiprocessing (number_of_cores><n>), but the "
+             "following environment variables are not")
+
+
+def _xrow(warncls, module, msg, repo="libalpha"):
+    return _row(f"noise:{repo}:{warncls}:{module}:{msg}", repo, warncls, module, msg,
+                "first_party", 30, "test_pkgalpha/test_x.py::test_y")
+
+
+def _expected_block(extra=()):
+    rows = [_xrow("log.WARNING", _TM, _MSG_BYPASS), _xrow("log.WARNING", _TM, _MSG_REDUCED),
+            _xrow("log.WARNING", _RT, _MSG_HINT),
+            _row(K_ENRICH, "libalpha", "log.WARNING", "pkgalpha.results.enrich",
+                 K_ENRICH.split(":", 4)[4], "first_party", 300,
+                 "test_pkgalpha/results/test_enrich.py::test_declined"), *extra]
+    return _block(rows=rows, missing=(), alpha_distinct=len(rows), gamma=False)
+
+
+def test_791_expected_messages_are_dropped_and_counted_a_real_finding_kept():
+    board = _board(_expected_block())
+    assert [f.key for f in _maintain.noise_findings(board)] == [K_ENRICH]
+    r = _read(board)
+    assert r["ok"] and r["expected"] == 3 and len(r["expected_keys"]) == 3
+    assert "expected: 3" in _maintain._read_line("noise", r)
+
+
+def test_791_the_shipped_list_is_well_formed_and_each_entry_has_a_why():
+    entries, why = _maintain.load_noise_expected()
+    assert why == "" and len(entries) >= 3
+    assert all(e["why"] and e["added"] for e in entries)
+
+
+def test_791_same_text_from_another_module_or_class_is_kept():
+    other_mod = _xrow("log.WARNING", "autofit.non_linear.search.other", _MSG_BYPASS)
+    other_cls = _xrow("UserWarning", _TM, _MSG_REDUCED)
+    board = _board(_expected_block(extra=[other_mod, other_cls]))
+    keys = [f.key for f in _maintain.noise_findings(board)]
+    assert keys == [K_ENRICH, other_mod["key"], other_cls["key"]]
+    assert _read(board)["expected"] == 3
+
+
+@pytest.mark.parametrize("body", [
+    "expected: [",                                                   # not YAML
+    "- warncls: log.WARNING\n",                                      # not `expected:`
+    "expected:\n  - warncls: log.WARNING\n    module: m\n    msg: '^x$'\n    why: w\n",
+    "expected:\n  - {warncls: a, module: m, msg: 'TEST MODE', why: w, added: '2026-12-01'}\n",
+    "expected:\n  - {warncls: a, module: m, msg: '^($', why: w, added: '2026-12-01'}\n",
+    "expected:\n  - {warncls: a, module: m, msg: '^x$', why: '', added: '2026-12-01'}\n",
+    "expected:\n  - {warncls: a, module: m, msg: '^x$', why: w, added: '2026-12-01'}\n"
+    "  - {warncls: a, module: m, msg: '^x$', why: v, added: '2026-12-02'}\n",
+])
+def test_791_a_malformed_list_refuses_the_noise_read(body, tmp_path, monkeypatch):
+    bad = tmp_path / "noise_expected.yaml"
+    bad.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(_maintain, "NOISE_EXPECTED_PATH", bad)
+    board = _board(_expected_block())
+    entries, why = _maintain.load_noise_expected()
+    assert entries is None and "noise_expected.yaml" in why
+    assert _maintain.noise_findings(board) == []          # never drops nothing
+    r = _read(board)
+    assert not r["ok"] and r["stale"] and r["why"].startswith("refused:")
+    assert "UNREAD" in _maintain._read_line("noise", r)
+    # the CLI: nothing listed, exit 3 (not all-clear)
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(board), encoding="utf-8")
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = _maintain.main(["--dry-run", "--sources", "noise", "--board-json", str(path),
+                             "--at", "2026-11-27T15:00:00Z"])
+    assert rc == _maintain.RC_UNREAD and "0 finding(s)" in out.getvalue()
+    assert "refused:" in out.getvalue()
+
+
+def test_791_dry_run_reports_expected_count(tmp_path):
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(_board(_expected_block())), encoding="utf-8")
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(io.StringIO()):
+        rc = _maintain.main(["--dry-run", "--sources", "noise", "--board-json", str(path),
+                             "--at", "2026-11-27T15:00:00Z"])
+    text = out.getvalue()
+    assert rc == 0 and "expected: 3" in text and "1 finding(s)" in text
+    assert "test_mode_bypass" not in text and K_ENRICH[:60] in text
