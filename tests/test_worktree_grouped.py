@@ -10,7 +10,9 @@ def test_create_and_remove_from_grouped_checkout(tmp_path):
     main = tmp_path / "main"
     mind = main / "PyAutoMind"
     mind.mkdir(parents=True)
-    (mind / "repos.yaml").write_text("repos:\n  Demo:\n    path: science/Demo\n")
+    (mind / "repos.yaml").write_text(
+        "repos:\n  Demo:\n    path: science/Demo\n    package: demo\n"
+    )
     init_repo(main / "science" / "Demo", remote=tmp_path / "remote.git")
 
     bundle = tmp_path / "bundles" / "task"
@@ -24,6 +26,8 @@ def test_create_and_remove_from_grouped_checkout(tmp_path):
     assert (bundle / "Demo" / ".git").is_file()
     assert (bundle / "PyAutoMind").is_symlink()
     assert not (bundle / "science").exists()
+    # The grouped library still lands on PYTHONPATH by its flat bundle name.
+    assert f'export PYTHONPATH="{bundle}/Demo${{PYTHONPATH:+' in (bundle / "activate.sh").read_text()
     lookup = subprocess.run(
         ["python3", str(WORKTREE_SH.parents[1] / "agents" / "_repo_paths.py"),
          "path", "Demo", "--root", str(bundle), "--required"],
