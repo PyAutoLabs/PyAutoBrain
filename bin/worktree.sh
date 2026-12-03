@@ -31,9 +31,11 @@ PYAUTO_WT_ROOT="${PYAUTO_WT_ROOT:-${PYAUTO_MAIN}-wt}"
 # (PyAutoBrain#751); worktree_check_conflict runs it as a CLI.
 _WORKTREE_CLAIMS_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../agents/conductors/batch/_claims.py"
 
-# Libraries that participate in PYTHONPATH. Order matters — it mirrors the
-# order in ~/.bashrc.
-PYAUTO_LIBS=(PyAutoNerves PyAutoFit PyAutoArray PyAutoGalaxy PyAutoLens PyAutoCTI)
+# The libraries on a bundle's PYTHONPATH are not listed here: they are the
+# repos.yaml entries declaring a `package:`, in manifest order — the same
+# source the workspace-root activate.sh reads. A hardcoded list here once
+# dropped a library, and an editable install of it then served the canonical
+# checkout's code inside the task bundle without any error.
 
 # _worktree_default_branch repo_name -> echoes the default branch name for repo
 # All PyAutoLabs repos use `main` as of 2026-04-10.
@@ -46,16 +48,31 @@ worktree_root_path() {
   echo "$PYAUTO_WT_ROOT/$1"
 }
 
+# worktree_package_repos
+# Prints the names of the repositories whose packages go on a bundle's
+# PYTHONPATH, one per line, in repos.yaml order (read from $PYAUTO_MAIN).
+worktree_package_repos() {
+  pyauto_repo_packages "$PYAUTO_MAIN"
+}
+
 # worktree_activate_script <task-name>
-# Prints the contents of activate.sh for the given task to stdout.
+# Prints the contents of activate.sh for the given task to stdout. Fails,
+# printing nothing, when no packaged repository can be read from repos.yaml:
+# an activate.sh with no library paths would leave every import to whatever
+# the venv happens to hold.
 worktree_activate_script() {
   local task="$1"
   local root
   root="$(worktree_root_path "$task")"
-  local lib paths=""
-  for lib in "${PYAUTO_LIBS[@]}"; do
-    paths+="$root/$lib:"
-  done
+  local libs lib paths=""
+  libs="$(worktree_package_repos)" || return 1
+  if [[ -z "$libs" ]]; then
+    echo "worktree_activate_script: no repository in $PYAUTO_MAIN's repos.yaml declares a package" >&2
+    return 1
+  fi
+  while IFS= read -r lib; do
+    [[ -n "$lib" ]] && paths+="$root/$lib:"
+  done <<< "$libs"
   paths="${paths%:}"
   cat <<EOF
 # activate.sh — source before running any Python in this worktree.
@@ -198,7 +215,12 @@ EOF
   # redirect below creates a fresh regular file and can never follow a link
   # into the workspace root.
   rm -f "$root/activate.sh"
-  worktree_activate_script "$task" > "$root/activate.sh"
+  local script
+  if ! script="$(worktree_activate_script "$task")"; then
+    echo "worktree_create: could not write $root/activate.sh; the bundle is left in place" >&2
+    return 1
+  fi
+  printf '%s\n' "$script" > "$root/activate.sh"
   chmod +x "$root/activate.sh"
 
   echo "worktree_create: ready at $root"
@@ -230,8 +252,10 @@ worktree_repair_activate() {
       continue
     fi
     [[ -L "$b/activate.sh" ]] || continue
+    local script
+    script="$(worktree_activate_script "$task")" || return 1
     rm -f "$b/activate.sh" || return 1
-    worktree_activate_script "$task" > "$b/activate.sh" || return 1
+    printf '%s\n' "$script" > "$b/activate.sh" || return 1
     chmod +x "$b/activate.sh"
     echo "worktree_repair_activate: regenerated $b/activate.sh"
     repaired=$((repaired + 1))

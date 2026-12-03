@@ -110,6 +110,22 @@ def test_pythonpath_follows_manifest_package_order(tmp_path):
     assert paths.package_paths(tmp_path) == [first, second]
 
 
+def test_packages_cli_lists_packaged_checkouts_in_manifest_order(tmp_path):
+    # Unpackaged repos are left out, and so is a packaged repo not on disk.
+    manifest(tmp_path, '  Demo:\n    path: science/Demo\n    package: demo\n'
+             '  Plain:\n    path: Plain\n'
+             '  Absent:\n    package: absent\n'
+             '  Other:\n    package: other\n')
+    checkout(tmp_path / 'science/Demo')
+    checkout(tmp_path / 'Plain')
+    checkout(tmp_path / 'Other')
+    assert paths.package_repos(tmp_path) == ['Demo', 'Absent', 'Other']
+    shell = MODULE.parents[1] / 'bin/_repo_paths.sh'
+    result = subprocess.run(['bash', '-c', 'source "$1"; pyauto_repo_packages "$2"', 'test', str(shell), str(tmp_path)],
+                            text=True, capture_output=True, check=True)
+    assert result.stdout.splitlines() == ['Demo', 'Other']
+
+
 def test_grouped_mind_bootstraps_its_own_manifest(tmp_path):
     bootstrap_repo_path = paths.bootstrap_repo_path
     manifest_paths = paths.manifest_paths

@@ -10,3 +10,6 @@ pyauto_repo_list() {
 pyauto_repo_list_declared() {
     python3 "$_pyauto_repo_module" list --declared --root "${1:-${PYAUTO_ROOT:-.}}"
 }
+pyauto_repo_packages() {
+    python3 "$_pyauto_repo_module" packages --root "${1:-${PYAUTO_ROOT:-.}}"
+}

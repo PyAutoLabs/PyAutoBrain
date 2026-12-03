@@ -245,13 +245,18 @@ def repo_paths(root: Path) -> dict[str, Path]:
     return {name: repo_path(root, name) for name in manifest_paths(Path(root))}
 
 
+def package_repos(root: Path) -> list[str]:
+    """Names of the repositories that declare a `package:`, in manifest order."""
+    root = Path(root)
+    declared = manifest_paths(root)
+    return [name for name, raw in manifest_field(manifest_text(root), 'package').items()
+            if name in declared and raw]
+
+
 def package_paths(root: Path) -> list[Path]:
     """Import roots for packages declared by the body map, in manifest order."""
     root = Path(root)
-    declared = manifest_paths(root)
-    names = [name for name, raw in manifest_field(manifest_text(root), 'package').items()
-             if name in declared and raw]
-    return [repo_path(root, name) for name in names]
+    return [repo_path(root, name) for name in package_repos(root)]
 
 
 def main(argv=None) -> int:
@@ -264,12 +269,18 @@ def main(argv=None) -> int:
     listing.add_argument('--declared', action='store_true',
                          help='only checkouts of repositories named in repos.yaml '
                               '(every checkout, with a warning, when it is not on disk)')
-    for cmd in (one, listing, commands.add_parser('pythonpath')):
+    commands.add_parser('packages', help='names of repositories declaring a package, '
+                        'in manifest order, whose checkout is on disk')
+    for cmd in (one, listing, commands.add_parser('pythonpath'), commands.choices['packages']):
         cmd.add_argument('--root', type=Path, default=Path(os.environ.get('PYAUTO_ROOT', '.')))
     args = parser.parse_args(argv)
     try:
         if args.command == 'path':
             print(repo_path(args.root, args.name, args.required))
+        elif args.command == 'packages':
+            for name in package_repos(args.root):
+                if repo_path(args.root, name).is_dir():
+                    print(name)
         elif args.command == 'pythonpath':
             print(os.pathsep.join(str(p) for p in package_paths(args.root) if p.is_dir()))
         else:

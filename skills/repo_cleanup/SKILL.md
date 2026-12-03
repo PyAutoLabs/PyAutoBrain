@@ -86,7 +86,7 @@ environments". Branch buckets only; stashes and worktrees stay laptop-only.
 source "${PYAUTO_BRAIN:-$(test -d organs/PyAutoBrain && echo organs/PyAutoBrain || echo PyAutoBrain)}/bin/worktree.sh"
 ```
 
-Provides `worktree_list_claimed`, `worktree_root_path`, `PYAUTO_LIBS`,
+Provides `worktree_list_claimed`, `worktree_root_path`, `worktree_package_repos`,
 `PYAUTO_MAIN`, `PYAUTO_WT_ROOT`. Confirm `gh auth status` (needed for the open-PR
 cross-check); if unauthenticated, stop. If `$PYAUTO_MAIN` has no repos, fall to
 the execution-environments fallback in [`reference.md`](reference.md).
