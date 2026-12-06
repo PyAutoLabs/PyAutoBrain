@@ -473,7 +473,7 @@ DEFAULT_PRIORITY_RANK = 1
 
 _HEADER_KEY_RE = re.compile(
     r"^\s*(difficulty|type|autonomy|status|priority|blocked-by|closes-when"
-    r"|consequence|witness|review-minutes|unattended|lane)"
+    r"|consequence|witness|review-minutes|unattended|lane|gate)"
     r"\s*:\s*(.+?)\s*$", re.I
 )
 
@@ -498,14 +498,20 @@ def declared_header(text: str) -> dict:
            "declared_consequence": None, "witness": None,
            "witness_none_reason": None, "unknown_unattended": None,
            "declared_review_minutes": None, "declared_unattended": None,
-           "lane": None, "lane_invalid": None}
+           "lane": None, "lane_invalid": None, "gate": None}
     in_fence = False
+    in_body = False
     for line in text.splitlines():
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence:
             continue
+        if line.startswith("## "):
+            # The header ends at the first section heading. Only `Gate:` is
+            # bounded by it: a body that explains another task's gate is
+            # prose, not this prompt's declaration.
+            in_body = True
         m = _HEADER_KEY_RE.match(line)
         if not m:
             continue
@@ -559,6 +565,13 @@ def declared_header(text: str) -> dict:
                 # Not adopted, so the prompt reads as `any` — but recorded, so
                 # the census can flag it (`any | local-dev` is not a lane).
                 out["lane_invalid"] = value
+        elif key == "gate":
+            # A human-held condition (`Gate: the project is revived`): no
+            # unattended pick takes the draft while the line stands. `none`
+            # (or `n/a`) declares no gate.
+            if not in_body and out["gate"] is None \
+                    and not re.match(r"^(none|n/?a)\b", value, re.I):
+                out["gate"] = value
         elif key == "unattended":
             v = _norm_level(value)
             if v in UNATTENDED_LEVELS and out["declared_unattended"] is None:
@@ -674,6 +687,91 @@ def declared_blocked(p: dict):
     return None
 
 
+# A `Blocked-by:` reference to another Mind prompt, by its path.
+_PROMPT_REF_RE = re.compile(r"^(?:draft|active)/[\w./-]+\.md$")
+# Mind prompt basenames whose completion has been found in git, per Mind.
+# Only hits are kept: completion is permanent, a miss may not be.
+_COMPLETED_NAMES: set[tuple[str, str]] = set()
+
+
+def blocked_by_prompt_refs(value: str) -> list[str] | None:
+    """The Mind prompt paths a `Blocked-by:` value names, or None when it
+    names anything else as well (an issue, a release, a human decision).
+    Asides in parentheses are dropped first:
+    `draft/x/y.md (ship y first)` names one prompt."""
+    v = value
+    while True:
+        stripped = re.sub(r"\([^()]*\)", " ", v)
+        if stripped == v:
+            break
+        v = stripped
+    tokens = [t.strip("`'\".,;") for t in re.split(r"[\s,;]+", v)]
+    tokens = [t for t in tokens if t]
+    if not tokens or not all(_PROMPT_REF_RE.match(t) for t in tokens):
+        return None
+    return tokens
+
+
+def _git_out(mind: Path, *args: str) -> str | None:
+    """A local git read in the Mind (no network); None when it fails."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", str(mind), *args], capture_output=True,
+                           text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def prompt_completed(mind: Path, ref: str) -> bool:
+    """Whether the Mind prompt `ref` names has completed.
+
+    The lifecycle's own act is the evidence: `lifecycle.py record` removes
+    the issued prompt from `active/` in the same commit that adds its
+    `complete/` record. So: no prompt of that file name is left in `draft/`
+    or `active/`, and the newest Mind commit that deleted `active/<name>`
+    also added a file under `complete/`. A prompt that was never issued, was
+    renamed, or was dropped without a record still blocks; so does a Mind
+    that is not a git checkout. Read from local git only (no fetch)."""
+    mind = Path(mind)
+    name = Path(ref).name
+    if not name or not mind.is_dir():
+        return False
+    if (mind / "active" / name).exists():
+        return False
+    draft = mind / "draft"
+    if draft.is_dir() and next(draft.rglob(name), None) is not None:
+        return False
+    key = (str(mind.resolve()), name)
+    if key in _COMPLETED_NAMES:
+        return True
+    sha = (_git_out(mind, "log", "--no-renames", "--diff-filter=D", "-1",
+                    "--format=%H", "--", f"active/{name}") or "").strip()
+    if not sha:
+        return False
+    files = _git_out(mind, "show", "--no-renames", "--name-status", "--format=", sha) or ""
+    if any(ln.startswith("A\tcomplete/") for ln in files.splitlines()):
+        _COMPLETED_NAMES.add(key)
+        return True
+    return False
+
+
+def resolve_blocked_by(values: list[str], mind: Path) -> tuple[list[str], list[str]]:
+    """(still blocking, resolved) — a `Blocked-by:` value stops blocking when
+    every reference in it is a Mind prompt path (`blocked_by_prompt_refs`)
+    that has completed (`prompt_completed`). Any other value — an issue, a
+    release, a human decision — still blocks: this faculty cannot read
+    GitHub, so an unresolved gate reads as blocked (`declared_blocked`)."""
+    still, resolved = [], []
+    for v in values:
+        refs = blocked_by_prompt_refs(v)
+        if refs and all(prompt_completed(mind, r) for r in refs):
+            resolved.append(v)
+        else:
+            still.append(v)
+    return still, resolved
+
+
 def parse_prompt(path: Path, mind: Path, text: str | None = None):
     """Read a prompt file and extract structure: work-type, target, repos, body.
 
@@ -727,6 +825,11 @@ def parse_prompt(path: Path, mind: Path, text: str | None = None):
         if t in KNOWN_REPOS:
             repos.add(t)
 
+    header = declared_header(text)
+    # A `Blocked-by:` naming only prompts that have since completed no longer
+    # blocks; kept visible as `blocked_by_resolved`.
+    header["blocked_by"], header["blocked_by_resolved"] = resolve_blocked_by(
+        header["blocked_by"], mind)
     return {
         "path": str(path.relative_to(mind)) if _within(path, mind) else str(path),
         "work_type": work_type,
@@ -735,7 +838,7 @@ def parse_prompt(path: Path, mind: Path, text: str | None = None):
         "text": text,
         "lines": text.count("\n") + 1,
         "words": len(text.split()),
-        **declared_header(text),
+        **header,
     }
 
 
@@ -1008,6 +1111,11 @@ def effective_unattended(p: dict, level: str, factors: dict | None = None,
     derived, reasons = estimate_unattended(p, level, factors)
     grade = p.get("declared_unattended") or derived
     if p.get("unknown_unattended") is not None:
+        # An author who wrote `Unattended: no` meant "not unattended": an
+        # unknown value never falls back to the derived (often `ready`)
+        # grade. It grades `never` everywhere until it is spelled right.
+        if not p.get("declared_unattended"):
+            grade = "never"
         reasons = reasons + [
             f"unknown Unattended: {p['unknown_unattended']} — expected "
             + ", ".join(UNATTENDED_LEVELS)]

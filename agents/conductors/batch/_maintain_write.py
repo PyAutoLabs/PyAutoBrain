@@ -568,7 +568,7 @@ def size(text: str, path: Path, mind: Path, tier: str) -> tuple[str, str, int]:
     draft, read from its `size_probe` with no declared grade of its own."""
     p = parse_prompt(path, mind, text=size_probe(text))
     p.update(declared_difficulty=None, declared_unattended=None,
-             declared_review_minutes=None)
+             unknown_unattended=None, declared_review_minutes=None)
     level, _score, factors, derived = effective_difficulty(p)
     grade = effective_unattended(p, level, factors, derived)[0]
     return level, grade, effective_review_minutes(p, tier, level)[0]
