@@ -41,7 +41,7 @@ step. Per workspace repo, after the readiness gate is GREEN:
    `bin/pyauto-brain navigator-regen refresh "$WT_ROOT/<workspace>" && git -C "$WT_ROOT/<workspace>" push -u origin feature/<task-name>`.
    It commits `llms-full.txt` and `workspace_index.json` alone when they
    drifted and exits 0 when a second regeneration leaves them unchanged
-   (`skipped` for a workspace without the navigator workflow). Exit 1 or 3
+   (`skipped` for a workspace without the navigator workflow). Exit 1, 2 or 3
    means **stop**: never hand-edit the two files.
 3. `source "$WT_ROOT/activate.sh"`, then run `/smoke_test`. Smoke runs feed
    Heart's verdict — any failure means **stop**, return the failures verbatim, do

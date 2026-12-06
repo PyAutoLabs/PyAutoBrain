@@ -21,6 +21,9 @@ generator project. A workspace without it is skipped (exit 0, `skipped`).
 
 - `check` regenerates and reports whether the two files drifted (exit 1 when
   they did). It commits nothing; the regenerated files stay in the tree.
+- `check` and `refresh` refuse (exit 2) a working tree with uncommitted
+  changes or untracked files outside the two files: the generator reads the
+  tree, CI reads the pushed head. Commit your work first.
 - `refresh` (the pre-PR gate) regenerates, commits the two files alone when
   they drifted, then regenerates again and runs `git diff --exit-code` on
   them: the local staleness check. Exit 0 when it is clean.
@@ -39,7 +42,9 @@ Only the two generated files are ever written or committed here.
 
 The generator script is `--regen`, else `$PYAUTO_NAVIGATOR_REGEN`, else
 `autohands/regenerate_navigator.py` in the PyAutoHands checkout of this
-organism's root.
+organism's root. CI runs PyAutoHands' main (or its branch of the same name as
+the workspace branch), so keep that checkout current: a generator that differs
+from CI's shows as red CI on the pushed head, never as a merge.
 
 EXIT. 0 = current (or regenerated and now current, or skipped); 1 = stale;
 2 = refused (a conflict outside the two files, a push rejected, a fork PR);
@@ -126,15 +131,30 @@ def regenerate(repo: Path, project: str, script: Path) -> None:
 
 
 def drifted(repo: Path) -> list[str]:
-    """Which of the two files differ from the index (the CI check's diff)."""
-    res = _git(repo, "diff", "--name-only", "--", *NAV_FILES)
+    """Which of the two files differ from HEAD — what CI's clean checkout of
+    the pushed head would see after regenerating."""
+    res = _git(repo, "diff", "HEAD", "--name-only", "--", *NAV_FILES)
     return [p for p in res.stdout.split() if p]
+
+
+def require_clean(repo: Path) -> None:
+    """The generator reads the working tree, CI a clean checkout of HEAD: any
+    uncommitted change or untracked file outside the two files would be
+    catalogued without being in the pushed head. Refuse it."""
+    out = _git(repo, "status", "--porcelain", "--untracked-files=all").stdout
+    other = sorted({line[3:].split(" -> ")[-1] for line in out.splitlines()
+                    if line[3:].split(" -> ")[-1] not in NAV_FILES})
+    if other:
+        raise Refused("uncommitted changes outside the navigator files (commit or remove "
+                      "them first): " + ", ".join(other[:10])
+                      + (f" and {len(other) - 10} more" if len(other) > 10 else ""))
 
 
 def check(repo: Path, script: Path) -> tuple[int, str]:
     project = project_of(repo)
     if project is None:
         return OK, "skipped: no navigator workflow"
+    require_clean(repo)
     regenerate(repo, project, script)
     stale = drifted(repo)
     if stale:
@@ -148,6 +168,7 @@ def refresh(repo: Path, script: Path) -> tuple[int, str]:
     project = project_of(repo)
     if project is None:
         return OK, "skipped: no navigator workflow"
+    require_clean(repo)
     regenerate(repo, project, script)
     stale = drifted(repo)
     committed = ""
@@ -226,7 +247,8 @@ def update_branch(remote: str, head: str, base: str, script: Path,
     push = _git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}", check=False)
     if push.returncode != 0:
         tail = ((push.stderr or push.stdout).strip().splitlines() or ["?"])[-1]
-        raise Refused(f"push rejected (the branch moved?): {tail[:200]}")
+        raise Refused(f"push failed (rejected if the branch moved; or no push access): "
+                      f"{tail[:200]}")
     return {"result": "regenerated", "head": after, "why": msg}
 
 

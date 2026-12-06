@@ -93,13 +93,26 @@ def test_a_new_script_is_stale_before_regeneration_and_clean_after_refresh(tmp_p
     assert nr.refresh(ws, regen) == (nr.OK, "current")
 
 
-def test_refresh_commits_only_the_two_files_and_leaves_other_work_alone(tmp_path, regen):
+def test_uncommitted_or_untracked_work_is_refused_before_regenerating(tmp_path, regen):
+    """The generator reads the tree but CI reads the pushed head: a script not
+    committed would be catalogued without being in the head."""
     ws = _workspace(tmp_path / "ws", regen)
-    (ws / "scripts" / "b.py").write_text("print(2)\n")
-    _run(ws, "add", "scripts/b.py")                     # staged, not the tool's to commit
-    assert nr.refresh(ws, regen)[0] == nr.OK
-    assert set(_run(ws, "show", "--name-only", "--format=", "HEAD").split()) == set(nr.NAV_FILES)
-    assert "A  scripts/b.py" in _run(ws, "status", "--porcelain")
+    (ws / "scripts" / "b.py").write_text("print(2)\n")            # untracked
+    with pytest.raises(nr.Refused, match="scripts/b.py"):
+        nr.refresh(ws, regen)
+    _run(ws, "add", "scripts/b.py")                                # staged
+    with pytest.raises(nr.Refused, match="scripts/b.py"):
+        nr.check(ws, regen)
+    assert nr.main(["refresh", str(ws), "--regen", str(regen)]) == nr.REFUSED
+    assert _run(ws, "log", "-1", "--format=%s") == "init"          # nothing committed
+
+
+def test_regenerated_but_uncommitted_files_still_read_stale(tmp_path, regen):
+    ws = _workspace(tmp_path / "ws", regen)
+    _add_script(ws, "b.py")
+    subprocess.run([sys.executable, str(regen), "examplelens"], cwd=ws, check=True)
+    _run(ws, "add", *nr.NAV_FILES)          # staged, not committed: the head is stale
+    assert nr.check(ws, regen)[0] == nr.STALE
 
 
 def test_a_workspace_without_the_navigator_workflow_is_skipped(tmp_path, regen):
@@ -193,7 +206,7 @@ def test_a_push_rejected_because_the_branch_moved_is_refused(tmp_path, regen, mo
         return real_refresh(repo, script)
 
     monkeypatch.setattr(nr, "refresh", racing_refresh)
-    with pytest.raises(nr.Refused, match="push rejected"):
+    with pytest.raises(nr.Refused, match="push failed"):
         nr.update_branch(str(remote), "feature/eight", "main", regen, tmp_path / "w")
 
 
@@ -201,6 +214,13 @@ def test_a_push_rejected_because_the_branch_moved_is_refused(tmp_path, regen, mo
 
 WS7 = "https://github.com/example-org/example-workspace/pull/7"
 WS8 = "https://github.com/example-org/example-workspace/pull/8"
+
+
+@pytest.fixture(autouse=True)
+def example_workspace_is_a_workspace(monkeypatch):
+    """The synthetic repo counts as a workspace, as the body map's are."""
+    import _sizing
+    monkeypatch.setattr(_sizing, "WORKSPACE_REPOS", _sizing.WORKSPACE_REPOS | {"example-workspace"})
 
 
 class WorkspaceSpawner(tc.OrderSpawner):
@@ -241,7 +261,9 @@ def test_workspace_sibling_helper_is_same_repo_and_never_a_library():
                       "c": {"prs": [tc.GA7, tc.GW9]}}}
     assert orch._workspace_siblings(c, WS8) == [WS7]
     assert orch._workspace_siblings(c, tc.GA7) == []     # a library: merge order instead
-    assert orch._workspace_siblings(c, tc.GW9) == []     # another repo
+    assert orch._workspace_siblings(c, tc.GW9) == []     # not a workspace repo
+    c["outcomes"]["d"] = {"prs": ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"]}
+    assert orch._workspace_siblings(c, "https://github.com/o/r/pull/2") == []   # nor an organ
 
 
 @pytest.mark.usefixtures("shift_held_open")
@@ -306,3 +328,26 @@ def test_green_ci_on_the_regenerated_head_starts_the_merge_close_out(tmp_path):
     task, pr, kw = sp.closeouts[-1]
     assert (task, pr) == ("picked", WS8)
     assert "update_after" not in kw and "ci_until" in kw    # the merge close-out, CI-gated
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_sibling_workspace_close_outs_never_run_at_once(tmp_path):
+    """Both green on one tick: only #7's close-out starts; #8 waits behind it
+    (no session, no refusal), then is updated for it once #7 merged."""
+    mind = tc.t._mind(tmp_path / "mind")
+    brief = tmp_path / "shift.md"
+    brief.write_text(tc.t.BRIEF.format(issue=tc.t.ISSUE, packet="")
+                     .replace("merge-cap: 1", "merge-cap: 2"))
+    home = tmp_path / "home"
+    sp = WorkspaceSpawner()
+    orch.tick(brief, mind, home=home, now=tc.t.NOW, spawner=sp, agents=tc.Agents(),
+              health=tc._health({}))
+    tc._otick(brief, mind, home, sp, 1)
+    assert [pr for _, pr, _ in sp.closeouts] == [WS7]
+    c = orch.read_counters(orch.slot_dir(brief, home))
+    assert c["merge_waits"][WS8]["behind"] == [WS7] and WS8 not in c["closeouts"]
+    tc._verdict(home, brief, "named", result="merged", pr=WS7)
+    states = {WS7: ("MERGED", "2026-11-04T09:01:30Z")}
+    for minute in (2, 3):
+        tc._otick(brief, mind, home, sp, minute, states)
+    assert sp.closeouts[-1] == ("picked", WS8, {"update_after": [WS7]})

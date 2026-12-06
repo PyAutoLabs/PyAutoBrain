@@ -4965,13 +4965,15 @@ def _gh_once(pr_state, cache: dict, url: str) -> dict | None:
 
 
 def _workspace_siblings(counters: dict, pr: str) -> list[str]:
-    """This shift's other known PRs on `pr`'s GitHub repo when that repo is
-    not a library, in PR order. Workspace PRs merge in no order (no wait), but
+    """This shift's other known PRs on `pr`'s GitHub repo when that repo is a
+    workspace (`_sizing.WORKSPACE_REPOS`), in PR order. Workspace PRs merge in no order (no wait), but
     a sibling that merged after this branch was cut can leave it conflicting
     or stale on the generated navigator files (shift-reliability 3a, incident
     7), so it is updated for them like a library PR."""
+    from _sizing import WORKSPACE_REPOS  # noqa: E402 — the batch conductor's path
     key = _merge_slots.pr_key(pr)
-    if not key or _library_key(pr):
+    name = pr_repos(pr)
+    if not key or not name or _repo_key(name) not in WORKSPACE_REPOS:
         return []
     repo = key.rsplit("/pull/", 1)[0]
     return sorted((u for k, u in _known_prs(counters).items()
@@ -5219,6 +5221,14 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
                       and u not in out["merged"]
                       and (u in waits or (counters["closeouts"].get(u) or {}).get("state")
                            in ("running", *ORDER_STATES))]
+        if not behind:
+            # One close-out at a time per workspace repo (shift-reliability
+            # 3a): two siblings merged at once would each be green on a head
+            # without the other, leaving main's navigator files regenerated
+            # by nobody. The later one starts after, and is updated for it.
+            behind = [u for u in _workspace_siblings(counters, pr)
+                      if (counters["closeouts"].get(u) or {}).get("state")
+                      in ("running", *ORDER_STATES)]
         if behind:
             prev = before_waits.get(pr) or {}
             waits[pr] = {"task": task, "behind": behind,

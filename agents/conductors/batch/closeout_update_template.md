@@ -25,8 +25,10 @@ push nothing yourself.
 3. Run `gh pr update-branch {pr_url}`. It makes a merge commit from `main`
    on the PR branch. Never `--rebase`, never a force-push, never a local
    merge, commit or push of your own.
-4. Whether step 3 succeeded or reported a conflict, run the navigator tool
-   once, as a bare call:
+4. If step 3 failed for any reason other than a merge conflict, do not run
+   the navigator tool: refuse with the failure's first line. If step 3
+   succeeded or reported a merge conflict, run the navigator tool once, as a
+   bare call:
 
        {navigator_cmd}
 
@@ -38,9 +40,9 @@ push nothing yourself.
    on. `skipped` (no navigator workflow): go on only if step 3 succeeded.
    `refused` (a conflict outside the two files, a rejected push, or
    `cannot tell: …`): refuse with its why.
-   If step 3 conflicted and the tool did not say `regenerated`, refuse with
-   why `conflicts with main after <the PRs above> merged → your /prm`. If
-   step 3 failed for another reason, refuse with its first line. Never
+   If step 3 conflicted and the tool said anything but `regenerated`, refuse
+   with the tool's why if it gave one, else with
+   `conflicts with main after <the PRs above> merged → your /prm`. Never
    resolve a conflict yourself.
 5. Read the head again (`gh pr view {pr_url} --json headRefOid`). Unchanged:
    the result is `current`. Changed: the result is `updated`, with the new

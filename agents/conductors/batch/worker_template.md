@@ -54,12 +54,16 @@ The terms of this shift (AUTONOMY.md "Shift briefs and unattended `glance`"):
 
       {brain_cli} navigator-regen refresh <your workspace worktree>
 
+  Commit all your work first: it refuses (exit 2) a tree with uncommitted
+  changes or untracked files outside the two files, because CI regenerates
+  from the pushed head, not your tree.
+
   It regenerates `llms-full.txt` and `workspace_index.json` with PyAutoHands'
   `regenerate_navigator.py`, commits those two files alone when they
   drifted, then regenerates again and checks `git diff --exit-code` on them.
   Exit 0 (`current`, `regenerated: committed <sha>` or `skipped`, a
-  workspace without the navigator workflow): push and go on. Exit 1 or 3 is
-  a failure to fix like a test; never hand-edit the two files.
+  workspace without the navigator workflow): push and go on. Exit 1, 2 or 3
+  is a failure to fix like a test; never hand-edit the two files.
 - At the ship step you run the loop a chat build runs (AUTONOMY.md "Shift
   speed — 2026-11-19", rulings S1 and S3). Only legs 1 (tests) and 5
   (adversary) of the autonomous-ship gate change in a shift. The review
