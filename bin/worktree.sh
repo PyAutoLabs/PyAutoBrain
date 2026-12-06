@@ -313,6 +313,12 @@ worktree_add_repo() {
 # Removes every real worktree under the task root, refuses if any is dirty or
 # has unpushed commits (unless PYAUTO_WT_FORCE=1), then removes the root and
 # its per-task cache dirs.
+# PYAUTO_WT_FORCE=1 is the human's alone, for abandoned or unmerged work
+# (skills/prm/reference.md). In a shift session (PYAUTO_SHIFT_WORKER=1, set
+# by the watcher's worker_env and close-out env) it is refused outright
+# (shift-reliability 2, incident 2: a close-out set it to pass the stale-claim
+# guard). A human's own shell does not carry that marker, so their use is
+# unchanged.
 # worktree_claim_is_stale <task-name> <worktree-root>
 # True (0) when PyAutoMind/active.md STILL claims <task-name> and every repo in
 # the worktree is on a branch already merged into origin/main — i.e. the work
@@ -391,6 +397,13 @@ worktree_remove() {
     return 2
   fi
 
+  if [[ "${PYAUTO_WT_FORCE:-0}" == "1" && "${PYAUTO_SHIFT_WORKER:-}" == "1" ]]; then
+    echo "worktree_remove: refusing PYAUTO_WT_FORCE=1 in a shift session (PYAUTO_SHIFT_WORKER=1)." >&2
+    echo "  The override is human-only, for abandoned or unmerged work: an agent never sets it." >&2
+    echo "  Leave the worktree in place and say why it stays; the human decides." >&2
+    return 1
+  fi
+
   local root
   root="$(worktree_root_path "$task")"
   if [[ ! -d "$root" ]]; then
@@ -411,7 +424,8 @@ worktree_remove() {
 
   if [[ ${#dirty_repos[@]} -gt 0 && "${PYAUTO_WT_FORCE:-0}" != "1" ]]; then
     echo "worktree_remove: refusing to remove — dirty repos: ${dirty_repos[*]}" >&2
-    echo "  commit/stash your work, or set PYAUTO_WT_FORCE=1 to override." >&2
+    echo "  Commit and push the work, or leave the worktree in place and say why it stays." >&2
+    echo "  Discarding uncommitted work is the human's decision, never an agent's." >&2
     return 1
   fi
 
@@ -425,7 +439,8 @@ worktree_remove() {
     echo "  Record the completion and release the claim FIRST:" >&2
     echo "    python3 PyAutoMind/scripts/lifecycle.py record $task --date <YYYY-MM-DD> --from-file <body> [--prompt <file>] --apply" >&2
     echo "    then drop the '## $task' entry from PyAutoMind/active.md and commit (explicit file pathspecs)." >&2
-    echo "  Abandoned or unmerged work: set PYAUTO_WT_FORCE=1 to override." >&2
+    echo "  If PyAutoMind is behind origin/main, fast-forward it and retry: the claim may already be released." >&2
+    echo "  Abandoned or unmerged work is the human's decision, never an agent's." >&2
     return 1
   fi
 

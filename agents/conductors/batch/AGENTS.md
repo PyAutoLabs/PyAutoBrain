@@ -949,8 +949,12 @@ is no reopen route: no `--reopen` verb and no `/reopen` steering, and `/add`
 after the close is still ignored. The calibration gate is unchanged: `brief
 --check` refuses the `-pm2` record until the closed record carries
 `review-minutes-actual:`. A pushed brief
-missing from the checkout's working tree is not ticked (`pushed, but the Mind
-checkout is behind`). A brief past its late window is still ticked, for up
+is ticked from its copy in its slot (`<home>/<slot>/<slot>.md`, `slot_brief`,
+shift-reliability 2), taken from the local `origin/main` ref by `git show`:
+a shared Mind checkout that is dirty or behind no longer hides it, and the
+watcher never fetches, fast-forwards or writes to that checkout to read it.
+The copy keeps one path all shift, so `PYAUTO_SHIFT_BRIEF` is stable, and
+`brief.rel` beside it names the Mind record the digest appends to. A brief past its late window is still ticked, for up
 to a day, while its slot owes something (`late_owed`: no digest yet, a post
 retry due, a queued Mind op), so a laptop that was off catches up. Past that
 day it is not ticked again; the first tick after says once (`abandoned: <slot>

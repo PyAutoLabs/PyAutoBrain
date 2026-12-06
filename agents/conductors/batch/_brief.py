@@ -493,8 +493,11 @@ def _measured(mind: Path, prev: Path) -> bool:
     return bool(text) and _has_minutes(text)
 
 
-def check(path: Path, mind: Path) -> dict:
-    """Validate one brief. `errors` refuse it; `warnings` do not."""
+def check(path: Path, mind: Path, record: str | None = None) -> dict:
+    """Validate one brief. `errors` refuse it; `warnings` do not. `record` is
+    the brief's path inside Mind when `path` is a copy of it (the watcher
+    ticks a copy in its slot): the calibration gate then judges it as that
+    record."""
     errors: list[str] = []
     warnings: list[str] = []
     try:
@@ -616,8 +619,9 @@ def check(path: Path, mind: Path) -> dict:
 
     # Calibration (batches/AGENTS.md): no new brief while the last record is
     # unmeasured. Only for a record that lives among the records.
-    if path.parent.resolve() == (mind / "batches").resolve():
-        prev = _previous_record(mind, path)
+    here = Path(mind) / record if record else path
+    if here.parent.resolve() == (mind / "batches").resolve():
+        prev = _previous_record(mind, here)
         if prev is not None and not _measured(mind, prev):
             errors.append(f"review-minutes-actual: missing on the previous "
                           f"record {prev.name} — measure it before a new brief")

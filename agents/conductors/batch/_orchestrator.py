@@ -1534,7 +1534,7 @@ def _parse_iso(value: str) -> _dt.datetime:
 
 def brief_open(brief_path: Path, mind: Path, now: _dt.datetime) -> tuple[bool, str, dict | None]:
     """(open?, why, the parsed brief block)."""
-    res = _brief.check(brief_path, mind)
+    res = _brief.check(brief_path, mind, record=_record_rel(brief_path, mind))
     if not res["ok"]:
         return False, "brief refused: " + "; ".join(res["errors"]), None
     rec = _brief.parse(brief_path.read_text(encoding="utf-8"))
@@ -4185,11 +4185,21 @@ def _live_status(slot: Path, mind: Path, shift: dict, now: _dt.datetime, agents,
 
 def _record_rel(brief_path: Path, mind: Path) -> str | None:
     """The record's path inside Mind, for the one-Mind-writer append; None when
-    the record does not live in that checkout (a test brief, a scratch file)."""
+    the record does not live in that checkout (a test brief, a scratch file).
+    A brief copied into its slot (`slot_brief`) names its record in the
+    slot's `brief.rel`."""
     try:
         return Path(brief_path).resolve().relative_to(Path(mind).resolve()).as_posix()
     except ValueError:
+        pass
+    brief_path = Path(brief_path)
+    if brief_path.parent.name != brief_path.stem:
         return None
+    try:
+        rel = (brief_path.parent / BRIEF_REL_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return rel if rel == f"batches/{brief_path.name}" else None
 
 
 LATE_HEADING = "### Late arrivals"
@@ -5426,8 +5436,46 @@ def shift_briefs(mind: Path, ref: str = ORIGIN_REF) -> list[dict] | None:
         end = _brief._iso((top_keys.get("review-at") or {}).get("value", ""))
         if rec["brief"] is None or start is None or end is None:
             continue
-        out.append({"name": Path(rel).stem, "rel": rel, "dispatched": start, "review_at": end})
+        out.append({"name": Path(rel).stem, "rel": rel, "dispatched": start, "review_at": end,
+                    "text": text})
     return sorted(out, key=lambda b: b["name"])
+
+
+#: In a slot holding a copy of its brief (`slot_brief`), the record's path
+#: inside Mind (`batches/<slot>.md`), read back by `_record_rel`.
+BRIEF_REL_FILE = "brief.rel"
+
+
+def _write_if_changed(path: Path, text: str) -> None:
+    """Write `text` to `path` by an atomic replace, only when it differs, so a
+    reader never sees a half-written file and an unchanged copy keeps its mtime."""
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return
+    except OSError:
+        pass
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def slot_brief(b: dict, home: Path) -> Path:
+    """The brief `b` (a `shift_briefs` entry) as Mind's local `origin/main`
+    holds it, copied into its slot under the same file name:
+    `<home>/<slot>/<slot>.md`, beside `brief.rel` naming the record in Mind.
+
+    The tick reads this copy, never Mind's working tree, so a shared checkout
+    that is dirty or behind cannot hide a pushed brief (shift-reliability 2,
+    incident 1). The text came from a local `git show`: no fetch, and nothing
+    is written to the checkout, its index or its refs. The path is stable, so
+    `PYAUTO_SHIFT_BRIEF` and `_worktree_release_queued` see one file all
+    shift; it is rewritten only when `origin/main` moves its text."""
+    slot = Path(home) / b["name"]
+    slot.mkdir(parents=True, exist_ok=True)
+    dest = slot / f"{b['name']}.md"
+    _write_if_changed(dest, b["text"])
+    _write_if_changed(slot / BRIEF_REL_FILE, b["rel"] + "\n")
+    return dest
 
 
 #: How long after `review-at:` + the late window a shift whose digest is still
@@ -5497,8 +5545,9 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     (`closed_early`) is not open for that rule — a fresh same-day brief
     (`-pm2`) may start beside it — but it is still ticked inside its window,
     for its late sweep (ruling R2, "fresh brief only": no reopen). A brief is
-    ticked from Mind's working tree; one pushed but missing there is named,
-    not ticked.
+    ticked from its copy in its slot (`slot_brief`), read from `ref`, never
+    from Mind's working tree: a checkout that is dirty or behind cannot hide
+    a pushed brief.
 
     An override takes the open brief's place only while it is open itself;
     in its late window it is one more late brief, ticked beside the open one:
@@ -5551,12 +5600,11 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     for b in picks:
         if b["name"] == own:
             continue
-        path = Path(mind) / b["rel"]
-        if path.is_file():
-            paths.append(path)
-        else:
-            reasons.append(f"{b['name']} is pushed, but the Mind checkout is behind "
-                           f"(no {b['rel']} in {mind})")
+        try:
+            paths.append(slot_brief(b, home))
+        except OSError as e:
+            reasons.append(f"{b['name']}: could not copy its brief from {ref} "
+                           f"into its slot ({e})")
     if state == "late":
         # After the open brief (if any), before the other late ones.
         at = 1 if opened and len(opened) == 1 and paths and paths[0].stem == opened[0]["name"] \
