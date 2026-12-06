@@ -46,6 +46,20 @@ The terms of this shift (AUTONOMY.md "Shift briefs and unattended `glance`"):
   It is the check the organ's PR CI runs. PyAutoHeart#347 failed CI on a
   hard-coded repo name it would have caught. A finding outside your diff is
   not yours: name it in your proof packet. Other repos skip this step.
+- Before you open a PR on a workspace repo, regenerate its navigator
+  catalogue and run the local staleness check, once per workspace your
+  diff touches (shift-reliability 3a: autolens_workspace#729 and #730 failed
+  CI `navigator / Catalogue staleness` because a worker added scripts and
+  did not regenerate):
+
+      {brain_cli} navigator-regen refresh <your workspace worktree>
+
+  It regenerates `llms-full.txt` and `workspace_index.json` with PyAutoHands'
+  `regenerate_navigator.py`, commits those two files alone when they
+  drifted, then regenerates again and checks `git diff --exit-code` on them.
+  Exit 0 (`current`, `regenerated: committed <sha>` or `skipped`, a
+  workspace without the navigator workflow): push and go on. Exit 1 or 3 is
+  a failure to fix like a test; never hand-edit the two files.
 - At the ship step you run the loop a chat build runs (AUTONOMY.md "Shift
   speed — 2026-11-19", rulings S1 and S3). Only legs 1 (tests) and 5
   (adversary) of the autonomous-ship gate change in a shift. The review

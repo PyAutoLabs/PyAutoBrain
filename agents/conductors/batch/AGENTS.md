@@ -1318,8 +1318,19 @@ PR that needs the update has the watcher take its merge slot and gets one
 **branch-update session** (`closeout_update_template.md`, `claude
 --bg --name shift-update:<task>`), after the public-name gate: it runs `gh pr
 update-branch` (a merge commit from `main`; never a rebase or force-push,
-ruling a), writes `updated` (new head), `current` or `refused` (`conflicts with
-main after <A> merged → your /prm`) and ends. An `updated` or `current` PR
+ruling a), then `pyauto-brain navigator-regen pr-update <pr>`
+(`bin/navigator_regen.py`, shift-reliability 3a): on a workspace with the
+navigator workflow it regenerates `llms-full.txt` + `workspace_index.json`
+on the PR head, commits those two files alone and pushes without force; when
+GitHub's update conflicted only on those two files it merges `main` itself
+with them regenerated (any other conflict refuses). The session writes
+`updated` (new head, the regenerated one when the tool pushed; and
+`regenerated`), `current` or `refused` (`conflicts with main after <A>
+merged → your /prm`) and ends. A workspace PR (no merge-order wait) is
+updated for this shift's sibling PRs on the same workspace repo that merged
+after its worker started (`_workspace_siblings`), under the same overlap
+rule. Workers and `ship_workspace` run `navigator-regen refresh` (the local
+staleness check) before PR-open. An `updated` or `current` PR
 keeps its slot and is looked at again each tick: NO-CHECKS within
 `UPDATE_CHECKS_GRACE_S` (600 s) waits; red refuses (`CI <verdict> on the
 updated head → your /prm`) and frees the slot; running or green on the head
