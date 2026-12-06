@@ -257,7 +257,7 @@ warning only. `--lanes "<lanes>"` writes exactly those lanes instead, and
 lanes and their source on stderr, and the same lanes feed its queue fates and
 the keep-Heart-green lane. `PYAUTO_HOST_PROBE=off` skips the probes (the test
 suite sets it). `brief --check` notes the brief's `lanes:`, and a queued epic
-whose next-phase members only a missing lane refused gets the fix "add lane
+with a next-phase member refused for its lane gets the fix "add lane
 <lane> to the brief's lanes:" on its fate line (`admit_lanes`).
 
 **`brief --check` gives every queue entry's fate and a forecast.** One note

@@ -477,7 +477,7 @@ def queued_epic_summary(records: list[dict], epic_ranks: dict[str, int],
     plan, or why nothing — its next phase, and each next-phase member with
     the planner's reason for leaving it out; or no draft prompt at all for
     its next phase. Each entry carries its `line`, and `admit_lanes`: the
-    lanes that next-phase members were refused for alone (phase 1c of epic
+    lanes some next-phase member was refused for (phase 1c of epic
     shift-reliability), which `queue_fates` turns into a fix."""
     why_of: dict[str, str] = {}
     for p, w in rejected:
@@ -498,7 +498,7 @@ def queued_epic_summary(records: list[dict], epic_ranks: dict[str, int],
                              "why": why_of.get(r["path"], "not planned this tick")}
                             for r in sorted(phased, key=lambda r: r["path"])
                             if r["phase"] == nxt]
-        e["admit_lanes"] = [lane for lane in LANE_ORDER if any(
+        e["admit_lanes"] = [lane for lane in LANE_VALUES if any(
             (m := LANE_REFUSED_RE.match(x["why"])) and m.group(1) == lane
             for x in e["members"])]
         if taken:
@@ -1688,9 +1688,6 @@ NEW_BRIEF_DEFAULTS = {"review-minutes": str(DEFAULT_REVIEW_BUDGET),
 #: block `brief --check` requires then. Edit it per shift.
 NEW_BRIEF_RAL_ALLOWANCE = {"packets": "2", "partition": "ral", "cpu-hours": "64"}
 
-#: Every lane in the order `brief --new` writes them (the sizing faculty's
-#: `LANE_VALUES`).
-LANE_ORDER = LANE_VALUES
 #: `off` skips the host probes: `brief --new` then writes `NEW_BRIEF_DEFAULTS`
 #: lanes as before. The test suite sets it (`tests/conftest.py`), like the
 #: other launch probes, so a run on the laptop and a run in CI agree.
@@ -1729,14 +1726,14 @@ def host_lanes() -> list[str]:
     """The lanes this host has, for `brief --new` (epic shift-reliability,
     phase 1c): `NEW_BRIEF_DEFAULTS` lanes (`ral` stays: its launch probe is a
     warning only), plus `wsl-data` on WSL with the data mount and `gpu` only
-    when a GPU is visible. In `LANE_ORDER`."""
+    when a GPU is visible. In `LANE_VALUES`."""
     have = set(NEW_BRIEF_DEFAULTS["lanes"].split())
     if os.environ.get(HOST_PROBE_ENV, "").strip().lower() != "off":
         if _wsl_data_visible():
             have.add("wsl-data")
         if _gpu_visible():
             have.add("gpu")
-    return [lane for lane in LANE_ORDER if lane in have]
+    return [lane for lane in LANE_VALUES if lane in have]
 
 
 def brief_lanes(a) -> tuple[list[str], str]:
@@ -1749,7 +1746,7 @@ def brief_lanes(a) -> tuple[list[str], str]:
     if bad:
         raise BatchUsageError(f"batch: --lanes {' '.join(bad)!s} — each one of "
                               + " ".join(LANE_VALUES))
-    return [lane for lane in LANE_ORDER if lane in given], "--lanes"
+    return [lane for lane in LANE_VALUES if lane in given], "--lanes"
 
 
 def _last_brief_goals(mind: Path) -> tuple[str, list[str]] | None:
@@ -1927,8 +1924,8 @@ def fix_for(why: str) -> str:
 
 
 def lanes_fix(lanes: list[str]) -> str:
-    """The fix for a queued epic whose next-phase members only these lanes
-    would admit, or "" when there are none."""
+    """The fix for a queued epic with next-phase members these lanes would
+    admit, or "" when there are none."""
     if not lanes:
         return ""
     return (f"add lane {lanes[0]} to the brief's lanes:" if len(lanes) == 1
@@ -2746,8 +2743,7 @@ def _main_brief(mind: Path, a) -> int:
         # The lanes the brief grants; a queued member refused for its lane
         # gets "add lane X" on its fate line below (phase 1c).
         res["lanes"] = _brief.lanes_of(rec["brief"])
-        res["notes"].append("lanes: " + (" ".join(res["lanes"]) or "none — every "
-                                         "lane-bound task is refused"))
+        res["notes"].append("lanes: " + (" ".join(res["lanes"]) or "none"))
         why_not, claim_note = named_skips(rec["brief"], mind, planned)
         res["warnings"] += [f"brief.tasks: {Path(t).stem} will not start — {w}"
                             for t, w in why_not.items()]
