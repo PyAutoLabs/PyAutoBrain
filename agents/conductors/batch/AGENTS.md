@@ -207,7 +207,7 @@ never the *authority*. A shift brief written with `review-at:` is that act in
 writing (2026-11-03): the human dispatches by writing it, and its scope is the
 whole grant (`AUTONOMY.md`, "Shift briefs and unattended `glance`").
 
-`batch brief --new <YYYY-MM-DD-am|pm> --review-at <ISO>` composes that writing:
+`batch brief --new <YYYY-MM-DD-am|pm[2-9]> --review-at <ISO>` composes that writing:
 a skeleton brief whose `goals:` are `PyAutoMind/goals.md`'s, in order, with
 `backlog: scoped` to their `epics:`/`tags:` (else `scoped` by `tiers: notify,
 glance`, M3.6b), plus the epics of `queue.md`'s queued ledgers, `merge-cap: 0`,
@@ -936,7 +936,19 @@ from Mind `origin/main` (`shift_briefs`: a local `git ls-tree` / `git show`,
 never a fetch), so only a pushed brief opens. It ticks the one open brief
 (`dispatched:` <= now < `review-at:`) and every late one (`review-at:` <= now
 < + 45 min, for the digest and the late sweep). Two open briefs tick neither:
-the tick prints `idle: two open briefs on origin/main (a, b)`. A pushed brief
+the tick prints `idle: two open briefs on origin/main (a, b)`.
+
+**A fresh brief after an early close (shift-reliability 1d, PyAutoBrain#803;
+ruling R2, "fresh brief only").** A shift that closed early (its digest
+posted before `review-at:`, `closed_early`) is not open for that rule, so
+the human can dispatch a fresh same-day brief beside it: `brief --new
+2026-12-06-pm2` (or `-am2`, up to `-pm9`). The closed-early brief is still
+ticked inside its window, but only as after `review-at:` — the late sweep
+while something is owed, never a spawn, a close-out or a second digest. There
+is no reopen route: no `--reopen` verb and no `/reopen` steering, and `/add`
+after the close is still ignored. The calibration gate is unchanged: `brief
+--check` refuses the `-pm2` record until the closed record carries
+`review-minutes-actual:`. A pushed brief
 missing from the checkout's working tree is not ticked (`pushed, but the Mind
 checkout is behind`). A brief past its late window is still ticked, for up
 to a day, while its slot owes something (`late_owed`: no digest yet, a post

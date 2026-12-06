@@ -5474,6 +5474,16 @@ def _override_state(path: Path, now: _dt.datetime) -> str:
     return "late" if now < end + _dt.timedelta(seconds=_brief.LATE_WINDOW_S) else ""
 
 
+def closed_early(slot: Path) -> bool:
+    """Whether a shift's slot shows it closed early: its digest is out. Asked
+    only of a brief still inside its window (the caller's test), where this
+    is the same test `tick` makes before
+    `_after_early_close`, so a slot this calls closed is one the tick never
+    spawns, closes out or digests for again — it only runs the late sweep
+    while something is owed. Local read."""
+    return (Path(slot) / DIGEST_MARKER).exists()
+
+
 def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
                 ref: str = ORIGIN_REF, home: Path | None = None) -> tuple[list[Path], str]:
     """(the brief files to tick, why something is not ticked).
@@ -5483,8 +5493,12 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     sweep), then any past that window whose slot still has something owed
     (`late_owed`: the laptop was off through the late window), up to
     `CATCH_UP_S`. Two open briefs tick neither: which grant holds is the
-    human's word, not the watcher's guess. A brief is ticked from Mind's
-    working tree; one pushed but missing there is named, not ticked.
+    human's word, not the watcher's guess. A brief that closed early
+    (`closed_early`) is not open for that rule — a fresh same-day brief
+    (`-pm2`) may start beside it — but it is still ticked inside its window,
+    for its late sweep (ruling R2, "fresh brief only": no reopen). A brief is
+    ticked from Mind's working tree; one pushed but missing there is named,
+    not ticked.
 
     An override takes the open brief's place only while it is open itself;
     in its late window it is one more late brief, ticked beside the open one:
@@ -5496,10 +5510,18 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
             return [Path(override)], ""
         return [], f"no {ref} in {mind} to find the shift brief on"
     home = home or orchestrator_home()
+    if state == "open" and closed_early(Path(home) / Path(override).stem):
+        # An override that closed early grants nothing: it is ticked beside
+        # the open brief, like a late one, and never displaces it.
+        state = "late"
     late_s = _dt.timedelta(seconds=_brief.LATE_WINDOW_S)
     catch_s = _dt.timedelta(seconds=CATCH_UP_S)
     own = Path(override).stem if state else None
     opened = [b for b in briefs if b["dispatched"] <= now < b["review_at"]]
+    # Closed early: inside its window but over — ticked for its late sweep,
+    # never counted as an open grant.
+    closed = [b for b in opened if closed_early(Path(home) / b["name"])]
+    opened = [b for b in opened if b not in closed]
     late = [b for b in briefs if b["review_at"] <= now < b["review_at"] + late_s]
     owed = [b for b in briefs if b["review_at"] + late_s <= now < b["review_at"] + late_s + catch_s
             and (Path(home) / b["name"] / "leases").is_dir()
@@ -5518,13 +5540,13 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     first: list[Path] = []
     if state == "open":
         first.append(Path(override))
-        picks = late + owed
+        picks = closed + late + owed
     else:
         if len(opened) > 1:
             count = "two" if len(opened) == 2 else str(len(opened))
             reasons.append(f"{count} open briefs on {ref} ("
                            + ", ".join(b["name"] for b in opened) + ")")
-        picks = (opened if len(opened) == 1 else []) + late + owed
+        picks = (opened if len(opened) == 1 else []) + closed + late + owed
     paths: list[Path] = []
     for b in picks:
         if b["name"] == own:
