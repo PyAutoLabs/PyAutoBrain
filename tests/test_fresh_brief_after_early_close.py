@@ -107,6 +107,24 @@ def test_a_closed_early_brief_alone_is_still_ticked_in_its_window_and_late(tmp_p
     assert [p.stem for p in paths] == ["2026-11-04-pm"]
 
 
+def test_a_closed_early_override_never_displaces_the_fresh_brief(tmp_path):
+    """A stale `--brief` / env override naming the closed-early brief is
+    ticked beside the open fresh brief, never in its place."""
+    _, mind = pf._origin(tmp_path, {
+        "2026-11-04-pm": (NOW - 60 * MIN, NOW + 150 * MIN),
+        "2026-11-04-pm2": (NOW - 5 * MIN, NOW + 180 * MIN)})
+    home = tmp_path / "home"
+    _close_slot(home, "2026-11-04-pm")
+    override = mind / "batches" / "2026-11-04-pm.md"
+    paths, why = orch.find_briefs(mind, NOW, home=home, override=override)
+    assert [p.stem for p in paths] == ["2026-11-04-pm2", "2026-11-04-pm"]
+    assert "open briefs" not in why
+    # The fresh brief as the override takes the open place, as before.
+    fresh = mind / "batches" / "2026-11-04-pm2.md"
+    paths, _why = orch.find_briefs(mind, NOW, home=home, override=fresh)
+    assert [p.stem for p in paths] == ["2026-11-04-pm2", "2026-11-04-pm"]
+
+
 def test_a_really_closed_slot_ticked_beside_the_fresh_brief_does_nothing_again(
         tmp_path, monkeypatch):
     """Safety: a slot the watcher itself closed early, ticked by `watch` beside

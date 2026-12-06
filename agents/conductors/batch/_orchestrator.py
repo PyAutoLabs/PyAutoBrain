@@ -5475,8 +5475,9 @@ def _override_state(path: Path, now: _dt.datetime) -> str:
 
 
 def closed_early(slot: Path) -> bool:
-    """Whether a shift's slot shows it closed early: its digest is out while
-    the brief is still inside its window. The same test `tick` makes before
+    """Whether a shift's slot shows it closed early: its digest is out. Asked
+    only of a brief still inside its window (the caller's test), where this
+    is the same test `tick` makes before
     `_after_early_close`, so a slot this calls closed is one the tick never
     spawns, closes out or digests for again — it only runs the late sweep
     while something is owed. Local read."""
@@ -5509,6 +5510,10 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
             return [Path(override)], ""
         return [], f"no {ref} in {mind} to find the shift brief on"
     home = home or orchestrator_home()
+    if state == "open" and closed_early(Path(home) / Path(override).stem):
+        # An override that closed early grants nothing: it is ticked beside
+        # the open brief, like a late one, and never displaces it.
+        state = "late"
     late_s = _dt.timedelta(seconds=_brief.LATE_WINDOW_S)
     catch_s = _dt.timedelta(seconds=CATCH_UP_S)
     own = Path(override).stem if state else None
