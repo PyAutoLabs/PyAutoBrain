@@ -451,8 +451,12 @@ source "${PYAUTO_BRAIN:-$(test -d organs/PyAutoBrain && echo organs/PyAutoBrain 
 
 It **refuses** on a dirty repo, and on a merged task whose `active.md` claim is
 still registered — that refusal means step 3 has not finished, so fix the cause.
-`PYAUTO_WT_FORCE=1` exists for abandoned/unmerged work only; a close-out never
-needs it. A `PyAutoLabs-wt/<task>/` dir whose worktrees are already gone survives as a shell
+`PYAUTO_WT_FORCE=1` exists for abandoned/unmerged work only, and it is the
+human's alone: an agent never sets it, and `worktree_remove` refuses it in a
+shift session (`PYAUTO_SHIFT_WORKER=1`). A close-out never needs it. Outside a shift, when the
+stale-claim guard refuses because a clean Mind checkout lags origin,
+fast-forward it and retry; a shift close-out queues its `drop-section` release
+in its ledger instead and never pulls the canonical checkout. A `PyAutoLabs-wt/<task>/` dir whose worktrees are already gone survives as a shell
 of symlinks + `activate.sh` and `git worktree list` will not name it — a
 directory listing is the only way to find it.
 

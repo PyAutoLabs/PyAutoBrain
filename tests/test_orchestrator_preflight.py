@@ -160,14 +160,16 @@ def test_watch_ticks_the_one_open_brief_on_origin(tmp_path, monkeypatch):
     assert not (home / "2026-11-04-pm").exists()
 
 
-def test_a_pushed_brief_the_checkout_lacks_idles(tmp_path, monkeypatch):
+def test_a_pushed_brief_the_checkout_lacks_is_ticked_from_origin(tmp_path, monkeypatch):
+    """Shift reliability 2: the tick reads the brief from the local
+    origin/main ref (copied into its slot), not the working tree."""
     monkeypatch.setenv(orch.FAKE_ENV, "1")
     seed, mind = _origin(tmp_path, {})
     _push(seed, {"2026-11-04-am": (NOW - 30 * MIN, NOW + 150 * MIN)})
     _git(mind, "fetch", "-q", "origin")          # the ref moves; the tree does not
     r = orch.watch(mind, home=tmp_path / "home", now=NOW)
-    assert r["action"] == "idle"
-    assert "pushed, but the Mind checkout is behind" in r["reason"]
+    assert list(r["ticked"]) == ["2026-11-04-am"], r
+    assert "checkout is behind" not in r.get("reason", "")
 
 
 def test_two_open_briefs_idle(tmp_path, monkeypatch, capsys):
