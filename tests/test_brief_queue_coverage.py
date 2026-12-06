@@ -26,9 +26,9 @@ PROMPT = """\
 # {title}
 
 Type: bug
-Target: PyAutoFit
+Target: LibAlpha
 Repos:
-- PyAutoFit
+- LibAlpha
 Difficulty: medium
 Autonomy: {autonomy}
 Priority: high
@@ -142,7 +142,7 @@ def test_a_queued_self_organ_draft_is_not_named(tmp_path, capsys):
     mind = _mind(tmp_path)
     rel = _write(mind, "organ_task", folder="draft/feature/pyautobrain")
     f = mind / rel
-    f.write_text(f.read_text().replace("PyAutoFit", "PyAutoBrain"))
+    f.write_text(f.read_text().replace("LibAlpha", "PyAutoBrain"))
     _queue(mind, rel)
     text, err = _new(mind, tmp_path, capsys)
     assert _brief.tasks_of(_brief.parse(text)["brief"]) == []
@@ -218,7 +218,7 @@ def test_check_prints_one_fate_line_per_queue_entry_with_a_fix(tmp_path, capsys)
     taken = _write(mind, "taken_task")
     wsl = _write(mind, "wsl_task", lane="wsl-data")
     blocked = _write(mind, "blocked_task",
-                     extra="Blocked-by: PyAutoFit#1234 (the thread pool)\n")
+                     extra="Blocked-by: LibAlpha#1234 (the thread pool)\n")
     (mind / "active").mkdir()
     (mind / "active" / "issued_task.md").write_text("# issued\n")
     _queue(mind, taken, wsl, blocked, "draft/bug/autofit/issued_task.md",
@@ -231,8 +231,8 @@ def test_check_prints_one_fate_line_per_queue_entry_with_a_fix(tmp_path, capsys)
     assert "queue.md #1 taken_task: taken" in fates[0]
     assert "lane wsl-data not in the brief's lanes" in fates[1]
     assert "fix: add lane wsl-data to the brief's lanes:" in fates[1]
-    assert "waits for PyAutoFit#1234" in fates[2]
-    assert "fix: clear Blocked-by PyAutoFit#1234 once it lands" in fates[2]
+    assert "waits for LibAlpha#1234" in fates[2]
+    assert "fix: clear Blocked-by LibAlpha#1234 once it lands" in fates[2]
     assert "already issued" in fates[3]
     assert "fix: fix or drop the queue.md entry" in fates[4]
     capsys.readouterr()
@@ -306,7 +306,7 @@ def test_blocked_by_a_completed_prompt_stops_blocking(tmp_path):
     mind = _mind(tmp_path)
     first = _write(mind, "first_phase", folder="draft/feature/pyautobrain")
     later = _write(mind, "later_phase", extra=f"Blocked-by: {first} (ship it first)\n")
-    mixed = _write(mind, "mixed_phase", extra=f"Blocked-by: {first}, PyAutoFit#9\n")
+    mixed = _write(mind, "mixed_phase", extra=f"Blocked-by: {first}, LibAlpha#9\n")
     unfiled = _write(mind, "waits_unfiled",
                      extra="Blocked-by: draft/feature/pyautobrain/next_phase.md\n")
     suffix = _write(mind, "waits_suffix", extra="Blocked-by: draft/feature/x/phase.md\n")
