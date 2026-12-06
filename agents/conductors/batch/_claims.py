@@ -63,7 +63,8 @@ def _claim_branch(line: str) -> str:
 _INLINE_REPO_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 #: A section's status that says it was filed and never started (incident 3 of
 #: the shift-reliability epic): `- status: filed`, with or without a note.
-_FILED_STATUS_RE = re.compile(r"(?m)^- status:[ \t]*filed\b")
+_FILED_STATUS_RE = re.compile(r"filed\b")
+_STATUS_LINE_RE = re.compile(r"(?m)^- status:[ \t]*(.*)$")
 #: A section-level branch key (`- branch:` / `- branches:`).
 _BRANCH_KEY_RE = re.compile(r"(?m)^- branch(?:es)?:[ \t]*\S")
 
@@ -92,11 +93,12 @@ def _has_branch(branch: str) -> bool:
 
 def filed_not_started(text: str, entries) -> bool:
     """Whether a section is a filed task nobody started, which holds nothing:
-    its status is `filed`, and it has no `worktree:` line, no `- branch:` key
+    its (last) status line is `filed`, as `worktree.sh` reads it, and it has no `worktree:` line, no `- branch:` key
     and no repos entry with branch text. Only that shape: a branchless row
     with any other status (a legacy canonical-checkout claim, a parked
     worker) keeps today's reading. `entries` are `(repo, branch)` pairs."""
-    return (_FILED_STATUS_RE.search(text) is not None
+    statuses = _STATUS_LINE_RE.findall(text)
+    return (bool(statuses) and _FILED_STATUS_RE.match(statuses[-1]) is not None
             and re.search(r"(?m)^- worktree:", text) is None
             and _BRANCH_KEY_RE.search(text) is None
             and not any(_has_branch(br) for _, br in entries))

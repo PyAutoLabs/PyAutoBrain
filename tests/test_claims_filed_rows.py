@@ -157,7 +157,29 @@ INLINE_PROSE = """# Active Tasks
 - repos: 17 on feature/ci-dedupe (HowTo x3, ws x3), RepoM; see the issue
 """
 
-ALL = {"filed": FILED, "filed-block": FILED_BLOCK, "filed-marker": FILED_MARKER,
+# Review findings: an unclosed paren names no branch in either reader, and
+# the last status line decides, in both.
+UNCLOSED_PAREN = """# Active Tasks
+
+## wrapped
+- status: filed
+- repos:
+  - RepoFit (primary; suggested
+    feature/x)
+"""
+
+STATUS_CHANGED = """# Active Tasks
+
+## restarted
+- status: filed
+- note: picked up
+- status: library-dev
+- repos:
+  - RepoFit
+"""
+
+ALL = {"unclosed-paren": UNCLOSED_PAREN, "status-changed": STATUS_CHANGED,
+       "filed": FILED, "filed-block": FILED_BLOCK, "filed-marker": FILED_MARKER,
        "legacy": LEGACY, "legacy-inline": LEGACY_INLINE, "filed-wt": FILED_WITH_WT,
        "filed-branch": FILED_WITH_BRANCH, "filed-branch-key": FILED_WITH_BRANCH_KEY,
        "no-branch": NO_BRANCH, "parked": PARKED, "other-bullets": OTHER_BULLETS,
@@ -318,3 +340,8 @@ def test_brief_check_still_warns_on_a_legacy_claim(plain_mind, demo_repos, tmp_p
     warns = json.loads(out)["warnings"]
     assert any(w.startswith(f"brief.tasks: {Path(al).stem} will not start — repo "
                             "demo_workspace claimed by `legacy`") for w in warns), warns
+
+
+def test_the_last_status_line_decides():
+    assert orch.claim_sections(STATUS_CHANGED)["restarted"]["repos"] == ["RepoFit"]
+    assert orch.claim_sections(UNCLOSED_PAREN)["wrapped"]["repos"] == []

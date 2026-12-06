@@ -572,7 +572,9 @@ worktree_list_claimed() {
       branch = ""
       if (match(line, /: /)) {
         branch = substr(line, RSTART + 2)
-      } else if (match(rest, / *\(/)) {
+      } else if (match(rest, / *\(.*\)/)) {
+        # A closed paren only, as _claims._claim_branch reads it: an
+        # unclosed "(note" (a wrapped line) names no branch.
         branch = substr(rest, RSTART)
         sub(/^ *\(/, "", branch)
         sub(/\)[^)]*$/, "", branch)
