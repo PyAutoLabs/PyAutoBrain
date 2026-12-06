@@ -76,13 +76,15 @@ def test_declared_tiers_still_win_and_derived_triage_is_visible(tmp_path):
     assert effective_unattended(p, "small")[::2] == ("ready", "never")
 
 
-def test_unknown_unattended_value_is_reported_without_inventing_a_grade(tmp_path):
+def test_unknown_unattended_value_grades_never_and_is_reported(tmp_path):
+    """An unknown value never falls back to the derived grade (shift-reliability
+    1b): `Unattended: no` once dispatched a draft that meant "not unattended"."""
     p = _prompt(tmp_path, "Unattended: needs-decision # awaiting classification")
     assert p["declared_unattended"] is None
     assert p["unknown_unattended"] == "needs-decision"
     level, _, factors, derived_level = effective_difficulty(p)
     grade, reasons, derived = effective_unattended(p, level, factors, derived_level)
-    assert grade == derived == "ready"
+    assert (grade, derived) == ("never", "ready")
     assert reasons == ["fits one unattended run",
                        "unknown Unattended: needs-decision — expected ready, needs-slicing, never"]
 

@@ -219,6 +219,43 @@ is copied as their word; `--new` also prints on stderr how the goals changed
 since the newest brief. `brief --check` warns when `goals.md`'s goal 1 is
 missing from a brief (PyAutoMind#565; readers in `_steer.py`).
 
+**Queued standalone prompts are named tasks (shift-reliability 1b,
+PyAutoBrain#799; ruling R1, "name them in the brief").** `brief --new` writes
+every queued standalone prompt (any `queue.md` entry that is not an epic
+ledger) into `tasks:` by name, in queue order and whatever its consequence
+tier, ahead of the heart-green picks (`queued_task_fates`). The `scoped:` tier
+dip is not widened and `_brief._scoped_match` is unchanged, so an older brief
+keeps exactly its grant. A named task skips the shift's dip gates, so
+`--new` applies them itself and leaves a queued prompt out, naming why, when
+it has a `Gate:` line, `Autonomy: human-required`, `Unattended: never` or
+`needs-slicing` or an unknown `Unattended:` value, an open `Blocked-by:`, a
+done or looks-shipped status, a phase that is not next, a self-organ target,
+no `Witness:`, no `Lane:`, or a lane the brief does not grant. It prints one
+fate line per queue entry on stderr: taken, or the reason and a one-line fix
+(`fix_for`, e.g. "add lane wsl-data to the brief's lanes:").
+
+The sizing faculty closes two gaps for every planner, not only `--new`: an
+unknown `Unattended:` value (`no`, `needs-decision`) grades `never`, never the
+derived grade, and a `Gate:` header line (above the first `## ` heading;
+`Gate: none` is no gate) keeps a draft out of every pool (`pool_gate`). A
+`Blocked-by:` whose every reference is a Mind prompt path stops blocking once
+each named prompt has left `draft/` and `active/` and a `complete/` record
+names its file name (`_sizing.resolve_blocked_by`; kept visible as
+`blocked_by_resolved`). Any other `Blocked-by:` (an issue, a release, a human
+decision) still blocks.
+
+**`brief --check` gives every queue entry's fate and a forecast.** One note
+per `queue.md` entry: taken this shift, or the watcher's own reason (a claim,
+a gate, a queued epic's line, `active/`, no prompt) and a one-line fix; a
+queued prompt the dip leaves out also says what would still stop it were it
+named (`queue_fates`). Then `startable_forecast`: the plan's members plus the
+tasks held only by a member's library, times the watcher's measured median
+finished-worker spend (`_orchestrator.worker_token_estimate`, the figure the
+spawn reservation uses), against `token-budget:`. Under half the budget it
+warns "likely to close early" (incident 12: a 10M budget closed with ~2M
+spent); with no measured spend it says so. `--json` carries `queue_fates` and
+`forecast`.
+
 **The launch preflight (M3.6a, PyAutoBrain#659).** With `--out`, `brief --new`
 first makes the shift issue: one `gh issue create` on the Mind's `origin` repo
 (`create_shift_issue`), written as `- issue: <url>`. It runs in the launch

@@ -166,6 +166,11 @@ def grade(path: Path, mind: Path, text: str | None = None) -> dict:
         # What it waits for, so a rejection names it (a side task orders
         # itself after its epic's phase by `Blocked-by:`).
         "blocked_by": list(p.get("blocked_by") or []),
+        "blocked_by_resolved": list(p.get("blocked_by_resolved") or []),
+        # A human-held condition: no unattended pick takes the draft.
+        "gate": p.get("gate") or "",
+        # An `Unattended:` value outside the documented set (graded `never`).
+        "unattended_unknown": p.get("unknown_unattended") or "",
     }
 
 
@@ -397,8 +402,13 @@ def pool_gate(r: dict, next_phase: dict[str, float]) -> str:
     if r.get("epic") and has_phase(r) and r["phase"] > next_phase.get(
             r["epic"], float("inf")):
         return f"epic {r['epic']} phase {r['phase']:g} is not next"
+    if r.get("gate"):
+        return f"Gate: {r['gate']} — a human-held condition; no unattended pick"
     if r["autonomy"] == "human-required":
         return f"autonomy {r['autonomy']} — would park at ship"
+    if r.get("unattended_unknown") and r["unattended"] != "ready":
+        return (f"unattended: {r['unattended']} (unknown Unattended: "
+                f"{r['unattended_unknown']!r} — not one of ready, needs-slicing, never)")
     if r["unattended"] != "ready":
         return f"unattended: {r['unattended']}"
     if r["blocked"]:
@@ -1706,8 +1716,141 @@ def goals_report(mind: Path) -> list[str]:
 NEW_BRIEF_SCOPED_TIERS = ("notify", "glance")
 
 
+#: A queued standalone prompt `brief --new` writes into `tasks:`.
+FATE_TAKEN = "taken — named in the brief's tasks:"
+
+
+def _record_lookup(records: list[dict]) -> tuple[dict, dict]:
+    by_path = {r.get("path") or "": r for r in records}
+    by_name: dict[str, dict] = {}
+    for r in records:
+        by_name.setdefault(Path(r.get("path") or "").name, r)
+    return by_path, by_name
+
+
+def _unsurveyed_why(mind: Path, ref: str) -> str:
+    """Why a queue entry has no draft record: issued (`active/`) or gone."""
+    if (Path(mind) / "active" / Path(ref).name).is_file():
+        return NAMED_IN_ACTIVE
+    return "no prompt at this path in draft/ or active/"
+
+
+def standalone_task_why(r: dict, next_phase: dict[str, float],
+                        lanes: set[str]) -> str:
+    """Why `brief --new` does not name this queued standalone prompt in
+    `tasks:`, or "" when it does (ruling R1, epic shift-reliability).
+
+    A named task skips the shift's dip gates (`plan`), so every gate a named
+    task would skip is applied here instead: `pool_gate` (done, looks
+    shipped, phase order, a `Gate:` line, `Autonomy: human-required`,
+    `Unattended:` never / needs-slicing / an unknown value, an open
+    `Blocked-by:`), then the self-organ rule, a missing `Witness:`, a missing
+    `Lane:`, and a lane the brief does not grant."""
+    why = pool_gate(r, next_phase) or self_organ_why(r)
+    if why:
+        return why
+    if not r.get("witness"):
+        return ("no Witness — a shift takes only witnessed drafts "
+                "(declare one to make it pickable)")
+    if lane_absent_why(r):
+        return lane_absent_why(r)
+    if r["lane"] not in lanes:
+        return f"lane {r['lane']} not in the brief's lanes"
+    return ""
+
+
+def queued_task_fates(mind: Path, records: list[dict], queue: list[str],
+                      lanes=None, epic_ledgers: dict[str, str] | None = None
+                      ) -> list[dict]:
+    """One entry per queue.md entry, in queue order: whether `brief --new`
+    names it in `tasks:` (`taken`), or why not and a one-line `fix`.
+
+    Every queued standalone prompt is named whatever its consequence tier;
+    the tier dip (`scoped: tiers:`) and `_brief._scoped_match` are not
+    widened. A queued epic ledger is not a task: its phases come in through
+    `scoped: epics:` as before."""
+    by_path, by_name = _record_lookup(records)
+    next_phase = next_phases(records)
+    lanes = set(lanes if lanes is not None else NEW_BRIEF_DEFAULTS["lanes"].split())
+    ledgers = epic_ledgers or {}
+    ledger_names = {Path(p).name: e for p, e in ledgers.items()}
+    out = []
+    for i, q in enumerate(queue):
+        r = by_path.get(q) or by_name.get(Path(q).name)
+        slug = (r.get("epic") if r and r.get("ledger") else "") \
+            or ledgers.get(q) or ledger_names.get(Path(q).name, "")
+        if slug:
+            why = f"epic ledger — its phases come in through `scoped: epics: {slug}`"
+        elif r is None:
+            why = _unsurveyed_why(mind, q)
+        else:
+            why = standalone_task_why(r, next_phase, lanes)
+        path = r["path"] if r else q
+        out.append({"rank": i + 1, "ref": q, "path": path, "taken": not why,
+                    "epic_ledger": bool(slug), "why": why or FATE_TAKEN,
+                    "fix": "" if not why or slug else fix_for(why)})
+    return out
+
+
+def fate_line(f: dict) -> str:
+    """One queue entry's fate as `brief --new` / `--check` print it."""
+    head = f"queue.md #{f['rank']} {Path(f['ref']).stem}: "
+    if f["taken"]:
+        return head + f["why"]
+    return head + f"not taken — {f['why']}" + (f" · fix: {f['fix']}" if f["fix"] else "")
+
+
+#: (substring of a planner reason, the one-line fix the human can apply).
+#: First match wins; the reasons are the planner's own words.
+FIXES = (
+    ("Status: says the work is already done",
+     "close it into complete/ (lifecycle close)"),
+    ("looks shipped", "close it, or dismiss the flag"),
+    ("is not next", "ship the epic's earlier phase first"),
+    ("Gate:", "remove the Gate: line once the human condition holds"),
+    ("autonomy human-required", "run it attended (/start_dev), or lower Autonomy: "
+                                "when its plan settles every judgement"),
+    ("unknown Unattended", "spell Unattended: as ready, needs-slicing or never"),
+    ("unattended: needs-slicing", "slice it (batch slice <prompt>)"),
+    ("unattended: never", "run it attended, or set Unattended: ready if it fits one run"),
+    ("waits for ", "clear Blocked-by {blocked} once it lands"),
+    ("declares Blocked-by", "clear its Blocked-by line once it lands"),
+    ("a shift never changes its own", "run it attended via /start_dev --auto"),
+    ("no Witness", "declare a Witness:"),
+    ("lane absent", "declare a Lane:"),
+    ("lane invalid", "declare a valid Lane:"),
+    ("not in the brief's lanes", "add lane {lane} to the brief's lanes:"),
+    ("session ", "add lane {lane}, or run it where that lane is"),
+    ("excluded by the brief", "drop it from the brief's exclude:"),
+    ("outside the brief", "name it in the brief's tasks:"),
+    ("held by ", "none — it starts once the holder's worker ends or its claim clears"),
+    ("claimed", "none — it starts once that claim clears"),
+    ("one Phase: task per epic", "none — it waits for its epic's phase in this shift"),
+    ("would exceed the budget", "raise the brief's review-minutes:"),
+    ("queue.md empty", "queue it in queue.md"),
+    ("already issued", "none — it resumes in a shift only after an answered question"),
+    ("no prompt at this path", "fix or drop the queue.md entry"),
+)
+
+
+def fix_for(why: str) -> str:
+    """The one-line fix for a planner reason, or "" when none is known. For
+    a reason with a `named, it would still not start — ` tail, the tail's."""
+    why = why.split("named, it would still not start — ", 1)[-1]
+    for key, fix in FIXES:
+        if key in why:
+            m = re.search(r"waits for (.+?) \(its Blocked-by\)", why)
+            lane = re.search(r"lane (\S+?),? (?:not in|session)", why)
+            blocked = re.sub(r"\s*\([^()]*\)", "", m.group(1)) if m else ""
+            return fix.format(blocked=blocked,
+                              lane=lane.group(1) if lane else "")
+    return ""
+
+
 def new_brief(mind: Path, slot: str, review_at: str, now=None,
-              heart: dict | None = None, issue: str = "") -> str:
+              heart: dict | None = None, issue: str = "",
+              fates: list[dict] | None = None,
+              records: list[dict] | None = None) -> str:
     """A skeleton shift brief whose `goals:` are `goals.md`'s, in order.
 
     `goals.md` has one kind of writer, the human (by hand or in chat), so
@@ -1723,7 +1866,13 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     record's `## Heart` section.
 
     `issue` is the shift issue (`create_shift_issue`), written as `issue:`:
-    `brief --check` refuses a live brief without it."""
+    `brief --check` refuses a live brief without it.
+
+    `fates` is `queued_task_fates` (computed when not given): every queued
+    standalone prompt it takes is named in `tasks:`, in queue order, before
+    the heart-green picks (ruling R1, epic shift-reliability). The `scoped:`
+    dip is unchanged, so `_brief._scoped_match` reads an older brief as
+    before. `records` is `survey(mind)` when the caller already has it."""
     goals = read_goals(mind)
     now = now or _dt.datetime.now(_dt.timezone.utc)
     epics: list[str] = []
@@ -1734,8 +1883,11 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     # A queued epic ledger queues its phases, so its epic is in scope:
     # without it a `scoped` brief would keep out the work the queue asks for.
     goal_scoped = bool(epics or tags)
-    queued = [e for e in queued_epics(read_queue(mind), survey(mind),
-                                      read_epic_ledgers(mind)) if e not in epics]
+    records = survey(mind) if records is None else records
+    queue, ledgers = read_queue(mind), read_epic_ledgers(mind)
+    queued = [e for e in queued_epics(queue, records, ledgers) if e not in epics]
+    if fates is None:
+        fates = queued_task_fates(mind, records, queue, epic_ledgers=ledgers)
     shift = {"am": "morning", "pm": "afternoon"}.get(slot.rsplit("-", 1)[-1], slot)
     L = [f"# Batch {slot.rsplit('-', 1)[0]} {slot.rsplit('-', 1)[-1]}",
          f"- dispatched: {now.strftime('%Y-%m-%dT%H:%MZ')}",
@@ -1752,8 +1904,16 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     if picks:
         L.append(f"    - {len(goals) + 1}. {_green.GOAL_PREFIX}: clear the "
                  "fixable Heart reasons the lane picked (see ## Heart)")
-        L.append("  - tasks:                          # the heart-green lane's picks")
-        L += [f"    - {t}" for t in picks]
+    queued_tasks = [f["path"] for f in fates if f["taken"]]
+    names = {Path(t).name for t in queued_tasks}
+    tasks = queued_tasks + [t for t in picks if Path(t).name not in names]
+    if tasks:
+        note = ("queue.md's standalone prompts, then the heart-green lane's picks"
+                if queued_tasks and picks else
+                "queue.md's standalone prompts" if queued_tasks
+                else "the heart-green lane's picks")
+        L.append(f"  - tasks:                          # {note}")
+        L += [f"    - {t}" for t in tasks]
     every = epics + queued
     epics_line = (f"    - epics: {', '.join(every)}"
                   + ("                 # queue.md's queued epics" if queued and not epics
@@ -1813,6 +1973,104 @@ def check_plan(brief: dict, mind: Path) -> tuple[dict, dict[str, str], str]:
     d = plan(recs, session_lane="local-dev", brief=brief, queue=read_queue(mind),
              epic_ledgers=read_epic_ledgers(mind), withheld=withheld)
     return d, held, note
+
+
+def queue_fates(brief: dict, mind: Path,
+                planned: tuple[dict, dict[str, str], str]) -> list[dict]:
+    """One entry per queue.md entry, in queue order: whether the watcher's
+    plan under `brief` (`check_plan`) takes it this shift, or the planner's
+    reason it does not and a one-line fix (`fix_for`)."""
+    d, held, _note = planned
+    members = {Path(m["path"]).name for m in d["members"]}
+    rejected: dict[str, str] = {}
+    for p, w in d["rejected"]:
+        rejected.setdefault(Path(p).name, w)
+    for p, w in held.items():
+        rejected.setdefault(Path(p).name, w)
+    epic_lines = {Path(e["ledger"]).name: e for e in d.get("queued_epics") or []
+                  if e.get("ledger")}
+    named = {Path(t).name for t in _brief.tasks_of(brief)}
+    lanes = set(_brief.lanes_of(brief)) or {"any"}
+    survey_cache: list = []
+
+    def beyond_scope(name: str, why: str) -> str:
+        """A queued prompt the brief's dip leaves out, and what else would
+        stop it were it named in `tasks:` (`standalone_task_why`)."""
+        if not survey_cache:
+            survey_cache.append(survey(mind))
+        records = survey_cache[0]
+        r = _record_lookup(records)[1].get(name)
+        more = standalone_task_why(r, next_phases(records), lanes) if r else ""
+        return f"{why}; named, it would still not start — {more}" if more else why
+
+    out = []
+    for i, q in enumerate(read_queue(mind)):
+        name = Path(q).name
+        e = epic_lines.get(name)
+        if name in members:
+            why, taken = ("taken — a named task" if name in named
+                          else "taken — the brief's backlog dip"), True
+        elif e is not None:
+            why, taken = (f"queued epic {e['line']}", bool(e["taken"]))
+        elif name in rejected:
+            why, taken = rejected[name], False
+            if why.startswith("outside the brief"):
+                why = beyond_scope(name, why)
+        elif (mind / "draft").is_dir() and next((mind / "draft").rglob(name), None):
+            why, taken = "not planned this tick", False
+        else:
+            why, taken = _unsurveyed_why(mind, q), False
+        out.append({"rank": i + 1, "ref": q, "path": q, "taken": taken,
+                    "epic_ledger": e is not None, "why": why,
+                    "fix": "" if taken or e is not None else fix_for(why)})
+    return out
+
+
+#: The forecast warns when startable work is below this share of the budget.
+EARLY_CLOSE_SHARE = 0.5
+#: A slot name that sorts after every dated slot, so `worker_token_estimate`
+#: reads the newest earlier shifts in the watcher home.
+FORECAST_SLOT = "~forecast"
+
+
+def startable_forecast(brief: dict, d: dict, mind: Path,
+                       home: Path | None = None) -> dict:
+    """Forecast startable work against the brief's `token-budget:`.
+
+    Startable = the plan's members plus each task held only by a member's
+    library (it starts once that worker ends), times the watcher's measured
+    median worker spend (`_orchestrator.worker_token_estimate`, the figure
+    the spawn reservation already uses). `short` when that is under
+    `EARLY_CLOSE_SHARE` of the budget: the shift is likely to close early
+    with most of its budget unspent."""
+    import _orchestrator as orch  # noqa: E402 — deferred: it imports this module
+    budget = _brief._nonneg_int(brief.get("token-budget", {}).get("value", ""))
+    stems = {Path(m["path"]).stem for m in d["members"]}
+    later = [p for p, w in d["rejected"]
+             if (m := re.match(r"\S+ held by (\S+) — will start once|\S+ held by (\S+) "
+                               r"while its worker runs", w))
+             and (m.group(1) or m.group(2)) in stems]
+    n = len(d["members"]) + len(later)
+    out = {"budget": budget, "startable_tasks": n, "estimate": None,
+           "startable_tokens": None, "short": False, "line": ""}
+    if not budget:
+        out["line"] = "forecast: no token-budget — startable work not forecast"
+        return out
+    home = Path(home) if home else Path(orch.orchestrator_home())
+    est = orch.worker_token_estimate(home / FORECAST_SLOT, {}, budget, mind)
+    if not est:
+        out["line"] = (f"forecast: {n} startable task(s); no measured worker spend "
+                       f"in {home} yet — tokens not forecast")
+        return out
+    tokens = n * est
+    out.update(estimate=est, startable_tokens=tokens,
+               short=tokens < budget * EARLY_CLOSE_SHARE)
+    out["line"] = (f"forecast: {n} startable task(s) x ~{est:,} tokens (median "
+                   f"finished worker) = ~{tokens:,} of token-budget {budget:,}")
+    if out["short"]:
+        out["line"] += (" — likely to close early: queue or name more startable "
+                        "work, or lower token-budget")
+    return out
 
 
 def filed_not_started_notes(mind: Path) -> list[str]:
@@ -2326,7 +2584,13 @@ def _main_brief(mind: Path, a) -> int:
                 return RC_FINDINGS
             made = True
             print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
-        text = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue)
+        records = survey(mind)
+        fates = queued_task_fates(mind, records, read_queue(mind),
+                                  epic_ledgers=read_epic_ledgers(mind))
+        for f in fates:
+            print(f"batch brief --new: {fate_line(f)}", file=sys.stderr)
+        text = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
+                         fates=fates, records=records)
         if a.out:
             try:
                 Path(a.out).write_text(text, encoding="utf-8")
@@ -2387,6 +2651,15 @@ def _main_brief(mind: Path, a) -> int:
                             if not e["taken"]]
         res["notes"] += [f"queued epic {e['line']}" for e in res["queued_epics"]
                          if e["taken"]]
+        # Every queue.md entry's fate, and whether the startable work fills
+        # the token budget (incident 12 of the shift-reliability epic).
+        res["queue_fates"] = queue_fates(rec["brief"], mind, planned)
+        res["notes"] += [fate_line(f) for f in res["queue_fates"]]
+        res["forecast"] = startable_forecast(rec["brief"], planned[0], mind)
+        if res["forecast"]["short"]:
+            res["warnings"].append(res["forecast"]["line"])
+        else:
+            res["notes"].append(res["forecast"]["line"])
         if "maintenance" in rec["brief"]:
             res["maintenance"] = maintenance_tasks(rec["brief"], mind)
             res["notes"] += [_brief.maintenance_line(rec["brief"])]
