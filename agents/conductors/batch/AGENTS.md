@@ -211,8 +211,8 @@ whole grant (`AUTONOMY.md`, "Shift briefs and unattended `glance`").
 a skeleton brief whose `goals:` are `PyAutoMind/goals.md`'s, in order, with
 `backlog: scoped` to their `epics:`/`tags:` (else `scoped` by `tiers: notify,
 glance`, M3.6b), plus the epics of `queue.md`'s queued ledgers, `merge-cap: 0`,
-and `lanes: any local-dev ral` with a `ral-allowance:` of 2 packets, partition
-`ral`, 64 cpu-hours (PyAutoBrain#696; edit either per shift). It prints to stdout (`--out FILE` writes it) and never writes a
+and `lanes:` with a `ral-allowance:` of 2 packets, partition `ral`, 64
+cpu-hours (PyAutoBrain#696; edit either per shift). It prints to stdout (`--out FILE` writes it) and never writes a
 record into `batches/` — saving it there is the human's dispatch.
 `goals.md` is written by the human alone (by hand or in chat), so every goal
 is copied as their word; `--new` also prints on stderr how the goals changed
@@ -246,6 +246,19 @@ added a `complete/` record — the lifecycle's own act, read from local git
 record merely mentioning the name (a never-filed next phase) is not
 completion. Any other `Blocked-by:` (an issue, a release, a human
 decision) still blocks.
+
+**`lanes:` are what the host has (shift-reliability 1c, PyAutoBrain#801).**
+`brief --new` writes `any local-dev ral`, plus `wsl-data` on WSL with the
+Windows data mount (`/mnt/c/Users`) and `gpu` only when `nvidia-smi -L` lists
+a GPU (`host_lanes`), so a laptop shift admits the `Lane: wsl-data` phases the
+human queued (incident 5). `ral` stays in by default: its launch probe is a
+warning only. `--lanes "<lanes>"` writes exactly those lanes instead, and
+`ral-allowance:` is written only beside a granted `ral`. `--new` prints the
+lanes and their source on stderr, and the same lanes feed its queue fates and
+the keep-Heart-green lane. `PYAUTO_HOST_PROBE=off` skips the probes (the test
+suite sets it). `brief --check` notes the brief's `lanes:`, and a queued epic
+whose next-phase members only a missing lane refused gets the fix "add lane
+<lane> to the brief's lanes:" on its fate line (`admit_lanes`).
 
 **`brief --check` gives every queue entry's fate and a forecast.** One note
 per `queue.md` entry: taken this shift, or the watcher's own reason (a claim,

@@ -42,7 +42,7 @@ sys.path.insert(0, str(BRAIN / "agents" / "faculties" / "sizing"))
 from _sizing import (  # noqa: E402
     BODY_MAP_PATH, LIBRARY_REPOS, effective_autonomy, effective_consequence,
     effective_difficulty, pyauto_root, effective_review_minutes, effective_unattended,
-    lane_is_local, normalise_repo, parse_prompt, priority_rank,
+    LANE_VALUES, lane_is_local, normalise_repo, parse_prompt, priority_rank,
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _brief  # noqa: E402
@@ -465,13 +465,20 @@ NO_NEXT_PHASE_DRAFT = ("no draft prompt for {phase} — run the epic's Continue 
 EPIC_LINE_MEMBERS = 4
 
 
+#: The planner's reason for a record whose lane the brief does not grant
+#: (`_brief` dip and `standalone_task_why`).
+LANE_REFUSED_RE = re.compile(r"lane (\S+) not in the brief's lanes")
+
+
 def queued_epic_summary(records: list[dict], epic_ranks: dict[str, int],
                         members: list[dict], rejected: list[tuple[str, str]],
                         queue: list[str]) -> list[dict]:
     """One entry per queued epic, in queue order: what it contributes to this
     plan, or why nothing — its next phase, and each next-phase member with
     the planner's reason for leaving it out; or no draft prompt at all for
-    its next phase. Each entry carries its `line`."""
+    its next phase. Each entry carries its `line`, and `admit_lanes`: the
+    lanes that next-phase members were refused for alone (phase 1c of epic
+    shift-reliability), which `queue_fates` turns into a fix."""
     why_of: dict[str, str] = {}
     for p, w in rejected:
         why_of.setdefault(p, w)
@@ -491,6 +498,9 @@ def queued_epic_summary(records: list[dict], epic_ranks: dict[str, int],
                              "why": why_of.get(r["path"], "not planned this tick")}
                             for r in sorted(phased, key=lambda r: r["path"])
                             if r["phase"] == nxt]
+        e["admit_lanes"] = [lane for lane in LANE_ORDER if any(
+            (m := LANE_REFUSED_RE.match(x["why"])) and m.group(1) == lane
+            for x in e["members"])]
         if taken:
             e["line"] = f"{tag}: takes " + ", ".join(Path(p).stem for p in taken)
         elif nxt is None:
@@ -1289,6 +1299,12 @@ def main(argv=None) -> int:
                     help="brief: print a skeleton shift brief for SLOT (e.g. "
                          "<YYYY-MM-DD>-am) whose goals: come from goals.md; "
                          "needs --review-at; --out FILE writes it instead")
+    ap.add_argument("--lanes", default="", metavar="LANES",
+                    help="brief --new: the lanes: to write, exactly (space- or "
+                         "comma-separated, of: " + " ".join(LANE_VALUES) + "); "
+                         "default: what this host has (any local-dev ral, plus "
+                         "wsl-data on WSL with the data mount, gpu when a GPU "
+                         "is visible)")
     # the keep-Heart-green lane: `brief --new` and `green`
     ap.add_argument("--green", default="", choices=("",) + _green.MODES,
                     help="brief --new / green: the keep-Heart-green lane — off | "
@@ -1672,6 +1688,69 @@ NEW_BRIEF_DEFAULTS = {"review-minutes": str(DEFAULT_REVIEW_BUDGET),
 #: block `brief --check` requires then. Edit it per shift.
 NEW_BRIEF_RAL_ALLOWANCE = {"packets": "2", "partition": "ral", "cpu-hours": "64"}
 
+#: Every lane in the order `brief --new` writes them (the sizing faculty's
+#: `LANE_VALUES`).
+LANE_ORDER = LANE_VALUES
+#: `off` skips the host probes: `brief --new` then writes `NEW_BRIEF_DEFAULTS`
+#: lanes as before. The test suite sets it (`tests/conftest.py`), like the
+#: other launch probes, so a run on the laptop and a run in CI agree.
+HOST_PROBE_ENV = "PYAUTO_HOST_PROBE"
+#: Where a WSL host has the data `Lane: wsl-data` names (`PyAutoMind/
+#: REFERENCE.md`: "data under `/mnt/c`").
+WSL_DATA_MOUNT = Path("/mnt/c/Users")
+#: Where WSL puts `nvidia-smi` when it is not on PATH.
+WSL_NVIDIA_SMI = Path("/usr/lib/wsl/lib/nvidia-smi")
+
+
+def _wsl_data_visible() -> bool:
+    """True on a WSL host whose Windows data mount is there (`wsl-data`)."""
+    try:
+        kernel = Path("/proc/version").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        kernel = ""
+    wsl = "microsoft" in kernel.lower() or bool(os.environ.get("WSL_DISTRO_NAME"))
+    return wsl and WSL_DATA_MOUNT.is_dir()
+
+
+def _gpu_visible() -> bool:
+    """True when `nvidia-smi -L` lists a GPU (`gpu`). No driver, no GPU."""
+    exe = shutil.which("nvidia-smi") or (str(WSL_NVIDIA_SMI) if WSL_NVIDIA_SMI.is_file()
+                                         else "")
+    if not exe:
+        return False
+    try:
+        out = subprocess.run([exe, "-L"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and "GPU" in out.stdout
+
+
+def host_lanes() -> list[str]:
+    """The lanes this host has, for `brief --new` (epic shift-reliability,
+    phase 1c): `NEW_BRIEF_DEFAULTS` lanes (`ral` stays: its launch probe is a
+    warning only), plus `wsl-data` on WSL with the data mount and `gpu` only
+    when a GPU is visible. In `LANE_ORDER`."""
+    have = set(NEW_BRIEF_DEFAULTS["lanes"].split())
+    if os.environ.get(HOST_PROBE_ENV, "").strip().lower() != "off":
+        if _wsl_data_visible():
+            have.add("wsl-data")
+        if _gpu_visible():
+            have.add("gpu")
+    return [lane for lane in LANE_ORDER if lane in have]
+
+
+def brief_lanes(a) -> tuple[list[str], str]:
+    """(lanes, source) for `brief --new`: an explicit `--lanes` exactly, else
+    `host_lanes()`. `--lanes` takes lanes separated by spaces or commas."""
+    given = (getattr(a, "lanes", "") or "").replace(",", " ").split()
+    if not given:
+        return host_lanes(), "host"
+    bad = [lane for lane in given if lane not in LANE_VALUES]
+    if bad:
+        raise BatchUsageError(f"batch: --lanes {' '.join(bad)!s} — each one of "
+                              + " ".join(LANE_VALUES))
+    return [lane for lane in LANE_ORDER if lane in given], "--lanes"
+
 
 def _last_brief_goals(mind: Path) -> tuple[str, list[str]] | None:
     """(record name, goal texts) of the newest batch record with a brief."""
@@ -1847,10 +1926,20 @@ def fix_for(why: str) -> str:
     return ""
 
 
+def lanes_fix(lanes: list[str]) -> str:
+    """The fix for a queued epic whose next-phase members only these lanes
+    would admit, or "" when there are none."""
+    if not lanes:
+        return ""
+    return (f"add lane {lanes[0]} to the brief's lanes:" if len(lanes) == 1
+            else f"add lanes {' '.join(lanes)} to the brief's lanes:")
+
+
 def new_brief(mind: Path, slot: str, review_at: str, now=None,
               heart: dict | None = None, issue: str = "",
               fates: list[dict] | None = None,
-              records: list[dict] | None = None) -> str:
+              records: list[dict] | None = None,
+              lanes: list[str] | None = None) -> str:
     """A skeleton shift brief whose `goals:` are `goals.md`'s, in order.
 
     `goals.md` has one kind of writer, the human (by hand or in chat), so
@@ -1872,7 +1961,11 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     standalone prompt it takes is named in `tasks:`, in queue order, before
     the heart-green picks (ruling R1, epic shift-reliability). The `scoped:`
     dip is unchanged, so `_brief._scoped_match` reads an older brief as
-    before. `records` is `survey(mind)` when the caller already has it."""
+    before. `records` is `survey(mind)` when the caller already has it.
+
+    `lanes` is what `lanes:` grants (`brief_lanes`: `--lanes`, else the
+    host's); none given, `NEW_BRIEF_DEFAULTS`. `ral-allowance:` is written
+    only beside a granted `ral`."""
     goals = read_goals(mind)
     now = now or _dt.datetime.now(_dt.timezone.utc)
     epics: list[str] = []
@@ -1886,8 +1979,10 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     records = survey(mind) if records is None else records
     queue, ledgers = read_queue(mind), read_epic_ledgers(mind)
     queued = [e for e in queued_epics(queue, records, ledgers) if e not in epics]
+    lanes = list(lanes) if lanes else NEW_BRIEF_DEFAULTS["lanes"].split()
     if fates is None:
-        fates = queued_task_fates(mind, records, queue, epic_ledgers=ledgers)
+        fates = queued_task_fates(mind, records, queue, lanes=lanes,
+                                  epic_ledgers=ledgers)
     shift = {"am": "morning", "pm": "afternoon"}.get(slot.rsplit("-", 1)[-1], slot)
     L = [f"# Batch {slot.rsplit('-', 1)[0]} {slot.rsplit('-', 1)[-1]}",
          f"- dispatched: {now.strftime('%Y-%m-%dT%H:%MZ')}",
@@ -1936,11 +2031,11 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
         if queued:
             L.append(epics_line)
     L += [f"  - review-minutes: {NEW_BRIEF_DEFAULTS['review-minutes']}",
-          f"  - lanes: {NEW_BRIEF_DEFAULTS['lanes']}",
+          f"  - lanes: {' '.join(lanes)}",
           f"  - merge-cap: {NEW_BRIEF_DEFAULTS['merge-cap']}"
           "                     # unattended glance merges: raise deliberately",
           f"  - token-budget: {NEW_BRIEF_DEFAULTS['token-budget']}"]
-    if "ral" in NEW_BRIEF_DEFAULTS["lanes"].split():
+    if "ral" in lanes:
         L += ["  - ral-allowance:                   # what the shift may spend on RAL; edit per shift"]
         L += [f"    - {k}: {v}" for k, v in NEW_BRIEF_RAL_ALLOWANCE.items()]
     text = "\n".join(L) + "\n"
@@ -2020,9 +2115,14 @@ def queue_fates(brief: dict, mind: Path,
             why, taken = "not planned this tick", False
         else:
             why, taken = _unsurveyed_why(mind, q), False
+        if taken:
+            fix = ""
+        elif e is not None:
+            fix = lanes_fix(e.get("admit_lanes") or [])
+        else:
+            fix = fix_for(why)
         out.append({"rank": i + 1, "ref": q, "path": q, "taken": taken,
-                    "epic_ledger": e is not None, "why": why,
-                    "fix": "" if taken or e is not None else fix_for(why)})
+                    "epic_ledger": e is not None, "why": why, "fix": fix})
     return out
 
 
@@ -2556,8 +2656,9 @@ def _main_brief(mind: Path, a) -> int:
             return RC_USAGE
         if a.maintenance or a.live:   # --gate-open: retired, a no-op
             return _main_maintenance_brief(mind, a)
+        lanes, lanes_from = brief_lanes(a)
         heart = green_lane(mind, a, os.environ.get(_green.MODE_ENV) or _green.DEFAULT_MODE,
-                           preview=not a.out)
+                           preview=not a.out, lanes=lanes)
         if heart["filed"]:
             print(f"batch brief --new: heart-green filed {len(heart['filed'])} "
                   f"draft(s) in {mind} (uncommitted — commit them with the "
@@ -2585,12 +2686,15 @@ def _main_brief(mind: Path, a) -> int:
             made = True
             print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
         records = survey(mind)
-        fates = queued_task_fates(mind, records, read_queue(mind),
+        print(f"batch brief --new: lanes: {' '.join(lanes)} "
+              f"({'from --lanes' if lanes_from == '--lanes' else 'what this host has'})",
+              file=sys.stderr)
+        fates = queued_task_fates(mind, records, read_queue(mind), lanes=lanes,
                                   epic_ledgers=read_epic_ledgers(mind))
         for f in fates:
             print(f"batch brief --new: {fate_line(f)}", file=sys.stderr)
         text = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
-                         fates=fates, records=records)
+                         fates=fates, records=records, lanes=lanes)
         if a.out:
             try:
                 Path(a.out).write_text(text, encoding="utf-8")
@@ -2639,6 +2743,11 @@ def _main_brief(mind: Path, a) -> int:
     res["notes"] = []
     if rec is not None and rec["brief"] is not None:
         planned = check_plan(rec["brief"], mind)
+        # The lanes the brief grants; a queued member refused for its lane
+        # gets "add lane X" on its fate line below (phase 1c).
+        res["lanes"] = _brief.lanes_of(rec["brief"])
+        res["notes"].append("lanes: " + (" ".join(res["lanes"]) or "none — every "
+                                         "lane-bound task is refused"))
         why_not, claim_note = named_skips(rec["brief"], mind, planned)
         res["warnings"] += [f"brief.tasks: {Path(t).stem} will not start — {w}"
                             for t, w in why_not.items()]
@@ -2757,7 +2866,8 @@ def write_hold(mind: Path, a, preview: bool) -> str:
     return ""
 
 
-def green_lane(mind: Path, a, default_mode: str, preview: bool = False) -> dict:
+def green_lane(mind: Path, a, default_mode: str, preview: bool = False,
+               lanes: list[str] | None = None) -> dict:
     """Run the keep-Heart-green lane for `brief --new` / `green` (`_green`).
     It reads Heart and may write NEW drafts and its state file — only when
     `write_hold` allows; nothing else."""
@@ -2774,7 +2884,7 @@ def green_lane(mind: Path, a, default_mode: str, preview: bool = False) -> dict:
         heart = _green.read_heart(a.heart_json, now=now)
     import _orchestrator  # noqa: E402 — deferred: only the state path
     home = a.home or _orchestrator.orchestrator_home()
-    lanes = NEW_BRIEF_DEFAULTS["lanes"].split()
+    lanes = lanes or brief_lanes(a)[0]
     return _green.run(mind, heart, mode=mode, cap=max(a.green_cap, 0), lanes=lanes,
                       state_path=Path(home) / _green.STATE_NAME, now=now,
                       hold=write_hold(mind, a, preview))
