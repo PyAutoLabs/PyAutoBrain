@@ -7,7 +7,7 @@ check it is current, before a PR and after a sibling merge.
     pyauto-brain navigator-regen merge-main <workspace> [--base origin/main] [--regen <script>]
     pyauto-brain navigator-regen pr-update <pr-url>    [--regen <script>]
 
-WHY. Shift PRs autolens_workspace#729 and #730 failed CI `navigator / Catalogue
+WHY. Two shift PRs on one workspace failed CI `navigator / Catalogue
 staleness` (shift-reliability 3a, incident 7): workers added scripts without
 regenerating `llms-full.txt` + `workspace_index.json`, and sibling PRs then
 collided on those generated files. The CI check is PyAutoHands'
@@ -39,7 +39,7 @@ Only the two generated files are ever written or committed here.
 
 The generator script is `--regen`, else `$PYAUTO_NAVIGATOR_REGEN`, else
 `autohands/regenerate_navigator.py` in the PyAutoHands checkout of this
-PyAutoLabs root.
+organism's root.
 
 EXIT. 0 = current (or regenerated and now current, or skipped); 1 = stale;
 2 = refused (a conflict outside the two files, a push rejected, a fork PR);

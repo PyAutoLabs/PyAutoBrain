@@ -48,7 +48,7 @@ The terms of this shift (AUTONOMY.md "Shift briefs and unattended `glance`"):
   not yours: name it in your proof packet. Other repos skip this step.
 - Before you open a PR on a workspace repo, regenerate its navigator
   catalogue and run the local staleness check, once per workspace your
-  diff touches (shift-reliability 3a: autolens_workspace#729 and #730 failed
+  diff touches (shift-reliability 3a: two shift PRs on one workspace failed
   CI `navigator / Catalogue staleness` because a worker added scripts and
   did not regenerate):
 
