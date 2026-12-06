@@ -689,7 +689,7 @@ def declared_blocked(p: dict):
 
 # A `Blocked-by:` reference to another Mind prompt, by its path.
 _PROMPT_REF_RE = re.compile(r"^(?:draft|active)/[\w./-]+\.md$")
-# Mind prompt basenames a complete/ record has been found to name, per Mind.
+# Mind prompt basenames whose completion has been found in git, per Mind.
 # Only hits are kept: completion is permanent, a miss may not be.
 _COMPLETED_NAMES: set[tuple[str, str]] = set()
 
@@ -712,13 +712,30 @@ def blocked_by_prompt_refs(value: str) -> list[str] | None:
     return tokens
 
 
+def _git_out(mind: Path, *args: str) -> str | None:
+    """A local git read in the Mind (no network); None when it fails."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", str(mind), *args], capture_output=True,
+                           text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
 def prompt_completed(mind: Path, ref: str) -> bool:
-    """Whether the Mind prompt `ref` names has completed: no prompt of its
-    file name is left in `draft/` or `active/`, and a `complete/` record
-    names that file name. Offline — read from the Mind's working tree."""
+    """Whether the Mind prompt `ref` names has completed.
+
+    The lifecycle's own act is the evidence: `lifecycle.py record` removes
+    the issued prompt from `active/` in the same commit that adds its
+    `complete/` record. So: no prompt of that file name is left in `draft/`
+    or `active/`, and the newest Mind commit that deleted `active/<name>`
+    also added a file under `complete/`. A prompt that was never issued, was
+    renamed, or was dropped without a record still blocks; so does a Mind
+    that is not a git checkout. Read from local git only (no fetch)."""
     mind = Path(mind)
     name = Path(ref).name
-    if not name or not (mind / "complete").is_dir():
+    if not name or not mind.is_dir():
         return False
     if (mind / "active" / name).exists():
         return False
@@ -728,13 +745,14 @@ def prompt_completed(mind: Path, ref: str) -> bool:
     key = (str(mind.resolve()), name)
     if key in _COMPLETED_NAMES:
         return True
-    for rec in (mind / "complete").rglob("*.md"):
-        try:
-            if name in rec.read_text(encoding="utf-8", errors="replace"):
-                _COMPLETED_NAMES.add(key)
-                return True
-        except OSError:
-            continue
+    sha = (_git_out(mind, "log", "--no-renames", "--diff-filter=D", "-1",
+                    "--format=%H", "--", f"active/{name}") or "").strip()
+    if not sha:
+        return False
+    files = _git_out(mind, "show", "--no-renames", "--name-status", "--format=", sha) or ""
+    if any(ln.startswith("A\tcomplete/") for ln in files.splitlines()):
+        _COMPLETED_NAMES.add(key)
+        return True
     return False
 
 

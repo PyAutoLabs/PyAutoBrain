@@ -288,27 +288,66 @@ def test_check_forecast_without_measured_spend_says_so(tmp_path, capsys):
 
 # --- a Blocked-by pointing at a completed prompt stops blocking --------------------
 
+def _git(mind: Path, *args: str) -> None:
+    import os
+    import subprocess
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    subprocess.run(["git", "-C", str(mind), *args], check=True, env=env,
+                   capture_output=True)
+
+
 def test_blocked_by_a_completed_prompt_stops_blocking(tmp_path):
+    """Completion is the lifecycle's act: the commit that removes the issued
+    prompt from active/ adds its complete/ record. Mentioning the file name
+    in some record is not completion (a never-filed next phase, a name that
+    is a suffix of another)."""
     from _sizing import parse_prompt
     mind = _mind(tmp_path)
     first = _write(mind, "first_phase", folder="draft/feature/pyautobrain")
     later = _write(mind, "later_phase", extra=f"Blocked-by: {first} (ship it first)\n")
     mixed = _write(mind, "mixed_phase", extra=f"Blocked-by: {first}, PyAutoFit#9\n")
+    unfiled = _write(mind, "waits_unfiled",
+                     extra="Blocked-by: draft/feature/pyautobrain/next_phase.md\n")
+    suffix = _write(mind, "waits_suffix", extra="Blocked-by: draft/feature/x/phase.md\n")
+    _git(mind, "init", "-q")
+    _git(mind, "add", "-A")
+    _git(mind, "commit", "-qm", "filed")
 
     def blocked(rel):
         return parse_prompt(mind / rel, mind)["blocked_by"]
 
     assert blocked(later) == [f"{first} (ship it first)"], "still in draft/: blocks"
     (mind / "active").mkdir()
-    (mind / first).rename(mind / "active" / "first_phase.md")
+    _git(mind, "mv", first, "active/first_phase.md")
+    _git(mind, "commit", "-qm", "issued")
     assert blocked(later), "in active/: still blocks"
-    (mind / "active" / "first_phase.md").unlink()
-    (mind / "complete" / "2026" / "12").mkdir(parents=True)
-    assert blocked(later), "gone, but no complete/ record names it: still blocks"
-    (mind / "complete" / "2026" / "12" / "first.md").write_text(
-        f"Shipped. Prompt `{first}`.\n")
+    # A record that names the never-filed next phase and a suffix-alike.
+    rec = mind / "complete" / "2026" / "12" / "first.md"
+    rec.parent.mkdir(parents=True)
+    rec.write_text("Shipped. Next (not filed yet): draft/feature/pyautobrain/"
+                   "next_phase.md; see also draft/feature/x/first_phase.md\n")
+    _git(mind, "rm", "-q", "active/first_phase.md")
+    _git(mind, "add", "-A")
+    _git(mind, "commit", "-qm", "record first-phase")
     p = parse_prompt(mind / later, mind)
     assert p["blocked_by"] == [] and p["blocked_by_resolved"] == [f"{first} (ship it first)"]
     assert blocked(mixed), "a value naming anything but prompts still blocks"
+    assert blocked(unfiled), "a never-filed prompt named in a record still blocks"
+    assert blocked(suffix), "a file name that is a suffix of a completed one still blocks"
     rec = next(r for r in _batch.survey(mind) if r["path"] == later)
     assert not rec["blocked"] and rec["blocked_by_resolved"]
+
+
+def test_a_prompt_dropped_from_active_without_a_record_still_blocks(tmp_path):
+    from _sizing import parse_prompt
+    mind = _mind(tmp_path)
+    (mind / "active").mkdir()
+    (mind / "active" / "dropped.md").write_text("# dropped\n")
+    later = _write(mind, "after_dropped", extra="Blocked-by: active/dropped.md\n")
+    _git(mind, "init", "-q")
+    _git(mind, "add", "-A")
+    _git(mind, "commit", "-qm", "issued")
+    _git(mind, "rm", "-q", "active/dropped.md")
+    _git(mind, "commit", "-qm", "dropped, no record")
+    assert parse_prompt(mind / later, mind)["blocked_by"] == ["active/dropped.md"]

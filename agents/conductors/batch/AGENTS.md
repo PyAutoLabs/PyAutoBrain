@@ -239,9 +239,12 @@ unknown `Unattended:` value (`no`, `needs-decision`) grades `never`, never the
 derived grade, and a `Gate:` header line (above the first `## ` heading;
 `Gate: none` is no gate) keeps a draft out of every pool (`pool_gate`). A
 `Blocked-by:` whose every reference is a Mind prompt path stops blocking once
-each named prompt has left `draft/` and `active/` and a `complete/` record
-names its file name (`_sizing.resolve_blocked_by`; kept visible as
-`blocked_by_resolved`). Any other `Blocked-by:` (an issue, a release, a human
+each named prompt has completed: none of that file name is left in `draft/`
+or `active/`, and the newest Mind commit that deleted `active/<name>` also
+added a `complete/` record — the lifecycle's own act, read from local git
+(`_sizing.resolve_blocked_by`; kept visible as `blocked_by_resolved`). A
+record merely mentioning the name (a never-filed next phase) is not
+completion. Any other `Blocked-by:` (an issue, a release, a human
 decision) still blocks.
 
 **`brief --check` gives every queue entry's fate and a forecast.** One note
