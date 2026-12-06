@@ -1815,6 +1815,26 @@ def check_plan(brief: dict, mind: Path) -> tuple[dict, dict[str, str], str]:
     return d, held, note
 
 
+def filed_not_started_notes(mind: Path) -> list[str]:
+    """One line per `active.md` row that is filed and not started (status
+    `filed`, no worktree, no branch) and so holds none of the repos it names,
+    read as the claim gate reads it: Mind's local `origin/main`, else the
+    working-tree `active.md` when Mind is not a checkout of its own. Lets the
+    human see at `brief --check` why such a repo is free."""
+    import _orchestrator as orch  # noqa: E402 — deferred: it imports this module
+    claims = orch.origin_claims(mind)
+    if claims is None:
+        sections = _active_claims(mind)
+    elif "error" in claims:
+        return []
+    else:
+        sections = claims["sections"]
+    return [f"claims: `{slug}` is filed-not-started (status filed, no worktree or "
+            f"branch) — holds nothing on {', '.join(sec['unclaimed'])}"
+            for slug, sec in sections.items()
+            if sec.get("filed_not_started") and sec.get("unclaimed")]
+
+
 def named_skips(brief: dict, mind: Path,
                 planned: tuple[dict, dict[str, str], str] | None = None
                 ) -> tuple[dict[str, str], str]:
@@ -2360,6 +2380,7 @@ def _main_brief(mind: Path, a) -> int:
                             for t, w in why_not.items()]
         if claim_note:
             res["warnings"].append(claim_note)
+        res["notes"] += filed_not_started_notes(mind)
         # Each queued epic ledger, and why it gives this shift nothing.
         res["queued_epics"] = planned[0]["queued_epics"]
         res["warnings"] += [f"queued epic {e['line']}" for e in res["queued_epics"]

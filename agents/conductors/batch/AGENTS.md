@@ -794,7 +794,14 @@ task; the worker's own `worktree_check_conflict` applies the same rule — one
 `coordinated_for` in `_claims.py`, which the guard runs and prints `OVERRIDE:`
 for, matching the worker's slug or its prompt stem (`--prompt`, or its own
 row's `prompt:` line), so a task the planner starts is not refused by its
-worker, #751; the digest's "Repo claimed on Mind origin/main" line counts
+worker, #751; a row filed and never started — status `filed`, no `worktree:`
+line, no `branch:` key and no repos entry with branch text — holds nothing, in
+both readers (`claim_sections` and `worktree.sh` `worktree_list_claimed`, which
+also read an inline `- repos: A (note), B; prose` line the same way, held to
+the same claimed repos by `tests/test_claims_filed_rows.py`), and
+`brief --check` names each such row as filed-not-started with the repos it
+leaves free; every other branchless row, such as a legacy canonical-checkout
+claim, still holds, #796; the digest's "Repo claimed on Mind origin/main" line counts
 backlog and generated (maintenance) drafts apart, from `origin_generated`, M8;
 a shift's dip also skips a draft with no `Witness:`, counted in the digest, and
 `brief --check` lists each named task that will not start and applies the

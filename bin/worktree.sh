@@ -477,6 +477,10 @@ worktree_list_claimed() {
   # be mistaken for "nothing is claimed".
   active="$(worktree_registry_path)" || return 3
   awk '
+    # The same reading as `claim_sections` in
+    # agents/conductors/batch/_claims.py; tests/test_claims_filed_rows.py
+    # holds the two to the same claimed repos.
+    #
     # Claim rows are buffered and flushed at the end of each task entry:
     # `worktree:` may appear either side of the `repos:` block, so it is not
     # known when a repo bullet is read.
@@ -484,8 +488,19 @@ worktree_list_claimed() {
     # Not every entry is a claim (PyAutoBrain#742): one whose branch text says
     # "(no branch ...)", or a branchless one in a section parked on a question
     # (status: awaiting-input) that has no worktree: line, holds nothing.
-    function flush(   i, b, parked) {
+    # A section filed and never started holds nothing at all: status filed,
+    # no worktree: line, no branch: key and no entry with branch text.
+    # Every other branchless entry (a legacy canonical-checkout claim) holds.
+    function nobranch(b) {
+      b = tolower(b)
+      sub(/^[ \t]+/, "", b)
+      return (b == "" || b ~ /^\(?no branch/)
+    }
+    function flush(   i, b, parked, anybranch) {
       parked = (status == "awaiting-input" && !seen_wt)
+      anybranch = seen_branch
+      for (i = 1; i <= n; i++) if (!nobranch(branches[i])) anybranch = 1
+      if (filed && !seen_wt && !anybranch) n = 0
       for (i = 1; i <= n; i++) {
         b = tolower(branches[i])
         sub(/^[ \t]+/, "", b)
@@ -500,19 +515,49 @@ worktree_list_claimed() {
       task = $2
       wt = "-"
       seen_wt = 0
+      seen_branch = 0
       status = ""
+      filed = 0
+      inrepos = 0
       next
     }
     /^- worktree:/ {
       wt = $3
       seen_wt = 1
+      inrepos = 0
       next
     }
     /^- status:/ {
       status = $3
+      filed = ($0 ~ /^- status:[ \t]*filed([^A-Za-z0-9_]|$)/)
+      inrepos = 0
       next
     }
-    /^  - [A-Za-z]/ {
+    /^- branch(es)?:[ \t]*[^ \t]/ {
+      seen_branch = 1
+      inrepos = 0
+      next
+    }
+    /^- repos:/ {
+      # Inline form: "- repos: A (primary), B, C; note". The text before the
+      # first ";", its (...) notes dropped, split on commas; the first word
+      # of each item when it is a repo-shaped name. No branch.
+      inrepos = 1
+      line = $0
+      sub(/^- repos:/, "", line)
+      sub(/;.*/, "", line)
+      gsub(/\([^)]*\)/, " ", line)
+      k = split(line, items, ",")
+      for (j = 1; j <= k; j++) {
+        if (split(items[j], w, " ") > 0 && w[1] ~ /^[A-Za-z][A-Za-z0-9_.-]*$/) {
+          n++
+          repos[n] = w[1]
+          branches[n] = ""
+        }
+      }
+      next
+    }
+    inrepos && /^[ \t]+- [A-Za-z0-9_.-]/ {
       # Two schemas in the wild, both accepted:
       #   "  - autolens_workspace (feature/foo)"  what every skill writes
       #   "  - PyAutoFit: feature/foo"            the documented legacy form
@@ -520,24 +565,26 @@ worktree_list_claimed() {
       # and repo_cleanup CLAIMED pairs); the bare repo name is what the guard
       # compares, so it must survive either shape.
       line = $0
-      sub(/^  - /, "", line)
+      sub(/^[ \t]+- /, "", line)
+      match(line, /^[A-Za-z0-9_.-]+/)
+      repo = substr(line, 1, RLENGTH)
+      rest = substr(line, RLENGTH + 1)
       branch = ""
       if (match(line, /: /)) {
-        repo = substr(line, 1, RSTART - 1)
         branch = substr(line, RSTART + 2)
-      } else if (match(line, / *\(/)) {
-        repo = substr(line, 1, RSTART - 1)
-        branch = substr(line, RSTART)
+      } else if (match(rest, / *\(.*\)/)) {
+        # A closed paren only, as _claims._claim_branch reads it: an
+        # unclosed "(note" (a wrapped line) names no branch.
+        branch = substr(rest, RSTART)
         sub(/^ *\(/, "", branch)
         sub(/\)[^)]*$/, "", branch)
-      } else {
-        repo = line
       }
-      sub(/[ \t]+$/, "", repo)
       n++
       repos[n] = repo
       branches[n] = branch
+      next
     }
+    /[^ \t]/ { inrepos = 0 }
     END { flush() }
   ' "$active"
 }
