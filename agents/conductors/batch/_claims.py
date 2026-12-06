@@ -59,6 +59,49 @@ def _claim_branch(line: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+#: A repo-shaped first word of one inline `- repos:` item.
+_INLINE_REPO_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+#: A section's status that says it was filed and never started (incident 3 of
+#: the shift-reliability epic): `- status: filed`, with or without a note.
+_FILED_STATUS_RE = re.compile(r"(?m)^- status:[ \t]*filed\b")
+#: A section-level branch key (`- branch:` / `- branches:`).
+_BRANCH_KEY_RE = re.compile(r"(?m)^- branch(?:es)?:[ \t]*\S")
+
+
+def _inline_repos(text: str) -> list[str]:
+    """The repos an inline `- repos: A (primary), B, C; note …` line names,
+    read as `worktree.sh` reads it: the text before the first `;`, with its
+    `(…)` notes dropped, split on commas, and the first word of each item when
+    it is a repo-shaped name. Free text (`suggested branch feature/x`) after
+    the `;` names nothing. Inline items carry no branch."""
+    text = re.sub(r"\([^)]*\)", " ", text.split(";", 1)[0])
+    out = []
+    for item in text.split(","):
+        words = item.split()
+        if words and _INLINE_REPO_RE.fullmatch(words[0]):
+            out.append(words[0])
+    return out
+
+
+def _has_branch(branch: str) -> bool:
+    """Whether a repos entry's branch text names a branch: non-empty and not
+    the `(no branch …)` marker."""
+    b = branch.strip().lower()
+    return bool(b) and not (b.startswith("(no branch") or b.startswith("no branch"))
+
+
+def filed_not_started(text: str, entries) -> bool:
+    """Whether a section is a filed task nobody started, which holds nothing:
+    its status is `filed`, and it has no `worktree:` line, no `- branch:` key
+    and no repos entry with branch text. Only that shape: a branchless row
+    with any other status (a legacy canonical-checkout claim, a parked
+    worker) keeps today's reading. `entries` are `(repo, branch)` pairs."""
+    return (_FILED_STATUS_RE.search(text) is not None
+            and re.search(r"(?m)^- worktree:", text) is None
+            and _BRANCH_KEY_RE.search(text) is None
+            and not any(_has_branch(br) for _, br in entries))
+
+
 def _not_a_claim(branch: str, parked: bool) -> bool:
     """A `- repos:` entry that holds nothing (PyAutoBrain#742): its branch text
     says `(no branch …)`, or it is branchless in a section parked on a
@@ -75,7 +118,9 @@ def claim_sections(active_text: str) -> dict[str, dict]:
     `- repos:` block, in either schema `worktree.sh` reads) and whether it
     records human-authorized coordination (`coordination:` or
     `conflict-override:`), and the PR URLs it names (`prs`). Entries that
-    are not claims (`_not_a_claim`) are left out of `repos`."""
+    are not claims (`_not_a_claim`) are left out of `repos`; a section that
+    is `filed_not_started` claims nothing, and `unclaimed` lists the repos
+    it names, for `brief --check` to say why they are free."""
     out: dict[str, dict] = {}
     slug, body = None, []
 
@@ -86,8 +131,7 @@ def claim_sections(active_text: str) -> dict[str, dict]:
         for ln in body:
             if ln.startswith("- repos:"):
                 inside = True
-                inline = ln[len("- repos:"):].strip()
-                entries += [(x, "") for x in re.split(r"[,\s]+", inline) if x]
+                entries += [(x, "") for x in _inline_repos(ln[len("- repos:"):])]
                 continue
             if inside:
                 m = _CLAIM_REPO_RE.match(ln)
@@ -99,14 +143,17 @@ def claim_sections(active_text: str) -> dict[str, dict]:
         text = "\n".join(body)
         parked = (re.search(r"(?m)^- status:[ \t]*awaiting-input\b", text) is not None
                   and re.search(r"(?m)^- worktree:", text) is None)
-        repos = [r for r, br in entries if not _not_a_claim(br, parked)]
+        filed = filed_not_started(text, entries)
+        repos = [] if filed else [r for r, br in entries if not _not_a_claim(br, parked)]
         keys = dict(re.findall(r"(?m)^- (session|prompt):[ \t]*(.*?)\s*$", "\n".join(body)))
         out[slug] = {"repos": repos,
                      "coordinated": bool(_COORDINATION_RE.search("\n".join(body))),
                      "coordination": " ".join(m.group(1) for m in
                                               _COORDINATION_LINE_RE.finditer("\n".join(body))),
                      "session": keys.get("session", ""), "prompt": keys.get("prompt", ""),
-                     "prs": sorted(set(_CLAIM_PR_RE.findall(text)))}
+                     "prs": sorted(set(_CLAIM_PR_RE.findall(text))),
+                     "filed_not_started": filed,
+                     "unclaimed": [r for r, _ in entries] if filed else []}
     for ln in active_text.splitlines():
         if ln.startswith("## "):
             flush()

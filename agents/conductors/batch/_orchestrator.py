@@ -2315,7 +2315,6 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
             out[r["path"]] = f"Mind {claims['error']} — {FAIL_CLOSED}"
         elif claim is not None:
             slug, sec = claim
-            mine = {_repo_key(x) for x in r.get("declared_repos") or r.get("repos") or []}
             ids = ", ".join(resumes[task].get("ids") or [])
             if shift_worker_slot(sec.get("session")) not in (resumes[task].get("picked_in")
                                                               or ()):
@@ -2325,11 +2324,9 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
                 out[r["path"]] = (f"resumed after {ids}, but its claim `{slug}` in active.md "
                                   "is not this home's shift worker's (session: "
                                   f"{(sec.get('session') or 'none')[:60]}) — left to the human")
-            elif held := first_hold((repo, other)
-                                    for other, sec2 in claims["sections"].items()
-                                    if other != slug and other not in spent
-                                    and not coordinated_for(sec2, task)
-                                    for repo in sec2["repos"] if _repo_key(repo) in mine):
+            elif held := first_hold(_holds_for(claims["sections"], task,
+                                               r.get("declared_repos") or r.get("repos") or [],
+                                               ignore={slug} | spent)):
                 # Every other claim on the repo counts, not only the first
                 # (`claimed_repos` keeps one per repo): its own does not.
                 out[r["path"]] = hold(r["path"], *held)
@@ -2351,15 +2348,22 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
     return kept, out
 
 
+def _holds_for(sections: dict[str, dict], task: str, repos, ignore=frozenset()):
+    """Every (repo as written, claiming slug) of a claim on one of `repos`
+    that does not free it for `task` (a coordination line frees a repo only
+    for the task it names). A slug in `ignore` holds nothing, and neither does
+    a repo `claim_sections` left out of a claim (`_claims._not_a_claim`, a
+    filed-not-started section): the one hold rule every caller shares."""
+    mine = {_repo_key(x) for x in repos}
+    return ((repo, slug) for slug, sec in sections.items()
+            if slug not in ignore and not coordinated_for(sec, task)
+            for repo in sec["repos"] if _repo_key(repo) in mine)
+
+
 def _held_for(sections: dict[str, dict], task: str, repos,
               ignore=frozenset()) -> tuple[str, str] | None:
-    """(repo as written, claiming slug) of the first claim on one of `repos`
-    that does not free it for `task` (a coordination line frees a repo only
-    for the task it names), or None. A slug in `ignore` holds nothing."""
-    mine = {_repo_key(x) for x in repos}
-    return next(((repo, slug) for slug, sec in sections.items()
-                 if slug not in ignore and not coordinated_for(sec, task)
-                 for repo in sec["repos"] if _repo_key(repo) in mine), None)
+    """The first of `_holds_for`, or None."""
+    return next(_holds_for(sections, task, repos, ignore), None)
 
 
 def prm_waits(brief: dict, holders: dict, health, counters: dict) -> dict[str, str]:
