@@ -232,3 +232,14 @@ def test_no_refusal_message_in_worktree_sh_offers_the_flag():
     offers = [ln for ln in echoes if "set PYAUTO_WT_FORCE" in ln
               or "PYAUTO_WT_FORCE=1 to override" in ln]
     assert offers == []
+
+
+def test_the_stale_claim_refusal_in_a_shift_never_says_pull_mind(tmp_path):
+    """A shift close-out hitting the stale-claim guard is told to queue its
+    release, not to change the shared Mind checkout (review finding)."""
+    from _helpers import WORKTREE_SH
+    text = Path(WORKTREE_SH).read_text()
+    block = text[text.index('if [[ "${PYAUTO_SHIFT_WORKER:-}" == "1" ]]; then\n      echo "  In a shift'):]
+    shift_branch = block[:block.index("else")]
+    assert "drop-section active.md" in shift_branch
+    assert "fast-forward" not in shift_branch

@@ -439,7 +439,12 @@ worktree_remove() {
     echo "  Record the completion and release the claim FIRST:" >&2
     echo "    python3 PyAutoMind/scripts/lifecycle.py record $task --date <YYYY-MM-DD> --from-file <body> [--prompt <file>] --apply" >&2
     echo "    then drop the '## $task' entry from PyAutoMind/active.md and commit (explicit file pathspecs)." >&2
-    echo "  If PyAutoMind is behind origin/main, fast-forward it and retry: the claim may already be released." >&2
+    if [[ "${PYAUTO_SHIFT_WORKER:-}" == "1" ]]; then
+      echo "  In a shift session: queue the release as a 'drop-section active.md $task' op in your" >&2
+      echo "  shift ledger (it counts here), then retry. Never pull or reset the canonical PyAutoMind checkout." >&2
+    else
+      echo "  If a clean PyAutoMind checkout is only behind origin/main, fast-forward it and retry." >&2
+    fi
     echo "  Abandoned or unmerged work is the human's decision, never an agent's." >&2
     return 1
   fi
