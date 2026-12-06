@@ -1675,8 +1675,9 @@ def _main_watch(a) -> int:
                         interval=a.interval, once=a.once)
 
 
-#: A brief's slot names its record, `batches/<slot>.md`.
-SLOT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm)$")
+#: A brief's slot names its record, `batches/<slot>.md`. A digit suffix
+#: (`-pm2`) names a fresh same-day brief, e.g. after an early close.
+SLOT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-(am|pm)([2-9])?$")
 #: Defaults `brief --new` writes for the keys the human usually leaves alone.
 #: `merge-cap: 0` is the safe one: nothing merges unattended until raised.
 #: RAL is in `lanes:` by default: a shift that leaves it out rejects every
@@ -1980,7 +1981,8 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     if fates is None:
         fates = queued_task_fates(mind, records, queue, lanes=lanes,
                                   epic_ledgers=ledgers)
-    shift = {"am": "morning", "pm": "afternoon"}.get(slot.rsplit("-", 1)[-1], slot)
+    shift = {"am": "morning", "pm": "afternoon"}.get(
+        slot.rsplit("-", 1)[-1].rstrip("0123456789"), slot)
     L = [f"# Batch {slot.rsplit('-', 1)[0]} {slot.rsplit('-', 1)[-1]}",
          f"- dispatched: {now.strftime('%Y-%m-%dT%H:%MZ')}",
          f"- review-at: {review_at}",
@@ -2640,7 +2642,8 @@ def _main_brief(mind: Path, a) -> int:
             print("batch brief: --new and --check are separate runs", file=sys.stderr)
             return RC_USAGE
         if not SLOT_RE.match(a.new):
-            print(f"batch brief --new: slot {a.new!r} is not YYYY-MM-DD-am|pm",
+            print(f"batch brief --new: slot {a.new!r} is not YYYY-MM-DD-am|pm "
+                  "(or -am2/-pm2 … -pm9 for a fresh same-day brief)",
                   file=sys.stderr)
             return RC_USAGE
         if not a.review_at or _brief._iso(a.review_at) is None:
@@ -3262,7 +3265,8 @@ def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
     listed, claimed, past the cap) never comes back as a dip — then the
     `## Maintenance` section."""
     now = now or _dt.datetime.now(_dt.timezone.utc)
-    shift = {"am": "morning", "pm": "afternoon"}.get(slot.rsplit("-", 1)[-1], slot)
+    shift = {"am": "morning", "pm": "afternoon"}.get(
+        slot.rsplit("-", 1)[-1].rstrip("0123456789"), slot)
     srcs, tiers = ", ".join(res["sources"]), ", ".join(res["tiers"])
     L = [f"# Batch {slot.rsplit('-', 1)[0]} {slot.rsplit('-', 1)[-1]} (maintenance)",
          f"- dispatched: {now.strftime('%Y-%m-%dT%H:%MZ')}",
