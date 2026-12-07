@@ -68,7 +68,9 @@ the workspace repos, set `status: workspace-dev`, add `library-pr:`:
 
 The `  - <repo>` bullets are the claim `worktree_check_conflict` reads. Both
 `  - <repo>: <branch>` and `  - <repo> (<branch>)` parse; the branch is
-informational and may be omitted.
+informational and may be omitted. If the entry was filed before work started,
+each claim line replaces that repo's `(no branch …)` marker line, which is
+deleted (`PyAutoMind/REFERENCE.md` → "When the task starts").
 
 Standalone mode — same shape without `library-pr:` and with only workspace repos.
 Push with `prompt_sync_push "prompt: register <task-name> workspace repos in active.md" active.md`,

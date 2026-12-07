@@ -104,7 +104,9 @@ The `  - <repo>` bullets under `repos:` are the claim — they are what
 collisions from other sessions. `worktree:` is location metadata only and is
 omitted when no worktree exists. Both
 `  - <repo>: <branch>` and `  - <repo> (<branch>)` parse; the branch is
-informational and may be omitted. Then:
+informational and may be omitted. If the entry was filed before work started,
+each claim line replaces that repo's `(no branch …)` marker line, which is
+deleted (`PyAutoMind/REFERENCE.md` → "When the task starts"). Then:
 
 ```bash
 source "${PYAUTO_MIND:-$(test -d organs/PyAutoMind && echo organs/PyAutoMind || echo PyAutoMind)}/scripts/prompt_sync.sh"
