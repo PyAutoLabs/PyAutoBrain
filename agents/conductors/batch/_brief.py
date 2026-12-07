@@ -521,6 +521,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.append(f"review-at: not an ISO timestamp ({top['review-at']['value']!r})")
         elif disp is not None and at <= disp:
             errors.append("review-at: not after dispatched:")
+    warnings += drafted_effects_warnings(top)
 
     if brief is None:
         errors.append("brief: missing — this is a batch record, not a shift brief")
@@ -648,6 +649,89 @@ def launch_errors(top: dict, brief: dict | None) -> list[str]:
         return [f"issue: {issue!r} is not a GitHub issue URL — a live brief needs its "
                 "shift issue (batch brief --new creates it)"]
     return []
+
+
+# --- expected-effects: the leg-4 licence (ruling R8, 2026-12-07) -----------------
+
+#: The marker on an `expected-effects:` line `brief --new` drafted. Leg 4
+#: refuses a line that still carries it: the human confirms a line by deleting
+#: the marker, so the human stays the writer of the licence (AUTONOMY.md, "Leg
+#: 4 under a batch launch"; ruling R8, epic shift-reliability).
+EXPECTED_EFFECTS_DRAFT_MARKER = "[draft]"
+#: How much of a prompt's Witness a drafted line quotes.
+_DRAFT_WITNESS_CHARS = 160
+
+
+def _member_key(name: str) -> str:
+    """A member's name as lines and callers compare it: a prompt path or stem,
+    case, `-` and `_` alike."""
+    return Path(name.strip()).stem.lower().replace("-", "_")
+
+
+def draft_effect_line(member: str, libraries: list[str], witness: str = "") -> str:
+    """One drafted `expected-effects:` line for a member that merges into
+    `libraries`. It carries `EXPECTED_EFFECTS_DRAFT_MARKER`, so leg 4 refuses
+    it until the human removes the marker."""
+    libs = ", ".join(libraries)
+    line = (f"{_member_key(member)}: {EXPECTED_EFFECTS_DRAFT_MARKER} merges into "
+            f"{libs} and may stale {libs} release validation")
+    w = " ".join((witness or "").split())
+    if w:
+        w = w if len(w) <= _DRAFT_WITNESS_CHARS else w[:_DRAFT_WITNESS_CHARS - 1] + "…"
+        line += f" (witness: {w})"
+    return line
+
+
+def is_drafted(text: str) -> bool:
+    """True while an `expected-effects:` line still carries the draft marker."""
+    return EXPECTED_EFFECTS_DRAFT_MARKER in text.lower()
+
+
+def expected_effects(top: dict) -> list[dict]:
+    """The record's `expected-effects:` lines: `{"member", "text", "draft"}`
+    each, in order. A line names its member before its first `:`; one with
+    no `:` has member "" and licenses no one."""
+    out = []
+    for n in (top.get("expected-effects") or {}).get("children") or []:
+        text = n["text"]
+        member, sep, _ = text.partition(":")
+        out.append({"member": _member_key(member) if sep else "",
+                    "text": text, "draft": is_drafted(text)})
+    return out
+
+
+def leg4_licence(top: dict, member: str) -> dict:
+    """The leg-4 matcher for one member: its confirmed `expected-effects:`
+    lines, and the drafted ones it refuses.
+
+    `ok` is True only when the member has at least one confirmed line — a
+    line the human wrote, or a drafted one whose marker the human removed.
+    A line still carrying the marker is never a licence. Whether a new
+    YELLOW reason matches a confirmed line stays the member's reading of
+    that line, as before; this only decides which lines exist to match."""
+    key = _member_key(member)
+    mine = [e for e in expected_effects(top) if e["member"] == key]
+    lines = [e["text"] for e in mine if not e["draft"]]
+    refused = [e["text"] for e in mine if e["draft"]]
+    if lines:
+        why = f"{len(lines)} confirmed expected-effects line(s) for {key}"
+    elif refused:
+        why = (f"expected-effects for {key} still carry the "
+               f"{EXPECTED_EFFECTS_DRAFT_MARKER} marker — a drafted line is not a "
+               "licence until the human removes the marker; no match, the run parks")
+    else:
+        why = f"no expected-effects line for {key} — no match, the run parks"
+    return {"ok": bool(lines), "member": key, "lines": lines,
+            "refused": refused, "why": why}
+
+
+def drafted_effects_warnings(top: dict) -> list[str]:
+    """`brief --check`'s word on each line still drafted: it launches, but
+    leg 4 refuses that line until the human removes the marker."""
+    return [f"expected-effects: {e['member'] or e['text']} still carries "
+            f"{EXPECTED_EFFECTS_DRAFT_MARKER} — leg 4 refuses it until you confirm "
+            "it by removing the marker (ruling R8)"
+            for e in expected_effects(top) if e["draft"]]
 
 
 # --- the organ rule for a named task ---------------------------------------------
