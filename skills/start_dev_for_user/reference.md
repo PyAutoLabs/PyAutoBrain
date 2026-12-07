@@ -64,6 +64,9 @@ choice. If clear, proceed to the plan. If unclear:
    - user-facing: true
    - status: awaiting-info
    ```
+   A row registered before work starts that does name repos is `status: filed`
+   instead, with the repos as a block list carrying the `(no branch …)` marker
+   (`PyAutoMind/REFERENCE.md` → "Filed, not started (`status: filed`)").
 5. Tell the developer to re-run once the reporter replies. **Stop** (no plan,
    branch survey, or routing). The push carries the partial registration:
    `prompt_sync_push "prompt: register <task-name> (#<issue>) awaiting reporter info [user-facing]" active.md`.

@@ -142,7 +142,9 @@ No Action or timer closes threads, and nothing is posted without that approval.
   nothing here.
 - **No new state.** The issue thread + labels are the conversation's memory;
   in-flight dev state is the `user-facing: true` entry in
-  `PyAutoMind/active.md`.
+  `PyAutoMind/active.md`. A row filed before work starts is `status: filed`,
+  and any repos it names go in a block list with the `(no branch …)` marker
+  (`PyAutoMind/REFERENCE.md` → "Filed, not started (`status: filed`)").
 - **vs `/workspace` (the Voice):** that agent plans how the organism speaks
   through authored examples; this one holds up its end of a conversation with
   a specific outsider.
