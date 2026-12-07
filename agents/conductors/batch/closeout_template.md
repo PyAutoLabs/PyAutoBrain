@@ -131,9 +131,14 @@ targeted smoke, and the full sweep runs in the cloud after the merge.
    (`skills/prm/closeout.md` steps 5–6): `worktree_remove <slug>` once your
    `drop-section active.md <slug>` is queued — the stale-claim guard counts a
    claim release queued in {ledger_dir}/ — then `git -C <repo> branch -d
-   feature/<slug>` for a local branch left in a canonical checkout. Never
-   `PYAUTO_WT_FORCE=1`, never `rm -rf`: a dirty tree or any other refusal
-   stays, and you say why in the verdict's `cleanup` field.
+   feature/<slug>` for a local branch left in a canonical checkout. You never
+   judge which untracked or ignored files are regenerable, and you never clean
+   the tree to get past a refusal: `worktree_remove` deletes only what the
+   human-ruled allowlist in `bin/worktree_regenerable.py` covers (simulated
+   datasets, test-mode output, tool caches) and refuses, naming the paths, on
+   anything else. Never `PYAUTO_WT_FORCE=1`, never `rm -rf`: a dirty tree, a
+   named path or any other refusal stays, and you say why in the verdict's
+   `cleanup` field, quoting the paths it named.
 10. End at your deliverable. Never arm anything that outlives your turn: the
     CI wait of step 5 is in your turn, never a schedule.
 

@@ -184,6 +184,9 @@ def _dirty_worktree(tmp_path: Path) -> tuple[dict, Path]:
     root.mkdir(parents=True)
     git_in(repo, "worktree", "add", "-q", "-b", "feature/task-x", str(root / "DemoRepo"))
     (root / "DemoRepo" / "scratch.txt").write_text("uncommitted\n")
+    # The dirty-repo guard reads tracked changes; an untracked file alone is the
+    # regenerable-allowlist check's (tests/test_worktree_regenerable.py).
+    (root / "DemoRepo" / "README.md").write_text("uncommitted\n")
     env = {**hermetic_worktree_env(tmp_path, main), "PATH": "/usr/bin:/bin"}
     return env, root
 
