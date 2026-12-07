@@ -534,6 +534,23 @@ def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | No
 
 
 def _encode(e: dict) -> bytes:
+    """One JSON line of at most `RECORD_MAX` bytes. The `process` tag
+    (physiology-life p3) never costs a line its text: the trim is judged
+    without it, exactly as before the tag existed, and an event already at
+    the cap goes out untagged (the slot's `counters.json` still names the
+    shift's process)."""
+    process = e.pop("process", None)
+    raw = _trimmed(e)
+    if process:
+        tagged = json.dumps({**e, "process": process}, sort_keys=True,
+                            ensure_ascii=False).encode("utf-8")
+        if len(tagged) <= RECORD_MAX - 1:
+            e["process"] = process
+            raw = tagged
+    return raw + b"\n"
+
+
+def _trimmed(e: dict) -> bytes:
     raw = json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")
     while len(raw) > RECORD_MAX - 1:
         for k in ("url", "pr"):
@@ -543,7 +560,7 @@ def _encode(e: dict) -> bytes:
         raw = json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")
         if len(e["line"]) <= 40:
             break
-    return raw + b"\n"
+    return raw
 
 
 def _append(slot: Path, events: list[dict]) -> None:

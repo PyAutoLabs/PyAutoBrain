@@ -9,8 +9,10 @@ Homeostasis (maintenance orchestrator) one module each behind this contract.
 In this phase every answer delegates to the code that already decides it
 (the batch conductor's `_batch`, `_brief` and `_maintain` modules). Nothing
 is moved, and the watcher's tick does not call these modules for decisions
-yet: they are the seam the later phases build on, and the tests hold them
-equal to what the loop does today. Facts (status, merge tiers, executor,
+yet: they are the seam the later phases build on. Each answer names the
+function it delegates to, and the tests hold it to that function; where the
+tick does more than that function (Growth's candidates), the docstring says
+what. Facts (status, merge tiers, executor,
 sources) come from the registry, `_physiology.PROCESSES`.
 """
 

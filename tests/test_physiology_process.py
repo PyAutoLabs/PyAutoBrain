@@ -170,12 +170,11 @@ def test_candidates_and_admits_delegate(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(_batch, "survey", lambda mind: calls.append(("survey", mind)) or [
         {"path": "draft/feature/x/a.md"}])
-    monkeypatch.setattr(_batch, "planner_pool", lambda recs: calls.append(("pool", recs)) or recs)
     monkeypatch.setattr(_batch, "maintenance_tasks",
                         lambda brief, mind: calls.append(("maint", mind)) or [{"path": "m"}])
     assert process_growth.PROCESS.candidates(tmp_path, DEV) == [{"path": "draft/feature/x/a.md"}]
     assert process_homeostasis.PROCESS.candidates(tmp_path, MAINT) == [{"path": "m"}]
-    assert [c[0] for c in calls] == ["survey", "pool", "maint"]
+    assert [c[0] for c in calls] == ["survey", "maint"]
     records = [{"path": "draft/feature/x/a.md"}]
     assert process_growth.PROCESS.admits(records, DEV) == _brief.scope(records, DEV)
 
@@ -188,3 +187,31 @@ def test_status_label_prefers_the_process_line():
     assert _status.process_label(rec) == HOMEOSTASIS
     rec = "# Batch\n- brief:\n  - process: metabolism\n  - goals:\n    - 1. x\n"
     assert _status.process_label(rec) == GROWTH
+
+
+# --- the tag never costs a line its text ----------------------------------------
+
+def _long_event(**extra) -> dict:
+    return {"v": 1, "seq": 1, "at": "2026-11-04T08:30:00Z", "slot": "2026-11-04-am",
+            "kind": "spawned", "key": "k", "needs_you": False, "line": "x" * 300, **extra}
+
+
+def test_the_tag_is_outside_the_trim_budget():
+    """An event near the cap encodes its line exactly as it did untagged; the
+    record stays under RECORD_MAX, and the tag is dropped only when it alone
+    would cross the cap."""
+    import json
+    for pad in range(560, 760, 7):
+        bare = _events._encode(_long_event(url="u" * 120, pr="p" * 120, task="t" * pad))
+        tagged_e = _long_event(url="u" * 120, pr="p" * 120, task="t" * pad,
+                               process="homeostasis")
+        tagged = _events._encode(tagged_e)
+        # The tag never pushes a record past the cap (one the untrimmable
+        # extras already push past it stays as it was, untagged).
+        assert len(tagged) == len(bare) or len(tagged) <= _events.RECORD_MAX
+        a, b = json.loads(bare), json.loads(tagged)
+        assert a["line"] == b["line"]
+        assert b.get("process") in (None, "homeostasis")
+        assert {k: v for k, v in b.items() if k != "process"} == a
+    small = json.loads(_events._encode(_long_event(process="growth")))
+    assert small["process"] == "growth"
