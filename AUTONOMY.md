@@ -448,7 +448,12 @@ So, **for a batch launch only**:
   validation"). A run attributing a new reason to its sibling on its own
   authority is an autonomous acknowledgement, which the hard invariants
   forbid — the party with the incentive to ship does not get to write its own
-  licence. No matching line, the run parks.
+  licence. No matching line, the run parks. **A drafted line is not a
+  licence — ruling R8, 2026-12-07.** `batch brief --new` may write an
+  `expected-effects:` line for each named member that merges into a library,
+  carrying the `[draft]` marker; leg 4 refuses any line that still carries it
+  (`batch brief --leg4 <member> --record <brief>`). Only the human's removal
+  of the marker makes the line a licence, so the human stays its writer.
 - The grant **expires with the shift** — that is, at the `review-at:` the human
   stated at dispatch (see the 2026-08-31 amendment above). It is not standing,
   not ambient, and not carried into the next batch.

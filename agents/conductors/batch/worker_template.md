@@ -24,7 +24,9 @@ Use the start-dev skill. {task_path} --auto
 The terms of this shift (AUTONOMY.md "Shift briefs and unattended `glance`"):
 
 - Work only on {task_path}. The brief above is the launch; read it at the ship
-  step for its `heart-ack:` and `expected-effects:`.
+  step for its `heart-ack:` and `expected-effects:`. Your licences are what
+  `pyauto-brain batch brief --leg4 <your prompt stem> --record <brief>`
+  prints; a line still marked `[draft]` is refused and licenses nothing.
 - Never use the EnterWorktree tool. Your task worktree lives outside
   `.claude/worktrees/`, so entering it raises a permission prompt that nobody
   is here to answer and you stall (pilot live shift 1, PyAutoBrain#594). Work

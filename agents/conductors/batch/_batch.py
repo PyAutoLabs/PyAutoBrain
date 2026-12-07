@@ -1299,6 +1299,12 @@ def main(argv=None) -> int:
                     help="brief: print a skeleton shift brief for SLOT (e.g. "
                          "<YYYY-MM-DD>-am) whose goals: come from goals.md; "
                          "needs --review-at; --out FILE writes it instead")
+    ap.add_argument("--leg4", default="", metavar="MEMBER",
+                    help="brief: the leg-4 matcher — print MEMBER's confirmed "
+                         "expected-effects lines in --record FILE and refuse the "
+                         "ones still carrying the " + _brief.EXPECTED_EFFECTS_DRAFT_MARKER
+                         + " marker; exit 0 with a confirmed line, 1 without "
+                         "(ruling R8)")
     ap.add_argument("--lanes", default="", metavar="LANES",
                     help="brief --new: the lanes: to write, exactly (space- or "
                          "comma-separated, of: " + " ".join(LANE_VALUES) + "); "
@@ -1333,7 +1339,7 @@ def main(argv=None) -> int:
                          "`## Slices`/`## Phases` section")
     # digest
     ap.add_argument("--record", default="", metavar="FILE",
-                    help="digest / watch: the shift brief record (read-only — "
+                    help="digest / watch / brief --leg4: the shift brief record (read-only — "
                          "the watcher alone writes and posts the digest)")
     ap.add_argument("--home", type=Path, default=None,
                     help="digest / watch: the watcher's state directory "
@@ -2008,6 +2014,15 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
                 else "the heart-green lane's picks")
         L.append(f"  - tasks:                          # {note}")
         L += [f"    - {t}" for t in tasks]
+    effects = drafted_effects(tasks, records)
+    if effects:
+        # Ruling R8: drafted for the human to confirm; leg 4 refuses each line
+        # until its marker is removed. A top-level key, so it sits beside
+        # `heart-ack:` where members read it (inserted before `brief:`).
+        at = L.index("- brief:")
+        L[at:at] = ["- expected-effects:               # drafted: delete "
+                    f"{_brief.EXPECTED_EFFECTS_DRAFT_MARKER} on each line you confirm"] \
+            + [f"  - {e}" for e in effects]
     every = epics + queued
     epics_line = (f"    - epics: {', '.join(every)}"
                   + ("                 # queue.md's queued epics" if queued and not epics
@@ -2039,6 +2054,25 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
         L += [f"    - {k}: {v}" for k, v in NEW_BRIEF_RAL_ALLOWANCE.items()]
     text = "\n".join(L) + "\n"
     return text + "\n" + _green.section(heart) if heart else text
+
+
+def drafted_effects(tasks: list[str], records: list[dict]) -> list[str]:
+    """`brief --new`'s drafted `expected-effects:` lines (ruling R8, epic
+    shift-reliability): one per named task whose declared repos include a
+    library, none for a workspace-only or organ-only task, each carrying
+    `_brief.EXPECTED_EFFECTS_DRAFT_MARKER` so leg 4 refuses it until the human
+    removes the marker. A task with no surveyed record gets no line."""
+    by_path, by_name = _record_lookup(records)
+    out = []
+    for t in tasks:
+        r = by_path.get(t) or by_name.get(Path(t).name)
+        if r is None:
+            continue
+        libs = [x for x in (r.get("declared_repos") or r.get("repos") or [])
+                if normalise_repo(x) in LIBRARY_REPOS]
+        if libs:
+            out.append(_brief.draft_effect_line(t, libs, r.get("witness") or ""))
+    return out
 
 
 #: `brief --check`'s word for a named task whose prompt is in `active/`.
@@ -2628,6 +2662,37 @@ def goal_one_warning(path: Path, mind: Path) -> str:
             "in this brief — `batch brief --new` copies the current list")
 
 
+def _main_leg4(a) -> int:
+    """`batch brief --leg4 MEMBER --record FILE` — the leg-4 matcher a shift
+    member runs at its ship step (`_brief.leg4_licence`): its confirmed
+    `expected-effects:` lines, and the drafted ones refused (ruling R8).
+    Exit 0 when it has a confirmed line to match a new YELLOW against, 1 when
+    it has none (the run parks on a new YELLOW), 2 on a usage error."""
+    if a.new or a.check:
+        print("batch brief: --leg4 is its own run", file=sys.stderr)
+        return RC_USAGE
+    if not a.record:
+        print("batch brief --leg4: name the shift record with --record FILE",
+              file=sys.stderr)
+        return RC_USAGE
+    try:
+        top = _brief.parse(Path(a.record).read_text(encoding="utf-8",
+                                                    errors="replace"))["top"]
+    except (OSError, _brief.BriefError) as e:
+        print(f"batch brief --leg4: {a.record}: {e}", file=sys.stderr)
+        return RC_USAGE
+    res = _brief.leg4_licence(top, a.leg4)
+    if a.as_json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"leg 4: {res['why']}")
+        for t in res["lines"]:
+            print(f"  licence: {t}")
+        for t in res["refused"]:
+            print(f"  refused (drafted): {t}")
+    return 0 if res["ok"] else RC_FINDINGS
+
+
 def _main_brief(mind: Path, a) -> int:
     """`batch brief --check <file>` — exit 0 valid, 1 refused; read-only but
     for one write: a Heart RED or YELLOW that ruling R1 lets launch without a
@@ -2637,6 +2702,8 @@ def _main_brief(mind: Path, a) -> int:
     if a.check is True:
         print("batch brief --check: name the brief FILE to check", file=sys.stderr)
         return RC_USAGE
+    if a.leg4:
+        return _main_leg4(a)
     if a.new:
         if a.check:
             print("batch brief: --new and --check are separate runs", file=sys.stderr)
