@@ -27,7 +27,7 @@ exception: it is an organ that also supplies a library package. The
 in ORGANISM.md describe this directly: roles are responsibilities, not levels
 in a tree, so one repo can carry both.
 
-This is also where new config surfaces go. The organism's growth rule says new
+This is also where new config surfaces go. The organism's no-new-organs rule says new
 configuration or signalling belongs in Nerves, not in a new organ.
 
 ## Its neighbours

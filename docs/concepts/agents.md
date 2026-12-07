@@ -29,7 +29,7 @@ This shape is what keeps a society of agents debuggable: opinions are
 side-effect-free and reusable, actions have exactly one owner, and there is
 never a hidden path to an organ.
 
-## The growth rule
+## No new organs by default
 
 New capability grows as a **faculty** by default — one directory, one doc,
 one script. A conductor is added only when a genuinely new human-driven verb

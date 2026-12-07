@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """agents/feature/_feature.py — analysis core for the PyAutoBrain Feature Agent.
 
-The Feature Agent is the "growth function" of PyAutoBrain: it reasons over the
+The Feature Agent is the "capability function" of PyAutoBrain: it reasons over the
 feature intent stored in PyAutoMind and decides *how the organism should grow*.
 It does NOT implement code — it produces a structured FeatureDecision that the
 existing development workflow (start_dev -> start_library/start_workspace ->

@@ -38,7 +38,7 @@ coverage and freshness views, and dashboard projections. Measurement code and
 run artifacts stay in projects, scientific progress stays with Cortex, and
 software-change intent stays with Mind. Organ birth remains conditional on a
 human-approved responsibility that existing organs cannot adequately own,
-consistent with the [current growth rule][organism]. A dashboard is a useful
+consistent with the [current no-new-organs rule][organism]. A dashboard is a useful
 interface, but its existence alone does not establish that responsibility.
 
 ## What exists, and where the descriptions disagree
@@ -52,7 +52,7 @@ interface, but its existence alone does not establish that responsibility.
 | The [cockpit feed][feed] already separates status, evidence links, actions and human decisions; descriptive action metadata is not execution authorization. | Reuse this attention interface, while keeping detailed domain evidence in project-owned formats. |
 
 Two documentation discrepancies matter to this design. In the inspected
-[ORGANISM.md][organism], the Eyes row and growth example still say the organ
+[ORGANISM.md][organism], the Eyes row and no-new-organs example still say the organ
 renders/holds figures and that figures do not belong in per-library galleries.
 That conflicts with the explicit project/organ split in the newer operational
 [Eyes contract][eyes_contract] and body-map role. This note describes that split

@@ -1655,6 +1655,90 @@ run id beyond its tries retires the watcher to fake mode.
 
 **RAL probe — 2026-11-22.** `batch brief --check`, for a brief whose `lanes:` include `ral`, runs one `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> true` in the launch chat (`agents/conductors/batch/_ral.py`). It never prompts, sends nothing but `true`, and a failure is a warning, never a refusal. The watcher never runs it. The host comes from `PYAUTO_RAL_SSH_HOST` or the Mind's `policy/hpc_ral.md`; `PYAUTO_RAL_PROBE=off` skips it. Asked for by the human 2026-11-22 after shift 2026-11-20-am granted a lane its worker could not reach.
 
+## Life (master orchestrator) and its interventions — 2026-12-07
+
+Human ruling 2026-12-07, recorded in the physiology-life epic
+(`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`, "Human
+decisions"). This section is the rule the epic's later phases build Life to.
+None of Life's code exists yet, and no shift behaves differently until those
+phases land. It widens no merge, Heart or budget rule above: Life acts only
+through the effects of the steering commands and a fixed list of repairs. The
+process names are in `ORGANISM.md` "Physiology: processes and Life".
+
+**Two halves.** Life (master orchestrator) supervises the processes of one
+shift. Its **reflexes** are deterministic health checks computed in the
+watcher's tick, each against a set point, with no LLM in them; a reflex that
+fires emits an `anomaly` event with its evidence. Its **attention** is a
+session started only when a reflex fires: it diagnoses, acts, writes an
+intervention record and ends. Life is never a long-lived session. Each
+attention session ends at its deliverable, the intervention record, so
+`PyAutoMind/policy/end_at_deliverable.md` and its hook are unchanged and Life
+needs no exemption from them. A per-shift Life log in the slot gives the
+sessions continuity; each session reads it first. No tokens are spent
+watching.
+
+**What an attention session may do.** It may read anything. It may act only
+through:
+
+- the steering commands (`pause`, `resume`, `drop`, `stop`, `add`, `cap`,
+  `kill`, `clear-sweep`), once the amendments below are ruled;
+- an allowlist of reversible repair ops: clear a branchless claim row, release
+  a stale lease, refetch origin, add a brief exclude, re-kick the watcher.
+  They are applied only through the one Mind writer or the slot directory,
+  never by a direct commit to the Mind. Phase 5 of the epic fixes the
+  allowlist in code, and anything not on it is not permitted;
+- one bug draft per intervention, filed through the one Mind writer ("One Mind
+  writer per shift") with a `Source-key:` header, so a repeat lands on the same
+  draft and counts up.
+
+Today a steering command counts only when it comes from the human's login
+(`PYAUTO_SHIFT_MENTION` or `mention_login:`), a command from any other login
+retires the watcher to fake mode, and the watcher starts only worker sessions
+for work the brief covers. So starting an attention session, and an attention
+session issuing a steering command, each need a dated amendment to "Shift
+brief = launch" and "The watcher's network surface", which phase 5 of the
+epic brings to the human. Until those amendments are ruled, nothing in this
+section is granted.
+
+**What it may never do:**
+
+- merge beyond the existing Consequence tiers ("Merge authority follows
+  Consequence") and the brief's merge caps;
+- acknowledge Heart YELLOW or RED, or invoke the Heart RED override;
+- set a force flag (`PYAUTO_WT_FORCE` or any other);
+- raise any total the brief sets (`token-budget:`, or the
+  `ral-allowance:` totals `packets:` and `cpu-hours:`);
+- edit dotfiles or SSH config;
+- reorder, hold or cancel another campaign's RAL jobs;
+- merge a fix to an organ mid-shift. Organ fixes are **propose-only**: the
+  session works around the problem, opens the fix PR and files the draft, and
+  the merge stays the human's at `/prm`.
+
+The organ rule stays as it is: a shift never changes its own watcher, writer
+or release path (`_brief.SELF_PATHS`, "Shift brief = launch").
+
+**The record.** Every intervention writes one row to `interventions.jsonl` in
+the slot directory. The digest shows the rows in an **Interventions** table,
+which the human rules on row by row: right, wrong, or should have asked. A
+per-shift intervention cap and a token sub-budget bound attention, and each
+attention session also has its own token cap and time cap. A source
+key intervened on in two or more shifts is a digest finding: its fix is
+overdue.
+
+**The tick rule.** Decisions live in conductors and processes, never in the
+watcher's tick logic. The tick stays a deterministic script: it computes the
+reflexes, records events and starts sessions. A new rule that needs judgment
+is written as a conductor or process module that the tick calls, not into the
+tick.
+
+**Widening.** Mid-shift organ merges (pause, merge, pull, resume) need a new
+dated ruling, made on a window of judged interventions (phase 7 of the epic).
+Until then the never-list above stands whole.
+
+*Revert condition:* one intervention the human rules harmful returns Life to
+report-only (reflexes and the digest; no attention session acts) until the
+human re-grants it.
+
 ## Human override for Heart RED (development only)
 
 Heart RED still parks every autonomous run and blocks every release. After the
@@ -1961,5 +2045,10 @@ Codex hook list.
   the watcher may reach, and that it is opt-in, laptop-only and never writes;
   amended 2026-11-12 (mentions, #611) and 2026-11-13 (the live status comment
   and the steering commands, #622).
+- `batch` (the watcher, the digest and Life's attention sessions) — "Life
+  (master orchestrator) and its interventions" (2026-12-07): reflexes and
+  attention, what an attention session may and may never do, propose-only
+  organ fixes, the intervention record and its digest table, and the tick
+  rule. Later phases of the physiology-life epic build to it.
 
 Skills must link here rather than copying the tables.

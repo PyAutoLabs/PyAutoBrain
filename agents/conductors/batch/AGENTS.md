@@ -685,6 +685,19 @@ prompts as one collapsed Homeostasis line and generated judge prompts in one
 prompts stop living in Mind `draft/` and are filed only when a shift names
 them; shift workers and claims still need a prompt file.
 
+## Growth, Life and the Physiology layer (physiology-life epic)
+
+This conductor's shift loop is the Physiology layer's (`ORGANISM.md`
+"Physiology: processes and Life"). A brief without a `maintenance:` block runs
+Growth (dev orchestrator); one with it runs Homeostasis (maintenance
+orchestrator). Life (master orchestrator), the supervisor of both, is defined
+by `AUTONOMY.md` "Life (master orchestrator) and its interventions —
+2026-12-07", including the tick rule: decisions live here and in the process
+modules, never in the watcher's tick logic. The epic ledger is
+`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`. A `process`
+key on the brief, the events, the counters and the digest arrives in phase 3
+of the epic; nothing in this conductor's behaviour has changed yet.
+
 ## The maintenance brief (Phase 14.3, PyAutoBrain#737)
 
 `batch brief --new <slot> --maintenance --review-at <ISO> --out <record> --mind <dir>`
