@@ -1,9 +1,8 @@
 """Task bundles keep flat repo names when canonical checkouts are grouped."""
 
-import os
 import subprocess
 
-from _helpers import WORKTREE_SH, init_repo, source_worktree
+from _helpers import WORKTREE_SH, human_environ, init_repo, source_worktree
 
 
 def test_create_and_remove_from_grouped_checkout(tmp_path):
@@ -16,7 +15,7 @@ def test_create_and_remove_from_grouped_checkout(tmp_path):
     init_repo(main / "science" / "Demo", remote=tmp_path / "remote.git")
 
     bundle = tmp_path / "bundles" / "task"
-    env = os.environ | {
+    env = human_environ() | {
         "PYAUTO_MAIN": str(main),
         "PYAUTO_WT_ROOT": str(bundle.parent),
         "PYAUTO_WT_FORCE": "1",

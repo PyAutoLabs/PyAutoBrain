@@ -12,11 +12,10 @@ Hermetic: everything lives under tmp_path; the real workspace is never read
 or written.
 """
 
-import os
 
 import pytest
 
-from _helpers import init_repo, source_worktree
+from _helpers import human_environ, init_repo, source_worktree
 
 ROOT_ACTIVATE = b"# fabricated root activate.sh - must never change\nexport FAKE_ROOT=1\n"
 
@@ -44,7 +43,7 @@ def workspace(tmp_path):
     init_repo(main / "fam" / "Beta")
 
     bundles = tmp_path / "bundles"
-    env = os.environ | {
+    env = human_environ() | {
         "PYAUTO_MAIN": str(main),
         "PYAUTO_WT_ROOT": str(bundles),
         "PYAUTO_WT_FORCE": "1",
