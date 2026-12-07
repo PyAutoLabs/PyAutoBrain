@@ -30,6 +30,8 @@ PYAUTO_WT_ROOT="${PYAUTO_WT_ROOT:-${PYAUTO_MAIN}-wt}"
 # The one implementation of the claim-sharing rule the batch planner also uses
 # (PyAutoBrain#751); worktree_check_conflict runs it as a CLI.
 _WORKTREE_CLAIMS_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../agents/conductors/batch/_claims.py"
+# The human-ruled allowlist of files worktree_remove may delete (ruling R9).
+_WORKTREE_REGENERABLE_PY="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/worktree_regenerable.py"
 
 # The libraries on a bundle's PYTHONPATH are not listed here: they are the
 # repos.yaml entries declaring a `package:`, in manifest order — the same
@@ -310,9 +312,14 @@ worktree_add_repo() {
 }
 
 # worktree_remove <task-name>
-# Removes every real worktree under the task root, refuses if any is dirty or
-# has unpushed commits (unless PYAUTO_WT_FORCE=1), then removes the root and
-# its per-task cache dirs.
+# Removes every real worktree under the task root, refuses if any has tracked
+# changes (unless PYAUTO_WT_FORCE=1), then removes the root and its per-task
+# cache dirs.
+# Untracked and ignored files go only when bin/worktree_regenerable.py puts
+# them on the human-ruled allowlist (simulated datasets, test-mode output,
+# tool caches; ruling R9, shift-reliability 4b). Any other such file makes it
+# refuse and name the paths: removal never decides what is regenerable, and
+# neither does the close-out that calls it.
 # PYAUTO_WT_FORCE=1 is the human's alone, for abandoned or unmerged work
 # (skills/prm/reference.md). It is refused outright in any agent session,
 # told apart from the human's shell by one of three markers
@@ -442,7 +449,9 @@ worktree_remove() {
     [[ -L "$entry" ]] && continue          # symlink, skip
     [[ -e "$entry/.git" ]] || continue     # not a worktree (linked worktrees use a .git FILE, not a dir)
     name="$(basename "$entry")"
-    if [[ -n "$(git -C "$entry" status --porcelain)" ]]; then
+    # Tracked changes only: untracked and ignored files are the allowlist
+    # check's below.
+    if [[ -n "$(git -C "$entry" status --porcelain --untracked-files=no)" ]]; then
       dirty_repos+=("$name")
     fi
   done
@@ -452,6 +461,45 @@ worktree_remove() {
     echo "  Commit and push the work, or leave the worktree in place and say why it stays." >&2
     echo "  Discarding uncommitted work is the human's decision, never an agent's." >&2
     return 1
+  fi
+
+  # Regenerable-files allowlist (ruling R9). `git worktree remove --force`
+  # below deletes every untracked and ignored file, so each must be on the
+  # allowlist first. The human's PYAUTO_WT_FORCE=1 skips this, as it skips
+  # the dirty check.
+  if [[ "${PYAUTO_WT_FORCE:-0}" != "1" ]]; then
+    local verdict status blocked=0 deletes=()
+    for entry in "$root"/*; do
+      [[ -L "$entry" ]] && continue
+      [[ -e "$entry/.git" ]] || continue
+      name="$(basename "$entry")"
+      verdict="$(python3 "$_WORKTREE_REGENERABLE_PY" --repo "$entry" --name "$name" 2>&1)"
+      status=$?
+      if [[ $status -eq 0 ]]; then
+        [[ -n "$verdict" ]] && deletes+=("$name: ${verdict//$'\n'/, }")
+        continue
+      fi
+      if [[ $blocked -eq 0 ]]; then
+        echo "worktree_remove: refusing to remove — files outside the regenerable allowlist would be deleted:" >&2
+      fi
+      blocked=1
+      if [[ $status -eq 1 ]]; then
+        echo "  $name:" >&2
+        printf '%s\n' "$verdict" | sed 's/^keep /    /' >&2
+      else
+        echo "  $name: the allowlist check failed (exit $status): $verdict" >&2
+      fi
+    done
+    if [[ $blocked -eq 1 ]]; then
+      echo "  The allowlist (simulated datasets, test-mode output, tool caches) is bin/worktree_regenerable.py." >&2
+      echo "  Commit or move what is real, or leave the worktree in place and say why it stays." >&2
+      echo "  Deleting anything else, or extending the allowlist, is the human's decision, never an agent's." >&2
+      return 1
+    fi
+    local line
+    for line in "${deletes[@]}"; do
+      echo "worktree_remove: deleting regenerable files — $line"
+    done
   fi
 
   # Stale-claim guard (docs/agent_failure_modes.md mitigation 3). Removing the
