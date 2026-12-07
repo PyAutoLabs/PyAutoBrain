@@ -52,6 +52,23 @@ the shift's digest. What Life may and may never do is in the Brain's
 under "Life (master orchestrator) and its interventions". Life is still being
 built.
 
+The reflexes run now, and only report. Each has a threshold. When one is
+crossed, the shift's event stream gets a line and the digest's **Reflexes**
+section lists it. The eight reflexes are:
+
+- the watcher has stopped ticking (checked from outside, by `batch watch`);
+- no worker is running while time, budget and waiting tasks remain;
+- the same task is refused tick after tick;
+- a worker is stuck waiting at a prompt;
+- the Mind checkout is out of date, has uncommitted changes, or cannot fetch;
+- a Mind ledger change was set aside or is still waiting;
+- the shift closes early while tasks are still held;
+- a worker spends far more tokens than it was given.
+
+`pyauto-brain physiology reflexes` lists them with their thresholds.
+`pyauto-brain physiology reflexes --replay <slot>` shows what they would have
+said about a past shift.
+
 ## One list, kept in one place
 
 The names live in one file, `config/physiology.yaml` in the Brain. Each entry

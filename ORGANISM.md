@@ -151,7 +151,11 @@ contract module in `agents/physiology/` that answers for it by delegating to
 that loop. Metabolism (science
 orchestrator) and Adaptation (experiment orchestrator) are planned. Life
 (master orchestrator) is being built by the physiology-life epic
-(`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`).
+(`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
+reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,
+each with a set point, write `anomaly` events and the digest's Reflexes
+section; the watcher's own silence is read from outside by `batch watch`. Its
+attention is not built yet, so nothing acts on a reflex.
 
 Vocabulary: a shift is one circadian cycle, a shadow shift is dreaming, and
 the M3 gate is maturation.

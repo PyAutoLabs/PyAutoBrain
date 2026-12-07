@@ -42,6 +42,7 @@
 #   pyauto-brain board   [args]   (surface)   render the operational board — the morning
 #                                 page brain_board.yml publishes (md/html/json/badge)
 #   pyauto-brain physiology [--json]
+#   pyauto-brain physiology reflexes [--replay <slot dir>] [--json]
 #                                 (surface)   read-only: list the Physiology registry — the
 #                                 processes and Life (master orchestrator), from
 #                                 config/physiology.yaml (bin/physiology.py)

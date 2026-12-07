@@ -95,11 +95,13 @@ def _opens_in(now: _dt.datetime, start: _dt.datetime) -> str:
 
 
 def snapshot(brief_path: Path, slot: Path, now: _dt.datetime, *, agents=None,
-             health=None, tick_lines: int = TICK_LINES, mind=None, issue: str = "") -> dict:
+             health=None, tick_lines: int = TICK_LINES, mind=None, issue: str = "",
+             outside: bool = False) -> dict:
     """Everything one refresh draws, as a dict. Reads only. With the
     watcher's Mind checkout (`mind`) and the shift issue, a task with no PR
     yet links to the work issue its claim names — a local git read
-    (`_digest.MindLinks`), no network."""
+    (`_digest.MindLinks`), no network. `outside` is a reader that is not
+    the watcher (`batch watch`): only it checks the watcher's own silence."""
     rec = _brief.parse(Path(brief_path).read_text(encoding="utf-8"))
     top, brief = rec["top"], rec["brief"] or {}
     shadow = _brief.is_shadow(brief)
@@ -186,7 +188,16 @@ def snapshot(brief_path: Path, slot: Path, now: _dt.datetime, *, agents=None,
             "inbox": len(counters.get("inbox") or []),
         },
         "ticks": _ticks(slot, tick_lines) if started else [],
+        # Life (master orchestrator)'s watcher-silent reflex, read from
+        # outside: a dead watcher cannot report itself (physiology-life p4).
+        "watcher_silent": (_silence_line(slot, now, review_at, start)
+                           if started and outside else ""),
     }
+
+
+def _silence_line(slot: Path, now: _dt.datetime, review_at, start) -> str:
+    a = _events._reflexes.watcher_silence(slot, now, review_at, start)
+    return a["line"] if a else ""
 
 
 def _tick_line(t: dict) -> str:
@@ -206,6 +217,8 @@ def _flags(snap: dict) -> list[str]:
         flags.append(f"PAUSED by {snap['paused'].get('by', '?')} — /resume to continue")
     if snap["digest_posted"]:
         flags.append("digest posted")
+    if snap.get("watcher_silent"):
+        flags.append(snap["watcher_silent"])
     return flags
 
 
@@ -324,7 +337,8 @@ def watch(brief_path: Path, slot: Path, *, interval: float = MIN_INTERVAL_S,
     health = health or CachedHealth(interval)
     try:
         while True:
-            text = render(snapshot(brief_path, slot, clock(), agents=agents, health=health))
+            text = render(snapshot(brief_path, slot, clock(), agents=agents, health=health,
+                                   outside=True))
             if once:
                 out.write(text)
                 return 0
@@ -502,6 +516,7 @@ def stream(record: Path, slot: Path, *, from_seq: int | None = None,
     if any(e.get("kind") in _events.FINAL_KINDS for e in shown):
         return RC_DONE
     stop_seen = any(e.get("kind") == "stopped" for e in first)
+    silent_said = ""
     while True:
         new = tail.read()
         if new:
@@ -516,6 +531,13 @@ def stream(record: Path, slot: Path, *, from_seq: int | None = None,
                       "Watch ended.\n")
             out.flush()
             return RC_DONE
+        # Life (master orchestrator)'s watcher-silent reflex: said once per
+        # silence, from here because a dead watcher writes no event.
+        silent = _events._reflexes.watcher_silence(slot, now, end, _start)
+        if silent and silent["since"] != silent_said:
+            silent_said = silent["since"]
+            out.write(f"{now:%H:%M}Z {silent['line']}\n")
+            out.flush()
         if now > closes:
             out.write(f"{now:%H:%M}Z Watch window over (review-at + 45 min). "
                       "Run /prm or read the digest.\n")
