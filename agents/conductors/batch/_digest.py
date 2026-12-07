@@ -30,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bin"))
 import ci_verdict  # noqa: E402
 
 DIGEST_HEADING = "## Digest"
+#: The digest's first line: the paired name of the process the shift ran as.
+PROCESS_PREFIX = "Process: "
 #: The tail of a watcher plan reason for a draft held because Mind
 #: origin/main could not be read (`_orchestrator.on_origin`).
 FAIL_CLOSED = "fail closed"
@@ -1115,6 +1117,9 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     backlog = [t for t in picks if t not in named and not is_settled(t, counters)]
 
     lines = [DIGEST_HEADING, ""]
+    # The process this shift ran as (physiology-life p3): one per shift until
+    # the multi-process brief (phase 6).
+    lines += [f"{PROCESS_PREFIX}{_brief.process_label(brief)}.", ""]
     # A maintenance brief (Phase 14.3) is named as one: its goal line.
     maint = _brief.maintenance_line(brief)
     lines += [maint, ""] if maint else []

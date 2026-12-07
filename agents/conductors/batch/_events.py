@@ -141,6 +141,9 @@ class _Batch:
         self.seq = max((e["seq"] for e in existing), default=0)
         self.events: list[dict] = []
         self.existing = existing
+        # The process the shift runs as (`info["process"]`), stamped on each
+        # event: an optional field of schema 1 (physiology-life p3).
+        self.process = ""
 
     def has(self, key: str) -> bool:
         return key in self.keys
@@ -155,6 +158,8 @@ class _Batch:
              "at": self.now.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "slot": self.slot.name, "kind": kind, "key": key,
              "line": _clean(line), "needs_you": bool(needs_you)}
+        if self.process:
+            e["process"] = self.process
         for k, v in extra.items():
             if v not in (None, "", [], {}):
                 e[k] = v if not isinstance(v, str) else v[:300]
@@ -482,6 +487,7 @@ def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | No
     existing = read_events(slot)
     b = _Batch(slot, now, existing)
     b.state = _read_state(slot)
+    b.process = str(info.get("process") or "")
     action = result.get("action")
 
     if action in ("ticked", "shadow") and not existing:
@@ -528,6 +534,23 @@ def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | No
 
 
 def _encode(e: dict) -> bytes:
+    """One JSON line of at most `RECORD_MAX` bytes. The `process` tag
+    (physiology-life p3) never costs a line its text: the trim is judged
+    without it, exactly as before the tag existed, and an event already at
+    the cap goes out untagged (the slot's `counters.json` still names the
+    shift's process)."""
+    process = e.pop("process", None)
+    raw = _trimmed(e)
+    if process:
+        tagged = json.dumps({**e, "process": process}, sort_keys=True,
+                            ensure_ascii=False).encode("utf-8")
+        if len(tagged) <= RECORD_MAX - 1:
+            e["process"] = process
+            raw = tagged
+    return raw + b"\n"
+
+
+def _trimmed(e: dict) -> bytes:
     raw = json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")
     while len(raw) > RECORD_MAX - 1:
         for k in ("url", "pr"):
@@ -537,7 +560,7 @@ def _encode(e: dict) -> bytes:
         raw = json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")
         if len(e["line"]) <= 40:
             break
-    return raw + b"\n"
+    return raw
 
 
 def _append(slot: Path, events: list[dict]) -> None:

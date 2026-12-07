@@ -2594,6 +2594,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                tokens, health=None, pr_state=None, *, poster=None, shift=None,
                token_reserve=None, whoami=None, github=None, pr_files=None) -> dict:
     counters = read_counters(slot)
+    counters["process"] = _brief.process_of(brief)   # a tag only (physiology-life p3)
     counters["usage_unavailable"] = []   # this tick's reads decide
     reaped = _reap(slot, counters, now, grace_s, agents, tokens)
     import _batch  # noqa: E402 — deferred: _batch imports this module's sibling
@@ -4007,7 +4008,9 @@ def _event_info(brief_path: Path, slot: Path) -> dict:
             "issue": (top.get("issue") or {}).get("value", ""),
             "named": len(_brief.tasks_of(eff)),
             "merge_cap": _cap_ceiling(eff, "merge-cap"),
-            "token_budget": (eff.get("token-budget") or {}).get("value", "")}
+            "token_budget": (eff.get("token-budget") or {}).get("value", ""),
+            # The process this shift runs as: a tag on every event (physiology-life p3).
+            "process": _brief.process_of(rec["brief"] or {})}
 
 
 def shift_quiet(slot: Path) -> bool:

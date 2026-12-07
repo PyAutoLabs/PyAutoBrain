@@ -13,6 +13,9 @@ show those names, modelled on PyAutoMind's `scripts/repos_sync.py`:
                                              Docs page
   * bin/pyauto-brain                       — the `PHYSIOLOGY_*` roster, read by
                                              the board's directory
+  * agents/physiology/_physiology.py       — the registry as a Python dict, for
+                                             the brief's `process:` key and the
+                                             process contract modules
   * agents/conductors/batch/_status.py     — the shift labels the Mind
                                              dashboard shows (that module stays
                                              stdlib-only, so it carries a
@@ -187,11 +190,33 @@ def render_status(entries: list[dict]) -> str:
     return "\n".join(out)
 
 
+def render_registry(entries: list[dict]) -> str:
+    """The importable registry in agents/physiology/_physiology.py: every
+    entry by name, and the live processes a brief may name."""
+    out = ["#: Every registry entry, by name, as config/physiology.yaml holds it.",
+           "PROCESSES = {"]
+    for e in entries:
+        fields = {"label": label(e), "display": e["display"],
+                  "descriptive": e["descriptive"], "kind": e["kind"],
+                  "status": e["status"], "executor": e["executor"],
+                  "merge_tiers": tuple(e["merge-tiers"]), "sources": tuple(e["sources"]),
+                  "board": e["board"], "goals_prefix": e["goals-prefix"], "code": e["code"]}
+        out.append(f"    {e['name']!r}: {{")
+        out += [f"        {k!r}: {v!r}," for k, v in fields.items()]
+        out.append("    },")
+    out.append("}")
+    live = tuple(e["name"] for e in entries if e["kind"] == "process" and e["status"] == "live")
+    out += ["#: The live processes: the values a brief's `process:` line may take.",
+            f"LIVE_PROCESSES = {live!r}"]
+    return "\n".join(out)
+
+
 TARGETS = (
     (Path("ORGANISM.md"), MD_BEGIN, MD_END, render_organism),
     (Path("docs/concepts/physiology.md"), MD_BEGIN, MD_END, render_docs),
     (Path("bin/pyauto-brain"), CODE_BEGIN, CODE_END, render_router),
     (Path("agents/conductors/batch/_status.py"), CODE_BEGIN, CODE_END, render_status),
+    (Path("agents/physiology/_physiology.py"), CODE_BEGIN, CODE_END, render_registry),
 )
 
 

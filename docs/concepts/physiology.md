@@ -29,9 +29,10 @@ together, as in "Growth (dev orchestrator)".
 A **shift** is one unattended working session: you write a short plan for it
 (the brief), a background script (the watcher) runs it, and you review the
 results afterwards in a summary (the digest). Growth and Homeostasis both run
-inside shifts today. A shift whose brief has a `maintenance:` section is
-Homeostasis; any other shift is Growth. The Mind's dashboard shows which one
-is running.
+inside shifts today. The brief says which one with a `process:` line; an
+older brief without that line is Homeostasis if it has a `maintenance:`
+section and Growth if it doesn't. The digest's first line names the process,
+and so does the Mind's dashboard while a shift is running.
 
 There are four processes and no fifth. Testing is part of Homeostasis.
 

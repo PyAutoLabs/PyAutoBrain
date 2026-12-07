@@ -25,9 +25,11 @@
 #                 already grants them ("Merge authority follows Consequence");
 #                 none for a planned entry or for Life
 #   board         the board section that is its own, if any
-#   goals-prefix  the brief goals-line prefix that marks it; empty until the
-#                 `process` key lands (epic phase 3)
-#   code          the module that runs it today, or empty
+#   goals-prefix  the goals-line prefix its brief must carry (`brief --check`
+#                 refuses a Homeostasis brief without one); empty when none.
+#                 Which process a brief runs is its `process:` line (phase 3)
+#   code          its contract module (the loop itself is still the batch
+#                 conductor's watcher), or empty
 #
 # Four processes and Life. There is no fifth: the human confirmed on
 # 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator).
@@ -44,7 +46,7 @@ physiology:
     merge-tiers: [notify, glance]
     board: ""
     goals-prefix: ""
-    code: agents/conductors/batch/
+    code: agents/physiology/process_growth.py
 
   - name: homeostasis
     display: Homeostasis
@@ -57,7 +59,7 @@ physiology:
     merge-tiers: [notify, glance]
     board: board/_homeostasis.py
     goals-prefix: "maintenance:"
-    code: agents/conductors/batch/
+    code: agents/physiology/process_homeostasis.py
 
   - name: metabolism
     display: Metabolism

@@ -231,3 +231,13 @@ def test_new_puts_queued_epics_in_scope_and_check_says_why_one_is_idle(tmp_path,
     printed = capsys.readouterr().out
     assert ("! queued epic widgets (q1): nothing — no draft prompt for its next "
             "phase") in printed
+
+
+def test_a_new_brief_names_its_process(tmp_path):
+    """Epic physiology-life phase 3: `batch brief --new` writes `process:
+    growth`, which `brief --check` accepts (no `maintenance:` block)."""
+    mind = _mind(tmp_path, git=False)
+    text = _batch.new_brief(mind, "2026-11-14-am", "2099-01-01T12:00Z")
+    brief = _brief.parse(text)["brief"]
+    assert brief["process"]["value"] == "growth"
+    assert _brief.process_of(brief) == "growth" and _brief.process_errors(brief) == []
