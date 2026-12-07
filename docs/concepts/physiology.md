@@ -26,9 +26,12 @@ together, as in "Growth (dev orchestrator)".
 | **Adaptation (experiment orchestrator)** | Will run experiments. | planned |
 <!-- physiology_sync:end -->
 
-Growth and Homeostasis run today as one loop, the shift watcher. A shift
-whose brief has a `maintenance:` block is Homeostasis; any other shift is
-Growth. The Mind's dashboard labels a running shift with its process.
+A **shift** is one unattended working session: you write a short plan for it
+(the brief), a background script (the watcher) runs it, and you review the
+results afterwards in a summary (the digest). Growth and Homeostasis both run
+inside shifts today. A shift whose brief has a `maintenance:` section is
+Homeostasis; any other shift is Growth. The Mind's dashboard shows which one
+is running.
 
 There are four processes and no fifth. Testing is part of Homeostasis.
 
@@ -36,20 +39,17 @@ There are four processes and no fifth. Testing is part of Homeostasis.
 
 Life supervises the processes within one shift. It has two halves:
 
-- **Reflexes** are quick health checks that run on every tick of the
-  watcher. They follow fixed rules and use no AI model.
+- **Reflexes** are quick health checks that the watcher runs every time it
+  looks at the shift. They follow fixed rules and use no AI model.
 - **Attention** is a short AI session that starts only when a reflex fires.
   It works out what went wrong, acts, writes a record of what it did, and
   ends.
 
-Every action Life takes is recorded, and you rule on each one in the shift's
-digest. What Life may and may never do is in the Brain's
+Every action Life takes is recorded, and you mark each one right or wrong in
+the shift's digest. What Life may and may never do is in the Brain's
 [AUTONOMY.md](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/AUTONOMY.md),
 under "Life (master orchestrator) and its interventions". Life is still being
 built.
-
-The words carry on from there: a shift is one circadian cycle, a shadow shift
-is dreaming, and the M3 gate is maturation.
 
 ## One list, kept in one place
 

@@ -171,6 +171,40 @@ def test_registry_names_equal_the_paired_names_in_organism_md():
     assert found == set(PAIRED.values())
 
 
+def test_every_paired_name_anywhere_in_the_brain_is_a_registry_label():
+    """A paired name typed by hand outside the yaml (a board title, the help
+    text, a docs heading, doctrine prose) must still be a registry label, so
+    a rename in the yaml that misses one fails here, not on a page."""
+    files = subprocess.run(["git", "-C", str(BRAIN_HOME), "ls-files"],
+                           capture_output=True, text=True, timeout=60).stdout.split()
+    pair = re.compile(r"\b([A-Z][a-z]+ \([a-z]+ orchestrator\))")
+    labels = set(PAIRED.values())
+    stray = {}
+    for rel in files:
+        if rel.startswith("tests/") or not rel.endswith((".py", ".md", ".sh", ".yaml", ".yml", "pyauto-brain")):
+            continue
+        path = BRAIN_HOME / rel
+        if not path.is_file():
+            continue
+        for found in pair.findall(path.read_text(encoding="utf-8", errors="replace")):
+            if found not in labels:
+                stray.setdefault(found, []).append(rel)
+    assert stray == {}
+
+
+def test_the_dashboard_labels_need_growth_and_homeostasis_live(tmp_path):
+    brain = _copy_brain(tmp_path)
+    reg = brain / physiology_sync.REGISTRY
+    text = reg.read_text(encoding="utf-8")
+    reg.write_text(text.replace("    status: live\n    sources: [census", "    status: planned\n    sources: [census", 1)
+                   .replace("    merge-tiers: [notify, glance]\n    board: board/_homeostasis.py",
+                            "    merge-tiers: []\n    board: board/_homeostasis.py", 1),
+                   encoding="utf-8")
+    r = _sync("--check", "--brain", str(brain))
+    assert r.returncode == 1
+    assert "`homeostasis` must be a live process" in r.stderr
+
+
 def test_no_bare_life_identifier_in_the_new_code():
     """`life` matches `lifecycle` everywhere: in code it is only a registry
     value (a quoted key or a roster word), never an identifier."""

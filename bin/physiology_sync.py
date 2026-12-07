@@ -124,6 +124,13 @@ def load(brain: Path) -> list[dict]:
         problems.append(f"{REGISTRY}: duplicate names")
     if sum(1 for e in entries if isinstance(e, dict) and e.get("kind") == "supervisor") != 1:
         problems.append(f"{REGISTRY}: exactly one entry must be the supervisor")
+    live = {e["name"] for e in entries if isinstance(e, dict)
+            and e.get("kind") == "process" and e.get("status") == "live"}
+    for needed in ("growth", "homeostasis"):
+        if needed not in live:
+            # `_status.process_label` reads a shift record as one of these two.
+            problems.append(f"{REGISTRY}: `{needed}` must be a live process "
+                            "(the dashboard's shift label reads it)")
     if problems:
         raise RegistryError("\n".join(problems))
     return entries
