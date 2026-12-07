@@ -53,7 +53,9 @@ gh issue view <number> --repo <owner/repo> --json comments --jq '.comments[].bod
 3. Attach the affected workspace repos to the existing task worktree (from
    `/start_library`) — `reference.md` → "Attaching workspace repos".
 4. Register in `active.md` (extend `repos:`, set `status: workspace-dev`, add
-   `library-pr:`) and push — `reference.md` → "active.md registration".
+   `library-pr:`) and push — `reference.md` → "active.md registration". Each
+   claim line replaces that repo's `(no branch …)` marker line, which is
+   deleted.
 
 ### 4. Standalone mode
 

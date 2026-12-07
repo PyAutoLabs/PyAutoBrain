@@ -86,7 +86,9 @@ worktree_check_conflict <task-name> <repo1> [repo2 ...]
 ```
 
 Conflict → `planned.md` (blocked); no conflict → `active.md`. Both carry
-`user-facing: true`. Formats in [`reference.md`](reference.md) → "Registry
+`user-facing: true`. A row registered before work starts is `status: filed`,
+and any repos it names go in a block list with the `(no branch …)` marker
+(`PyAutoMind/REFERENCE.md` → "Filed, not started (`status: filed`)"). Formats in [`reference.md`](reference.md) → "Registry
 entries". (No prompt-file move — there is no prompt file in this flow.)
 
 ### 7. Route + push (milestone #3, optional)
