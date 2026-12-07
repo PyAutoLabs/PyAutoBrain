@@ -88,6 +88,9 @@ def test_update_argv_carries_this_shifts_env(tmp_path):
 
 def test_settings_env_carries_no_secret(tmp_path, monkeypatch):
     monkeypatch.setenv(orch.GH_TOKEN_ENV, "ghp_fictional_secret")
+    # No agent socket either (the laptop's keychain would add SSH_AUTH_SOCK).
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
     brief, lease_dir = _paths(tmp_path, "2026-11-26-pm2")
     env = orch.shift_env(lease_dir, brief)
     assert set(env) == {"PYAUTO_SHIFT_WORKER", "PYAUTO_SHIFT_LEDGER_DIR",

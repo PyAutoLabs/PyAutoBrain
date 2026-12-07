@@ -5,7 +5,11 @@ a prompt, so a lane that is unusable must be said at launch, not found by a
 worker that spends its session on it. For a brief whose `lanes:` include
 `ral`, `batch brief --check` asks once:
 `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> true`. BatchMode never
-prompts, so the answer is what a worker will get. The result is one of:
+prompts, and it runs with the environment a worker gets: the caller's own
+`SSH_AUTH_SOCK` dropped and keychain's agent socket added (`_ssh_agent`, the
+same lookup `shift_env` makes; PyAutoBrain#798). A launch chat has the human's
+agent and a watcher-started worker does not, so probing the chat's env said
+"ok" for a lane no worker could use. The result is one of:
 
 - `ok`      — the host answered;
 - `failed`  — ssh ran and exited non-zero (its last line is the detail);
@@ -29,12 +33,17 @@ import re
 import subprocess
 from pathlib import Path
 
+import _ssh_agent  # noqa: E402 — the batch conductor puts this directory on sys.path
+
 PROBE_ENV = "PYAUTO_RAL_PROBE"
 HOST_ENV = "PYAUTO_RAL_SSH_HOST"
 #: Where a Mind records how its cluster is reached.
 POLICY_FILE = "policy/hpc_ral.md"
 _ALIAS_RE = re.compile(r"SSH alias `([A-Za-z0-9][\w.-]*)`")
 _HOST_RE = re.compile(r"^[A-Za-z0-9][\w.@-]*$")
+#: Added to a failure's detail when no live agent socket was found for workers.
+NO_AGENT = ("no ssh-agent socket for workers: keychain has not been unlocked since "
+            "boot (open an interactive terminal and type the key's passphrase)")
 CONNECT_TIMEOUT_S = 10
 TIMEOUT_S = 30
 
@@ -60,8 +69,21 @@ def argv_for(host: str) -> list[str]:
             host, "true"]
 
 
+def worker_env(base=None) -> tuple[dict, str | None]:
+    """(the env a shift worker's ssh gets, its agent socket or None): `base`
+    (default the process env) without `SSH_AUTH_SOCK`, plus keychain's live
+    socket when there is one."""
+    env = {k: v for k, v in (os.environ if base is None else base).items()
+           if k != "SSH_AUTH_SOCK"}
+    sock = _ssh_agent.agent_sock(env)
+    if sock:
+        env["SSH_AUTH_SOCK"] = sock
+    return env, sock
+
+
 def probe(mind, run=None) -> dict:
-    """{"state": ok|failed|unknown|skipped, "host", "detail"}."""
+    """{"state": ok|failed|unknown|skipped, "host", "detail"}, for the env a
+    worker gets (`worker_env`), not the caller's."""
     if os.environ.get(PROBE_ENV, "").strip().lower() in ("off", "0", "no"):
         return {"state": "skipped", "host": "", "detail": f"{PROBE_ENV}=off"}
     host = host_of(mind)
@@ -70,9 +92,10 @@ def probe(mind, run=None) -> dict:
                 "detail": f"no host named ({HOST_ENV}, or \"SSH alias `<name>`\" in the "
                           f"Mind's {POLICY_FILE})"}
     run = run or subprocess.run
+    env, sock = worker_env()
     try:
         res = run(argv_for(host), capture_output=True, text=True, timeout=TIMEOUT_S,
-                  stdin=subprocess.DEVNULL)
+                  stdin=subprocess.DEVNULL, env=env)
     except FileNotFoundError:
         return {"state": "unknown", "host": host, "detail": "no `ssh` on PATH"}
     except subprocess.TimeoutExpired:
@@ -84,8 +107,10 @@ def probe(mind, run=None) -> dict:
         return {"state": "ok", "host": host, "detail": "answered"}
     lines = [ln.strip() for ln in f"{res.stderr or ''}\n{res.stdout or ''}".splitlines()
              if ln.strip()]
-    return {"state": "failed", "host": host,
-            "detail": (lines[-1] if lines else f"exit {res.returncode}")[:200]}
+    detail = (lines[-1] if lines else f"exit {res.returncode}")[:200]
+    if not sock:
+        detail = f"{detail}; {NO_AGENT}"
+    return {"state": "failed", "host": host, "detail": detail}
 
 
 def findings(lanes, mind, run=None) -> tuple[dict | None, list[str]]:

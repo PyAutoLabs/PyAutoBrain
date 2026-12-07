@@ -289,6 +289,22 @@ its worker parked on "Too many authentication failures". A warning, never a
 refusal; launch chat only, never the watcher. The host is
 `PYAUTO_RAL_SSH_HOST`, else the "SSH alias" in the Mind's
 `policy/hpc_ral.md`; `PYAUTO_RAL_PROBE=off` skips it.
+
+**Workers get keychain's ssh agent (PyAutoBrain#798, ruling R7).** The watcher
+runs as a systemd user unit, and a daemon spare keeps the daemon-starter's
+env, so a worker had no `SSH_AUTH_SOCK` and could not use the
+passphrase-protected key. `shift_env` and `worker_env` now add
+`SSH_AUTH_SOCK` from `~/.keychain/<hostname>-sh` (`_ssh_agent.py`), read on
+every call because the path changes each boot, and only when it names a live
+socket. It is a socket path, not a secret. The RAL probe runs ssh with that
+same env (the chat's own socket dropped), so its warning is true for workers.
+**Boot limit:** after a reboot, workers cannot reach RAL until an interactive
+terminal has run keychain and the passphrase was typed; the probe then says
+"keychain has not been unlocked since boot". The human's own step (R7 option
+4; agents never edit SSH config): add `BatchMode yes`,
+`KbdInteractiveAuthentication no` and `PasswordAuthentication no` to the
+`jump_finan` Host block in `~/.ssh/config`, so a missing agent fails fast with
+`Permission denied (publickey)` instead of "Too many authentication failures".
 `brief --check` then adds what only a launch needs (`_brief.launch_errors`,
 `login_findings`): a live brief (not `shadow: yes`) without a GitHub issue URL
 is refused (`issue: missing — …`), and so is a CLI login that has expired
