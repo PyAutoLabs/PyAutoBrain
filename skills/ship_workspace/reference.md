@@ -35,7 +35,14 @@ step. Per workspace repo, after the readiness gate is GREEN:
 
 1. Verify the branch is `feature/<task-name>`; if unexpectedly on `main`, stop
    and report — never auto-switch.
-2. `git -C "$WT_ROOT/<workspace>" add -A && git commit -m "<message>" && git push -u origin feature/<task-name>`.
+2. `git -C "$WT_ROOT/<workspace>" add -A && git commit -m "<message>"`, then
+   regenerate the navigator catalogue and run the local staleness check
+   (the CI job `navigator / Catalogue staleness`), then push:
+   `bin/pyauto-brain navigator-regen refresh "$WT_ROOT/<workspace>" && git -C "$WT_ROOT/<workspace>" push -u origin feature/<task-name>`.
+   It commits `llms-full.txt` and `workspace_index.json` alone when they
+   drifted and exits 0 when a second regeneration leaves them unchanged
+   (`skipped` for a workspace without the navigator workflow). Exit 1, 2 or 3
+   means **stop**: never hand-edit the two files.
 3. `source "$WT_ROOT/activate.sh"`, then run `/smoke_test`. Smoke runs feed
    Heart's verdict — any failure means **stop**, return the failures verbatim, do
    not create the PR, do not try to fix the scripts.

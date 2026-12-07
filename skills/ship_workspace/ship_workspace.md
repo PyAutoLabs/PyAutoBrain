@@ -84,6 +84,10 @@ GitHub-control-only surface may perform branch/commit/PR operations but **must
 delegate notebook generation and any missing smoke/runtime evidence** before the
 branch is PR-ready; it then verifies the returned commit and exact-head checks.
 Never edit generated notebooks by hand to avoid the execution requirement.
+Before the push, a workspace with the navigator workflow regenerates
+`llms-full.txt` + `workspace_index.json` and passes the local staleness check
+(`pyauto-brain navigator-regen refresh <workspace>`, [`reference.md`](reference.md)
+→ "Execution contract" step 2); a stale catalogue fails CI.
 
 Provider model delegation still follows MODEL_DELEGATION.md; missing capability
 uses its bounded cross-environment handoff. Any failed step or evidence leg →

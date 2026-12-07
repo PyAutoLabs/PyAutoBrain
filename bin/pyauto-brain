@@ -55,6 +55,11 @@
 #                                 (tool)      inside a shift, a merge slot against `merge-cap:`
 #                                 before a bare `gh pr merge` — 0 taken / not a shift, 1 refused,
 #                                 2 cannot tell (bin/merge_slot.py; AUTONOMY.md ruling R3)
+#   pyauto-brain navigator-regen check|refresh|merge-main <workspace> | pr-update <pr-url>
+#                                 (tool)      regenerate a workspace's navigator catalogue
+#                                 (llms-full.txt + workspace_index.json) and run the local
+#                                 staleness check — 0 current, 1 stale, 2 refused, 3 cannot
+#                                 tell (bin/navigator_regen.py; shift-reliability 3a)
 #   pyauto-brain merge-mode <prompt> [--auto] [--in-shift]
 #                                 (tool)      read-only: `effective level: <level>; merge mode:
 #                                 <mode>` for one prompt (bin/merge_mode.py; start_dev step 3)
@@ -193,6 +198,7 @@ EOF
   echo "  docs-scope <owner/repo>#<n> --prompt <p> — a docs: hygiene task merges unattended only while its PR is docs/ only"
   echo "  merge-slot take|release|status <pr-url> --task <slug> — inside a shift, a merge slot before a bare gh pr merge"
   echo "  merge-mode <prompt> [--auto] [--in-shift] — the effective level and merge mode, one line"
+  echo "  navigator-regen check|refresh|merge-main <workspace> | pr-update <pr-url> — regenerate the navigator catalogue and run the local staleness check"
   echo
   echo "Run 'pyauto-brain help <agent>' for that agent's full docs."
 }
@@ -249,6 +255,9 @@ main() {
   fi
   if [[ "$sub" == "merge-slot" ]]; then
     exec python3 "$BRAIN_HOME/bin/merge_slot.py" "$@"
+  fi
+  if [[ "$sub" == "navigator-regen" ]]; then
+    exec python3 "$BRAIN_HOME/bin/navigator_regen.py" "$@"
   fi
   if [[ "$sub" == "merge-mode" ]]; then
     exec python3 "$BRAIN_HOME/bin/merge_mode.py" "$@"

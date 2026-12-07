@@ -428,7 +428,8 @@ def update_prompt(task: str, pr_url: str, prompt_path: str, brief_path: Path,
     """The branch-update session's template filled in."""
     return UPDATE_TEMPLATE.read_text(encoding="utf-8").format(
         task=task, pr_url=pr_url, task_path=prompt_path, brief_path=brief_path,
-        lease_dir=lease_dir, after="\n".join(f"- {u}" for u in after))
+        lease_dir=lease_dir, after="\n".join(f"- {u}" for u in after),
+        navigator_cmd=f"{BRAIN_CLI} navigator-regen pr-update {pr_url}")
 
 
 #: How long a close-out started at PR-open waits in-turn for CI before it
@@ -4755,6 +4756,10 @@ def reap_closeouts(slot: Path, counters: dict, now: _dt.datetime, agents, pr_sta
             if result == "updated":
                 co.update(head=str(verdict.get("head") or "")[:64],
                           updates=int(co.get("updates") or 0) + 1)
+                if verdict.get("regenerated") is True:
+                    # The navigator files were regenerated on top of the
+                    # merge (shift-reliability 3a): CI is judged on that head.
+                    co["regenerated"] = True
             co.pop("why", None)
             events.setdefault("updated", []).append(pr)
             if co.get("agent_id") in counters["usage"]:
@@ -4959,18 +4964,36 @@ def _gh_once(pr_state, cache: dict, url: str) -> dict | None:
     return cache[url]
 
 
+def _workspace_siblings(counters: dict, pr: str) -> list[str]:
+    """This shift's other known PRs on `pr`'s GitHub repo when that repo is a
+    workspace (`_sizing.WORKSPACE_REPOS`), in PR order. Workspace PRs merge in no order (no wait), but
+    a sibling that merged after this branch was cut can leave it conflicting
+    or stale on the generated navigator files (shift-reliability 3a, incident
+    7), so it is updated for them like a library PR."""
+    from _sizing import WORKSPACE_REPOS  # noqa: E402 — the batch conductor's path
+    key = _merge_slots.pr_key(pr)
+    name = pr_repos(pr)
+    if not key or not name or _repo_key(name) not in WORKSPACE_REPOS:
+        return []
+    repo = key.rsplit("/pull/", 1)[0]
+    return sorted((u for k, u in _known_prs(counters).items()
+                   if k != key and k.rsplit("/pull/", 1)[0] == repo),
+                  key=_pr_number)
+
+
 def _merged_after_start(counters: dict, task: str, pr: str, pr_state, cache: dict,
                         carried: bool) -> list[str]:
     """The earlier PRs that merged after `task`'s first worker started: its
     branch was cut from a `main` without them, so it is updated before it
     merges. A carried PR's every merged earlier PR counts; so does one whose
-    merge time cannot be read."""
+    merge time cannot be read. For a workspace PR, the shift's sibling PRs on
+    the same workspace repo count (`_workspace_siblings`)."""
     first = None if carried else min(
         (t for t in (_iso_or_none(w.get("spawned") or "") for w in counters.get("workers") or []
                      if w.get("task") == task) if t), default=None)
     merged = _recorded_merged(counters)
     out = []
-    for u in _earlier_prs(counters, pr):
+    for u in _earlier_prs(counters, pr) or _workspace_siblings(counters, pr):
         co = (counters.get("closeouts") or {}).get(u) or {}
         at = (co.get("github") or {}).get("mergedAt") if co.get("state") == "merged" else ""
         if not at:
@@ -5198,6 +5221,14 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
                       and u not in out["merged"]
                       and (u in waits or (counters["closeouts"].get(u) or {}).get("state")
                            in ("running", *ORDER_STATES))]
+        if not behind:
+            # One close-out at a time per workspace repo (shift-reliability
+            # 3a): two siblings merged at once would each be green on a head
+            # without the other, leaving main's navigator files regenerated
+            # by nobody. The later one starts after, and is updated for it.
+            behind = [u for u in _workspace_siblings(counters, pr)
+                      if (counters["closeouts"].get(u) or {}).get("state")
+                      in ("running", *ORDER_STATES)]
         if behind:
             prev = before_waits.get(pr) or {}
             waits[pr] = {"task": task, "behind": behind,

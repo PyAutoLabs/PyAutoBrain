@@ -1316,7 +1316,18 @@ while an earlier PR of the shift on it is open. Six rulings:
   must end; a later close-out merges only on CI green at the new head. The
   watcher itself still pushes nothing. Since ruling S6 (2026-11-19, M3.7b)
   this applies only when the PR's changed files overlap a PR merged ahead of
-  it, or GitHub reports a conflict;
+  it, or GitHub reports a conflict. Extended 2026-12-06 (shift-reliability
+  3a, PyAutoBrain#807, launched by the human under `--auto`; review at
+  `/prm`): on a workspace with the navigator workflow the session may also
+  push one regeneration of the generated navigator files
+  (`llms-full.txt`, `workspace_index.json`) through
+  `pyauto-brain navigator-regen pr-update`, and, when GitHub's update
+  conflicts only on those two files, that tool's local merge of `main` with
+  them regenerated. Never a force-push, never another path: any other
+  conflict still goes to the human. A workspace PR is updated for the
+  shift's sibling PRs on the same workspace repo, without waiting in PR
+  order. The close-out still merges only on CI green at the head the
+  session reports, the regenerated one;
 - **(b)** the watcher may `gh pr view` the PRs a waiting PR waits behind every
   tick, carried ones included;
 - **(c)** an earlier PR blocks until GitHub says MERGED or CLOSED, whatever its
