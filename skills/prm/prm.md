@@ -122,11 +122,19 @@ the human to invoke `/prm` again. This never reaches a release or rehearsal.
 2. **Library PR first.** A workspace PR may not merge until its upstream library
    PR is `MERGED` ([`../ship_workspace/reference.md`](../ship_workspace/reference.md));
    no `--auto`-flag workaround.
-3. `gh pr merge <n> --merge` per PR (`-R owner/repo` without a checkout) — one
+3. **PR body closes exactly the task's issue** (PyAutoBrain#819: a shared
+   scratch file once swapped two tasks' bodies, and a merge closed the wrong
+   issue). Per PR: `gh pr view <n> -R <owner/repo> --json body --jq .body |
+   python3 "$BRAIN/bin/pr_body_check.py" --body-file - --issue <task issue URL>`
+   (`$BRAIN` = the resolved Brain checkout; the URL is the `issue:` of the
+   task's active.md row). Exit ≠ 0 → stop, do not merge; report its output
+   so the human fixes the description. A PR outside the issue's repo may
+   close nothing (`--allow-none`).
+4. `gh pr merge <n> --merge` per PR (`-R owner/repo` without a checkout) — one
    bare, unchained call per PR; a denied merge stops the run — then confirm
    `MERGED` (queued or auto-merge is not merged). Never `--delete-branch`: it
    takes the local branch too, orphaning a task worktree.
-4. **Clear anything an older run left armed** — a subscription or `send_later`
+5. **Clear anything an older run left armed** — a subscription or `send_later`
    reminder on a target PR (`unsubscribe_pr_activity`, cancel it). Never create
    one.
 
@@ -146,6 +154,7 @@ regen is skipped only when the close-out wrote nothing to Mind.
 ## 6. The only guards that stop you
 
 - a branch in the task is **unmerged** with no open PR (step 5.1);
+- a PR body's closing keywords do not name exactly the task's issue (step 4.3);
 - Heart's **freeze** is active for a library PR and no `--thaw "<why>"` was given;
 - `worktree_remove` **refuses** (dirty repo, stale claim) — fix the cause, never
   `PYAUTO_WT_FORCE=1`;

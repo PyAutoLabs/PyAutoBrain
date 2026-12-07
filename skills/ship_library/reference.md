@@ -108,8 +108,21 @@ Build/release step. Per repo, after the vitals faculty / Heart verdict is GREEN:
 2. If the worktree is not on `feature/<task-name>`, stop and report — never
    auto-switch branches.
 3. `git -C "$WT_ROOT/<repo>" add -A && git commit -m "<message>" && git push -u origin feature/<task-name>`.
-4. `gh pr create --title "<title>" --body "<body>"` (paste the drafted body
-   verbatim via HEREDOC), adding `--label "pending-release"` **only when the
+4. **Body file and issue check (PyAutoBrain#819).** Write the drafted body to
+   a fresh file, `body=$(mktemp --suffix=.md)` — never a fixed name: the
+   scratchpad may be shared by parallel sessions, and a fixed `pr_body.md`
+   once shipped two PRs with each other's bodies. Then
+   `python3 "$BRAIN/bin/pr_body_check.py" --body-file "$body" --issue <issue URL>`
+   (`$BRAIN` = the resolved Brain checkout; the issue is the `issue:` of the
+   task's active.md row). Exit ≠ 0 stops the ship: rewrite the body, never
+   drop the check. Create the PR as below, then re-run the check on
+   the live body: `gh pr view <n> --json body --jq .body | python3
+   "$BRAIN/bin/pr_body_check.py" --body-file - --issue <issue URL>`; a
+   mismatch there means `gh pr edit <n> --body-file <corrected file>` before
+   reporting.
+   A PR in a repo other than the issue's (the second PR of a multi-repo task)
+   may close nothing: add `--allow-none` there, which still refuses a wrong issue.
+   Create: `gh pr create --title "<title>" --body-file "$body"`, adding `--label "pending-release"` **only when the
    repo is in the **published set** — PyAutoNerves, PyAutoFit, PyAutoArray, PyAutoGalaxy, PyAutoLens (`PUBLISHED_REPOS` in `PyAutoMind/scripts/lifecycle.py`, which mirrors the PyPI `release` job of PyAutoHands' `release.yml`)**. An organ (Brain, Heart, Mind, Hands, …), PyAutoCTI,
    PyAutoReduce or any other repo ships on merge or is never published, so no
    release could ever clear the label — never apply it there. For a
