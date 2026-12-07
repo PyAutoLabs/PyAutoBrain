@@ -1,0 +1,99 @@
+# config/physiology.yaml — the Physiology layer's single source.
+#
+# One entry per process, plus Life (master orchestrator), the supervisor.
+# This file is the only place a process name is typed. `bin/physiology_sync.py
+# --write` renders it into the generated blocks of ORGANISM.md ("Physiology:
+# processes and Life"), the `PHYSIOLOGY_*` roster in bin/pyauto-brain and the
+# shift labels in agents/conductors/batch/_status.py; `--check` (in the Brain
+# test suite) fails when any of them drifts from this file.
+# `pyauto-brain physiology [--json]` lists it.
+#
+# Keys (the epic ledger, PyAutoMind/draft/feature/pyautobrain/
+# physiology_life_epic.md, "Design → The registry"):
+#
+#   name          registry key; `life` only ever appears here as a value, never
+#                 as a bare code identifier (it matches `lifecycle`)
+#   display       the physiology name
+#   descriptive   what it is in plain words; every rendering pairs the two:
+#                 "Growth (dev orchestrator)"
+#   role          one sentence on what it does, rendered beside the pair
+#   kind          process | supervisor (Life only)
+#   status        live | planned | building
+#   sources       where its tasks come from today, in the code's own words
+#   executor      pr-worker | ral-packet | campaign; empty for the supervisor
+#   merge-tiers   the Consequence tiers it may merge unattended, as AUTONOMY.md
+#                 already grants them ("Merge authority follows Consequence");
+#                 none for a planned entry or for Life
+#   board         the board section that is its own, if any
+#   goals-prefix  the brief goals-line prefix that marks it; empty until the
+#                 `process` key lands (epic phase 3)
+#   code          the module that runs it today, or empty
+#
+# Four processes and Life. There is no fifth: the human confirmed on
+# 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator).
+
+physiology:
+  - name: growth
+    display: Growth
+    descriptive: dev orchestrator
+    role: "Runs development work: named tasks, the queue and the backlog dip."
+    kind: process
+    status: live
+    sources: [tasks, queue, backlog]
+    executor: pr-worker
+    merge-tiers: [notify, glance]
+    board: ""
+    goals-prefix: ""
+    code: agents/conductors/batch/
+
+  - name: homeostasis
+    display: Homeostasis
+    descriptive: maintenance orchestrator
+    role: "Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work."
+    kind: process
+    status: live
+    sources: [census, monitoring, release, hygiene, timing, noise]
+    executor: pr-worker
+    merge-tiers: [notify, glance]
+    board: board/_homeostasis.py
+    goals-prefix: "maintenance:"
+    code: agents/conductors/batch/
+
+  - name: metabolism
+    display: Metabolism
+    descriptive: science orchestrator
+    role: "Will run science work."
+    kind: process
+    status: planned
+    sources: []
+    executor: ral-packet
+    merge-tiers: []
+    board: ""
+    goals-prefix: ""
+    code: ""
+
+  - name: adaptation
+    display: Adaptation
+    descriptive: experiment orchestrator
+    role: "Will run experiments."
+    kind: process
+    status: planned
+    sources: []
+    executor: campaign
+    merge-tiers: []
+    board: ""
+    goals-prefix: ""
+    code: ""
+
+  - name: life
+    display: Life
+    descriptive: master orchestrator
+    role: "Supervises the processes within one shift, through reflexes and attention."
+    kind: supervisor
+    status: building
+    sources: []
+    executor: ""
+    merge-tiers: []
+    board: ""
+    goals-prefix: ""
+    code: ""

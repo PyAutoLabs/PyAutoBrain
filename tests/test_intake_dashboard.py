@@ -1171,7 +1171,10 @@ DEV_RECORD_REVIEWED = """# Batch 2026-09-02 pm
 def test_in_flight_batch_reads_as_in_progress_with_no_button(tmp_path):
     mind = _mind(tmp_path, batches={"2026-09-03-pm.md": DEV_RECORD_IN_FLIGHT})
     page, html = _page(mind), _html(mind)
-    assert "**Shift** (2026-09-03-pm — 1 in progress · 0 awaiting review)" in page
+    # The heading names the shift's process (epic physiology-life phase 2):
+    # this record's brief has no `maintenance:` block, so it is Growth.
+    assert ("**Shift** (2026-09-03-pm · Growth (dev orchestrator) — "
+            "1 in progress · 0 awaiting review)") in page
     assert "autofit-resampling-info" in page and "autofit-resampling-info" in html
     assert "in progress" in page
     assert "_(nothing to review yet)_" in page

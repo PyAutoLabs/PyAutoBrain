@@ -125,16 +125,18 @@ The organism is described in three layers:
 |-------|------------|--------------------|
 | **Anatomy** | The organs, one repo each. | The body map, `PyAutoMind/repos.yaml`. |
 | **Cognition** | The Brain's conductors (decide and act) and faculties (read-only opinions). | The `bin/pyauto-brain` rosters. |
-| **Physiology** | Processes that run in cycles, supervised by Life. | This section. |
+| **Physiology** | Processes that run in cycles, supervised by Life. | The registry, `config/physiology.yaml`; `pyauto-brain physiology` lists it. |
 
-The processes are always written with their descriptive name beside them:
+The processes are always written with their descriptive name beside them.
+The list below is generated from `config/physiology.yaml` by
+`bin/physiology_sync.py --write`; edit the yaml, never the list.
 
-- **Growth (dev orchestrator)** runs development work: named tasks, the queue
-  and the backlog dip.
-- **Homeostasis (maintenance orchestrator)** keeps the organism healthy from
-  the boards' findings: hygiene, timing, noise and keep-Heart-green work.
-- **Metabolism (science orchestrator)** will run science work.
-- **Adaptation (experiment orchestrator)** will run experiments.
+<!-- physiology_sync:begin -->
+- **Growth (dev orchestrator)** runs development work: named tasks, the queue and the backlog dip. Status: live.
+- **Homeostasis (maintenance orchestrator)** keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work. Status: live.
+- **Metabolism (science orchestrator)** will run science work. Status: planned.
+- **Adaptation (experiment orchestrator)** will run experiments. Status: planned.
+<!-- physiology_sync:end -->
 
 **Life (master orchestrator)** supervises them within one shift. It has two
 halves: **reflexes**, deterministic health checks in the watcher's tick with no

@@ -57,6 +57,39 @@ NOT_DELIVERED = "not delivered"
 #: Tone per display word, as `_theme.pills` classes: go / caution / neutral.
 _TONE = {IN_PROGRESS: "n", AWAITING: "y", RULED: "g", NOT_DELIVERED: "r"}
 
+# The process a shift runs as, for the dashboard's label (epic physiology-life
+# phase 2). The names come from config/physiology.yaml: this module stays
+# stdlib-only (the Mind's dashboard_refresh runs it bare), so it carries a
+# generated block instead of reading the yaml.
+# physiology_sync:begin — generated from config/physiology.yaml; edit the yaml, then run bin/physiology_sync.py --write
+#: The paired name of each live process, keyed by registry name.
+PROCESS_LABEL = {
+    'growth': 'Growth (dev orchestrator)',
+    'homeostasis': 'Homeostasis (maintenance orchestrator)',
+}
+# physiology_sync:end
+
+#: A `- maintenance:` line nested under the record's `- brief:` block.
+_BRIEF_RE = re.compile(r"^- brief:[ \t]*$")
+_MAINTENANCE_RE = re.compile(r"^[ \t]+- maintenance:")
+
+
+def process_label(text: str) -> str:
+    """The paired process name a shift record is read as: Homeostasis
+    (maintenance orchestrator) when its `- brief:` block carries a
+    `maintenance:` block, Growth (dev orchestrator) otherwise. The phase 1
+    reading, as a display label only: no new record field is read or
+    written (the `process` key is epic phase 3)."""
+    in_brief = False
+    for line in (text or "").splitlines():
+        if _BRIEF_RE.match(line):
+            in_brief = True
+        elif in_brief and line.strip() and not line[:1].isspace():
+            in_brief = False
+        elif in_brief and _MAINTENANCE_RE.match(line):
+            return PROCESS_LABEL["homeostasis"]
+    return PROCESS_LABEL["growth"]
+
 
 def read_record(text: str, member_re=None) -> dict:
     """One batch record as `{"keys": {k: [v, …]}, "members": [row, …]}`.
@@ -103,12 +136,13 @@ def _head(text: str, limit: int = 72) -> str:
 
 
 def dev_status(slot: str, keys: dict, members: list,
-               review_exists: bool) -> dict | None:
+               review_exists: bool, process: str = "") -> dict | None:
     """The Mind's (development) reading.
 
     A shift is open until it has been reviewed: `reviewed-at:` stamped in the
     record, or a review file on disk. A record that still carries the retired
-    `collected:` key reads like any other.
+    `collected:` key reads like any other. `process` is the record's paired
+    process name (`process_label`), shown in the heading; `''` shows none.
     """
     if _one(keys, "reviewed-at") or review_exists:
         return None
@@ -125,13 +159,14 @@ def dev_status(slot: str, keys: dict, members: list,
             state, detail = AWAITING, _head(outcome)
         rows.append({"slug": m.get("slug", ""), "state": state,
                      "detail": detail})
-    return _status(slot, "dev", keys, rows)
+    return _status(slot, "dev", keys, rows, process)
 
 
-def _status(slot: str, kind: str, keys: dict, rows: list) -> dict:
+def _status(slot: str, kind: str, keys: dict, rows: list, process: str = "") -> dict:
     return {
         "slot": slot,
         "kind": kind,
+        "process": process,
         "dispatched": _one(keys, "dispatched"),
         "members": rows,
         "in_progress": sum(1 for r in rows if r["state"] == IN_PROGRESS),
@@ -185,6 +220,11 @@ FIXTURE = "(no shift yet)"
 
 def _counts(st: dict) -> str:
     return f"{st['in_progress']} in progress · {st['awaiting']} awaiting review"
+
+
+def _slot_label(st: dict) -> str:
+    """The slot, with its paired process name when the reading carries one."""
+    return f"{st['slot']} · {st['process']}" if st.get("process") else st["slot"]
 
 
 def _mode(st: dict) -> str:
@@ -259,7 +299,7 @@ def render_html(st: dict | None, last: dict | None = None) -> str:
         link = f' · <a href="{esc(url)}">{esc(_issue_label(url))}</a>' if url else ""
         return (f'<h3 id="{ANCHOR}">Shift</h3>\n'
                 f'<p class="muted">({esc(text)}{link})</p>')
-    H = [f'<h3 id="{ANCHOR}">Shift <span class="facets">({esc(st["slot"])} — '
+    H = [f'<h3 id="{ANCHOR}">Shift <span class="facets">({esc(_slot_label(st))} — '
          f"{esc(_counts(st))})</span></h3>"]
     text, url = _live_parts(st.get("live") or "")
     url = url or st.get("issue", "")
@@ -287,7 +327,7 @@ def render_md(st: dict | None, last: dict | None = None) -> str:
     if not active(st):
         text, url = _quiet(st, last)
         return "**Shift**\n\n_(" + text + (f" · [{_issue_label(url)}]({url})" if url else "") + ")_"
-    L = [f"**Shift** ({st['slot']} — {_counts(st)})", ""]
+    L = [f"**Shift** ({_slot_label(st)} — {_counts(st)})", ""]
     text, url = _live_parts(st.get("live") or "")
     url = url or st.get("issue", "")
     if text or url:
