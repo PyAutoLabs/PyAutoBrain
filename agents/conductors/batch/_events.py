@@ -141,6 +141,9 @@ class _Batch:
         self.seq = max((e["seq"] for e in existing), default=0)
         self.events: list[dict] = []
         self.existing = existing
+        # The process the shift runs as (`info["process"]`), stamped on each
+        # event: an optional field of schema 1 (physiology-life p3).
+        self.process = ""
 
     def has(self, key: str) -> bool:
         return key in self.keys
@@ -155,6 +158,8 @@ class _Batch:
              "at": self.now.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "slot": self.slot.name, "kind": kind, "key": key,
              "line": _clean(line), "needs_you": bool(needs_you)}
+        if self.process:
+            e["process"] = self.process
         for k, v in extra.items():
             if v not in (None, "", [], {}):
                 e[k] = v if not isinstance(v, str) else v[:300]
@@ -482,6 +487,7 @@ def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | No
     existing = read_events(slot)
     b = _Batch(slot, now, existing)
     b.state = _read_state(slot)
+    b.process = str(info.get("process") or "")
     action = result.get("action")
 
     if action in ("ticked", "shadow") and not existing:

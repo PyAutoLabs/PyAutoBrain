@@ -1996,6 +1996,8 @@ def new_brief(mind: Path, slot: str, review_at: str, now=None,
     if issue:
         L.append(f"- issue: {issue}")
     L += ["- brief:",
+          "  - process: growth                 # "
+          f"{_brief.PROCESSES['growth']['label']}; a tag only",
           "  - goals:                          # from goals.md, in order"]
     # A goal is one line of plain text (goals.md's own check); ` # ` would
     # read as a trailing comment here, so it is spelled out.
@@ -3342,6 +3344,8 @@ def new_maintenance_brief(slot: str, review_at: str, res: dict, *, live: bool,
     if issue:
         L.append(f"- issue: {issue}")
     L += ["- brief:",
+          "  - process: homeostasis            # "
+          f"{_brief.PROCESSES['homeostasis']['label']}; a tag only",
           "  - goals:",
           f"    - 1. {_brief.MAINTENANCE_GOAL_PREFIX} board findings ({srcs}) — the "
           "maintenance writer's generated prompts, none named by hand",

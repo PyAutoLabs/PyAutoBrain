@@ -144,8 +144,11 @@ LLM in them, and **attention**, a session started only when a reflex fires,
 which diagnoses, acts, writes an intervention record and ends.
 
 Status today: Growth (dev orchestrator) and Homeostasis (maintenance
-orchestrator) run as one loop in `agents/conductors/batch/`; a maintenance
-shift is a brief with a `maintenance:` block. Metabolism (science
+orchestrator) run as one loop in `agents/conductors/batch/`; a brief's
+`process:` line (or, without one, a `maintenance:` block) says which, and the
+watcher tags every event, the counters and the digest with it. Each has a
+contract module in `agents/physiology/` that answers for it by delegating to
+that loop. Metabolism (science
 orchestrator) and Adaptation (experiment orchestrator) are planned. Life
 (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`).

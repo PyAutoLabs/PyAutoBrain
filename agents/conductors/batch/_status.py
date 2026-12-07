@@ -69,26 +69,37 @@ PROCESS_LABEL = {
 }
 # physiology_sync:end
 
-#: A `- maintenance:` line nested under the record's `- brief:` block.
+#: A `- maintenance:` or `- process:` line nested under the record's `- brief:` block.
 _BRIEF_RE = re.compile(r"^- brief:[ \t]*$")
 _MAINTENANCE_RE = re.compile(r"^[ \t]+- maintenance:")
+_PROCESS_RE = re.compile(r"^[ \t]+- process:[ \t]*([a-z][a-z0-9-]*)")
 
 
 def process_label(text: str) -> str:
-    """The paired process name a shift record is read as: Homeostasis
-    (maintenance orchestrator) when its `- brief:` block carries a
-    `maintenance:` block, Growth (dev orchestrator) otherwise. The phase 1
-    reading, as a display label only: no new record field is read or
-    written (the `process` key is epic phase 3)."""
-    in_brief = False
+    """The paired process name a shift record is read as. The brief's
+    `process:` line wins when it names a live process (physiology-life
+    phase 3); otherwise the phase 1 reading: Homeostasis (maintenance
+    orchestrator) when the `- brief:` block carries a `maintenance:` block,
+    Growth (dev orchestrator) otherwise. A display label only; the brief's
+    own reading is `_brief.process_of`."""
+    in_brief = maintenance = False
+    explicit = ""
     for line in (text or "").splitlines():
+        if line.startswith("## "):
+            break
         if _BRIEF_RE.match(line):
             in_brief = True
         elif in_brief and line.strip() and not line[:1].isspace():
             in_brief = False
-        elif in_brief and _MAINTENANCE_RE.match(line):
-            return PROCESS_LABEL["homeostasis"]
-    return PROCESS_LABEL["growth"]
+        elif in_brief:
+            m = _PROCESS_RE.match(line)
+            if m and not explicit:
+                explicit = m.group(1)
+            elif _MAINTENANCE_RE.match(line):
+                maintenance = True
+    if explicit in PROCESS_LABEL:
+        return PROCESS_LABEL[explicit]
+    return PROCESS_LABEL["homeostasis" if maintenance else "growth"]
 
 
 def read_record(text: str, member_re=None) -> dict:

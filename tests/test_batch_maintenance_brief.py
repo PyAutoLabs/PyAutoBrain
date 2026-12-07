@@ -1148,3 +1148,13 @@ def test_m5b_the_brief_files_deps_and_leaves_it_out_of_the_unkeyed_list(plain_mi
     assert section.startswith(" (1)") and "- noise: ? (advisory)" in section
     assert "deps" not in section
     assert key in out.split("### Unkeyed hygiene modes", 1)[0]
+
+
+def test_a_new_maintenance_brief_names_its_process(plain_mind, tmp_path):
+    """Epic physiology-life phase 3: `batch brief --new --maintenance` writes
+    `process: homeostasis`, which agrees with its `maintenance:` block."""
+    rc, _out, err = _new(tmp_path, plain_mind)
+    assert rc == 0, err
+    brief = _parsed(tmp_path / "brief.md")
+    assert brief["process"]["value"] == "homeostasis"
+    assert _brief.process_of(brief) == "homeostasis" and _brief.process_errors(brief) == []

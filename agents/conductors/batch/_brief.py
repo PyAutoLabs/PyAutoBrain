@@ -21,6 +21,16 @@ from _sizing import (  # noqa: E402 — the caller puts the faculty on sys.path
     parse_prompt,
 )
 
+# The Physiology registry (generated from config/physiology.yaml). Its
+# directory goes on the path here, not by the caller: every caller already
+# imports this module, and none of them knows the physiology package.
+import sys as _sys  # noqa: E402
+
+_PHYSIOLOGY_DIR = str(Path(__file__).resolve().parents[2] / "physiology")
+if _PHYSIOLOGY_DIR not in _sys.path:
+    _sys.path.append(_PHYSIOLOGY_DIR)
+from _physiology import LIVE_PROCESSES, PROCESSES  # noqa: E402
+
 BACKLOG_POLICIES = ("none", "fill-idle", "scoped")
 #: Optional usage caps and their defaults when a brief omits them.
 CAP_DEFAULTS = {"max-workers": 4, "max-sessions": 8}
@@ -327,6 +337,54 @@ def is_maintenance(brief: dict) -> bool:
     return maintenance_of(brief) is not None
 
 
+#: The brief line naming the process a shift runs as (epic physiology-life
+#: phase 3): `process: growth` or `process: homeostasis`, the live processes
+#: of config/physiology.yaml. Optional: without it the process is derived as
+#: phase 1 ruled — a `maintenance:` block is Homeostasis (maintenance
+#: orchestrator), any other brief Growth (dev orchestrator). A tag only: no
+#: pick, cap, merge or close decision reads it.
+PROCESS_KEY = "process"
+
+
+def derived_process(brief: dict) -> str:
+    """The process the brief's shape says: `homeostasis` with a `maintenance:`
+    block, `growth` without."""
+    return "homeostasis" if is_maintenance(brief) else "growth"
+
+
+def process_of(brief: dict) -> str:
+    """The process a shift runs as: the brief's `process:` line when it names a
+    live process, else `derived_process`. `process_errors` refuses a line that
+    does not; a watcher ticking such a brief still tags it by its shape."""
+    value = ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip().lower()
+    return value if value in LIVE_PROCESSES else derived_process(brief or {})
+
+
+def process_label(brief: dict) -> str:
+    """The paired name of `process_of(brief)`: `Growth (dev orchestrator)`."""
+    return PROCESSES[process_of(brief)]["label"]
+
+
+def process_errors(brief: dict) -> list[str]:
+    """`brief --check`'s refusals for a `process:` line (none without one): an
+    unknown or not-live process, or one the brief's shape contradicts."""
+    node = (brief or {}).get(PROCESS_KEY)
+    if node is None:
+        return []
+    value = node["value"].strip().lower()
+    if value not in LIVE_PROCESSES:
+        known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
+        why = ("not live yet" if value in known else "not a process")
+        return [f"brief.{PROCESS_KEY}: {node['value'] or 'empty'} — {why}; one of "
+                + " | ".join(LIVE_PROCESSES)]
+    if value != derived_process(brief):
+        shape = ("has a `maintenance:` block" if is_maintenance(brief)
+                 else "has no `maintenance:` block")
+        return [f"brief.{PROCESS_KEY}: {value} but the brief {shape} — a "
+                "Homeostasis brief has one and a Growth brief does not"]
+    return []
+
+
 #: Why an ordinary (dev) brief keeps a generated prompt it does not name out:
 #: `scope()` says it; the digest lists it with the other rejections.
 DEV_SHIFT_GENERATED_REASON = ("a generated maintenance prompt (`Source-key:`) — dipped "
@@ -554,6 +612,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.append(f"brief.{where}.sources: {', '.join(bad_src)} — one of "
                           + ", ".join(SCOPED_SOURCES))
     errors.extend(maintenance_errors(brief))
+    errors.extend(process_errors(brief))
 
     for key in ("review-minutes", "merge-cap", "token-budget"):
         if key not in brief:
