@@ -71,6 +71,17 @@ def source_worktree(snippet: str, env: dict, **kwargs):
                           env=env, capture_output=True, text=True, **kwargs)
 
 
+# The markers `worktree_remove` reads as "an agent session" (it then refuses
+# PYAUTO_WT_FORCE=1). A test run inside Claude Code inherits CLAUDECODE.
+AGENT_SESSION_MARKERS = ("PYAUTO_SHIFT_WORKER", "CLAUDECODE", "PYAUTO_AGENT_SESSION")
+
+
+def human_environ() -> dict:
+    """The caller's environment minus the agent-session markers: the human's
+    plain terminal, for tests that use PYAUTO_WT_FORCE=1 as the human does."""
+    return {k: v for k, v in os.environ.items() if k not in AGENT_SESSION_MARKERS}
+
+
 def hermetic_worktree_env(tmp_path: Path, main: Path | None = None) -> dict:
     """The sealed environment the worktree guards run under: nothing of the
     caller's, `PYAUTO_MAIN` at the fixture (default `<tmp_path>/main`)."""

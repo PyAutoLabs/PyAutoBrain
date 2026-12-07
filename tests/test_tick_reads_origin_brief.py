@@ -199,7 +199,8 @@ def test_force_is_refused_in_a_shift_session(tmp_path):
 
 
 def test_force_alone_keeps_todays_behaviour(tmp_path):
-    """The human's own shell carries no shift marker: the flag still works."""
+    """The human's own shell carries no agent marker (the hermetic env drops the
+    caller's CLAUDECODE / PYAUTO_AGENT_SESSION): the flag still works."""
     env, root = _dirty_worktree(tmp_path)
     res = source_worktree("worktree_remove task-x", {**env, "PYAUTO_WT_FORCE": "1"})
     assert res.returncode == 0, res.stderr
@@ -213,6 +214,54 @@ def test_a_shift_session_without_force_meets_the_ordinary_guard(tmp_path):
     assert "dirty repos: DemoRepo" in res.stderr
     assert root.exists()
 
+
+
+# --- (b2) ... and in an agent session launched from a chat (shift-reliability 2b) ---
+
+@pytest.mark.parametrize("marker, value, named", [
+    ("CLAUDECODE", "1", "CLAUDECODE is set"),
+    ("PYAUTO_AGENT_SESSION", "1", "PYAUTO_AGENT_SESSION is set"),
+    ("PYAUTO_AGENT_SESSION", "codex", "PYAUTO_AGENT_SESSION is set"),
+])
+def test_force_is_refused_in_an_agent_session(tmp_path, marker, value, named):
+    """A /prm close-out sub-agent launched from chat carries no shift marker
+    (incident 2): the harness's CLAUDECODE or the human-installed
+    PYAUTO_AGENT_SESSION refuses the flag, naming the marker, never its value."""
+    env, root = _dirty_worktree(tmp_path)
+    res = source_worktree("worktree_remove task-x",
+                          {**env, "PYAUTO_WT_FORCE": "1", marker: value})
+    assert res.returncode == 1
+    assert f"refusing PYAUTO_WT_FORCE=1 in an agent session ({named})" in res.stderr
+    assert "human-only" in res.stderr
+    assert "plain terminal" in res.stderr
+    assert "codex" not in res.stderr
+    assert (root / "DemoRepo" / "scratch.txt").exists()
+
+
+@pytest.mark.parametrize("marker", ["CLAUDECODE", "PYAUTO_AGENT_SESSION"])
+def test_an_empty_agent_marker_is_no_marker(tmp_path, marker):
+    env, root = _dirty_worktree(tmp_path)
+    res = source_worktree("worktree_remove task-x",
+                          {**env, "PYAUTO_WT_FORCE": "1", marker: ""})
+    assert res.returncode == 0, res.stderr
+    assert not root.exists()
+
+
+def test_the_shift_marker_wins_the_message(tmp_path):
+    env, _ = _dirty_worktree(tmp_path)
+    res = source_worktree("worktree_remove task-x",
+                          {**env, "PYAUTO_WT_FORCE": "1", "PYAUTO_SHIFT_WORKER": "1",
+                           "CLAUDECODE": "1"})
+    assert res.returncode == 1
+    assert "refusing PYAUTO_WT_FORCE=1 in a shift session" in res.stderr
+
+
+def test_an_agent_session_without_force_meets_the_ordinary_guard(tmp_path):
+    env, root = _dirty_worktree(tmp_path)
+    res = source_worktree("worktree_remove task-x", {**env, "CLAUDECODE": "1"})
+    assert res.returncode == 1
+    assert "dirty repos: DemoRepo" in res.stderr
+    assert root.exists()
 
 # --- (c) the refusals no longer tell an agent to set the flag ------------------------
 

@@ -314,11 +314,15 @@ worktree_add_repo() {
 # has unpushed commits (unless PYAUTO_WT_FORCE=1), then removes the root and
 # its per-task cache dirs.
 # PYAUTO_WT_FORCE=1 is the human's alone, for abandoned or unmerged work
-# (skills/prm/reference.md). In a shift session (PYAUTO_SHIFT_WORKER=1, set
-# by the watcher's worker_env and close-out env) it is refused outright
-# (shift-reliability 2, incident 2: a close-out set it to pass the stale-claim
-# guard). A human's own shell does not carry that marker, so their use is
-# unchanged.
+# (skills/prm/reference.md). It is refused outright in any agent session,
+# told apart from the human's shell by one of three markers
+# (_worktree_agent_marker): PYAUTO_SHIFT_WORKER=1 (set by the watcher's
+# worker_env and close-out env; shift-reliability 2, incident 2: a close-out
+# set it to pass the stale-claim guard), CLAUDECODE (set by Claude Code in a
+# chat session, its sub-agents and its `!` commands) or PYAUTO_AGENT_SESSION
+# (the human installs it for Codex and other harnesses; docs/agent_session_marker.md).
+# A human's plain terminal carries none of them, so their use is unchanged
+# (shift-reliability 2b, ruling R6 "Both markers").
 # worktree_claim_is_stale <task-name> <worktree-root>
 # True (0) when PyAutoMind/active.md STILL claims <task-name> and every repo in
 # the worktree is on a branch already merged into origin/main — i.e. the work
@@ -390,6 +394,20 @@ worktree_claim_is_stale() {
   [[ "$saw_merged" == "1" ]]
 }
 
+# _worktree_agent_marker
+# Prints the first agent-session marker set in the environment
+# (`PYAUTO_SHIFT_WORKER=1`, `CLAUDECODE is set` or `PYAUTO_AGENT_SESSION is
+# set`), or nothing in the human's plain terminal. Values are never printed.
+_worktree_agent_marker() {
+  if [[ "${PYAUTO_SHIFT_WORKER:-}" == "1" ]]; then
+    echo "PYAUTO_SHIFT_WORKER=1"
+  elif [[ -n "${CLAUDECODE:-}" ]]; then
+    echo "CLAUDECODE is set"
+  elif [[ -n "${PYAUTO_AGENT_SESSION:-}" ]]; then
+    echo "PYAUTO_AGENT_SESSION is set"
+  fi
+}
+
 worktree_remove() {
   local task="$1"
   if [[ -z "$task" ]]; then
@@ -397,8 +415,15 @@ worktree_remove() {
     return 2
   fi
 
-  if [[ "${PYAUTO_WT_FORCE:-0}" == "1" && "${PYAUTO_SHIFT_WORKER:-}" == "1" ]]; then
-    echo "worktree_remove: refusing PYAUTO_WT_FORCE=1 in a shift session (PYAUTO_SHIFT_WORKER=1)." >&2
+  local agent_marker
+  agent_marker="$(_worktree_agent_marker)"
+  if [[ "${PYAUTO_WT_FORCE:-0}" == "1" && -n "$agent_marker" ]]; then
+    if [[ "$agent_marker" == "PYAUTO_SHIFT_WORKER=1" ]]; then
+      echo "worktree_remove: refusing PYAUTO_WT_FORCE=1 in a shift session (PYAUTO_SHIFT_WORKER=1)." >&2
+    else
+      echo "worktree_remove: refusing PYAUTO_WT_FORCE=1 in an agent session ($agent_marker)." >&2
+      echo "  A human running it by hand: use a plain terminal, not a \`!\` command in a Claude chat." >&2
+    fi
     echo "  The override is human-only, for abandoned or unmerged work: an agent never sets it." >&2
     echo "  Leave the worktree in place and say why it stays; the human decides." >&2
     return 1

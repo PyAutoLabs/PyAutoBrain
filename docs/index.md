@@ -92,5 +92,6 @@ codex_orchestrator
 agent_reference
 context_efficiency
 agent_harness_smoke
+agent_session_marker
 workspace_layout
 ```
