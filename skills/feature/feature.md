@@ -1,6 +1,6 @@
 # /feature — grow the organism (via the Brain Feature Agent)
 
-Route a feature request through PyAutoBrain's **Feature Agent** — the growth
+Route a feature request through PyAutoBrain's **Feature Agent** — the capability
 function — then hand its decision to the dev workflow. You never name the Brain;
 this command is the door.
 

@@ -117,7 +117,46 @@ organ, which is the normal Brain → organ chain, not consultation.)
 Keep the conductor set small and human-meaningful (bounded by the verbs a
 human types); let faculties multiply behind them.
 
-## Growth rule: no new organs by default
+## Physiology: processes and Life
+
+The organism is described in three layers:
+
+| Layer | What it is | Where it is listed |
+|-------|------------|--------------------|
+| **Anatomy** | The organs, one repo each. | The body map, `PyAutoMind/repos.yaml`. |
+| **Cognition** | The Brain's conductors (decide and act) and faculties (read-only opinions). | The `bin/pyauto-brain` rosters. |
+| **Physiology** | Processes that run in cycles, supervised by Life. | This section. |
+
+The processes are always written with their descriptive name beside them:
+
+- **Growth (dev orchestrator)** runs development work: named tasks, the queue
+  and the backlog dip.
+- **Homeostasis (maintenance orchestrator)** keeps the organism healthy from
+  the boards' findings: hygiene, timing, noise and keep-Heart-green work.
+- **Metabolism (science orchestrator)** will run science work.
+- **Adaptation (experiment orchestrator)** will run experiments.
+
+**Life (master orchestrator)** supervises them within one shift. It has two
+halves: **reflexes**, deterministic health checks in the watcher's tick with no
+LLM in them, and **attention**, a session started only when a reflex fires,
+which diagnoses, acts, writes an intervention record and ends.
+
+Status today: Growth (dev orchestrator) and Homeostasis (maintenance
+orchestrator) run as one loop in `agents/conductors/batch/`; a maintenance
+shift is a brief with a `maintenance:` block. Metabolism (science
+orchestrator) and Adaptation (experiment orchestrator) are planned. Life
+(master orchestrator) is being built by the physiology-life epic
+(`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`).
+
+Vocabulary: a shift is one circadian cycle, a shadow shift is dreaming, and
+the M3 gate is maturation.
+
+The processes stay inside the Brain until Physiology is cut out; then the
+Brain keeps the rules and Physiology keeps the loops. What Life may and may
+never do is `AUTONOMY.md` "Life (master orchestrator) and its interventions —
+2026-12-07".
+
+## No new organs by default
 
 New capability grows as a **faculty** (cheap: one directory, one doc, one
 script), not as a repo. A new organ costs an `AGENTS.md`, install wiring, a body-map row and boundary prose — it must earn that by

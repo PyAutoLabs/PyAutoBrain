@@ -285,3 +285,94 @@ def test_unattended_rule_and_consumers_point_at_the_amendment():
         or "Stage-2 adversary amendment — 2026-11-04" in shift
     consumers = AUTONOMY[AUTONOMY.index("## Consumers"):]
     assert "Stage-2 adversary amendment" in consumers
+
+
+# --- Life (master orchestrator) and its interventions (2026-12-07, PyAutoBrain#825)
+
+LIFE_HEADER = "## Life (master orchestrator) and its interventions — 2026-12-07"
+
+
+def _life_section():
+    assert AUTONOMY.count(LIFE_HEADER) == 1, "Life heading missing or duplicated"
+    rest = AUTONOMY[AUTONOMY.index(LIFE_HEADER) + len(LIFE_HEADER):]
+    return _norm(rest[:rest.find("\n## ")])
+
+
+def test_life_section_sits_after_the_watcher_section():
+    assert AUTONOMY.index(WATCHER_HEADER) < AUTONOMY.index(LIFE_HEADER) \
+        < AUTONOMY.index("## Human override for Heart RED (development only)")
+
+
+def test_life_section_names_both_halves_and_ends_at_its_deliverable():
+    sec = _life_section()
+    assert "reflexes" in sec and "attention" in sec
+    assert "never a long-lived session" in sec
+    assert "end_at_deliverable.md" in sec
+    assert "physiology_life_epic.md" in sec
+
+
+def test_life_section_names_each_never_item():
+    sec = _life_section()
+    for never in (
+        "merge beyond the existing consequence tiers",
+        "acknowledge heart yellow or red, or invoke the heart red override",
+        "set a force flag (pyauto_wt_force",
+        "raise any total the brief sets (token-budget:",
+        "edit dotfiles or ssh config",
+        "reorder, hold or cancel another campaign's ral jobs",
+        "merge a fix to an organ mid-shift",
+        "propose-only",
+    ):
+        assert never in sec, never
+
+
+def test_life_section_grants_nothing_until_the_amendments_are_ruled():
+    sec = _life_section()
+    assert "shift brief = launch" in sec
+    assert "the watcher's network surface" in sec
+    assert "nothing in this section is granted" in sec
+    assert "only through the one mind writer or the slot directory" in sec
+    assert "never by a direct commit to the mind" in sec
+
+
+def test_life_section_records_interventions_and_carries_a_revert_condition():
+    sec = _life_section()
+    assert "interventions.jsonl" in sec
+    assert "source-key:" in sec
+    assert sec.count("revert condition:") == 1
+    assert "returns life to report-only" in sec
+
+
+def test_life_section_states_the_tick_rule():
+    sec = _life_section()
+    assert "decisions live in conductors and processes, never in the watcher's tick logic" in sec
+    assert "deterministic script" in sec
+
+
+def test_life_section_is_a_consumer_entry():
+    consumers = _norm_ws(AUTONOMY[AUTONOMY.index("## Consumers"):])
+    assert "Life (master orchestrator) and its interventions" in consumers
+
+
+ORGANISM = (BRAIN_HOME / "ORGANISM.md").read_text()
+PAIRED_NAMES = (
+    "Growth (dev orchestrator)",
+    "Homeostasis (maintenance orchestrator)",
+    "Metabolism (science orchestrator)",
+    "Adaptation (experiment orchestrator)",
+    "Life (master orchestrator)",
+)
+
+
+def test_organism_pairs_each_process_with_its_descriptive_name():
+    text = _norm_ws(ORGANISM)
+    assert "## Physiology: processes and Life" in ORGANISM
+    for name in PAIRED_NAMES:
+        assert name in text, name
+
+
+def test_feature_conductor_no_longer_calls_itself_the_growth_agent():
+    feature = BRAIN_HOME / "agents" / "conductors" / "feature"
+    for path in feature.rglob("*"):
+        if path.is_file() and "__pycache__" not in path.parts:
+            assert "growth agent" not in path.read_text(errors="ignore").lower(), path

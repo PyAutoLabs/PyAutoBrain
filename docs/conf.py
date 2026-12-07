@@ -1,8 +1,8 @@
 # Sphinx configuration for the PyAutoScientist docs, published on
 # ReadTheDocs as the `pyautoscientist` project from PyAutoBrain/docs/.
 # The docs describe the whole organism; Brain hosts them because it owns
-# the canonical organism prose (ORGANISM.md) and the growth rule says no
-# new organs by default.
+# the canonical organism prose (ORGANISM.md), whose "no new organs by
+# default" rule keeps them out of a new organ.
 
 project = "PyAutoScientist"
 author = "James Nightingale"

@@ -1,6 +1,6 @@
 # Feature agent
 
-> **Tier: conductor** — a front-door agent you *drive*. The *Growth Agent*:
+> **Tier: conductor** — a front-door agent you *drive*. The *Capability Agent*:
 > it decides how the organism grows and drives that plan into the dev
 > workflow; it *consults* the read-only vitals faculty (`--check-health`) but
 > never queries Heart directly.

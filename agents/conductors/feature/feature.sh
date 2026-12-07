@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agents/feature/feature.sh — the feature agent (a PyAutoBrain reasoning agent).
 #
-# The Feature Agent is the *growth function* of PyAutoBrain. It reasons over the
+# The Feature Agent is the *capability function* of PyAutoBrain. It reasons over the
 # feature intent stored in PyAutoMind and decides HOW the organism should grow:
 # which feature task to work on, how hard it is, whether it must be phased, and
 # which development path applies. It does NOT implement code — it produces a
