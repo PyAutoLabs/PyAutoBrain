@@ -158,9 +158,10 @@ regen is skipped only when the close-out wrote nothing to Mind.
 - Heart's **freeze** is active for a library PR and no `--thaw "<why>"` was given;
 - `worktree_remove` **refuses** (dirty repo, stale claim) — fix the cause, never
   `PYAUTO_WT_FORCE=1`;
-- the worktree holds **gitignored data products** (reduced datasets, caches,
-  `output/` fits) — list them with sizes and **ask once**: delete, or keep the
-  worktree and finish the rest. `/prm`'s only question.
+- `worktree_remove` **names files outside the regenerable allowlist**
+  (`bin/worktree_regenerable.py`) — quote the paths with sizes and **ask once**:
+  the human deletes them, or the worktree stays and you finish the rest.
+  `/prm`'s only question.
 
 More notes (no PR yet, Mind's own close-out, freeze vs readiness):
 [`reference.md`](reference.md) → "Notes (moved from prm.md)".

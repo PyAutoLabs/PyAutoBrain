@@ -159,7 +159,12 @@ in step 6. Order is forced by the tooling, so do not reorder:
    checkout tells you which of the three you are in.
 5. **Worktree** — `worktree_remove <task>`, never `rm -rf`. It refuses on a dirty
    repo and on a claim still registered in `active.md` — which is exactly why
-   step 3 comes first.
+   step 3 comes first. Untracked and ignored files go only if the human-ruled
+   allowlist in `bin/worktree_regenerable.py` covers them (simulated datasets,
+   test-mode output, tool caches); anything else makes it refuse and name the
+   paths. You never judge what is regenerable and never clean the tree to get
+   past a refusal: quote the named paths, with sizes, and ask the human once
+   (prm.md step 6).
 6. **Local branches only** — delete a local `feature/<task>` left in the
    canonical checkout, never one whose merge you did not prove in sub-step 1.
    **The remote branch is not yours to delete**: GitHub removes a merged head

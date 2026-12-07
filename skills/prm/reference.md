@@ -431,18 +431,13 @@ heal the render, never the retirements from the sweep above.
 
 ### 5. Worktree
 
-Removal deletes the whole task root — **including gitignored `output/`,
-`cache/`, and downloaded data** that only live there (a reduced dataset + a
-55-frame archive cache were destroyed this way on 2026-07-09). Look before you
-remove, and ask once if anything real is there:
-
-```bash
-root=${PYAUTO_WT_ROOT:-$HOME/Code/PyAutoLabs-wt}/<task>    # worktree_root_path
-du -sh "$root"/*/output "$root"/*/cache 2>/dev/null
-git -C "$root/<repo>" status --porcelain --ignored | grep '^!!' | head -20
-```
-
-Then remove it properly — never `rm -rf`:
+Removal deletes the whole task root, including untracked and ignored files
+that only live there (a reduced dataset and a 55-frame archive cache were lost
+this way on 2026-07-09). So `worktree_remove` checks every such file against
+the human-ruled allowlist in `bin/worktree_regenerable.py` first: simulated
+datasets, test-mode output and tool caches are deleted; anything else makes it
+refuse and print the paths. You never judge what is regenerable yourself.
+Remove it properly — never `rm -rf`:
 
 ```bash
 export PYAUTO_MAIN=$HOME/Code/PyAutoLabs
@@ -451,6 +446,11 @@ source "${PYAUTO_BRAIN:-$(test -d organs/PyAutoBrain && echo organs/PyAutoBrain 
 
 It **refuses** on a dirty repo, and on a merged task whose `active.md` claim is
 still registered — that refusal means step 3 has not finished, so fix the cause.
+When it refuses on files outside the allowlist, do not delete them by hand,
+move them or clean the tree to get past it: quote the paths it named, with
+sizes (`du -sh <path>`), in the ledger and ask the human once (prm.md step 6).
+They delete them, or the worktree stays and the rest of the close-out finishes.
+Extending the allowlist is the human's ruling too.
 `PYAUTO_WT_FORCE=1` exists for abandoned/unmerged work only, and it is the
 human's alone: an agent never sets it, and `worktree_remove` refuses it in any
 agent session — one carrying `PYAUTO_SHIFT_WORKER=1` (a shift), `CLAUDECODE`
