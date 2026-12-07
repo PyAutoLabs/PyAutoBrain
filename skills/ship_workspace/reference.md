@@ -46,8 +46,22 @@ step. Per workspace repo, after the readiness gate is GREEN:
 3. `source "$WT_ROOT/activate.sh"`, then run `/smoke_test`. Smoke runs feed
    Heart's verdict — any failure means **stop**, return the failures verbatim, do
    not create the PR, do not try to fix the scripts.
-4. `gh pr create --repo <owner/repo> --head feature/<task-name> --title "<title>" --body "<body>"`
-   (paste the drafted body verbatim via HEREDOC). **No `pending-release`
+4. **Body file and issue check (PyAutoBrain#819).** Write the drafted body to
+   a fresh file, `body=$(mktemp --suffix=.md)` — never a fixed name: the
+   scratchpad may be shared by parallel sessions, and a fixed `pr_body.md`
+   once shipped two PRs with each other's bodies. Then
+   `python3 "$BRAIN/bin/pr_body_check.py" --body-file "$body" --issue <issue URL>`
+   (`$BRAIN` = the resolved Brain checkout; the issue is the `issue:` of the
+   task's active.md row). Exit ≠ 0 stops the ship: rewrite the body, never
+   drop the check. Create the PR as below, then re-run the check on
+   the live body: `gh pr view <n> -R <owner/repo> --json body --jq .body | python3
+   "$BRAIN/bin/pr_body_check.py" --body-file - --issue <issue URL>`; a
+   mismatch there means `gh pr edit <n> -R <owner/repo> --body-file <corrected file>` before
+   reporting.
+   A PR in a repo other than the issue's (the second PR of a multi-repo task)
+   may close nothing: add `--allow-none` there, which still refuses a wrong issue.
+   Create: `gh pr create --repo <owner/repo> --head feature/<task-name> --title "<title>" --body-file "$body"`.
+   **No `pending-release`
    label:** workspace repos are never published to PyPI, so no release clears
    it — the label belongs to published-set library PRs only
    (`PyAutoMind/REFERENCE.md` → "The pending-release chain"). If `gh pr create`/`gh pr edit` errors (SSH-URL origin, classic-Projects

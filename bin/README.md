@@ -18,6 +18,11 @@ Executable tooling for the PyAuto organism.
   mergeability → GREEN / PENDING / RED with reasons; exit 0 · 2 · 1. `/prm`
   step 2 and the shift close-out run it; the watcher's `pr_health` feeds its
   `gh pr checks` rows to the same `judge`.
+- **`pr_body_check.py`** — `--body-file <F|-> --issue <owner/repo#N | URL>
+  [--allow-none]`: exit 0 only when the body's closing keywords name exactly
+  the task's issue, else 1 with found vs expected (PyAutoBrain#819, a shared
+  scratch file swapped two PRs' bodies). The ship skills run it before
+  `gh pr create` and on the live body; `/prm` runs it before `gh pr merge`.
 - **`public_names.py`** — `pyauto-brain public-names <owner/repo>#<n>`, or
   `--repo <path> --range a..b`: does a change add or rename a public name in
   a library package (PyAutoBrain#641; AUTONOMY.md "Public-name narrowing of
