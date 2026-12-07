@@ -1515,8 +1515,9 @@ the reflexes facts and decides nothing new:
 
 - `tokens` and `sessions` (`used`, `max`) on every ticked result;
 - `blocked` (task → the lease's `stalled_since`);
-- `mind_checkout` (`dirty`, `behind`), from `mind_checkout_read`, two local git
-  reads at most every 5 minutes;
+- `mind_checkout` (`dirty`, and `behind` as evidence only), from
+  `mind_checkout_read`, two local git reads without optional locks, at most
+  every 5 minutes;
 - `early_close_holds` on the closing tick (`early_close_holds`), judged before
   the events are written.
 

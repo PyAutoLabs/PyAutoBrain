@@ -42,7 +42,7 @@ REFLEXES = {
     "idle-with-room": "no live worker while budget and time remain and candidates wait",
     "refusal-repeats": "the same refusal tick after tick",
     "worker-blocked": "a worker blocked on a prompt",
-    "mind-checkout": "the Mind checkout is stale, dirty or cannot fetch",
+    "mind-checkout": "the Mind checkout is dirty, unreadable or cannot fetch",
     "ledger-stuck": "a Mind ledger op set aside or left pending",
     "early-close-held": "an early close with tasks still held",
     "token-burn": "a worker's token spend far past its forecast",
@@ -60,8 +60,11 @@ SET_POINTS = {
     "refusal-repeats": {"ticks": 30},
     # Minutes a worker has been blocked; the watcher parks it at 15.
     "worker-blocked": {"minutes": 5},
-    # Bad reads in a row (dirty, or `behind` or more commits behind origin).
-    "mind-checkout": {"reads": 2, "behind": 10},
+    # Bad reads in a row (tracked files changed, or the read failing). How far
+    # HEAD is behind origin/main is evidence only: the Mind writer pushes
+    # the shift's own ledger commits to origin/main and nobody pulls
+    # mid-shift, so a busy healthy shift is always behind.
+    "mind-checkout": {"reads": 2},
     # Minutes a queued ledger op may wait before it is reported.
     "ledger-stuck": {"minutes": 30},
     # Fires on the closing tick whenever any task is still held.
@@ -71,12 +74,22 @@ SET_POINTS = {
     "token-burn": {"ratio": 2.0, "min_tokens": 200_000},
 }
 
-#: A refusal class the repeat reflex never counts.
-_NOT_A_REPEAT = re.compile(r"^max-workers \d+ reached")
+#: Refusal classes the repeat reflex never counts: a cap doing its job (a
+#: worker slot full, the session or token budget spent) or a library held by
+#: a live worker for as long as that worker runs.
+_NOT_A_REPEAT = re.compile(r"^(?:max-workers \d+ reached|max-sessions \d+ reached"
+                           r"|token-budget \d+)|\bheld by \S+ while its worker runs$")
 _BLOCKED_SINCE = re.compile(r"blocked since (\S+)")
 LEDGER_DIR = "ledger"
 TICK_LOG = "tick.log"
 EVENTS_FILE = "events.jsonl"
+STOP_FILE = "STOP"
+LOCK_FILE = "tick.lock"
+#: The watcher's own lock TTL (`_orchestrator.LOCK_TTL_S`): a lock this young
+#: is a tick still running.
+LOCK_TTL_S = 600
+#: A subject's length in an event key.
+SUBJECT_MAX = 80
 DIGEST_MARKER = "digest.posted"
 SUMMARY_NAMES = 6
 
@@ -123,7 +136,7 @@ def _names(items) -> str:
 def anomaly(reflex: str, subject: str, since: str, line: str, **evidence) -> dict:
     """One fired reflex: which, about what, since when, in words, and its
     evidence bundle (the facts it read)."""
-    return {"reflex": reflex, "subject": subject, "since": since,
+    return {"reflex": reflex, "subject": str(subject)[:SUBJECT_MAX], "since": since,
             "line": f"Reflex {reflex}: {line} Report only.",
             "evidence": {k: v for k, v in evidence.items() if v not in (None, "", [], {})}}
 
@@ -165,17 +178,17 @@ _NO_DRAFT = "no draft prompt"
 
 
 def _skipped(result: dict, counters: dict) -> list[str]:
-    """The candidates this tick did not start: refused this tick; kept out by
-    the plan (a claim held elsewhere, a missing lane or witness, a park, an
-    answer that waits for its own shift, the human's /prm of a green claim);
-    or named in the brief and not started for a reason other than having no
-    draft (a task already done has none)."""
+    """The candidates this tick did not start that this shift could run:
+    refused this tick, still startable (a failed launch, an unread spend),
+    waiting on the human's /prm of a green claim, or named in the brief and
+    not started for a reason other than having no draft (a task already done
+    has none). Backlog drafts the plan never admits (no lane, no witness, a
+    claim held elsewhere, an answer that waits for its own shift) are not
+    candidates: counting them would fire on every healthy shift."""
     gates = counters.get("backlog_gates") or {}
     names = [r.get("task") or "?" for r in result.get("refused") or []]
-    for group in (gates.get("origin"), gates.get("parked"), gates.get("answered_deferred"),
-                  counters.get("prm_waits"), gates.get("lane_absent"),
-                  gates.get("witness_absent")):
-        names += [Path(str(t)).stem for t in (group or [])]
+    names += [str(t) for t in result.get("startable") or []]
+    names += [Path(str(t)).stem for t in counters.get("prm_waits") or {}]
     names += [Path(str(t)).stem for t, why in (gates.get("named") or {}).items()
               if not str(why).startswith(_NO_DRAFT)]
     return list(dict.fromkeys(names))
@@ -230,7 +243,7 @@ def _refusal_repeats(result, state, now, refusal_class, shift_wide) -> list[dict
     out = []
     for r in result.get("refused") or []:
         cls = refusal_class(r.get("why") or "")
-        if _NOT_A_REPEAT.match(cls):
+        if _NOT_A_REPEAT.search(cls):
             continue
         subject = cls if shift_wide(cls) else (r.get("task") or "?")
         k = f"{subject} | {cls}"
@@ -275,15 +288,15 @@ def _worker_blocked(result, state, now) -> list[dict]:
 
 
 def _mind_checkout(result, counters, state, now) -> list[dict]:
-    """The Mind checkout the watcher surveys: dirty or far behind its
-    `origin/main` on `reads` reads in a row (`result["mind_checkout"]`, read
+    """The Mind checkout the watcher surveys: tracked files changed, or the
+    read failing, on `reads` reads in a row (`result["mind_checkout"]`, read
     by the tick every few minutes), or its `origin/main` fetch failing."""
     sp = SET_POINTS["mind-checkout"]
     out = []
     fact = result.get("mind_checkout")
     if isinstance(fact, dict):
         dirty, behind = int(fact.get("dirty") or 0), int(fact.get("behind") or 0)
-        bad = bool(fact.get("error")) or dirty > 0 or behind >= sp["behind"]
+        bad = bool(fact.get("error")) or dirty > 0
         run = state.setdefault("mind", {})
         if not bad:
             state["mind"] = {}
@@ -292,10 +305,8 @@ def _mind_checkout(result, counters, state, now) -> list[dict]:
             run.setdefault("since", fact.get("at") or _iso(now))
             if run["n"] >= sp["reads"]:
                 words = (f"cannot be read ({fact['error']})" if fact.get("error") else
-                         ", ".join(w for w in (f"{dirty} uncommitted change"
-                                               f"{'s' if dirty != 1 else ''}" if dirty else "",
-                                               f"{behind} commits behind origin/main"
-                                               if behind >= sp["behind"] else "") if w))
+                         f"carrying {dirty} uncommitted change{'s' if dirty != 1 else ''}"
+                         f" ({behind} commits behind its origin/main)")
                 out.append(anomaly("mind-checkout", "checkout", run["since"],
                                    f"the Mind checkout is {words}, {run['n']} reads in a row "
                                    f"since {_hhmm(run['since'])}.",
@@ -388,6 +399,15 @@ def _last_at(path: Path) -> _dt.datetime | None:
     return None
 
 
+def _lock_fresh(slot: Path, now: _dt.datetime) -> bool:
+    """A `tick.lock` younger than the watcher's lock TTL: a tick is running."""
+    try:
+        at = _parse(json.loads((Path(slot) / LOCK_FILE).read_text(encoding="utf-8")).get("at"))
+    except (OSError, ValueError, AttributeError):
+        return False
+    return at is not None and (now - at).total_seconds() < LOCK_TTL_S
+
+
 def last_tick(slot: Path) -> _dt.datetime | None:
     """When the watcher last showed it was alive: the later of `tick.log`'s
     last line and `events.jsonl`'s last event (only a tick writes either)."""
@@ -404,8 +424,10 @@ def watcher_silence(slot: Path, now: _dt.datetime, review_at: _dt.datetime | Non
     sp = SET_POINTS["watcher-silent"]
     if review_at is None or now >= review_at or (start is not None and now < start):
         return None
-    if (Path(slot) / DIGEST_MARKER).exists():
-        return None
+    if (Path(slot) / DIGEST_MARKER).exists() or (Path(slot) / STOP_FILE).exists():
+        return None   # the digest is out, or /stop: no tick is due
+    if _lock_fresh(slot, now):
+        return None   # a tick is running now (its `at` is its start)
     # The first open tick writes `tick.log`; a slot without one has never
     # been ticked by a watcher this check can judge.
     if not (Path(slot) / TICK_LOG).exists():
@@ -484,12 +506,15 @@ def replay(slot: Path, *, review_at: str = "", token_budget=None,
                 seen.add(key_of(a))
                 out.append((_iso(now), a))
     sp = SET_POINTS["worker-blocked"]
-    for k, rec in sorted((counters.get("workers") or {}).items()):
-        stalled = float((rec or {}).get("stalled_s") or 0)
-        task = (rec or {}).get("task") or k
+    workers = counters.get("workers") or []
+    for rec in workers.values() if isinstance(workers, dict) else workers:
+        if not isinstance(rec, dict):
+            continue
+        stalled = float(rec.get("stalled_s") or 0)
+        task = rec.get("task") or rec.get("key") or "?"
         if stalled >= sp["minutes"] * 60 and not any(
                 a["reflex"] == "worker-blocked" and a["subject"] == task for _, a in out):
-            at = (rec or {}).get("blocked_seen") or "final counters"
+            at = rec.get("blocked_seen") or "final counters"
             out.append((at, anomaly("worker-blocked", task, "final",
                                     f"{task}'s worker was blocked on a prompt for "
                                     f"{_span(stalled)} in all (final counters).",

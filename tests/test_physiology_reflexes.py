@@ -72,12 +72,23 @@ def test_idle_with_room_fires_with_its_evidence():
     assert a["evidence"]["skipped"] == ["t2"] and a["line"].endswith("Report only.")
 
 
-def test_idle_with_room_counts_the_plans_gates_as_candidates():
+def test_idle_with_room_counts_what_this_shift_could_run():
     counters = {"backlog_gates": {"lane_absent": ["draft/x/a.md"],
+                                  "witness_absent": ["draft/x/w.md"],
+                                  "origin": {"draft/x/o.md": "claimed elsewhere"},
                                   "named": {"draft/x/b.md": "witness absent",
-                                            "draft/x/c.md": orch.NAMED_NO_DRAFT}}}
-    (a,) = _fire({**IDLE, "refused": []}, counters)
-    assert a["evidence"]["skipped"] == ["a", "b"]      # a done task has no draft: not one
+                                            "draft/x/c.md": orch.NAMED_NO_DRAFT}},
+                "prm_waits": {"p": "green, awaits /prm"}}
+    (a,) = _fire({**IDLE, "refused": [], "startable": ["s"]}, counters)
+    # A done task has no draft, and backlog drafts the plan never admits are
+    # not candidates: a healthy shift has them all the time.
+    assert a["evidence"]["skipped"] == ["s", "p", "b"]
+
+
+def test_a_healthy_shift_waiting_on_ci_is_not_idle():
+    counters = {"backlog_gates": {"lane_absent": ["draft/x/a.md"],
+                                  "witness_absent": ["draft/x/w.md"]}}
+    assert _fire({**IDLE, "refused": []}, counters) == []
 
 
 @pytest.mark.parametrize("change", [
@@ -117,7 +128,7 @@ def test_one_idle_episode_is_one_event(tmp_path):
 
 def test_a_refusal_repeating_past_the_set_point_fires_once():
     state = {}
-    held = {**CLEAN, "refused": [{"task": "t2", "why": "held by t1 while its worker runs"}]}
+    held = {**CLEAN, "refused": [{"task": "t2", "why": "its stopped session has not ended"}]}
     n = _reflexes.SET_POINTS["refusal-repeats"]["ticks"]
     fired = [_fire(held, state=state, minutes=m) for m in range(n)]
     assert all(f == [] for f in fired[:-1])
@@ -128,9 +139,12 @@ def test_a_refusal_repeating_past_the_set_point_fires_once():
     assert _fire(held, state=state, minutes=n + 1) == []
 
 
-def test_max_workers_is_the_cap_working_never_a_repeat():
+@pytest.mark.parametrize("why", ["max-workers 1 reached", "max-sessions 4 reached",
+                                 "token-budget 9 spent (10)",
+                                 "example-lib held by t1 while its worker runs"])
+def test_a_cap_or_a_live_workers_hold_is_never_a_repeat(why):
     state = {}
-    busy = {**CLEAN, "refused": [{"task": "t2", "why": "max-workers 1 reached"}]}
+    busy = {**CLEAN, "refused": [{"task": "t2", "why": why}]}
     assert not any(_fire(busy, state=state, minutes=m) for m in range(60))
 
 
@@ -184,15 +198,20 @@ def test_a_dirty_checkout_fires_on_the_second_bad_read():
     assert a["since"] == "2026-11-04T09:00:00Z"
 
 
-def test_a_checkout_a_few_commits_behind_is_fine_and_far_behind_is_not():
+def test_a_clean_checkout_behind_its_origin_is_a_healthy_shift():
+    # The Mind writer pushes the shift's ledger commits; nobody pulls mid-shift.
     state = {}
-    for m in (0, 5):
-        assert _fire({**CLEAN, "mind_checkout": {"dirty": 0, "behind": 3}},
+    for m in (0, 5, 10):
+        assert _fire({**CLEAN, "mind_checkout": {"dirty": 0, "behind": 60}},
                      state=state, minutes=m) == []
-    _fire({**CLEAN, "mind_checkout": {"dirty": 0, "behind": 40}}, state=state, minutes=10)
-    (a,) = _fire({**CLEAN, "mind_checkout": {"dirty": 0, "behind": 41}}, state=state,
-                 minutes=15)
-    assert "41 commits behind origin/main" in a["line"]
+
+
+def test_an_unreadable_checkout_fires():
+    state = {}
+    bad = {**CLEAN, "mind_checkout": {"at": "2026-11-04T09:00:00Z", "error": "locked"}}
+    _fire(bad, state=state)
+    (a,) = _fire(bad, state=state, minutes=5)
+    assert "cannot be read (locked)" in a["line"]
 
 
 def test_a_failed_fetch_fires_once_per_failure_run():
@@ -224,6 +243,13 @@ def test_the_tick_reads_the_checkout_at_most_every_five_minutes(tmp_path):
     assert orch.mind_checkout_read(mind, counters, _at(4)) is None
     assert orch.mind_checkout_read(mind, counters, _at(5))["dirty"] == 1
     assert orch.mind_checkout_read(tmp_path / "not-git", {}, NOW) is None
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    orch.mind_checkout_read(mind, {}, NOW, run=run)
+    assert all(argv[:2] == ["git", "--no-optional-locks"] for argv in calls)
 
 
 # --- reflex 6: ledger ops ---------------------------------------------------------
@@ -289,6 +315,13 @@ def test_watcher_silence_fires_only_while_the_window_is_open(tmp_path):
     assert a["reflex"] == "watcher-silent" and "no watcher tick for 12 min" in a["line"]
     assert _reflexes.watcher_silence(slot, _at(151), review) is None    # window over
     assert _reflexes.watcher_silence(slot, _at(12), review, start=_at(20)) is None
+    (slot / "tick.lock").write_text(json.dumps({"pid": 1, "at": "2026-11-04T09:08:00Z"}))
+    assert _reflexes.watcher_silence(slot, _at(12), review) is None     # a tick runs
+    (slot / "tick.lock").write_text(json.dumps({"pid": 1, "at": "2026-11-04T08:00:00Z"}))
+    assert _reflexes.watcher_silence(slot, _at(12), review) is not None  # a stale lock
+    (slot / "STOP").write_text("")
+    assert _reflexes.watcher_silence(slot, _at(12), review) is None     # /stop
+    (slot / "STOP").unlink()
     (slot / "digest.posted").write_text("x")
     assert _reflexes.watcher_silence(slot, _at(12), review) is None
     assert _reflexes.watcher_silence(tmp_path / "none", _at(12), review) is None
@@ -359,9 +392,10 @@ def _recorded_slot(tmp_path) -> Path:
     (slot / "tick.log").write_text("".join(json.dumps(t) + "\n" for t in ticks))
     (slot / "counters.json").write_text(json.dumps({
         "review_at": "2026-11-04T11:30Z", "token_budget": 1000000, "tokens": 50000,
-        "parked": ["t3"], "backlog_gates": {"lane_absent": ["draft/x/t4.md"]},
-        "workers": {"w9": {"task": "t9", "stalled_s": 4200,
-                           "blocked_seen": "2026-11-04T09:10:00Z"}}}))
+        "parked": ["t3"], "prm_waits": {"t4": "green, awaits /prm"},
+        # `workers` is a list of records, as `_orchestrator.worker_record` keeps it.
+        "workers": [{"key": "w9", "task": "t9", "stalled_s": 4200,
+                     "blocked_seen": "2026-11-04T09:10:00Z"}]}))
     return slot
 
 
@@ -384,3 +418,15 @@ def test_the_replay_command(tmp_path, capsys):
     assert physiology.main(["reflexes", "--replay", str(tmp_path)]) == 1
     assert physiology.main(["reflexes", "--json"]) == 0
     assert len(json.loads(capsys.readouterr().out)) == 8
+
+
+def test_evidence_stays_valid_json_and_short(tmp_path):
+    slot = tmp_path / "s"
+    slot.mkdir()
+    many = [{"task": f"task_with_a_long_name_{i:03d}", "why": "spawn failed: x"}
+            for i in range(40)]
+    _events.record_tick(slot, _at(0), {**IDLE, "refused": many}, {}, info=INFO)
+    (e,) = [e for e in _events.read_events(slot) if e["kind"] == "anomaly"]
+    ev = json.loads(e["evidence"])
+    assert len(e["evidence"]) <= 300 and ev["skipped"][-1] == "…"
+    assert len(json.dumps(e).encode()) < _events.RECORD_MAX

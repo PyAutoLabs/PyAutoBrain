@@ -60,7 +60,7 @@ section lists it. The eight reflexes are:
 - no worker is running while time, budget and waiting tasks remain;
 - the same task is refused tick after tick;
 - a worker is stuck waiting at a prompt;
-- the Mind checkout is out of date, has uncommitted changes, or cannot fetch;
+- the Mind checkout has uncommitted changes, cannot be read, or cannot fetch;
 - a Mind ledger change was set aside or is still waiting;
 - the shift closes early while tasks are still held;
 - a worker spends far more tokens than it was given.

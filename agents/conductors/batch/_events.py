@@ -488,7 +488,20 @@ def _anomalies(b: _Batch, result: dict, counters: dict, info: dict) -> None:
             shift_wide=lambda cls: bool(_digest.SHIFT_WIDE_RE.match(cls))):
         b.add("anomaly", _reflexes.key_of(a), a["line"], reflex=a["reflex"],
               subject=a["subject"], since=a["since"],
-              evidence=json.dumps(a["evidence"], sort_keys=True)[:300])
+              evidence=_evidence(a["evidence"]))
+
+
+def _evidence(ev: dict) -> str:
+    """The evidence bundle as JSON within an event field's 300 characters:
+    long lists cut to their first three, else only the keys it had."""
+    raw = json.dumps(ev, sort_keys=True)
+    if len(raw) > 300:
+        ev = {k: (v[:3] + ["…"] if isinstance(v, list) and len(v) > 3 else v)
+              for k, v in ev.items()}
+        raw = json.dumps(ev, sort_keys=True)
+    if len(raw) > 300:
+        raw = json.dumps({"cut": sorted(ev)})
+    return raw
 
 
 def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | None = None,

@@ -1711,7 +1711,10 @@ def _tick(brief_path: Path, mind: Path, *, home: Path | None = None,
         # reads the holds on the same tick: a fact, never a decision.
         ready = early_close_ready(slot, read_counters(slot), result)
         if ready:
-            result["early_close_holds"] = early_close_holds(read_counters(slot), result)
+            try:
+                result["early_close_holds"] = early_close_holds(read_counters(slot), result)
+            except Exception as e:  # noqa: BLE001 — a fact for a reflex never fails the tick
+                print(f"orchestrator: early-close holds not read ({e})", file=sys.stderr)
         _record_events(slot, now, result, brief_path, poster)
         if ready:
             closed = close_early(brief_path, mind, slot, now, shift, poster=poster,
@@ -1762,7 +1765,9 @@ def mind_checkout_read(mind: Path, counters: dict, now: _dt.datetime,
         return None
     counters["mind_checkout_at"] = _iso(now)
     run = run or subprocess.run
-    base = ["git", "-C", str(mind)]
+    # No optional locks: the read never refreshes the shared checkout's index,
+    # so a human's commit there never meets our `index.lock`.
+    base = ["git", "--no-optional-locks", "-C", str(mind)]
     try:
         st = run(base + ["status", "--porcelain", "--untracked-files=no"],
                  capture_output=True, text=True, timeout=30)
