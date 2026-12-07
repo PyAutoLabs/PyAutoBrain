@@ -55,6 +55,7 @@ import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
 import _mind_writer  # noqa: E402
 import _questions  # noqa: E402
+import _ssh_agent  # noqa: E402 — keychain's agent socket for workers (#798)
 import _sweep  # noqa: E402 — the shift-end cloud sweep
 
 STOP_FILE = "STOP"
@@ -533,7 +534,12 @@ def shift_env(lease_dir: Path, brief_path: Path, base: dict | None = None) -> di
     env) locates the kick file and gives the caller's own `GIT_CONFIG_*`
     entries: settings env replaces the whole set, so they are copied (indices
     0..n-1, a value carrying a watcher secret dropped) and the hooks lock is
-    index n, as `worker_env` does."""
+    index n, as `worker_env` does.
+
+    `SSH_AUTH_SOCK` is added when keychain (or `base`) names a live agent
+    socket (`_ssh_agent.agent_sock`), read on every call because the path
+    changes each boot (PyAutoBrain#798, ruling R7). It is a socket path, not
+    a secret, so it may sit on the argv; it lets a worker's ssh reach RAL."""
     base = os.environ if base is None else base
     secrets = {str(base.get(GH_TOKEN_ENV, "")).strip()} | _auth().secrets()
     secrets.discard("")
@@ -552,11 +558,15 @@ def shift_env(lease_dir: Path, brief_path: Path, base: dict | None = None) -> di
     git_config.update({"GIT_CONFIG_COUNT": str(n + 1),
                        f"GIT_CONFIG_KEY_{n}": "core.hooksPath",
                        f"GIT_CONFIG_VALUE_{n}": str(WORKER_HOOKS)})
-    return {"PYAUTO_SHIFT_WORKER": "1",
-            "PYAUTO_SHIFT_LEDGER_DIR": str(Path(lease_dir).parent / _mind_writer.LEDGER_DIR),
-            "PYAUTO_SHIFT_BRIEF": str(brief_path),
-            **git_config,
-            KICK_ENV: str(kick_path(base))}
+    env = {"PYAUTO_SHIFT_WORKER": "1",
+           "PYAUTO_SHIFT_LEDGER_DIR": str(Path(lease_dir).parent / _mind_writer.LEDGER_DIR),
+           "PYAUTO_SHIFT_BRIEF": str(brief_path),
+           **git_config,
+           KICK_ENV: str(kick_path(base))}
+    sock = _ssh_agent.agent_sock(base)
+    if sock:
+        env["SSH_AUTH_SOCK"] = sock
+    return env
 
 
 def settings_args(lease_dir: Path, brief_path: Path, base: dict | None = None) -> list[str]:
@@ -577,7 +587,9 @@ def worker_env(lease_dir: Path, base: dict | None = None,
     `PYAUTO_SHIFT_BRIEF` names this shift's brief. A `claude --bg` session may
     not see this environment (a daemon spare keeps the daemon-starter's), so
     the shift variables also travel on the argv (`shift_env`); this stays as
-    the backstop and for launchers that do take the caller's env (Codex)."""
+    the backstop and for launchers that do take the caller's env (Codex).
+    `SSH_AUTH_SOCK` is set to keychain's live agent socket when there is one,
+    as in `shift_env` (a path, not a secret; PyAutoBrain#798)."""
     env = dict(os.environ if base is None else base)
     secrets = {env.pop(GH_TOKEN_ENV, "").strip()} | _auth().secrets()
     for key in _app_token.APP_ENVS:
@@ -594,6 +606,9 @@ def worker_env(lease_dir: Path, base: dict | None = None,
                 KICK_ENV: str(kick_path(env))})
     if brief_path is not None:
         env["PYAUTO_SHIFT_BRIEF"] = str(brief_path)
+    sock = _ssh_agent.agent_sock(env)
+    if sock:
+        env["SSH_AUTH_SOCK"] = sock
     return env
 
 
