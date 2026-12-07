@@ -167,3 +167,55 @@ def test_an_idle_or_reviewed_shift_is_one_quiet_line_linking_its_issue():
     assert _status.render_md(None, last) == (
         f"**Shift**\n\n_(last shift 2026-11-14-pm3 — reviewed · [shift issue #571]({issue}))_")
     assert "(last shift 2026-11-14-pm3 — reviewed · <a" in _status.render_html(None, last)
+
+
+# ------------------------------------------------------- process label ---
+# Epic physiology-life phase 2: a shift in flight is labelled with its paired
+# process name. A record whose `- brief:` carries a `maintenance:` block is
+# Homeostasis; any other is Growth. A label only: no new record field.
+
+_MAINT_RECORD = """# Batch 2026-12-03 pm (maintenance)
+- dispatched: 2026-12-03T13:02Z
+- brief:
+  - goals:
+    - 1. maintenance: board findings
+  - maintenance:
+    - sources: census, monitoring
+  - review-minutes: 45
+"""
+
+_DEV_RECORD = """# Batch 2026-12-06 pm
+- dispatched: 2026-12-06T13:02Z
+- brief:
+  - goals:
+    - 1. ship the queue
+  - review-minutes: 45
+- maintenance: a top-level line is not the brief's block
+"""
+
+
+def test_a_maintenance_brief_is_homeostasis_and_any_other_is_growth():
+    assert _status.process_label(_MAINT_RECORD) == "Homeostasis (maintenance orchestrator)"
+    assert _status.process_label(_DEV_RECORD) == "Growth (dev orchestrator)"
+    assert _status.process_label("") == "Growth (dev orchestrator)"
+
+
+def test_a_shift_in_flight_shows_its_process_in_the_heading():
+    keys = {"dispatched": ["2026-12-03T13:02Z"]}
+    st = _status.dev_status("2026-12-03-pm", keys,
+                            [{"slug": "maint-x", "outcome": "RUNNING"}],
+                            review_exists=False,
+                            process=_status.process_label(_MAINT_RECORD))
+    assert _status.render_html(st).startswith(
+        '<h3 id="shift">Shift <span class="facets">(2026-12-03-pm · '
+        'Homeostasis (maintenance orchestrator) — 1 in progress')
+    assert _status.render_md(st).startswith(
+        "**Shift** (2026-12-03-pm · Homeostasis (maintenance orchestrator) — 1 in progress")
+
+
+def test_an_idle_shift_line_carries_no_label():
+    keys = {"dispatched": ["2026-12-03T13:02Z"]}
+    st = _status.dev_status("2026-12-03-pm", keys, [], review_exists=False,
+                            process="Growth (dev orchestrator)")
+    assert "orchestrator" not in _status.render_md(st)
+    assert "orchestrator" not in _status.render_html(st)

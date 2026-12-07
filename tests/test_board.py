@@ -864,3 +864,31 @@ def test_legacy_copy_payload_is_portable_but_terminal_payload_is_unchanged():
     page = b._row("Legacy", "/health Inspect <repo> & preserve edits")
     assert 'data-cmd="Use the health skill. Inspect &lt;repo&gt; &amp; preserve edits"' in page
     assert 'data-cmd="/health"' in b._row("Terminal", "/health", term=True)
+
+
+# ------------------------------------------------------------- physiology --
+# Epic physiology-life phase 2: the directory gains a Physiology group built
+# from the router's generated roster (config/physiology.yaml), never typed here.
+
+PHYSIOLOGY_LABELS = ["Growth (dev orchestrator)", "Homeostasis (maintenance orchestrator)",
+                     "Metabolism (science orchestrator)", "Adaptation (experiment orchestrator)",
+                     "Life (master orchestrator)"]
+
+
+def test_directory_lists_the_physiology_group_with_paired_names(tmp_path):
+    stub = _fabricate(tmp_path, _default_fixtures())
+    data = json.loads(_run(["--json"], tmp_path, stub).stdout)
+    procs = [d for d in data["doors"] if d["tier"] == "physiology"]
+    assert [d["label"] for d in procs] == PHYSIOLOGY_LABELS
+    assert {d["verb"]: d["status"] for d in procs}["growth"] == "live"
+    # Listed, not driven: never a skill door, never a copy payload.
+    assert "growth" not in {d["verb"] for d in data["doors"] if d["tier"] == "skill"}
+    md = _run([], tmp_path, stub).stdout
+    assert "### Physiology — processes and Life" in md
+    for label in PHYSIOLOGY_LABELS:
+        assert f"- **{label}** — " in md
+    assert "Use the growth skill" not in md
+    page = _run(["--html"], tmp_path, stub).stdout
+    assert "<summary>Physiology — processes and Life (listed, not driven)</summary>" in page
+    assert "<b>Life (master orchestrator)</b>" in page
+    assert 'data-cmd="Use the growth skill."' not in page

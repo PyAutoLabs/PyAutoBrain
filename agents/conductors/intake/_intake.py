@@ -78,7 +78,7 @@ from _state import build_state  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "agents"
                        / "conductors" / "batch"))
 from _status import (  # noqa: E402
-    dev_status, pick_slot, read_record,
+    PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
     last_shift,
@@ -1530,7 +1530,9 @@ def is_epic_companion(rel: Path) -> bool:
 # generated JUDGE prompt needs the human, so it is listed in one collapsed
 # "Promoted from Homeostasis" group. `census()["records"]` keeps them all
 # (marked `generated`) for machine readers.
-HOMEOSTASIS_TITLE = "Homeostasis (maintenance orchestrator)"
+# The paired name comes from config/physiology.yaml, via _status.py's
+# generated block (bin/physiology_sync.py).
+HOMEOSTASIS_TITLE = PROCESS_LABEL["homeostasis"]
 PROMOTED_TITLE = f"Promoted from {HOMEOSTASIS_TITLE}"
 HOMEOSTASIS_ANCHOR = "homeostasis"
 
@@ -1977,7 +1979,7 @@ def _batch_status(mind: Path) -> dict | None:
             members.append({**row, **parsed} if parsed else row)
         review_exists = (batches / "reviews" / f"{path.stem}.md").is_file()
         readings.append(dev_status(path.stem, rec["keys"], members,
-                                   review_exists))
+                                   review_exists, process=process_label(text)))
     return pick_slot(readings)
 
 

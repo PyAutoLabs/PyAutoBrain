@@ -46,6 +46,7 @@ not incidental debt — they are stated plainly in the adoption guide.
 
 concepts/organism
 concepts/agents
+concepts/physiology
 concepts/workflow
 ```
 

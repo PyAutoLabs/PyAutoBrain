@@ -529,13 +529,17 @@ def collect_devbox():
 
 def collect_doors():
     """EVERY door, from the two single sources: the dispatcher registry
-    (conductors + faculties — all the agents) and skills/*/SKILL.md (the
-    non-agent doors: compositions, dev-flow entries, ship/cleanup workflows).
-    Never a second hand-written roster."""
+    (conductors + faculties — all the agents — and the generated Physiology
+    roster: the processes and Life, which are listed, not driven) and
+    skills/*/SKILL.md (the non-agent doors: compositions, dev-flow entries,
+    ship/cleanup workflows). Never a second hand-written roster."""
     script = (
         f'source "{BRAIN_HOME}/bin/pyauto-brain"; '
         'for v in "${CONDUCTOR_ORDER[@]}"; do printf "conductor\\t%s\\t%s\\n" "$v" "${AGENT_DESC[$v]}"; done; '
-        'for v in "${FACULTY_ORDER[@]}"; do printf "faculty\\t%s\\t%s\\n" "$v" "${AGENT_DESC[$v]}"; done'
+        'for v in "${FACULTY_ORDER[@]}"; do printf "faculty\\t%s\\t%s\\n" "$v" "${AGENT_DESC[$v]}"; done; '
+        # The Physiology roster is generated from config/physiology.yaml into
+        # the dispatcher (bin/physiology_sync.py); the board reads it there.
+        'for v in "${PHYSIOLOGY_ORDER[@]}"; do printf "physiology\\t%s\\t%s\\t%s\\t%s\\n" "$v" "${PHYSIOLOGY_ROLE[$v]}" "${PHYSIOLOGY_LABEL[$v]}" "${PHYSIOLOGY_STATUS[$v]}"; done'
     )
     try:
         r = subprocess.run(["bash", "-c", script],
@@ -544,12 +548,18 @@ def collect_doors():
         return []
     doors = []
     for line in r.stdout.splitlines():
+        if line.startswith("physiology\t"):
+            parts = line.split("\t", 4)
+            if len(parts) == 5:
+                doors.append({"tier": "physiology", "verb": parts[1], "desc": parts[2],
+                              "label": parts[3], "status": parts[4]})
+            continue
         parts = line.split("\t", 2)
         if len(parts) == 3:
             doors.append({"tier": parts[0], "verb": parts[1], "desc": parts[2]})
     agent_verbs = {d["verb"] for d in doors}
-    # The directory does not list itself.
-    skip = agent_verbs | {"board"}
+    # The directory does not list itself, nor the other surfaces.
+    skip = agent_verbs | {"board", "physiology"}
     for skill in sorted((BRAIN_HOME / "skills").glob("*/SKILL.md")):
         verb = skill.parent.name
         if verb in skip:
@@ -724,6 +734,12 @@ MAINTENANCE_ACTIONS = (
 )
 
 
+#: The directory's Physiology group (ORGANISM.md "Physiology: processes and
+#: Life"), and a status pill's tone per registry status.
+PHYSIOLOGY_GROUP = "Physiology — processes and Life (listed, not driven)"
+PHYSIOLOGY_TONE = {"live": "g", "planned": "n", "building": "y"}
+
+
 def render_md(data):
     data = _portable_board_data(data)
     lines = ["# PyAutoBrain", "", "## Agents & workflows"]
@@ -735,6 +751,10 @@ def render_md(data):
             if door["tier"] == tier:
                 verb = door["verb"].replace("_", "-")
                 lines.append(f"- **{verb}** — {door['desc']} · Use the {verb} skill.")
+    lines += ["", "### " + PHYSIOLOGY_GROUP]
+    for door in data.get("doors", []):
+        if door["tier"] == "physiology":
+            lines.append(f"- **{door['label']}** — {door['status']} · {door['desc']}")
     lines += ["", "## Maintenance"]
     lines += [f"- {label}: {prompt}" for label, prompt in MAINTENANCE_ACTIONS]
     heart = data.get("boards", {}).get("heart", "")
@@ -855,6 +875,13 @@ def render_html(data):
                               + pills((tier, "" if tier == "conductor" else "n")),
                               f"Use the {verb} skill."))
         H.append("</details>")
+    # The processes are listed, not driven: plain rows, no copy payload.
+    H.append(f"<details><summary>{PHYSIOLOGY_GROUP}</summary>")
+    for door in data.get("doors", []):
+        if door["tier"] == "physiology":
+            H.append(_plain(f"<b>{esc(door['label'])}</b> — {esc(door['desc'])}"
+                            + pills((door["status"], PHYSIOLOGY_TONE.get(door["status"], "n")))))
+    H.append("</details>")
     H.append('<a id="maintenance"></a><h2>Maintenance</h2>')
     for label, prompt in MAINTENANCE_ACTIONS:
         H.append(_row(esc(label), prompt))
