@@ -64,10 +64,10 @@ REPAIR_OPS = {
     "rekick-watcher": "a line appended to the watcher's kick file, so a tick starts early",
 }
 
-#: `attention:` values. 5a defaults to `off` (nothing acts yet); 5b decides
-#: the default once the tick starts sessions.
+#: `attention:` values. A brief without the line is `on`: both amendments are
+#: ruled (2026-12-08). Nothing acts until phase 5b wires the watcher.
 ATTENTION_VALUES = ("on", "off")
-ATTENTION_DEFAULT = "off"
+ATTENTION_DEFAULT = "on"
 #: Sessions per shift when the brief has no `attention-cap:`.
 DEFAULT_CAP = 3
 #: The token sub-budget when the brief has no `attention-tokens:`: this share
@@ -146,8 +146,10 @@ def budget(brief: dict) -> dict:
     `brief`, or `_brief.effective` of it, so a `/cap` on `token-budget:` lowers
     the sub-budget too):
 
-    - `on`: `attention: on`; absent or anything else is off (report only);
-    - `cap`: sessions per shift, `attention-cap:` or `DEFAULT_CAP`;
+    - `on`: `attention: on`, or no `attention:` line (`ATTENTION_DEFAULT`);
+      `off` or any other value is off (report only);
+    - `cap`: sessions per shift, `attention-cap:` or `DEFAULT_CAP` (0 is no
+      session);
     - `tokens`: the sub-budget, `attention-tokens:` or `DEFAULT_TOKEN_SHARE`
       percent of `token-budget:`, never more than `token-budget:` (carved out,
       never added);
@@ -160,8 +162,8 @@ def budget(brief: dict) -> dict:
         tokens = (total or 0) * DEFAULT_TOKEN_SHARE // 100
     if total is not None:
         tokens = min(tokens, total)
-    return {"on": _value(brief, "attention").lower() == "on",
-            "cap": cap if cap else DEFAULT_CAP,
+    return {"on": (_value(brief, "attention").lower() or ATTENTION_DEFAULT) == "on",
+            "cap": DEFAULT_CAP if cap is None else cap,
             "tokens": tokens,
             "token_budget": total,
             "session_minutes": SESSION_MINUTES,
@@ -185,7 +187,9 @@ def wants_session(anomaly: dict, counters: dict | None, bud: dict) -> dict:
     session has started for the same anomaly key, fewer than `cap` sessions
     have started and the sub-budget has tokens left. A session's token cap is
     `SESSION_TOKENS` or what is left of the sub-budget, whichever is less."""
-    key = str(anomaly.get("key") or key_of(anomaly))
+    keyed = anomaly.get("key") or (key_of(anomaly) if all(
+        anomaly.get(k) for k in ("reflex", "subject", "since")) else "")
+    key = str(keyed)
     reflex = anomaly.get("reflex")
     used = spent(counters)
     left = max(bud.get("tokens", 0) - used["tokens"], 0)
@@ -193,6 +197,8 @@ def wants_session(anomaly: dict, counters: dict | None, bud: dict) -> dict:
     def no(why: str) -> dict:
         return {"start": False, "why": why, "key": key, "session_tokens": 0}
 
+    if not key:
+        return no("the anomaly has no key and no since — no episode to attend")
     if not bud.get("on"):
         return no("attention: off — report only")
     if reflex not in ATTENTION_REFLEXES:
@@ -267,7 +273,7 @@ def read_interventions(slot: Path) -> list[dict]:
             continue
         try:
             r = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(r, dict):
             rows.append(r)

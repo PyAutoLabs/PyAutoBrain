@@ -88,8 +88,9 @@ Nothing starts a session until the next phase of the work.
   `attention-cap:`. They share a token allowance taken out of the shift's
   `token-budget:`, never added to it: a tenth of it, unless the brief sets
   `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens.
-- `attention: off` in the brief keeps the shift report-only. For now that is
-  also what a brief without the line gets.
+- `attention: off` in the brief keeps the shift report-only. A brief without
+  the line has attention on. A brief whose `token-budget:` is 0 gets a
+  warning: there are no tokens for attention, so no session can start.
 - A session may pause, resume, drop, cap, kill or stop work, or clear the
   workspace sweep's block. It may never add work. It may also make one of
   five small repairs that can be undone: drop a claim row with no branch,

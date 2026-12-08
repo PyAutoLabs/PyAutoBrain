@@ -1,4 +1,4 @@
-"""Life (master orchestrator)'s reflexes, report only (epic physiology-life, phase 4).
+"""Autonomic (master orchestrator)'s reflexes, report only (epic physiology-life, phase 4).
 
 Each reflex is a deterministic check with a set point. Reflexes 2 to 8 run in
 the event deriver on every tick and write one `anomaly` event per episode;

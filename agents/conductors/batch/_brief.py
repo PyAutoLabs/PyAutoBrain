@@ -69,10 +69,11 @@ _SOURCE_KEY_HEADER_RE = re.compile(r"(?m)^Source-key:[ \t]*(\S.*?)\s*$")
 #: `first:` values: `glance` sorts ready glance work first.
 FIRST_VALUES = ("glance",)
 #: `attention:` values: whether Autonomic (master orchestrator) may start
-#: attention sessions (agents/physiology/_attention.py). Absent means `off` in phase 5a,
-#: when nothing starts one; phase 5b decides the default.
+#: attention sessions (agents/physiology/_attention.py).
+#: A brief without the line is `on` (both amendments ruled 2026-12-08);
+#: nothing acts until phase 5b wires the watcher.
 ATTENTION_VALUES = ("on", "off")
-ATTENTION_DEFAULT = "off"
+ATTENTION_DEFAULT = "on"
 #: The organs a shift runs on: its watcher and planner (Brain), its one Mind
 #: writer (Mind) and its release path (Hands). A shift never changes them, so
 #: the planner never dips a draft that targets one. A brief's named task is
@@ -632,6 +633,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
 
     errors.extend(backend_errors(brief))
     errors.extend(attention_errors(brief))
+    warnings.extend(attention_warnings(brief))
     if "worker-mode" in brief and brief["worker-mode"]["value"] not in WORKER_MODES:
         errors.append(f"brief.worker-mode: {brief['worker-mode']['value']} — one of "
                       + ", ".join(WORKER_MODES)
@@ -718,6 +720,17 @@ def attention_errors(brief: dict) -> list[str]:
         errors.append(f"brief.attention-tokens: {sub} exceeds token-budget {total} — "
                       "the sub-budget is carved out of it, never added")
     return errors
+
+
+def attention_warnings(brief: dict) -> list[str]:
+    """A warning, never a refusal: attention is on (explicitly or by default)
+    but the brief has no token budget, so its sub-budget is 0 and no attention
+    session can start."""
+    on = (brief.get("attention", {}).get("value", "").lower() or ATTENTION_DEFAULT) == "on"
+    if on and not _nonneg_int(brief.get("token-budget", {}).get("value", "")):
+        return ["brief.attention: on but no token-budget above 0 — the attention "
+                "sub-budget is 0, so no attention session can start"]
+    return []
 
 
 def launch_errors(top: dict, brief: dict | None) -> list[str]:

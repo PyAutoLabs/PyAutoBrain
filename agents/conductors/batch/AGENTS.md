@@ -1529,9 +1529,11 @@ and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
 **Autonomic (master orchestrator)'s attention (physiology-life phase 5a,
 nothing acts).** `agents/physiology/_attention.py` holds attention's rules and
 record; the tick does not call it yet. The brief keys `attention: on|off`
-(absent is `off` in 5a; 5b decides the default), `attention-cap:` and
+(absent is `on`; nothing acts until 5b wires the watcher), `attention-cap:` and
 `attention-tokens:` (each above 0, the latter at most `token-budget:`) are
-checked by `brief --check` (`_brief.attention_errors`). A slot may hold
+checked by `brief --check` (`_brief.attention_errors`); attention on with no
+`token-budget:` above 0 is a warning (`_brief.attention_warnings`), never a
+refusal. A slot may hold
 `interventions.jsonl`; the digest's `### Interventions` table
 (`_digest.interventions_lines`, outside `SECTIONS`) lists its rows with a blank
 `ruling` column, plus a finding for a source key also intervened on in an

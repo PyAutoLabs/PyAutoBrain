@@ -1332,68 +1332,92 @@ INTERVENTIONS_FILE = "interventions.jsonl"
 #: The table's columns. `ruling` is left blank for the human: right, wrong or
 #: should have asked.
 INTERVENTIONS_COLUMNS = ("row", "reflex", "action", "outcome", "draft", "ruling")
-#: An intervention file larger than this is not read for the repeat finding.
+#: An intervention file larger than this is not read: the current shift's
+#: gets a one-line notice instead of the table, an earlier one is skipped.
 _INTERVENTIONS_READ_MAX = 1_000_000
+#: The longest a table cell may be (`_attention.FIELD_MAX`), and the most rows
+#: the table shows; the rest are one "+N more" line.
+INTERVENTIONS_CELL_MAX = 200
+INTERVENTIONS_ROWS_MAX = 20
+#: The repeat finding reads at most this many earlier slots, the newest by name.
+INTERVENTIONS_SLOTS_MAX = 30
 
 
-def _intervention_rows(slot: Path) -> list[dict]:
-    """A slot's intervention rows; none when the file is missing, too large or
-    unreadable, and a line that is not a JSON object is skipped."""
+def _intervention_rows(slot: Path) -> tuple[list[dict], int]:
+    """A slot's intervention rows, and the file's size in bytes when it is too
+    large to read (else 0). A missing or unreadable file is no row; a line that
+    is not a JSON object, or is nested too deep to parse, is skipped."""
     f = Path(slot) / INTERVENTIONS_FILE
     try:
-        if f.stat().st_size > _INTERVENTIONS_READ_MAX:
-            return []
+        size = f.stat().st_size
+        if size > _INTERVENTIONS_READ_MAX:
+            return [], size
         raw = f.read_bytes()
     except OSError:
-        return []
+        return [], 0
     rows = []
     for line in raw.split(b"\n"):
         try:
             r = json.loads(line) if line.strip() else None
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(r, dict):
             rows.append(r)
-    return rows
+    return rows, 0
+
+
+def _clip(text, limit: int = INTERVENTIONS_CELL_MAX) -> str:
+    text = " ".join(str(text if text is not None else "").split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def interventions_lines(slot: Path) -> list[str]:
     """Autonomic (master orchestrator)'s interventions this shift, as a table
     the human rules on row by row (physiology-life p5a), then a finding for
     each source key also intervened on in an earlier shift under the same
-    orchestrator home: its fix is overdue. Nothing when the shift has no row. Not in
-    `SECTIONS`, so a digest written before it validates."""
-    rows = _intervention_rows(slot)
+    orchestrator home (the newest `INTERVENTIONS_SLOTS_MAX` earlier slots):
+    its fix is overdue. Each cell is clipped and the table shows at most
+    `INTERVENTIONS_ROWS_MAX` rows. A file too large to read is a one-line
+    notice. Nothing when the shift has no row. Not in `SECTIONS`, so a digest
+    written before it validates."""
+    rows, too_large = _intervention_rows(slot)
+    if too_large:
+        return ["", INTERVENTIONS_HEADING,
+                f"- interventions file too large ({too_large} bytes) — read "
+                f"`{INTERVENTIONS_FILE}` in the slot"]
     if not rows:
         return []
     out = ["", INTERVENTIONS_HEADING,
            "| " + " | ".join(INTERVENTIONS_COLUMNS) + " |",
            "|" + "---|" * len(INTERVENTIONS_COLUMNS)]
-    for i, r in enumerate(rows, 1):
+    for i, r in enumerate(rows[:INTERVENTIONS_ROWS_MAX], 1):
         action = r.get("action")
         action = ", ".join(map(str, action)) if isinstance(action, list) else action
         cells = [r.get("row") or i, r.get("reflex"), action, r.get("outcome"),
                  r.get("draft"), ""]
-        out.append("| " + " | ".join(_cell(c) for c in cells) + " |")
+        out.append("| " + " | ".join(_cell(_clip(c)) for c in cells) + " |")
+    if len(rows) > INTERVENTIONS_ROWS_MAX:
+        out.append(f"- +{len(rows) - INTERVENTIONS_ROWS_MAX} more in `{INTERVENTIONS_FILE}`")
     keys = list(dict.fromkeys(str(r["source_key"]) for r in rows if r.get("source_key")))
     if keys:
         here = Path(slot)
         seen: dict[str, list[str]] = {k: [] for k in keys}
         try:
             others = sorted(d for d in here.parent.iterdir()
-                            if d.is_dir() and d.name < here.name)
+                            if d.is_dir() and d.name < here.name)[-INTERVENTIONS_SLOTS_MAX:]
         except OSError:
             others = []
         for d in others:
-            have = {str(r.get("source_key")) for r in _intervention_rows(d)}
+            have = {str(r.get("source_key")) for r in _intervention_rows(d)[0]}
             for k in keys:
                 if k in have:
                     seen[k].append(d.name)
         for k in keys:
             if seen[k]:
                 n = len(seen[k]) + 1
-                out.append(f"- finding: `{k}` intervened on in {n} shifts (this one and "
-                           f"{', '.join(seen[k][-3:])}) — its fix is overdue")
+                out.append(f"- finding: `{_clip(k).replace('`', '')}` intervened on in {n} "
+                           f"shifts (this one and {', '.join(seen[k][-3:])}) — its fix "
+                           "is overdue")
     return out
 
 

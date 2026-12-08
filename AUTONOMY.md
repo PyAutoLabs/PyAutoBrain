@@ -1295,11 +1295,11 @@ interventions — 2026-12-07"), and only:
 
 The steering commands a session may issue are `pause`, `resume`, `drop`,
 `cap`, `kill`, `stop` and `clear-sweep`; never `add`. `attention: off` in the
-brief keeps the shift report-only: reflexes and the digest, no session. Phase
-5a records this rule and the code that bounds it (`agents/physiology/_attention.py`
-and the brief keys `brief --check` validates); no session starts until phase
-5b wires it into the watcher, which also decides the default for a brief
-without an `attention:` line. The revert condition above stands.
+brief keeps the shift report-only: reflexes and the digest, no session. A
+brief without an `attention:` line is `on`. Phase 5a records this rule and the
+code that bounds it (`agents/physiology/_attention.py` and the brief keys
+`brief --check` validates); nothing acts until phase 5b wires the watcher.
+The revert condition above stands.
 
 ### Unattended `glance` merges — 2026-11-03
 
@@ -1693,8 +1693,7 @@ by the human.** For the attention sessions of Autonomic (master orchestrator)
 - interventions reach the human in the existing digest, never in a new
   comment.
 
-The revert condition above stands: any other network act by the watcher or
-an attention session is a network call outside those named here.
+The revert condition above stands.
 
 ## Autonomic (master orchestrator) and its interventions — 2026-12-07
 

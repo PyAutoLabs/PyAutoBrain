@@ -98,9 +98,10 @@ def test_an_action_off_the_lists_is_refused(action):
 
 # --- the budget --------------------------------------------------------------------
 
-def test_budget_defaults_off_cap_3_and_a_tenth_of_the_token_budget():
+def test_budget_defaults_on_cap_3_and_a_tenth_of_the_token_budget():
+    assert att.ATTENTION_DEFAULT == _brief.ATTENTION_DEFAULT == "on"
     b = att.budget(_brief_of(**{"token-budget": 5_000_000}))
-    assert b == {"on": False, "cap": 3, "tokens": 500_000, "token_budget": 5_000_000,
+    assert b == {"on": True, "cap": 3, "tokens": 500_000, "token_budget": 5_000_000,
                  "session_minutes": 20, "session_tokens": 150_000}
 
 
@@ -134,8 +135,9 @@ def test_a_fired_attended_reflex_starts_a_session_within_its_caps():
     assert got["key"] == _reflexes.key_of(_anomaly())
 
 
-def test_attention_off_is_report_only():
-    off = att.budget(_brief_of(**{"token-budget": 2_000_000}))
+@pytest.mark.parametrize("value", ["off", "OFF", "maybe"])
+def test_attention_off_is_report_only(value):
+    off = att.budget(_brief_of(**{"attention": value, "token-budget": 2_000_000}))
     got = att.wants_session(_anomaly(), {}, off)
     assert not got["start"] and "report only" in got["why"]
 
@@ -337,3 +339,85 @@ def test_a_named_task_editing_the_physiology_code_is_refused(tmp_path, body):
     errors, _, _ = _organ(tmp_path, body, target="PyAutoBrain",
                           repos=["PyAutoBrain", "PyAutoHeart"])
     assert errors and "watcher, writer or release path" in errors[0], errors
+
+
+# --- review findings (physiology-life p5a) ---------------------------------------------
+
+def test_attention_cap_0_means_no_session_never_the_default():
+    b = att.budget(_brief_of(**{"attention-cap": 0, "token-budget": 2_000_000}))
+    assert b["cap"] == 0
+    got = att.wants_session(_anomaly(), {}, b)
+    assert not got["start"] and "attention-cap 0 reached" in got["why"]
+
+
+@pytest.mark.parametrize("anomaly", [{"reflex": "worker-blocked", "subject": "t1"},
+                                     {"reflex": "worker-blocked"}, {}])
+def test_an_anomaly_with_no_key_and_no_since_is_refused_not_raised(anomaly):
+    got = att.wants_session(anomaly, {}, ON)
+    assert not got["start"] and "no key" in got["why"] and got["key"] == ""
+
+
+def _deep_line() -> str:
+    return "[" * 100_000 + "]" * 100_000
+
+
+def test_a_deeply_nested_line_is_skipped(tmp_path):
+    att.append_intervention(tmp_path, ROW, now=NOW)
+    with (tmp_path / att.INTERVENTIONS_FILE).open("a") as f:
+        f.write(_deep_line() + "\n")
+    assert [r["row"] for r in att.read_interventions(tmp_path)] == [1]
+    lines = _digest.interventions_lines(tmp_path)
+    assert lines[1] == "### Interventions" and len(lines) == 5
+
+
+def test_cells_are_clipped_and_rows_capped_for_rows_written_directly(tmp_path):
+    big = {"row": 1, "reflex": "r" * 5000, "action": ["a" * 5000], "outcome": "o" * 5000,
+           "draft": "d" * 5000, "source_key": "k" * 5000}
+    rows = [dict(big, row=i) for i in range(1, 26)]
+    (tmp_path / att.INTERVENTIONS_FILE).write_text(
+        "".join(json.dumps(r) + "\n" for r in rows))
+    lines = _digest.interventions_lines(tmp_path)
+    table = [ln for ln in lines if ln.startswith("| ") and ln[2:3].isdigit()]
+    assert len(table) == _digest.INTERVENTIONS_ROWS_MAX == 20
+    for ln in table:
+        cells = [c.strip() for c in ln.strip("|").split(" | ")]
+        assert all(len(c) <= _digest.INTERVENTIONS_CELL_MAX for c in cells), ln[:80]
+    assert "- +5 more in `interventions.jsonl`" in lines
+
+
+def test_a_current_file_too_large_is_a_notice_not_a_silent_drop(tmp_path, monkeypatch):
+    monkeypatch.setattr(_digest, "_INTERVENTIONS_READ_MAX", 100)
+    att.append_intervention(tmp_path, ROW, now=NOW)
+    size = (tmp_path / att.INTERVENTIONS_FILE).stat().st_size
+    assert size > 100
+    assert _digest.interventions_lines(tmp_path) == [
+        "", "### Interventions",
+        f"- interventions file too large ({size} bytes) — read `interventions.jsonl` "
+        "in the slot"]
+
+
+def test_the_repeat_scan_reads_only_the_newest_30_earlier_slots(tmp_path):
+    home = tmp_path / "home"
+    att.append_intervention(home / "2026-10-01-am", ROW, now=NOW)        # the oldest
+    for day in range(1, 31):                                              # 30 newer
+        (home / f"2026-11-{day:02d}-am").mkdir(parents=True)
+    here = home / "2026-12-08-am"
+    att.append_intervention(here, ROW, now=NOW)
+    assert not any(ln.startswith("- finding") for ln in _digest.interventions_lines(here))
+    att.append_intervention(home / "2026-11-30-am", ROW, now=NOW)
+    assert any("2026-11-30-am" in ln for ln in _digest.interventions_lines(here)
+               if ln.startswith("- finding"))
+
+
+def test_brief_check_warns_never_refuses_attention_on_with_no_token_budget(tmp_path):
+    for extra in ("", "  - attention: on\n"):
+        mind, brief, _ = d._shift(tmp_path / str(len(extra)), budget=0, extra=extra)
+        res = _brief.check(brief, mind)
+        assert res["ok"], res["errors"]
+        assert any(w.startswith("brief.attention: on but no token-budget") for w in res["warnings"])
+    mind, brief, _ = d._shift(tmp_path / "off", budget=0, extra="  - attention: off\n")
+    res = _brief.check(brief, mind)
+    assert res["ok"] and not any(w.startswith("brief.attention") for w in res["warnings"])
+    mind, brief, _ = d._shift(tmp_path / "some", budget=100000)
+    assert not any(w.startswith("brief.attention") for w in _brief.check(brief, mind)["warnings"])
+    assert _brief.attention_warnings({"attention": {"value": "on", "children": []}})
