@@ -1706,8 +1706,17 @@ def _tick(brief_path: Path, mind: Path, *, home: Path | None = None,
                               grace_s, records, agents, tokens, health, pr_state,
                               poster=poster, shift=shift, token_reserve=token_reserve,
                               whoami=whoami, github=github, pr_files=pr_files)
+        # Whether the shift closes early is judged before the tick's events
+        # are written, so the early-close-held reflex (physiology-life p4)
+        # reads the holds on the same tick: a fact, never a decision.
+        ready = early_close_ready(slot, read_counters(slot), result)
+        if ready:
+            try:
+                result["early_close_holds"] = early_close_holds(read_counters(slot), result)
+            except Exception as e:  # noqa: BLE001 — a fact for a reflex never fails the tick
+                print(f"orchestrator: early-close holds not read ({e})", file=sys.stderr)
         _record_events(slot, now, result, brief_path, poster)
-        if early_close_ready(slot, read_counters(slot), result):
+        if ready:
             closed = close_early(brief_path, mind, slot, now, shift, poster=poster,
                                  health=health, agents=agents, tokens=tokens,
                                  grace_s=grace_s, github=github,
@@ -1732,6 +1741,46 @@ def _fetch_once(mind: Path, counters: dict, now: _dt.datetime) -> None:
         counters["origin_fetch"] = {"at": _iso(now), "ok": True}
     except _mind_writer.MindWriteError as e:
         counters["origin_fetch"] = {"at": _iso(now), "ok": False, "error": str(e)[:200]}
+
+
+#: The Mind checkout read for Life (master orchestrator)'s mind-checkout
+#: reflex: at most this often (physiology-life p4).
+MIND_CHECKOUT_EVERY_S = 5 * 60
+
+
+def mind_checkout_read(mind: Path, counters: dict, now: _dt.datetime,
+                       run=None) -> dict | None:
+    """A fact for the mind-checkout reflex: how many tracked files in the
+    watcher's Mind checkout are changed, and how many commits it is behind
+    its local `origin/main` ref (no fetch). Two local git reads, at most every
+    `MIND_CHECKOUT_EVERY_S`; None between reads and for a directory that is
+    not a git checkout. Never fails the tick: a failed read is its `error`."""
+    if not (Path(mind) / ".git").exists():
+        return None
+    try:
+        last = _parse_iso(counters.get("mind_checkout_at") or "")
+    except (ValueError, TypeError):
+        last = None
+    if last and (now - last).total_seconds() < MIND_CHECKOUT_EVERY_S:
+        return None
+    counters["mind_checkout_at"] = _iso(now)
+    run = run or subprocess.run
+    # No optional locks: the read never refreshes the shared checkout's index,
+    # so a human's commit there never meets our `index.lock`.
+    base = ["git", "--no-optional-locks", "-C", str(mind)]
+    try:
+        st = run(base + ["status", "--porcelain", "--untracked-files=no"],
+                 capture_output=True, text=True, timeout=30)
+        if st.returncode != 0:
+            return {"at": _iso(now), "error": (st.stderr or "git status failed").strip()[:120]}
+        rv = run(base + ["rev-list", "--count", "HEAD..origin/main"],
+                 capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"at": _iso(now), "error": str(e)[:120]}
+    behind = (rv.stdout or "").strip()
+    return {"at": _iso(now),
+            "dirty": sum(1 for line in (st.stdout or "").splitlines() if line.strip()),
+            "behind": int(behind) if rv.returncode == 0 and behind.isdigit() else 0}
 
 
 _DATED_SLOT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
@@ -2982,7 +3031,18 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                   if t not in final and t not in live and t not in startable]
     out = {"action": "ticked", "reaped": reaped, "spawned": spawned,
            "refused": refused, "live": sorted(live), "ledger": ledger,
-           "closeouts": closeouts}
+           "closeouts": closeouts,
+           # Facts for Life (master orchestrator)'s reflexes (physiology-life
+           # p4): the spend so far, and each live worker blocked on a prompt.
+           "tokens": counters.get("tokens") or 0,
+           "sessions": {"used": counters.get("sessions") or 0, "max": max_sessions}}
+    blocked = {t: l["stalled_since"] for t, l in live.items() if l.get("stalled_since")}
+    if blocked:
+        out["blocked"] = blocked
+    checkout = mind_checkout_read(mind, counters, now)
+    if checkout:
+        out["mind_checkout"] = checkout
+        _write_counters(slot, counters)
     if startable:
         out["startable"] = sorted(set(startable))
     if mentions:
@@ -4404,6 +4464,19 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
                     and pr not in cos and pr not in waits:
                 return False      # not judged yet: CI grace, an unread label, …
     return True
+
+
+def early_close_holds(counters: dict, result: dict) -> list[str]:
+    """The tasks still held when the shift closes early: a park
+    (`_park_holds`), a refusal on the closing tick, a pick the plan kept out
+    for a park or an answer that waits for its own shift. A fact for the
+    early-close-held reflex (physiology-life p4); it decides nothing."""
+    gates = counters.get("backlog_gates") or {}
+    held = set(_park_holds(counters))
+    held |= {r.get("task") for r in result.get("refused") or [] if r.get("task")}
+    for group in (gates.get("parked"), gates.get("answered_deferred")):
+        held |= {task_id(str(p)) for p in (group or {})}
+    return sorted(held)
 
 
 def close_early(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, shift: dict, *,

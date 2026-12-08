@@ -8,6 +8,10 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   admits, unattended merge tiers, executor, sources, digest line.
 - `process_growth.py` — Growth (dev orchestrator).
 - `process_homeostasis.py` — Homeostasis (maintenance orchestrator).
+- `_reflexes.py` — Life (master orchestrator)'s reflexes (phase 4, report only):
+  eight checks with set points. `tick_anomalies` runs in the event deriver (no
+  subprocess, no network), `watcher_silence` runs from outside the watcher, and
+  `replay` reads a recorded slot. None of them acts.
 
 Epic physiology-life phase 3: each answer delegates to the batch conductor's existing
 code, and the watcher's tick does not call these modules for decisions yet. A brief's

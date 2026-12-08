@@ -1179,6 +1179,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         lines += ["", REFUSALS_HEADING] + (refusal_lines(counters) or [NO_PICKS])
         lines += sweep_lines(counters)
     lines += report_lines(slot)
+    lines += reflex_lines(slot)
     lines += identity_lines(counters)
     # The readiness pass's count is the digest's last line.
     try:
@@ -1295,6 +1296,32 @@ def report_lines(slot: Path) -> list[str]:
         except ValueError:
             continue
     return [""] + out if out else []
+
+
+REFLEXES_HEADING = "### Reflexes"
+#: The Reflexes section when none fired.
+NO_REFLEXES = "- none fired"
+
+
+def reflex_lines(slot: Path) -> list[str]:
+    """Life (master orchestrator)'s reflexes that fired this shift: one line
+    per `anomaly` event in `events.jsonl`, at its time (physiology-life p4,
+    report only). `- none fired` for a shift that has an event file and
+    none; nothing for a slot with no event file (a digest built outside a
+    watcher). Not in `SECTIONS`, so a digest written before it validates."""
+    f = Path(slot) / "events.jsonl"
+    if not f.is_file():
+        return []
+    out = []
+    for raw in f.read_bytes().split(b"\n")[:-1]:
+        try:
+            e = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("kind") == "anomaly":
+            at = str(e.get("at") or "")
+            out.append(f"- {at[11:16] + 'Z' if len(at) >= 16 else '?'} {e.get('line') or ''}")
+    return ["", REFLEXES_HEADING] + (out or [NO_REFLEXES])
 
 
 def identity_lines(counters: dict) -> list[str]:

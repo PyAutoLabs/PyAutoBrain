@@ -1504,6 +1504,30 @@ short comment on the brief's `issue:`, no `@`, marker `mentions/event.<seq>`,
 at most 5 + 1 a shift, counted as `event_comments` apart from `pushes`.
 Doctrine: AUTONOMY.md watcher network surface, amendment 2026-11-16 (#644).
 
+**Life (master orchestrator)'s reflexes (physiology-life phase 4, report
+only).** The deriver also runs `agents/physiology/_reflexes.tick_anomalies`.
+Each reflex that crosses its set point (`_reflexes.SET_POINTS`) writes one
+`anomaly` event per episode, with key `anomaly:<reflex>:<subject>:<since>`,
+fields `reflex`, `subject`, `since` and `evidence`, and `needs_you` false (no
+comment). Streaks live in `events.state.json` under `reflexes`. The digest's
+`### Reflexes` section lists the events (`_digest.reflex_lines`). The tick hands
+the reflexes facts and decides nothing new:
+
+- `tokens` and `sessions` (`used`, `max`) on every ticked result;
+- `blocked` (task → the lease's `stalled_since`);
+- `mind_checkout` (`dirty`, and `behind` as evidence only), from
+  `mind_checkout_read`, two local git reads without optional locks, at most
+  every 5 minutes;
+- `early_close_holds` on the closing tick (`early_close_holds`), judged before
+  the events are written.
+
+The watcher's silence (reflex 1) is read from outside by `batch watch --once`
+and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
+`pyauto-brain physiology reflexes --replay <slot>` runs a recorded slot's
+`tick.log` through the reflexes. A slot also holds `events.jsonl`,
+`events.state.json`, `digest.md`, `status.json`, `ledger/` and `proofs/`
+besides the files named above.
+
 **The watcher's GitHub identity (human rulings 2026-11-12, #611, and
 2026-11-14, #630).** The watcher posts as its own minimal GitHub App,
 `pyautolabs-watcher`, set by the human in the timer's environment
