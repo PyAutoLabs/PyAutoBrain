@@ -89,8 +89,9 @@ instead of filing a second draft. When the shift is about to close early with
 tasks still held, the close waits for one session to look first.
 
 - Only six reflexes can start a session: a stuck worker, a bad Mind checkout,
-  an early close with tasks held, an idle shift with room, a stuck ledger
-  change, and a refusal that keeps repeating. A silent watcher or a heavy
+  an early close with tasks held, an idle shift with room (a named task
+  held only by another task's claim row with no branch counts as work it
+  could run), a stuck ledger change, and a refusal that keeps repeating. A silent watcher or a heavy
   token spend never does.
 - A shift starts at most three sessions, unless its brief sets
   `attention-cap:`. They share a token allowance taken out of the shift's

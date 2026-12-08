@@ -1318,7 +1318,8 @@ session holds an early close until it ends (and is stopped), and the
 `early-close-held` reflex earns one session per shift; a session's tokens
 count in the shift's `token-budget:` total; and every session still running
 when the shift ends, closes early or meets `STOP` is stopped and gets its
-intervention row.
+intervention row. One reflex reads more: idle-with-room also counts a named
+task held by another task's branchless claim (human ruling 2026-12-08).
 
 ### Unattended `glance` merges — 2026-11-03
 

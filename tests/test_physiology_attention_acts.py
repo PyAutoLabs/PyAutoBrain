@@ -585,7 +585,7 @@ def test_an_early_close_session_is_released_at_its_time_cap(tmp_path):
     assert row["outcome"] == "stopped at the 20-minute cap"
 
 
-# --- attention: off is phase 4 --------------------------------------------------------
+# --- attention: off starts nothing ---------------------------------------------------
 
 def _park_shift(tmp_path, extra, *, phase4=False, monkeypatch=None):
     """The blocked-then-parked worker shift of the dispatch suite, ticked to
@@ -620,7 +620,12 @@ def _snapshot(slot: Path) -> dict:
     return {k: (sorted(v) if isinstance(v, list) else v) for k, v in out.items()}
 
 
-def test_attention_off_is_byte_identical_to_phase_4(tmp_path, monkeypatch):
+def test_attention_off_starts_no_session_and_writes_no_attention_files(tmp_path, monkeypatch):
+    """`attention: off` starts no session and writes no attention file. The
+    reflexes still record their events, and those may differ from phase 4
+    on a shift with an origin-held named task (human ruling 2026-12-08); on
+    this shift, which has none, the slot equals a run with attention's two
+    calls removed."""
     off, claude, spawner = _park_shift(tmp_path / "off", "  - attention: off\n")
     assert spawner.started == []
     assert not any("autonomic:" in " ".join(c[0]) for c in claude.calls)
@@ -668,7 +673,7 @@ SCRIPT = {
                       "report": {"outcome": "refetched Mind; the dirt is the human's",
                                  "note": "notes.md is changed in the canonical checkout"}},
 }
-#: Fault (a): whichever reflex fires on it, the session drops the ghost claim.
+#: Fault (a): idle-with-room fires on it, and the session drops the ghost claim.
 CLAIM_SCRIPT = {r: {"repairs": [{"op": "drop-branchless-claim", "arg": "legacy-holder"}],
                     "report": {"outcome": "dropped the ghost claim on PyAutoFit",
                                "note": "legacy-holder has no branch and holds t2's repo"}}
@@ -688,7 +693,7 @@ def test_witness_blocked_worker_and_stale_mind_one_row_and_one_draft_each_and_a_
     and a dirty Mind checkout, in one fake shift. The shift keeps running;
     each fault leaves exactly one intervention row and one keyed draft. A
     second shift with the same Mind fault bumps that draft's `Seen:`.
-    Fault (a) is the strict xfail below."""
+    Fault (a) is the witness below."""
     bare, canon, brief, home = _witness_mind(tmp_path, monkeypatch, claim=False)
     slot = orch.slot_dir(brief, home)
     claude = d.FakeClaude()
@@ -763,20 +768,31 @@ class DoneWorker(Acting):
 
 
 @sf.needs_ledger_merge
-@pytest.mark.xfail(strict=True, reason=(
-    "witness fault (a): a named task kept out by a branchless claim row lands in "
-    "backlog_gates['origin'], which neither idle-with-room (_reflexes._skipped) nor "
-    "early_close_holds counts, and it is never a refusal — so no phase-4 reflex fires "
-    "and the shift closes early holding it. Needs a ruling on which reflex reads it."))
+@sf.needs_ledger_merge
 def test_witness_fault_a_a_branchless_claim_row_holding_a_named_tasks_repo(
         tmp_path, monkeypatch):
+    """Fault (a), by the human ruling of 2026-12-08: a named task held by
+    another task's branchless claim row is a candidate idle-with-room sees.
+    Idle with it held, the reflex fires once, naming the claim; one attention
+    session drops the row through the Mind writer; one intervention row and
+    one keyed draft; the held task then starts."""
     bare, canon, brief, home = _witness_mind(tmp_path, monkeypatch, claim=True)
     slot = orch.slot_dir(brief, home)
     spawner = DoneWorker(brief, d.FakeClaude(), CLAIM_SCRIPT)
     for m in range(0, 6):
         _tick(brief, canon, home, _at(m), spawner)
+    anomalies = [e for e in _events.read_events(slot) if e["kind"] == "anomaly"]
+    assert [(e["reflex"], e["subject"]) for e in anomalies] == [("idle-with-room", "shift")]
+    (a,) = anomalies
+    ev = json.loads(a["evidence"])
+    assert ev["held_by"] == {"t2": "legacy-holder"} and "t2" in ev["skipped"]
+    assert "`legacy-holder`" in a["line"]
+    assert [s[1] for s in spawner.started] == ["idle-with-room"]
     rows = att.read_interventions(slot)
-    assert [r["action"] for r in rows] == [["repair:drop-branchless-claim"]]
+    assert [(r["reflex"], r["action"]) for r in rows] == [
+        ("idle-with-room", ["repair:drop-branchless-claim"])]
+    assert len(_ops(slot, "draft-keyed", "committed")) == 1
+    assert _autonomic_drafts(canon) == [rows[0]["draft"]]
     assert "legacy-holder" not in sf.git_out(canon, "show", "origin/main:active.md")
     assert "t2" in orch.read_counters(slot)["picks"]
 
@@ -1008,3 +1024,53 @@ def test_an_unlisted_session_is_gone_only_after_two_reads_and_the_grace(tmp_path
     (row,) = att.read_interventions(slot)
     assert row["outcome"] == "the session is gone without a report"
     assert _stops(claude, agent) == 0
+
+
+def _idle_result():
+    return {"action": "ticked", "live": [], "refused": [], "tokens": 0}
+
+
+def _idle_info():
+    return {"review_at": "2026-11-04T12:00:00Z", "token_budget": BUDGET}
+
+
+def test_idle_with_room_fires_on_a_named_task_an_origin_claim_holds():
+    """Human ruling 2026-12-08: a named task held by another task's
+    branchless claim row is a candidate idle-with-room counts."""
+    from _reflexes import tick_anomalies
+    counters = {"backlog_gates": {
+        "origin": {"draft/feature/pyautobrain/t2.md":
+                   "repo PyAutoFit claimed by `legacy-holder` in active.md on Mind origin/main"},
+        "origin_branchless": {"t2": "legacy-holder"}}}
+    (a,) = [x for x in tick_anomalies(_idle_result(), counters, _idle_info(), {}, NOW)
+            if x["reflex"] == "idle-with-room"]
+    assert a["evidence"]["skipped"] == ["t2"]
+    assert a["evidence"]["held_by"] == {"t2": "legacy-holder"}
+    assert "t2 is held by the branchless claim `legacy-holder`." in a["line"]
+
+
+def test_idle_with_room_stays_quiet_without_an_origin_hold_or_a_runnable_task():
+    """Phase 4's S1 rule is kept: with nothing the shift could run, idle is
+    quiet, and a draft held by a claim that is not a named task's
+    branchless-row hold is still not a candidate."""
+    from _reflexes import tick_anomalies
+    for counters in ({}, {"backlog_gates": {"origin": {
+            "draft/feature/pyautobrain/x.md":
+            "repo PyAutoFit claimed by `real-work` in active.md on Mind origin/main"},
+            "origin_branchless": {}}}):
+        assert not [x for x in tick_anomalies(_idle_result(), counters, _idle_info(), {}, NOW)
+                    if x["reflex"] == "idle-with-room"]
+
+
+def test_origin_branchless_names_only_named_tasks_held_by_a_branchless_row(tmp_path,
+                                                                          monkeypatch):
+    bare, canon, brief, home = _witness_mind(tmp_path, monkeypatch, claim=True)
+    b = _parsed(brief.read_text())
+    holders = {"draft/feature/pyautobrain/t2.md": {"slug": "legacy-holder"},
+               "draft/feature/pyautobrain/x.md": {"slug": "legacy-holder"}}
+    assert orch.origin_branchless(canon, b, holders) == {"t2": "legacy-holder"}
+    (canon / "active.md").write_text(HOLDER)
+    sf.push(canon)
+    for slug in ("branched-holder", "worktree-holder", "filed-holder"):
+        assert orch.origin_branchless(
+            canon, b, {"draft/feature/pyautobrain/t2.md": {"slug": slug}}) == {}, slug

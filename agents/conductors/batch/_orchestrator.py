@@ -2968,6 +2968,10 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     counters["backlog_gates"] = {"lane_absent": sorted(d["lane_absent"]),
                                  "queue_stop": d["queue_stop"],
                                  "origin": origin,
+                                 # The brief's named tasks `origin` holds by a
+                                 # branchless claim row, with its slug.
+                                 "origin_branchless": origin_branchless(
+                                     mind, brief, planned.get("holders") or {}),
                                  # Which of `origin` are generated drafts (M8).
                                  "origin_generated": planned.get("claimed_generated") or [],
                                  "parked": planned.get("parked") or {},
@@ -4947,6 +4951,61 @@ def _section_text(active_text: str, slug: str) -> str:
     return "".join(lines[start:end])
 
 
+def _branchless_row(text: str, slug: str) -> tuple[str, dict | None]:
+    """("", the row's claim section) when `## slug` is one row of `text`
+    (an `active.md`) with no branch, no worktree and a status other than
+    `filed`; else (why not, as a refusal, None). The drop-branchless-claim
+    repair and the idle-with-room fact (`origin_branchless`) share it."""
+    heads = sum(1 for ln in text.splitlines() if ln.startswith("## ") and ln[3:].strip() == slug)
+    if heads > 1:
+        return f"refused: `## {slug}` appears {heads} times in active.md — not one row", None
+    sec = claim_sections(text).get(slug)
+    body = _section_body(text, slug)
+    if sec is None or body is None or not heads:
+        return f"refused: no `## {slug}` row in active.md on Mind origin/main", None
+    status = re.findall(r"(?m)^- status:[ \t]*(.*)$", body)
+    if sec.get("filed_not_started") or (status and status[-1].strip().startswith("filed")):
+        return f"refused: `{slug}` is a `filed` row — it already holds nothing", None
+    if re.search(r"(?m)^- worktree:", body) or re.search(r"(?m)^- branch(?:es)?:[ \t]*\S", body):
+        return f"refused: `{slug}` has a worktree or a branch — not a branchless row", None
+    entries, inside = [], False
+    for ln in body.splitlines():
+        if ln.startswith("- repos:"):
+            inside = True
+            continue
+        if inside:
+            m = _CLAIM_REPO_RE.match(ln)
+            if m:
+                entries.append(_claim_branch(ln))
+                continue
+            if ln.strip():
+                inside = False
+    if any(_has_branch(b) for b in entries):
+        return f"refused: a repos entry of `{slug}` names a branch", None
+    return "", sec
+
+
+def origin_branchless(mind: Path, brief: dict, holders: dict) -> dict[str, str]:
+    """{named task: claim slug} for each task the brief names that another
+    task's claim keeps out (`holders`, from `on_origin`) where that claim is
+    one branchless, non-`filed` row of `active.md` on Mind `origin/main`
+    (read locally, no fetch). A fact for the idle-with-room reflex (human
+    ruling 2026-12-08): the shift could run such a task once the claim
+    clears. A branched claim is real work in flight and is left out."""
+    named = {task_id(str(p)) for p in _brief.tasks_of(brief)}
+    held = {task_id(p): (h or {}).get("slug") for p, h in (holders or {}).items()
+            if task_id(p) in named and (h or {}).get("slug")}
+    if not held:
+        return {}
+    try:
+        text = _mind_writer._main_text(Path(mind), "active.md")
+    except _mind_writer.MindWriteError:
+        return {}
+    if not text:
+        return {}
+    return {t: slug for t, slug in sorted(held.items()) if not _branchless_row(text, slug)[0]}
+
+
 def _repair_drop_claim(slot: Path, counters: dict, slug: str, brief: dict, mind: Path,
                        now: _dt.datetime, env: dict | None = None) -> str:
     """`drop-branchless-claim <slug>`: the row's removal from `active.md`
@@ -4963,32 +5022,9 @@ def _repair_drop_claim(slot: Path, counters: dict, slug: str, brief: dict, mind:
         text = None
     if text is None:
         return "refused: active.md is not readable on Mind origin/main"
-    heads = sum(1 for ln in text.splitlines() if ln.startswith("## ") and ln[3:].strip() == slug)
-    if heads > 1:
-        return f"refused: `## {slug}` appears {heads} times in active.md — not one row"
-    sec = claim_sections(text).get(slug)
-    body = _section_body(text, slug)
-    if sec is None or body is None or not heads:
-        return f"refused: no `## {slug}` row in active.md on Mind origin/main"
-    status = re.findall(r"(?m)^- status:[ \t]*(.*)$", body)
-    if sec.get("filed_not_started") or (status and status[-1].strip().startswith("filed")):
-        return f"refused: `{slug}` is a `filed` row — it already holds nothing"
-    if re.search(r"(?m)^- worktree:", body) or re.search(r"(?m)^- branch(?:es)?:[ \t]*\S", body):
-        return f"refused: `{slug}` has a worktree or a branch — not a branchless row"
-    entries, inside = [], False
-    for ln in body.splitlines():
-        if ln.startswith("- repos:"):
-            inside = True
-            continue
-        if inside:
-            m = _CLAIM_REPO_RE.match(ln)
-            if m:
-                entries.append(_claim_branch(ln))
-                continue
-            if ln.strip():
-                inside = False
-    if any(_has_branch(b) for b in entries):
-        return f"refused: a repos entry of `{slug}` names a branch"
+    why, sec = _branchless_row(text, slug)
+    if why:
+        return why
     needed = _named_repos(mind, brief)
     hit = sorted(r for r in sec.get("repos") or [] if _repo_key(r) in needed)
     if not hit:

@@ -1558,7 +1558,12 @@ row and queues one `draft-keyed` op (create, or bump `Seen:` on a repeat). A
 running session holds `early_close_ready`; the look before an early close is
 taken once a shift. `counters["attention"]` holds `keys`, `tokens`,
 `sessions`, `denied` and `close_looked`; `autonomic_log.md` is the shift's
-log. With `attention: off` nothing here writes anything. The brief keys
+log. With `attention: off` no session starts and no attention file is
+written; the reflexes still record their events. `backlog_gates` also holds
+`origin_branchless` ({named task: claim slug}, from `origin_branchless`: a
+named task another task's branchless, non-`filed` claim row keeps out, read
+locally from Mind `origin/main`), which idle-with-room counts as a
+candidate (human ruling 2026-12-08). The brief keys
 `attention: on|off` (absent is `on`), `attention-cap:` and
 `attention-tokens:` (each above 0, the latter at most `token-budget:`) are
 checked by `brief --check` (`_brief.attention_errors`); attention on with no
