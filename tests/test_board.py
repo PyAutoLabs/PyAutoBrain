@@ -872,7 +872,7 @@ def test_legacy_copy_payload_is_portable_but_terminal_payload_is_unchanged():
 
 PHYSIOLOGY_LABELS = ["Growth (dev orchestrator)", "Homeostasis (maintenance orchestrator)",
                      "Metabolism (science orchestrator)", "Adaptation (experiment orchestrator)",
-                     "Life (master orchestrator)"]
+                     "Autonomic (master orchestrator)"]
 
 
 def test_directory_lists_the_physiology_group_with_paired_names(tmp_path):
@@ -884,11 +884,11 @@ def test_directory_lists_the_physiology_group_with_paired_names(tmp_path):
     # Listed, not driven: never a skill door, never a copy payload.
     assert "growth" not in {d["verb"] for d in data["doors"] if d["tier"] == "skill"}
     md = _run([], tmp_path, stub).stdout
-    assert "### Physiology — processes and Life" in md
+    assert "### Physiology — processes and Autonomic" in md
     for label in PHYSIOLOGY_LABELS:
         assert f"- **{label}** — " in md
     assert "Use the growth skill" not in md
     page = _run(["--html"], tmp_path, stub).stdout
-    assert "<summary>Physiology — processes and Life (listed, not driven)</summary>" in page
-    assert "<b>Life (master orchestrator)</b>" in page
+    assert "<summary>Physiology — processes and Autonomic (listed, not driven)</summary>" in page
+    assert "<b>Autonomic (master orchestrator)</b>" in page
     assert 'data-cmd="Use the growth skill."' not in page

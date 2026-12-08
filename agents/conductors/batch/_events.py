@@ -35,7 +35,7 @@ import _login  # noqa: E402 — its wording only; the probe runs in the tick, no
 _PHYSIOLOGY_DIR = str(Path(__file__).resolve().parents[2] / "physiology")
 if _PHYSIOLOGY_DIR not in sys.path:
     sys.path.append(_PHYSIOLOGY_DIR)
-import _reflexes  # noqa: E402 — Life (master orchestrator)'s reflexes (physiology-life p4)
+import _reflexes  # noqa: E402 — Autonomic (master orchestrator)'s reflexes (physiology-life p4)
 
 EVENTS_FILE = "events.jsonl"
 STATE_FILE = "events.state.json"
@@ -478,7 +478,7 @@ def _digest_event(b: _Batch, result: dict, counters: dict) -> None:
 
 
 def _anomalies(b: _Batch, result: dict, counters: dict, info: dict) -> None:
-    """Life (master orchestrator)'s tick reflexes (`agents/physiology/_reflexes.py`):
+    """Autonomic (master orchestrator)'s tick reflexes (`agents/physiology/_reflexes.py`):
     one `anomaly` event per episode, report only — never `needs_you`, so no
     shift-issue comment. Their streaks live in the state file under
     `reflexes`."""

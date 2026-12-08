@@ -7,8 +7,12 @@ The organism is described in three layers:
 - **Cognition** is the Brain's agents: conductors that decide and act, and
   faculties that only give an opinion. The router, `bin/pyauto-brain`, lists
   them.
-- **Physiology** is the work that runs in cycles: the processes, and Life,
-  which supervises them.
+- **Physiology** is the work that runs in cycles: the processes, and
+  Autonomic (master orchestrator), which supervises them.
+
+**Life** is the processes running together, one cycle per shift.
+**Consciousness** is a name kept for later: setting goals and reflecting
+without you.
 
 This page is about the third layer.
 
@@ -36,9 +40,11 @@ and so does the Mind's dashboard while a shift is running.
 
 There are four processes and no fifth. Testing is part of Homeostasis.
 
-## Life (master orchestrator)
+## Autonomic (master orchestrator)
 
-Life supervises the processes within one shift. It has two halves:
+Autonomic (master orchestrator) supervises Life, the processes running
+together, within one shift. Until 2026-12-08 it was itself called Life. It has
+two halves:
 
 - **Reflexes** are quick health checks that the watcher runs every time it
   looks at the shift. They follow fixed rules and use no AI model.
@@ -46,11 +52,11 @@ Life supervises the processes within one shift. It has two halves:
   It works out what went wrong, acts, writes a record of what it did, and
   ends.
 
-Every action Life takes is recorded, and you mark each one right or wrong in
-the shift's digest. What Life may and may never do is in the Brain's
+Every action it takes is recorded, and you mark each one right or wrong in
+the shift's digest. What it may and may never do is in the Brain's
 [AUTONOMY.md](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/AUTONOMY.md),
-under "Life (master orchestrator) and its interventions". Life is still being
-built.
+under "Autonomic (master orchestrator) and its interventions". It is still
+being built.
 
 The reflexes run now, and only report. Each has a threshold. When one is
 crossed, the shift's event stream gets a line and the digest's **Reflexes**
@@ -68,6 +74,32 @@ section lists it. The eight reflexes are:
 `pyauto-brain physiology reflexes` lists them with their thresholds.
 `pyauto-brain physiology reflexes --replay <slot>` shows what they would have
 said about a past shift.
+
+### Attention: the rules, before anything acts
+
+Attention's rules are written down, but the watcher does not use them yet.
+Nothing starts a session until the next phase of the work.
+
+- Only six reflexes can start a session: a stuck worker, a bad Mind checkout,
+  an early close with tasks held, an idle shift with room, a stuck ledger
+  change, and a refusal that keeps repeating. A silent watcher or a heavy
+  token spend never does.
+- A shift starts at most three sessions, unless its brief sets
+  `attention-cap:`. They share a token allowance taken out of the shift's
+  `token-budget:`, never added to it: a tenth of it, unless the brief sets
+  `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens.
+- `attention: off` in the brief keeps the shift report-only. For now that is
+  also what a brief without the line gets.
+- A session may pause, resume, drop, cap, kill or stop work, or clear the
+  workspace sweep's block. It may never add work. It may also make one of
+  five small repairs that can be undone: drop a claim row with no branch,
+  release a stale lease, refetch the Mind, exclude a task for this shift, or
+  wake the watcher early.
+
+Each session writes one row to the shift's `interventions.jsonl`. The digest
+shows the rows in an **Interventions** table with a blank `ruling` column for
+you to mark each row right, wrong, or should have asked. If the same problem
+needs a session in two or more shifts, the digest says its fix is overdue.
 
 ## One list, kept in one place
 

@@ -685,14 +685,14 @@ prompts as one collapsed Homeostasis line and generated judge prompts in one
 prompts stop living in Mind `draft/` and are filed only when a shift names
 them; shift workers and claims still need a prompt file.
 
-## Growth, Life and the Physiology layer (physiology-life epic)
+## Growth, Autonomic and the Physiology layer (physiology-life epic)
 
 This conductor's shift loop is the Physiology layer's (`ORGANISM.md`
 "Physiology: processes and Life"). A brief without a `maintenance:` block runs
 Growth (dev orchestrator); one with it runs Homeostasis (maintenance
-orchestrator). Life (master orchestrator), the supervisor of both, is defined
-by `AUTONOMY.md` "Life (master orchestrator) and its interventions —
-2026-12-07", including the tick rule: decisions live here and in the process
+orchestrator). Autonomic (master orchestrator), the supervisor of both, is
+defined by `AUTONOMY.md` "Autonomic (master orchestrator) and its
+interventions — 2026-12-07", including the tick rule: decisions live here and in the process
 modules, never in the watcher's tick logic. The epic ledger is
 `PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`. A `process`
 key on the brief, the events, the counters and the digest arrives in phase 3
@@ -1504,7 +1504,7 @@ short comment on the brief's `issue:`, no `@`, marker `mentions/event.<seq>`,
 at most 5 + 1 a shift, counted as `event_comments` apart from `pushes`.
 Doctrine: AUTONOMY.md watcher network surface, amendment 2026-11-16 (#644).
 
-**Life (master orchestrator)'s reflexes (physiology-life phase 4, report
+**Autonomic (master orchestrator)'s reflexes (physiology-life phase 4, report
 only).** The deriver also runs `agents/physiology/_reflexes.tick_anomalies`.
 Each reflex that crosses its set point (`_reflexes.SET_POINTS`) writes one
 `anomaly` event per episode, with key `anomaly:<reflex>:<subject>:<since>`,
@@ -1524,7 +1524,19 @@ the reflexes facts and decides nothing new:
 The watcher's silence (reflex 1) is read from outside by `batch watch --once`
 and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
 `pyauto-brain physiology reflexes --replay <slot>` runs a recorded slot's
-`tick.log` through the reflexes. A slot also holds `events.jsonl`,
+`tick.log` through the reflexes.
+
+**Autonomic (master orchestrator)'s attention (physiology-life phase 5a,
+nothing acts).** `agents/physiology/_attention.py` holds attention's rules and
+record; the tick does not call it yet. The brief keys `attention: on|off`
+(absent is `off` in 5a; 5b decides the default), `attention-cap:` and
+`attention-tokens:` (each above 0, the latter at most `token-budget:`) are
+checked by `brief --check` (`_brief.attention_errors`). A slot may hold
+`interventions.jsonl`; the digest's `### Interventions` table
+(`_digest.interventions_lines`, outside `SECTIONS`) lists its rows with a blank
+`ruling` column, plus a finding for a source key also intervened on in an
+earlier slot under the same orchestrator home. `agents/physiology/` is in
+`_brief.SELF_PATHS`: a shift never edits it. A slot also holds `events.jsonl`,
 `events.state.json`, `digest.md`, `status.json`, `ledger/` and `proofs/`
 besides the files named above.
 

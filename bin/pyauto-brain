@@ -44,7 +44,7 @@
 #   pyauto-brain physiology [--json]
 #   pyauto-brain physiology reflexes [--replay <slot dir>] [--json]
 #                                 (surface)   read-only: list the Physiology registry — the
-#                                 processes and Life (master orchestrator), from
+#                                 processes and Autonomic (master orchestrator), from
 #                                 config/physiology.yaml (bin/physiology.py)
 #   pyauto-brain ci-verdict <owner/repo>#<n> [--json] [--until <iso8601>]
 #                                 (tool)      read-only: one PR's CI verdict — GREEN/PENDING/RED
@@ -149,7 +149,7 @@ AGENT_ORDER=("${CONDUCTOR_ORDER[@]}" "${FACULTY_ORDER[@]}")
 # (install.sh --write-agents-surface) is untouched.
 AGENT_SCRIPT[board]="$BRAIN_HOME/board/board.sh"
 AGENT_DESC[board]="Agents and workflows, overnight exceptions and maintenance; render md/html/json/badge for Pages"
-AGENT_DESC[physiology]="The processes and Life (master orchestrator), from config/physiology.yaml; --json for the registry"
+AGENT_DESC[physiology]="The processes and Autonomic (master orchestrator), from config/physiology.yaml; --json for the registry"
 SURFACE_ORDER=(board physiology)
 
 # Physiology — the processes and their supervisor (ORGANISM.md "Physiology:
@@ -157,27 +157,27 @@ SURFACE_ORDER=(board physiology)
 # reads these to list them, and `pyauto-brain physiology` lists the registry.
 # Kept out of the CONDUCTOR/FACULTY orders for the same reason as surfaces.
 # physiology_sync:begin — generated from config/physiology.yaml; edit the yaml, then run bin/physiology_sync.py --write
-PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation life)
+PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation autonomic)
 declare -A PHYSIOLOGY_LABEL=(
   [growth]="Growth (dev orchestrator)"
   [homeostasis]="Homeostasis (maintenance orchestrator)"
   [metabolism]="Metabolism (science orchestrator)"
   [adaptation]="Adaptation (experiment orchestrator)"
-  [life]="Life (master orchestrator)"
+  [autonomic]="Autonomic (master orchestrator)"
 )
 declare -A PHYSIOLOGY_STATUS=(
   [growth]="live"
   [homeostasis]="live"
   [metabolism]="planned"
   [adaptation]="planned"
-  [life]="building"
+  [autonomic]="building"
 )
 declare -A PHYSIOLOGY_ROLE=(
   [growth]="Runs development work: named tasks, the queue and the backlog dip."
   [homeostasis]="Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work."
   [metabolism]="Will run science work."
   [adaptation]="Will run experiments."
-  [life]="Supervises the processes within one shift, through reflexes and attention."
+  [autonomic]="Supervises Life, the processes running together, within one shift, through reflexes and attention."
 )
 # physiology_sync:end
 

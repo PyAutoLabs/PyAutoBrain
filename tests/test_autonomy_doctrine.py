@@ -287,32 +287,33 @@ def test_unattended_rule_and_consumers_point_at_the_amendment():
     assert "Stage-2 adversary amendment" in consumers
 
 
-# --- Life (master orchestrator) and its interventions (2026-12-07, PyAutoBrain#825)
+# --- Autonomic (master orchestrator) and its interventions (2026-12-07, PyAutoBrain#825;
+# renamed from Life and amended A1/A2 2026-12-08, PyAutoBrain#833)
 
-LIFE_HEADER = "## Life (master orchestrator) and its interventions — 2026-12-07"
+AUTONOMIC_HEADER = "## Autonomic (master orchestrator) and its interventions — 2026-12-07"
 
 
-def _life_section():
-    assert AUTONOMY.count(LIFE_HEADER) == 1, "Life heading missing or duplicated"
-    rest = AUTONOMY[AUTONOMY.index(LIFE_HEADER) + len(LIFE_HEADER):]
+def _autonomic_section():
+    assert AUTONOMY.count(AUTONOMIC_HEADER) == 1, "Autonomic heading missing or duplicated"
+    rest = AUTONOMY[AUTONOMY.index(AUTONOMIC_HEADER) + len(AUTONOMIC_HEADER):]
     return _norm(rest[:rest.find("\n## ")])
 
 
-def test_life_section_sits_after_the_watcher_section():
-    assert AUTONOMY.index(WATCHER_HEADER) < AUTONOMY.index(LIFE_HEADER) \
+def test_autonomic_section_sits_after_the_watcher_section():
+    assert AUTONOMY.index(WATCHER_HEADER) < AUTONOMY.index(AUTONOMIC_HEADER) \
         < AUTONOMY.index("## Human override for Heart RED (development only)")
 
 
-def test_life_section_names_both_halves_and_ends_at_its_deliverable():
-    sec = _life_section()
+def test_autonomic_section_names_both_halves_and_ends_at_its_deliverable():
+    sec = _autonomic_section()
     assert "reflexes" in sec and "attention" in sec
     assert "never a long-lived session" in sec
     assert "end_at_deliverable.md" in sec
     assert "physiology_life_epic.md" in sec
 
 
-def test_life_section_names_each_never_item():
-    sec = _life_section()
+def test_autonomic_section_names_each_never_item():
+    sec = _autonomic_section()
     for never in (
         "merge beyond the existing consequence tiers",
         "acknowledge heart yellow or red, or invoke the heart red override",
@@ -326,32 +327,34 @@ def test_life_section_names_each_never_item():
         assert never in sec, never
 
 
-def test_life_section_grants_nothing_until_the_amendments_are_ruled():
-    sec = _life_section()
+def test_autonomic_section_points_at_both_ruled_amendments():
+    sec = _autonomic_section()
     assert "shift brief = launch" in sec
     assert "the watcher's network surface" in sec
-    assert "nothing in this section is granted" in sec
+    assert "nothing in this section is granted" not in sec
+    assert "amendment a1 under" in sec and "amendment a2 under" in sec
+    assert "never add" in sec and "phase 5b wires them" in sec
     assert "only through the one mind writer or the slot directory" in sec
     assert "never by a direct commit to the mind" in sec
 
 
-def test_life_section_records_interventions_and_carries_a_revert_condition():
-    sec = _life_section()
+def test_autonomic_section_records_interventions_and_carries_a_revert_condition():
+    sec = _autonomic_section()
     assert "interventions.jsonl" in sec
     assert "source-key:" in sec
     assert sec.count("revert condition:") == 1
-    assert "returns life to report-only" in sec
+    assert "returns autonomic to report-only" in sec
 
 
-def test_life_section_states_the_tick_rule():
-    sec = _life_section()
+def test_autonomic_section_states_the_tick_rule():
+    sec = _autonomic_section()
     assert "decisions live in conductors and processes, never in the watcher's tick logic" in sec
     assert "deterministic script" in sec
 
 
-def test_life_section_is_a_consumer_entry():
+def test_autonomic_section_is_a_consumer_entry():
     consumers = _norm_ws(AUTONOMY[AUTONOMY.index("## Consumers"):])
-    assert "Life (master orchestrator) and its interventions" in consumers
+    assert "Autonomic (master orchestrator) and its interventions" in consumers
 
 
 ORGANISM = (BRAIN_HOME / "ORGANISM.md").read_text()
@@ -360,7 +363,7 @@ PAIRED_NAMES = (
     "Homeostasis (maintenance orchestrator)",
     "Metabolism (science orchestrator)",
     "Adaptation (experiment orchestrator)",
-    "Life (master orchestrator)",
+    "Autonomic (master orchestrator)",
 )
 
 

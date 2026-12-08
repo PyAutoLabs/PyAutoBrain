@@ -1180,6 +1180,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         lines += sweep_lines(counters)
     lines += report_lines(slot)
     lines += reflex_lines(slot)
+    lines += interventions_lines(slot)
     lines += identity_lines(counters)
     # The readiness pass's count is the digest's last line.
     try:
@@ -1304,7 +1305,7 @@ NO_REFLEXES = "- none fired"
 
 
 def reflex_lines(slot: Path) -> list[str]:
-    """Life (master orchestrator)'s reflexes that fired this shift: one line
+    """Autonomic (master orchestrator)'s reflexes that fired this shift: one line
     per `anomaly` event in `events.jsonl`, at its time (physiology-life p4,
     report only). `- none fired` for a shift that has an event file and
     none; nothing for a slot with no event file (a digest built outside a
@@ -1322,6 +1323,78 @@ def reflex_lines(slot: Path) -> list[str]:
             at = str(e.get("at") or "")
             out.append(f"- {at[11:16] + 'Z' if len(at) >= 16 else '?'} {e.get('line') or ''}")
     return ["", REFLEXES_HEADING] + (out or [NO_REFLEXES])
+
+
+INTERVENTIONS_HEADING = "### Interventions"
+#: Autonomic (master orchestrator)'s intervention record in a slot
+#: (`agents/physiology/_attention.INTERVENTIONS_FILE`).
+INTERVENTIONS_FILE = "interventions.jsonl"
+#: The table's columns. `ruling` is left blank for the human: right, wrong or
+#: should have asked.
+INTERVENTIONS_COLUMNS = ("row", "reflex", "action", "outcome", "draft", "ruling")
+#: An intervention file larger than this is not read for the repeat finding.
+_INTERVENTIONS_READ_MAX = 1_000_000
+
+
+def _intervention_rows(slot: Path) -> list[dict]:
+    """A slot's intervention rows; none when the file is missing, too large or
+    unreadable, and a line that is not a JSON object is skipped."""
+    f = Path(slot) / INTERVENTIONS_FILE
+    try:
+        if f.stat().st_size > _INTERVENTIONS_READ_MAX:
+            return []
+        raw = f.read_bytes()
+    except OSError:
+        return []
+    rows = []
+    for line in raw.split(b"\n"):
+        try:
+            r = json.loads(line) if line.strip() else None
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            rows.append(r)
+    return rows
+
+
+def interventions_lines(slot: Path) -> list[str]:
+    """Autonomic (master orchestrator)'s interventions this shift, as a table
+    the human rules on row by row (physiology-life p5a), then a finding for
+    each source key also intervened on in an earlier shift under the same
+    orchestrator home: its fix is overdue. Nothing when the shift has no row. Not in
+    `SECTIONS`, so a digest written before it validates."""
+    rows = _intervention_rows(slot)
+    if not rows:
+        return []
+    out = ["", INTERVENTIONS_HEADING,
+           "| " + " | ".join(INTERVENTIONS_COLUMNS) + " |",
+           "|" + "---|" * len(INTERVENTIONS_COLUMNS)]
+    for i, r in enumerate(rows, 1):
+        action = r.get("action")
+        action = ", ".join(map(str, action)) if isinstance(action, list) else action
+        cells = [r.get("row") or i, r.get("reflex"), action, r.get("outcome"),
+                 r.get("draft"), ""]
+        out.append("| " + " | ".join(_cell(c) for c in cells) + " |")
+    keys = list(dict.fromkeys(str(r["source_key"]) for r in rows if r.get("source_key")))
+    if keys:
+        here = Path(slot)
+        seen: dict[str, list[str]] = {k: [] for k in keys}
+        try:
+            others = sorted(d for d in here.parent.iterdir()
+                            if d.is_dir() and d.name < here.name)
+        except OSError:
+            others = []
+        for d in others:
+            have = {str(r.get("source_key")) for r in _intervention_rows(d)}
+            for k in keys:
+                if k in have:
+                    seen[k].append(d.name)
+        for k in keys:
+            if seen[k]:
+                n = len(seen[k]) + 1
+                out.append(f"- finding: `{k}` intervened on in {n} shifts (this one and "
+                           f"{', '.join(seen[k][-3:])}) — its fix is overdue")
+    return out
 
 
 def identity_lines(counters: dict) -> list[str]:

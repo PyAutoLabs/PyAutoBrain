@@ -5,7 +5,8 @@ is typed; `bin/physiology_sync.py` renders it into generated blocks and
 `--check` fails when one drifts. These tests are the phase's witness:
 
 - `--check` exits 0 on the branch and 1 after a hand edit inside any block;
-- `pyauto-brain physiology` lists the four processes and Life with status;
+- `pyauto-brain physiology` lists the four processes and Autonomic (master
+  orchestrator) with status;
 - the names in the yaml equal the paired names in ORGANISM.md.
 """
 
@@ -33,7 +34,7 @@ PAIRED = {
     "homeostasis": "Homeostasis (maintenance orchestrator)",
     "metabolism": "Metabolism (science orchestrator)",
     "adaptation": "Adaptation (experiment orchestrator)",
-    "life": "Life (master orchestrator)",
+    "autonomic": "Autonomic (master orchestrator)",
 }
 
 
@@ -58,15 +59,15 @@ def _sync(*args) -> subprocess.CompletedProcess:
 
 # --------------------------------------------------------------- registry ---
 
-def test_registry_holds_four_processes_and_life_with_their_paired_names():
+def test_registry_holds_four_processes_and_autonomic_with_their_paired_names():
     entries = _entries()
     assert [e["name"] for e in entries] == list(PAIRED)
     assert {e["name"]: physiology_sync.label(e) for e in entries} == PAIRED
     kinds = {e["name"]: e["kind"] for e in entries}
-    assert [n for n, k in kinds.items() if k == "supervisor"] == ["life"]
+    assert [n for n, k in kinds.items() if k == "supervisor"] == ["autonomic"]
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
-                      "adaptation": "planned", "life": "building"}
+                      "adaptation": "planned", "autonomic": "building"}
 
 
 def test_no_entry_merges_judge_unattended_and_only_live_processes_merge():
@@ -247,10 +248,10 @@ def test_router_help_lists_physiology_as_a_surface_not_an_agent():
 
 def test_router_roster_is_read_from_the_generated_block():
     script = (f'source "{ROUTER}"; echo "${{PHYSIOLOGY_ORDER[*]}}"; '
-              'echo "${PHYSIOLOGY_LABEL[life]}"')
+              'echo "${PHYSIOLOGY_LABEL[autonomic]}"')
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                        timeout=60, env=_env())
-    assert r.stdout.splitlines() == [" ".join(PAIRED), PAIRED["life"]]
+    assert r.stdout.splitlines() == [" ".join(PAIRED), PAIRED["autonomic"]]
 
 
 def _env():
