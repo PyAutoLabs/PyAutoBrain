@@ -1766,8 +1766,10 @@ watcher.
 - edit dotfiles or SSH config;
 - reorder, hold or cancel another campaign's RAL jobs;
 - merge a fix to an organ mid-shift. Organ fixes are **propose-only**: the
-  session works around the problem, opens the fix PR and files the draft, and
-  the merge stays the human's at `/prm`.
+  session works around the problem and files the draft, and the fix and its
+  merge stay the human's. Under amendment A2 (2026-12-08) an attention session
+  opens no PR; a session that opens the fix PR itself needs a new dated ruling
+  (phase 7 of the epic).
 
 The organ rule stays as it is: a shift never changes its own watcher, writer
 or release path (`_brief.SELF_PATHS`, "Shift brief = launch").
