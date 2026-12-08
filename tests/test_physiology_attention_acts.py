@@ -364,28 +364,28 @@ HOLDER = """# Active Tasks
 - status: in-progress
 - prompt: active/legacy_holder.md
 - repos:
-  - PyAutoFit
+  - PyAutoMemory
 
 ## filed-holder
 - status: filed
 - repos:
-  - PyAutoFit
+  - PyAutoMemory
 
 ## branched-holder
 - status: in-progress
 - repos:
-  - PyAutoFit: feature/x
+  - PyAutoMemory: feature/x
 
 ## worktree-holder
 - status: in-progress
 - worktree: /tmp/x
 - repos:
-  - PyAutoFit
+  - PyAutoMemory
 
 ## elsewhere-holder
 - status: in-progress
 - repos:
-  - PyAutoGalaxy
+  - PyAutoEyes
 """
 
 
@@ -393,7 +393,7 @@ def _write_t2(canon: Path) -> None:
     folder = canon / "draft" / "feature" / "pyautobrain"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "t2.md").write_text(sf.PROMPT.format(name="t2").replace(
-        "Repos:\n- PyAutoBrain\n", "Repos:\n- PyAutoFit\n"))
+        "Repos:\n- PyAutoBrain\n", "Repos:\n- PyAutoMemory\n"))
 
 
 @sf.needs_ledger_merge
@@ -416,10 +416,10 @@ def test_drop_branchless_claim_only_for_a_branchless_unfiled_row_a_named_task_ne
         assert why.startswith("refused") and word in why, (slug, why)
     assert _ops(slot, "edit") == [] and _ops(slot, "drop-section") == []
     why = orch._repair_drop_claim(slot, c, "legacy-holder", brief, canon, NOW)
-    assert "PyAutoFit" in why
+    assert "PyAutoMemory" in why
     (op,) = _ops(slot, "edit")
     assert op["path"] == "active.md" and op["new"] == ""
-    assert op["old"].startswith("## legacy-holder\n") and op["old"].endswith("  - PyAutoFit\n\n")
+    assert op["old"].startswith("## legacy-holder\n") and op["old"].endswith("  - PyAutoMemory\n\n")
     assert HOLDER.count(op["old"]) == 1 and "## filed-holder" not in op["old"]
     res = _mind_writer.commit_ledger(slot, canon, "drop")
     assert res["committed"] and not res.get("set_aside")
@@ -675,7 +675,7 @@ SCRIPT = {
 }
 #: Fault (a): idle-with-room fires on it, and the session drops the ghost claim.
 CLAIM_SCRIPT = {r: {"repairs": [{"op": "drop-branchless-claim", "arg": "legacy-holder"}],
-                    "report": {"outcome": "dropped the ghost claim on PyAutoFit",
+                    "report": {"outcome": "dropped the ghost claim on PyAutoMemory",
                                "note": "legacy-holder has no branch and holds t2's repo"}}
                 for r in att.ATTENTION_REFLEXES}
 
@@ -1042,7 +1042,7 @@ def test_idle_with_room_fires_on_a_named_task_an_origin_claim_holds():
     from _reflexes import tick_anomalies
     counters = {"backlog_gates": {
         "origin": {"draft/feature/pyautobrain/t2.md":
-                   "repo PyAutoFit claimed by `legacy-holder` in active.md on Mind origin/main"},
+                   "repo PyAutoMemory claimed by `legacy-holder` in active.md on Mind origin/main"},
         "origin_branchless": {"t2": "legacy-holder"}}}
     (a,) = [x for x in tick_anomalies(_idle_result(), counters, _idle_info(), {}, NOW)
             if x["reflex"] == "idle-with-room"]
@@ -1058,7 +1058,7 @@ def test_idle_with_room_stays_quiet_without_an_origin_hold_or_a_runnable_task():
     from _reflexes import tick_anomalies
     for counters in ({}, {"backlog_gates": {"origin": {
             "draft/feature/pyautobrain/x.md":
-            "repo PyAutoFit claimed by `real-work` in active.md on Mind origin/main"},
+            "repo PyAutoMemory claimed by `real-work` in active.md on Mind origin/main"},
             "origin_branchless": {}}}):
         assert not [x for x in tick_anomalies(_idle_result(), counters, _idle_info(), {}, NOW)
                     if x["reflex"] == "idle-with-room"]
