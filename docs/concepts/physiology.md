@@ -97,16 +97,19 @@ tasks still held, the close waits for one session to look first.
   `token-budget:`, never added to it: a tenth of it, unless the brief sets
   `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens:
   the watcher stops it. No session starts with fewer than 50,000 tokens left
-  in the allowance, within 20 minutes of `review-at:`, or while the login has
-  expired.
+  in the allowance, when 20 minutes plus one tick do not remain before
+  `review-at:`, or while the login has expired.
 - `attention: off` in the brief keeps the shift report-only. A brief without
   the line has attention on. A brief whose `token-budget:` is 0 gets a
   warning: there are no tokens for attention, so no session can start.
-- A session may pause, resume, drop, cap, kill or stop work, or clear the
-  workspace sweep's block. It may never add work. It may also make one of
+- A session may pause, resume its own pause, drop, lower a cap, kill or stop
+  work, or clear the workspace sweep's block. It may never add work. It may also make one of
   five small repairs that can be undone: drop a claim row with no branch,
   release a stale lease, refetch the Mind, exclude a task for this shift, or
-  wake the watcher early.
+  wake the watcher early. A stale lease's worker is stopped before the lease
+  is released, and the task is recorded as released, never as done.
+- A session still running at its cap, at STOP, at the shift's end or after
+  an early close is stopped with `claude stop`; a failed stop is retried.
 
 Each session writes one row to the shift's `interventions.jsonl`. The digest
 shows the rows in an **Interventions** table with a blank `ruling` column for

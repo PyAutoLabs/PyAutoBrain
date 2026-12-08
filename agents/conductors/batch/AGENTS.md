@@ -1531,20 +1531,29 @@ and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
 the tick calls it. After `_record_events` (which now returns the new events),
 `_orchestrator.attend` starts one session for each new anomaly
 `_attention.admit` admits (`spawn_attention`: `claude --bg --name
-autonomic:<key>`, `attention_template.md`, the workers' model and effort, the
-shift env plus `ATTENTION_DENY` permission rules; the dry `FakeSpawner` reports
+autonomic:<key>`, `attention_template.md`, the workers' model and effort, the shift env less `ATTENTION_BLANK_ENV` (the ledger dir, the SSH agent and
+every gh token) plus `ATTENTION_DENY` permission rules (gh, push/fetch/pull,
+`git -C`, `git remote`, curl, wget, ssh, scp, the shift ledger, web tools); the dry `FakeSpawner` reports
 at once; a spawner without the method starts none). In `_tick_body`, right
 after `_steer`, `attention_tick` reads each running session's
 `attention/<n>/commands.jsonl` (applied by `_apply_command` as `who:
 autonomic`, only `ALLOWED_COMMANDS`, recorded in `counters["commands"]` with
-no GitHub act) and `repairs.jsonl` (`REPAIRS`: `drop-section` through the Mind
-writer for a branchless non-`filed` row holding a named task's repo,
-`leases/<task>.done` for a parked/blocked/unlisted lease, the writer's fetch
+no GitHub act; a `/cap` only below the effective value and a `/resume` only of
+an `autonomic` pause, others refused; no-op acks logged, not applied) and `repairs.jsonl` (`REPAIRS`: an exact-text `edit` of `active.md`
+through the Mind writer dropping a branchless non-`filed` row named once that
+holds a named task's repo; for a parked/blocked/unlisted lease, `claude stop`
+first unless its session has ended or is gone, then the lease released as
+`counters["released"]` with exit `released`, never `done`; the writer's fetch
 inside `ANSWER_FETCH_EVERY_S`, a `counters["excluded"]` overlay that
 `_brief.effective` reads, a kick-file line), measures it
 (`counters["usage"]["attention-<n>"]`, kind `attention`, never in
 `usage_unavailable`), and ends it on `report.json`, its session ending, or its
-20-minute / token cap (`claude stop`). The end writes one `interventions.jsonl`
+20-minute / token cap; a session still alive is stopped with `claude stop`
+first (a failed stop leaves it `stop_failed`, retried up to
+`ATTENTION_STOP_TRIES` times). `end_all_attention` ends every live session at
+STOP, at the shift's end (`finish_shift`, `late_sweep`) and after an early
+close. Admission needs the time cap plus one tick (`TICK_INTERVAL_S`) before
+review-at; only complete newline-ended lines are read. The end writes one `interventions.jsonl`
 row and queues one `draft-keyed` op (create, or bump `Seen:` on a repeat). A
 running session holds `early_close_ready`; the look before an early close is
 taken once a shift. `counters["attention"]` holds `keys`, `tokens`,

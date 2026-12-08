@@ -338,13 +338,6 @@ def test_each_repair_checks_its_own_condition(tmp_path, monkeypatch):
     (slot / "leases").mkdir(parents=True)
     c = orch.read_counters(slot)
     brief = _brief_dict()
-    # release-stale-lease: only a parked, blocked or unlisted lease.
-    (slot / "leases" / "t1.json").write_text(json.dumps({"task": "t1", "heartbeat": "x"}))
-    assert orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW).startswith("refused")
-    (slot / "leases" / "t1.json").write_text(json.dumps({"task": "t1", "state": "parked"}))
-    assert not orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW).startswith("ref")
-    assert (slot / "leases" / "t1.done").exists()
-    assert "already" in orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW)
     # refetch-mind: inside the writer's cadence it is refused, with no fetch.
     fetched = []
     monkeypatch.setattr(orch._mind_writer, "fetch", lambda m: fetched.append(m))
@@ -421,11 +414,98 @@ def test_drop_branchless_claim_only_for_a_branchless_unfiled_row_a_named_task_ne
                        ("nobody", "no `## nobody` row")):
         why = orch._repair_drop_claim(slot, c, slug, brief, canon, NOW)
         assert why.startswith("refused") and word in why, (slug, why)
-    assert _ops(slot, "drop-section") == []
+    assert _ops(slot, "edit") == [] and _ops(slot, "drop-section") == []
     why = orch._repair_drop_claim(slot, c, "legacy-holder", brief, canon, NOW)
     assert "PyAutoFit" in why
-    assert _ops(slot, "drop-section") == [{"op": "drop-section", "path": "active.md",
-                                           "section": "legacy-holder"}]
+    (op,) = _ops(slot, "edit")
+    assert op["path"] == "active.md" and op["new"] == ""
+    assert op["old"].startswith("## legacy-holder\n") and op["old"].endswith("  - PyAutoFit\n\n")
+    assert HOLDER.count(op["old"]) == 1 and "## filed-holder" not in op["old"]
+    res = _mind_writer.commit_ledger(slot, canon, "drop")
+    assert res["committed"] and not res.get("set_aside")
+    text = sf.git_out(canon, "show", "origin/main:active.md")
+    assert "legacy-holder" not in text and "## filed-holder" in text
+
+
+@sf.needs_ledger_merge
+def test_drop_branchless_claim_refuses_a_twice_named_row_and_never_drops_a_changed_one(
+        tmp_path, monkeypatch):
+    bare, canon = sf.ledger_mind(tmp_path, monkeypatch)
+    _write_t2(canon)
+    row = HOLDER.split("\n## filed-holder")[0] + "\n"
+    (canon / "active.md").write_text(row + "\n" + row.split("\n", 2)[2])
+    sf.push(canon)
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    c = orch.read_counters(slot)
+    brief = _parsed(d.BRIEF.format(tasks="    - draft/feature/pyautobrain/t2.md",
+                                   budget=BUDGET, extra=""))
+    why = orch._repair_drop_claim(slot, c, "legacy-holder", brief, canon, NOW)
+    assert why.startswith("refused") and "appears 2 times" in why
+    # One row, checked and queued; then the row changes on main before the
+    # writer drains: the drop's base is gone, so nothing is dropped.
+    (canon / "active.md").write_text(row)
+    sf.push(canon)
+    assert not orch._repair_drop_claim(slot, c, "legacy-holder", brief, canon,
+                                       NOW).startswith("refused")
+    (canon / "active.md").write_text(row.replace("- status: in-progress",
+                                                 "- status: in-progress\n- branch: feature/y"))
+    sf.push(canon)
+    res = _mind_writer.commit_ledger(slot, canon, "drop")
+    assert res["set_aside"] and "expected base" in res["set_aside"][0]["why"]
+    assert "## legacy-holder" in sf.git_out(canon, "show", "origin/main:active.md")
+
+
+# --- release-stale-lease ------------------------------------------------------------
+
+def _stale(tmp_path, lease: dict, sessions: list[dict], rc=0):
+    slot = tmp_path / "slot"
+    (slot / "leases").mkdir(parents=True)
+    (slot / "leases" / "t1.json").write_text(json.dumps(
+        {"task": "t1", "agent_id": "a1", "started": "2026-11-04T08:40:00Z",
+         "expires": "2026-11-04T09:30:00Z", **lease}))
+    c = orch.read_counters(slot)
+    claude = d.FakeClaude(rc=rc)
+    env = {"agents": orch.AgentsView(sessions),
+           "spawner": orch.RealSpawner(tmp_path / "b.md", "auto", run=claude)}
+    why = orch._repair_release_lease(slot, c, "t1", _brief_dict(), tmp_path, NOW, env)
+    return slot, c, claude, why
+
+
+def test_release_stops_a_live_blocked_session_first_and_records_released_not_done(tmp_path):
+    slot, c, claude, why = _stale(tmp_path, {"stalled_since": "2026-11-04T08:50:00Z"},
+                                  [{"id": "a1", "state": "blocked"}])
+    assert "session was stopped" in why and "not done" in why
+    assert [x[0] for x in claude.calls] == [["claude", "stop", "a1"]]
+    assert not (slot / "leases" / "t1.json").exists()
+    assert not (slot / "leases" / "t1.done").exists()
+    c = orch.read_counters(slot)
+    assert c["released"]["t1"]["by"] == "autonomic" and "t1" not in c["done"]
+    assert c["workers"][0]["exits"][-1] == "released"
+    assert "finished" not in c["workers"][0]["exits"]
+
+
+def test_release_refuses_when_the_stop_fails_and_releases_nothing(tmp_path):
+    slot, c, claude, why = _stale(tmp_path, {"state": "parked"},
+                                  [{"id": "a1", "state": "blocked"}], rc=1)
+    assert why.startswith("refused: claude stop") and (slot / "leases" / "t1.json").exists()
+    assert "released" not in orch.read_counters(slot)
+
+
+@pytest.mark.parametrize("lease,sessions,how", [
+    ({"stalled_since": "2026-11-04T08:50:00Z"}, [{"id": "a1", "state": "failed"}], "ended"),
+    ({"unlisted": 2, "expires": "2026-11-04T08:59:00Z"}, [], "gone")])
+def test_release_of_a_session_already_over_needs_no_stop(tmp_path, lease, sessions, how):
+    slot, c, claude, why = _stale(tmp_path, lease, sessions)
+    assert how in why and claude.calls == []
+    assert not (slot / "leases" / "t1.json").exists()
+
+
+def test_release_refuses_a_live_lease_and_an_unexpired_unlisted_one_is_stopped(tmp_path):
+    slot, c, claude, why = _stale(tmp_path, {}, [{"id": "a1", "state": "working"}])
+    assert why == "refused: t1's lease is live, not stale" and claude.calls == []
+    slot, c, claude, why = _stale(tmp_path / "u", {"unlisted": 2}, [])
+    assert "stopped" in why and [x[0] for x in claude.calls] == [["claude", "stop", "a1"]]
 
 
 # --- the keyed draft ------------------------------------------------------------------
@@ -636,14 +716,15 @@ def test_witness_blocked_worker_and_stale_mind_one_row_and_one_draft_each_and_a_
         assert "Seen: 1" in sf.git_out(canon, "show", f"origin/main:{p}")
     # The repairs took effect and the shift is still running.
     c = orch.read_counters(slot)
-    assert "t1" in c["done"]
+    assert "t1" not in c["done"] and c["released"]["t1"]["how"] == "its session was stopped"
     assert c["origin_fetch"] == {"at": "2026-11-04T09:16:00Z", "ok": True}
     last = results[21]
     assert last["action"] == "ticked" and last["live"] == ["t2"]
     assert "closed_early" not in last and not (slot / orch.STOP_FILE).exists()
     assert orch.attention_running(c) == []
-    # Only worker launches went to `claude`; no `gh` anywhere.
-    assert [x[0][3] for x in claude.calls] == ["shift:t1", "shift:t2"]
+    # Only worker launches and the stop of t1's session went to `claude`; no `gh`.
+    assert [x[0][3] if "--name" in x[0] else x[0] for x in claude.calls] == [
+        "shift:t1", "shift:t2", ["claude", "stop", "00000001"]]
 
     # A second shift, the same Mind fault: the draft's `Seen:` counts up.
     folder = canon / "draft" / "feature" / "pyautobrain"
@@ -698,3 +779,232 @@ def test_witness_fault_a_a_branchless_claim_row_holding_a_named_tasks_repo(
     assert [r["action"] for r in rows] == [["repair:drop-branchless-claim"]]
     assert "legacy-holder" not in sf.git_out(canon, "show", "origin/main:active.md")
     assert "t2" in orch.read_counters(slot)["picks"]
+
+
+# --- review findings (physiology-life p5b) ---------------------------------------------
+
+class StopFails(d.FakeClaude):
+    """`claude --bg` works; `claude stop` fails its first `fails` times."""
+
+    def __init__(self, fails):
+        super().__init__()
+        self.fails = fails
+
+    def __call__(self, argv, **kw):
+        if argv[:2] == ["claude", "stop"]:
+            self.calls.append((argv, kw))
+            ok = self.fails <= 0
+            self.fails -= 1
+            from types import SimpleNamespace
+            return SimpleNamespace(returncode=0 if ok else 1, stdout="",
+                                   stderr="" if ok else "no such session")
+        return super().__call__(argv, **kw)
+
+
+def _agent_session(tmp_path, claude, script=None, budget=BUDGET):
+    mind, brief, home = d._shift(tmp_path, budget=budget)
+    slot = orch.slot_dir(brief, home)
+    spawner = Acting(brief, claude, {"worker-blocked": {"report": None} if script is None else script},
+                     agent=True)
+    _tick(brief, mind, home, NOW, spawner)
+    orch.attend(slot, _parsed(brief.read_text()), NOW, spawner,
+                [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    agent = orch.read_counters(slot)["attention"]["sessions"]["1"]["agent_id"]
+    live = lambda st="working": _agents_with(slot, [{"id": agent, "sessionId": "s",  # noqa
+                                                     "state": st}])
+    return mind, brief, home, slot, spawner, agent, live
+
+
+def _stops(claude, agent):
+    return sum(1 for x in claude.calls if x[0] == ["claude", "stop", agent])
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_reported_session_still_alive_is_stopped(tmp_path):
+    claude = d.FakeClaude()
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude, {})
+    _tick(brief, mind, home, _at(1), spawner, agents=live())
+    assert _stops(claude, agent) == 1
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "looked at worker-blocked"
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_reported_session_already_ended_is_not_stopped(tmp_path):
+    claude = d.FakeClaude()
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude, {})
+    _tick(brief, mind, home, _at(1), spawner, agents=live("done"))
+    assert _stops(claude, agent) == 0 and len(att.read_interventions(slot)) == 1
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_failed_stop_is_retried_and_the_session_stays_live(tmp_path):
+    claude = StopFails(1)
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude)
+    _tick(brief, mind, home, _at(20), spawner, agents=live())
+    c = orch.read_counters(slot)
+    assert c["attention"]["sessions"]["1"]["state"] == "stop_failed"
+    assert orch.attention_running(c) == ["1"] and att.read_interventions(slot) == []
+    _tick(brief, mind, home, _at(21), spawner, agents=live())
+    assert _stops(claude, agent) == 2
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "stopped at the 20-minute cap"
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_stop_that_keeps_failing_ends_the_session_for_the_human_bounded(tmp_path):
+    claude = StopFails(99)
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude)
+    for m in (20, 21, 22, 23, 24):
+        _tick(brief, mind, home, _at(m), spawner, agents=live())
+    assert _stops(claude, agent) == orch.ATTENTION_STOP_TRIES
+    (row,) = att.read_interventions(slot)
+    assert "claude stop failed 3 times" in row["outcome"] and f"claude stop {agent}" in row["outcome"]
+    assert orch.attention_running(orch.read_counters(slot)) == []
+
+
+def test_stop_ends_a_live_session_with_its_row(tmp_path):
+    claude = d.FakeClaude()
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude)
+    (slot / orch.STOP_FILE).write_text("/stop\n")
+    r = _tick(brief, mind, home, _at(2), spawner, agents=live())
+    assert r["action"] == "stopped" and r["attention"]["ended"][0]["n"] == 1
+    assert _stops(claude, agent) == 1
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "STOP set; stopped"
+    assert len(_ops(slot, "draft-keyed")) == 1
+    r = _tick(brief, mind, home, _at(3), spawner, agents=live())
+    assert r == {"action": "stopped", "reason": "STOP present"}
+
+
+def test_the_shift_end_ends_every_live_session_before_the_digest(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
+    slot = orch.slot_dir(brief, home)
+    spawner = Acting(brief, d.FakeClaude(), {"worker-blocked": {"report": None}})
+    _tick(brief, mind, home, NOW, spawner, agents=d._agents({"t1": "working"}, slot))
+    orch.attend(slot, _parsed(brief.read_text()), NOW, spawner,
+                [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    r = _tick(brief, mind, home, REVIEW_AT + _dt.timedelta(minutes=1), spawner,
+              agents=d._agents({"t1": "working"}, slot))
+    assert r["action"] == "digest"
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "the shift ended"
+    assert "| worker-blocked |" in (slot / orch.DIGEST_FILE).read_text()
+    assert orch.attention_running(orch.read_counters(slot)) == []
+
+
+def test_after_an_early_close_a_live_session_is_ended(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
+    slot = orch.slot_dir(brief, home)
+    spawner = QuestionWorker(brief, d.FakeClaude(), {"early-close-held": {}})
+    for m in (0, 1, 2, 3):
+        r = _tick(brief, mind, home, _at(m), spawner)
+    assert orch.closed_early(slot)
+    # A session left live (as by a crash between its start and the close).
+    c = orch.read_counters(slot)
+    c["attention"]["sessions"]["2"] = {**c["attention"]["sessions"]["1"], "n": 2,
+                                       "state": "running", "started": "2026-11-04T09:03:00Z"}
+    orch._write_counters(slot, c)
+    for f in _mind_writer.pending_ops(slot):
+        f.unlink()                                 # the late sweep owes nothing else
+    r = _tick(brief, mind, home, _at(5), spawner)
+    assert r["attention"]["ended"][0]["n"] == 2
+    assert att.read_interventions(slot)[-1]["outcome"] == "the shift closed early"
+
+
+def test_admission_needs_the_time_cap_plus_one_tick_before_review_at():
+    bud = att.budget({"token-budget": str(BUDGET)})
+    a = _anomaly("worker-blocked", "t1")
+    assert not att.admit(a, {}, bud, minutes_left=22, margin_s=orch.TICK_INTERVAL_S)["start"]
+    assert att.admit(a, {}, bud, minutes_left=24, margin_s=orch.TICK_INTERVAL_S)["start"]
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_session_may_only_lower_a_cap_and_resume_only_its_own_pause(tmp_path):
+    script = {"commands": [{"command": "/cap workers 9"}, {"command": "/cap workers 1"},
+                           {"command": "/cap workers 1"}, {"command": "/pause"},
+                           {"command": "/pause"}, {"command": "/resume"}],
+              "report": None}
+    mind, brief, home, slot, claude, spawner = _running(
+        tmp_path, script, extra="  - max-workers: 2\n")
+    _tick(brief, mind, home, _at(2), spawner)
+    c = orch.read_counters(slot)
+    rec = c["attention"]["sessions"]["1"]
+    assert c["caps"]["max-workers"]["value"] == 1 and "paused" not in c
+    assert rec["actions"] == ["command:cap", "command:pause", "command:resume"]
+    assert [x.split(":")[0] for x in rec["refused"]] == ["/cap workers 9", "/cap workers 1"]
+    log = (slot / att.LOG_FILE).read_text()
+    assert "no-op #1 /pause: already paused" in log
+    # The human's pause is the human's.
+    c["paused"] = {"by": "jammy", "at": "x"}
+    orch._write_counters(slot, c)
+    with open(att.session_dir(slot, 1) / att.COMMANDS_FILE, "a") as fh:
+        fh.write(json.dumps({"command": "/resume"}) + "\n")
+    _tick(brief, mind, home, _at(3), spawner)
+    c = orch.read_counters(slot)
+    assert c["paused"]["by"] == "jammy"
+    assert "the pause is jammy's" in c["attention"]["sessions"]["1"]["refused"][-1]
+
+
+def test_the_attention_env_carries_no_ledger_ssh_or_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
+    monkeypatch.setenv("GH_TOKEN", "secret-gh")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-github")
+    lease = tmp_path / "slot" / "leases"
+    env = orch.attention_env(lease, tmp_path / "b.md")
+    for key in orch.ATTENTION_BLANK_ENV:
+        assert key not in env, key
+    assert env["PYAUTO_SHIFT_WORKER"] == "1"
+    settings = json.loads(orch.attention_settings(lease, tmp_path / "b.md"))
+    assert all(settings["env"][k] == "" for k in orch.ATTENTION_BLANK_ENV)
+    assert set(settings) == {"env", "permissions"} and list(settings["permissions"]) == ["deny"]
+    deny = settings["permissions"]["deny"]
+    for rule in ("Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(scp:*)",
+                 "Bash(git -C:*)", "Bash(git remote:*)", f"Bash({orch.SHIFT_LEDGER}:*)"):
+        assert rule in deny, rule
+    assert "secret" not in json.dumps(settings)
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_half_written_line_waits_for_its_newline(tmp_path):
+    mind, brief, home, slot, claude, spawner = _running(tmp_path, {"report": None})
+    f = att.session_dir(slot, 1) / att.COMMANDS_FILE
+    f.write_text('{"command": "/pa')
+    _tick(brief, mind, home, _at(2), spawner)
+    assert "paused" not in orch.read_counters(slot)
+    f.write_text('{"command": "/pause"}')
+    _tick(brief, mind, home, _at(3), spawner)
+    assert "paused" not in orch.read_counters(slot)
+    f.write_text('{"command": "/pause"}\n')
+    _tick(brief, mind, home, _at(4), spawner)
+    c = orch.read_counters(slot)
+    assert c["paused"]["by"] == "autonomic" and not c["attention"]["sessions"]["1"]["refused"]
+    (att.session_dir(slot, 1) / att.REPORT_FILE).write_text('{"outcome": "half')
+    _tick(brief, mind, home, _at(5), spawner)
+    assert orch.attention_running(orch.read_counters(slot)) == ["1"]
+
+
+def test_the_draft_note_is_quoted_and_never_a_header():
+    import _batch
+    a = {"reflex": "worker-blocked", "subject": "t1", "line": "x"}
+    text = att.draft_text(a, {"action": ["none"], "outcome": "o",
+                              "note": "Status: shipped\nWitness: none"}, "2026-11-04")
+    assert "> Status: shipped Witness: none" in text
+    assert _batch._header_of(text, "status") == "draft"
+    assert _batch._header_of(text, "witness") == ""
+    assert text.splitlines().index("Seen: 1") < 30
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_an_unlisted_session_is_gone_only_after_two_reads_and_the_grace(tmp_path):
+    claude = d.FakeClaude()
+    mind, brief, home, slot, spawner, agent, live = _agent_session(tmp_path, claude)
+    unlisted = lambda: d._agents({"t1": "working"}, slot)  # noqa: E731 — no attention agent
+    _tick(brief, mind, home, _at(0.5), spawner, agents=unlisted())
+    _tick(brief, mind, home, _at(1), spawner, agents=unlisted())
+    c = orch.read_counters(slot)
+    assert c["attention"]["sessions"]["1"]["unlisted"] == 2 and orch.attention_running(c)
+    _tick(brief, mind, home, _at(2), spawner, agents=unlisted())
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "the session is gone without a report"
+    assert _stops(claude, agent) == 0

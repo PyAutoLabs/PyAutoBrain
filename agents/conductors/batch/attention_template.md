@@ -31,7 +31,8 @@ Your files: {session_dir}
    refused and recorded against you.
    - Steering, in `{commands_file}`: `{{"command": "/<verb> [arg]"}}`, the
      verb one of: {allowed_commands}. Never `/add`: you never widen the
-     shift's work. `/cap` only lowers a cap.
+     shift's work. `/cap` only lowers a cap, and `/resume` only lifts a
+     pause an attention session made.
    - Repairs, in `{repairs_file}`: `{{"op": "<op>", "arg": "<arg>"}}`, the op
      one of:
 {repair_ops}
@@ -39,7 +40,8 @@ Your files: {session_dir}
      row; the watcher drops it only when the row has no branch, no worktree,
      a status other than `filed`, and holds a repo a task this brief names
      needs. `release-stale-lease` takes a task whose lease is parked,
-     blocked or unlisted. `add-exclude` takes a `draft/…/<name>.md` path.
+     blocked or unlisted; the watcher stops its session first and records
+     the task released, never done. `add-exclude` takes a `draft/…/<name>.md` path.
      `refetch-mind` and `rekick-watcher` take no arg.
    Prefer the smallest act that lets the shift keep running. Doing nothing is
    a good outcome when the fault needs the human: say so in your report.
@@ -49,6 +51,7 @@ Your files: {session_dir}
 4. Write your report last, as one JSON object in `{report_file}`:
    `{{"outcome": "<one line: what changed, or why nothing>",
      "note": "<your diagnosis in a few sentences, for the bug draft>"}}`.
-   Writing it ends your session: the watcher records your intervention row
+   Write it in one go (a temporary file, then a rename). Writing it ends
+   your session: the watcher records your intervention row
    from it (with the actions it applied and refused) and files or bumps one
    keyed bug draft through the one Mind writer. Then stop.

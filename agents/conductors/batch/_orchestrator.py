@@ -72,6 +72,9 @@ LOCK_TTL_S = 600
 #: declared dead — room for a worker that writes its `.done` marker late. At
 #: least two tick intervals, so one slow tick never outlives a lease.
 LEASE_GRACE_S = 420
+#: The watcher's measured tick interval (the 1-minute timer plus a slow
+#: tick's own run): `LEASE_GRACE_S` is at least two of it.
+TICK_INTERVAL_S = 184
 #: A real worker missing from `claude agents` is a crash only after this many
 #: consecutive unlisted reads (and the grace) — or a positive ended state.
 UNLISTED_READS_FOR_CRASH = 2
@@ -509,7 +512,33 @@ def closeout_command(task: str, pr_url: str, prompt_path: str, brief_path: Path,
 #: rules in its `--settings` (amendment A2, 2026-12-08: no GitHub write and no
 #: network act of its own; the Mind refetch is the watcher's repair).
 ATTENTION_DENY = ("Bash(gh:*)", "Bash(git push:*)", "Bash(git fetch:*)", "Bash(git pull:*)",
+                  "Bash(git -C:*)", "Bash(git remote:*)", "Bash(curl:*)", "Bash(wget:*)",
+                  "Bash(ssh:*)", "Bash(scp:*)", f"Bash({SHIFT_LEDGER}:*)",
+                  f"Bash(python3 {SHIFT_LEDGER}:*)", f"Bash(python {SHIFT_LEDGER}:*)",
                   "WebFetch", "WebSearch")
+#: What an attention session's environment never carries: the shift's ledger
+#: directory (it queues no Mind op itself), the SSH agent and any GitHub
+#: token. Blanked in its settings env (a daemon spare keeps its own
+#: environment) and removed from its process env.
+ATTENTION_BLANK_ENV = ("PYAUTO_SHIFT_LEDGER_DIR", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN",
+                       "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+
+
+def attention_env(lease_dir: Path, brief_path: Path, base: dict | None = None) -> dict:
+    """The process env an attention session is launched with: `worker_env`
+    without `ATTENTION_BLANK_ENV`."""
+    env = worker_env(lease_dir, base, brief_path=brief_path)
+    for key in (*ATTENTION_BLANK_ENV, GH_TOKEN_ENV):
+        env.pop(key, None)
+    return env
+
+
+def attention_settings(lease_dir: Path, brief_path: Path, base: dict | None = None) -> str:
+    """`--settings` JSON for an attention session: the shift env with
+    `ATTENTION_BLANK_ENV` blanked, and `ATTENTION_DENY` as deny rules."""
+    env = shift_env(lease_dir, brief_path, base)
+    env.update({k: "" for k in ATTENTION_BLANK_ENV})
+    return json.dumps({"env": env, "permissions": {"deny": list(ATTENTION_DENY)}})
 
 
 def attention_prompt(n: int, anomaly: dict, brief_path: Path, slot: Path,
@@ -538,8 +567,7 @@ def attention_command(n: int, anomaly: dict, brief_path: Path, lease_dir: Path, 
     if mode not in _brief.WORKER_MODES:
         raise OrchestratorError(f"worker mode {mode!r} is not one of "
                                 + ", ".join(_brief.WORKER_MODES))
-    settings = json.dumps({"env": shift_env(lease_dir, brief_path),
-                           "permissions": {"deny": list(ATTENTION_DENY)}})
+    settings = attention_settings(lease_dir, brief_path)
     key = str(anomaly.get("key") or "").removeprefix("anomaly:")
     return ["claude", "--bg", "--name", f"autonomic:{key}"[:120], "--model", WORKER_MODEL,
             "--effort", WORKER_EFFORT, "--permission-mode", mode, "--settings", settings,
@@ -842,7 +870,7 @@ class RealSpawner:
         _attention.session_dir(slot, n).mkdir(parents=True, exist_ok=True)
         argv = attention_command(n, anomaly, self.brief_path, lease_dir, slot, self.mode,
                                  tokens=tokens)
-        env = worker_env(lease_dir, brief_path=self.brief_path)
+        env = attention_env(lease_dir, self.brief_path)
         _ensure_kick_dir(env)
         res = run_scoped(self.run, argv, f"autonomic-{n}", cwd=self.cwd, capture_output=True,
                          text=True, timeout=120, env=env)
@@ -1709,9 +1737,21 @@ def _tick(brief_path: Path, mind: Path, *, home: Path | None = None,
         tokens = lambda sid: (transcript_usage(sid, root=slot.parent)
                               if sid.startswith(_codex.PREFIX) else transcript_usage(sid))
 
-    # The kill switch is the FIRST read: nothing else is touched while it exists.
+    # The kill switch is the FIRST read: nothing else is touched while it
+    # exists — but an attention session still live is stopped and gets its
+    # row first (physiology-life p5b), so `STOP` never strands one.
     if (slot / STOP_FILE).exists():
-        return {"action": "stopped", "reason": f"{STOP_FILE} present"}
+        out = {"action": "stopped", "reason": f"{STOP_FILE} present"}
+        if attention_running(_safe_counters(slot)) and _take_lock(slot, now):
+            try:
+                ended = end_all_attention(slot, read_counters(slot), now, f"{STOP_FILE} set",
+                                          agents=agents, tokens=tokens,
+                                          run=getattr(spawner, "run", None))
+            finally:
+                _drop_lock(slot)
+            if ended:
+                out["attention"] = {"ended": ended}
+        return out
 
     is_open, why, brief = brief_open(brief_path, mind, now)
     if not is_open:
@@ -2986,7 +3026,10 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         released = member.get("resume") and task in (counters.get("inshift_pending") or {})
         return bool(task in live or (task in counters["done"] and not released)
                     or task in counters["abandoned"]
-                    or task in counters["parked"] or task in counters["dropped"])
+                    or task in counters["parked"] or task in counters["dropped"]
+                    # Released by an attention session: its worker stopped,
+                    # never restarted this shift.
+                    or task in (counters.get("released") or {}))
     # What could still start on a later tick (for the early close): a launch
     # that failed, a spend that could not be read, a login to renew. A task
     # held by a library, `max-workers` with nobody live, `max-sessions` or
@@ -4417,6 +4460,7 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     agents = agents or AgentsView(home=slot.parent)
     reaped = _reap(slot, counters, now, grace_s, agents, tokens, late=True)
     closed = reap_closeouts(slot, counters, now, agents, pr_state, tokens, late=True)
+    end_all_attention(slot, counters, now, "the shift ended", agents=agents, tokens=tokens)
     counters["pending_redispatch"] = []      # the grant has ended: never re-dispatched
     counters.setdefault("late", [])
     first = not counters["late"]             # the heading goes in once, with the first
@@ -4524,6 +4568,11 @@ ATTENTION_DENIED_MAX = 20
 #: A session the CLI does not list yet is not called gone before this many
 #: seconds have passed since its start.
 ATTENTION_UNLISTED_GRACE_S = 120
+#: Ticks a failed `claude stop` of an attention session is tried before the
+#: session is ended anyway, named for the human to stop by hand.
+ATTENTION_STOP_TRIES = 3
+#: A session's live states: running, or past its end with its stop to retry.
+ATTENTION_LIVE = ("running", "stop_failed")
 #: An `add-exclude` path: a draft prompt, nothing else.
 _EXCLUDE_PATH_RE = re.compile(r"^draft/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/[A-Za-z0-9_.-]+\.md$")
 
@@ -4534,9 +4583,10 @@ def attention_sessions(counters: dict) -> dict:
 
 
 def attention_running(counters: dict) -> list[str]:
-    """The attention sessions still running (each holds the early close)."""
+    """The attention sessions still live — running, or past their end with a
+    failed stop still to retry. Each holds the early close."""
     return sorted(n for n, r in attention_sessions(counters).items()
-                  if isinstance(r, dict) and r.get("state") == "running")
+                  if isinstance(r, dict) and r.get("state") in ATTENTION_LIVE)
 
 
 def _attention_state(counters: dict) -> dict:
@@ -4570,7 +4620,7 @@ def attend(slot: Path, brief: dict, now: _dt.datetime, spawner, events: list[dic
         anomaly = {k: e.get(k) for k in ("key", "reflex", "subject", "since", "line",
                                          "evidence")}
         want = _attention.admit(anomaly, counters, bud, minutes_left=left,
-                                login_expired=login_expired)
+                                login_expired=login_expired, margin_s=TICK_INTERVAL_S)
         att = _attention_state(counters)
         if not want["start"]:
             att["denied"] = (att.get("denied") or [])[-(ATTENTION_DENIED_MAX - 1):] + [
@@ -4617,81 +4667,136 @@ def attend(slot: Path, brief: dict, now: _dt.datetime, spawner, events: list[dic
 
 def attention_tick(slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datetime,
                    spawner, agents, tokens, known=None, ctx: dict | None = None) -> dict:
-    """Each running attention session, once a tick, after the human's
-    steering: apply the new lines of its command file (as `who: autonomic`,
+    """Each live attention session, once a tick, after the human's steering:
+    apply the new complete lines of its command file (as `who: autonomic`,
     only `_attention.ALLOWED_COMMANDS`) and of its repair file (only
     `_attention.REPAIR_OPS`, each checked here before it is applied), read
     its usage, then end it — on its report, when its session has ended, or
-    at its time or token cap, stopping it with `claude stop`. An ended
-    session writes its one intervention row and queues its one keyed bug
-    draft. Off-list lines are refused and recorded, never applied. No GitHub
-    read or write. Returns {} when no session runs; else what was done, and
-    `replan` when the plan must be made again."""
-    running = [r for _n, r in sorted(attention_sessions(counters).items(),
-                                     key=lambda kv: int(kv[0]))
-               if isinstance(r, dict) and r.get("state") == "running"]
-    if not running:
+    at its time or token cap. A session still alive at its end is stopped
+    with `claude stop` first; a failed stop is retried on later ticks
+    (`stop_failed`, at most `ATTENTION_STOP_TRIES`). An ended session writes
+    its one intervention row and queues its one keyed bug draft. Off-list
+    lines are refused and recorded, never applied. No GitHub read or write.
+    Returns {} when no session is live; else what was done, and `replan`
+    when the plan must be made again."""
+    live = [r for _n, r in sorted(attention_sessions(counters).items(),
+                                  key=lambda kv: int(kv[0]))
+            if isinstance(r, dict) and r.get("state") in ATTENTION_LIVE]
+    if not live:
         return {}
-    out: dict = {"applied": [], "refused": [], "ended": []}
-    for rec in running:
-        n = str(rec["n"])
-        d = _attention.session_dir(slot, int(n))
-        applied = rec.setdefault("applied", {"commands": 0, "repairs": 0})
-        reqs = _attention.read_requests(d / _attention.COMMANDS_FILE)
-        for i, r in enumerate(reqs[applied["commands"]:], start=applied["commands"]):
-            _attention_command(slot, counters, rec, r, i, now, known, ctx, out)
-        applied["commands"] = max(applied["commands"], len(reqs))
-        reqs = _attention.read_requests(d / _attention.REPAIRS_FILE)
-        for r in reqs[applied["repairs"]:]:
-            _attention_repair(slot, counters, rec, r, brief, mind, now, out)
-        applied["repairs"] = max(applied["repairs"], len(reqs))
-        _write_counters(slot, counters)
-        agent = rec.get("agent_id")
-        state, known_for = None, False
-        if agent:
-            kf = getattr(agents, "known_for", None)
-            known_for = bool(kf(agent)) if kf else _liveness_known(agents)
-            if known_for:
-                state = agents.state(agent)
-            ukey = f"attention-{n}"
-            sid = agents.session_of(agent) if known_for else None
-            _measure(counters, ukey, sid, tokens, kind="attention", task=rec.get("key") or "")
-            # An attention session's unreadable usage never holds a worker's
-            # spawn: its own caps bound it, and the time cap needs no read.
-            if ukey in counters["usage_unavailable"]:
-                counters["usage_unavailable"].remove(ukey)
-            rec["tokens"] = int(counters["usage"][ukey].get("total") or 0)
+    out: dict = {"applied": [], "refused": [], "ended": [], "stop_failed": []}
+    env = {"agents": agents, "spawner": spawner}
+    run = getattr(spawner, "run", None)
+    for rec in live:
+        d = _attention.session_dir(slot, int(rec["n"]))
+        if rec["state"] == "running":
+            applied = rec.setdefault("applied", {"commands": 0, "repairs": 0})
+            reqs = _attention.read_requests(d / _attention.COMMANDS_FILE)
+            for i, r in enumerate(reqs[applied["commands"]:], start=applied["commands"]):
+                _attention_command(slot, counters, rec, r, i, now, known, ctx, out)
+            applied["commands"] = max(applied["commands"], len(reqs))
+            reqs = _attention.read_requests(d / _attention.REPAIRS_FILE)
+            for r in reqs[applied["repairs"]:]:
+                _attention_repair(slot, counters, rec, r, brief, mind, now, out, env)
+            applied["repairs"] = max(applied["repairs"], len(reqs))
+            _write_counters(slot, counters)
+        alive, ended_why = _attention_liveness(counters, rec, now, agents, tokens)
         report = _attention.read_report(d / _attention.REPORT_FILE)
-        end = ""
-        if report is not None:
+        if rec["state"] == "stop_failed":
+            end = rec.get("pending_end") or "stopped"
+        elif report is not None:
             end = "reported"
-        elif agent and known_for:
-            if state == "done" or state in ENDED_STATES:
-                end = "the session ended without a report"
-            elif state is None:
-                rec["unlisted"] = int(rec.get("unlisted") or 0) + 1
-                age = (now - _parse_iso(rec["started"])).total_seconds()
-                if rec["unlisted"] >= UNLISTED_READS_FOR_CRASH \
-                        and age >= ATTENTION_UNLISTED_GRACE_S:
-                    end = "the session is gone without a report"
-            else:
-                rec.pop("unlisted", None)
+        else:
+            end = ended_why or _attention.over_cap(rec, now)
         if not end:
-            end = _attention.over_cap(rec, now)
-            if end and agent:
-                ok, why = claude_stop(agent, run=getattr(spawner, "run", None))
-                if not ok:
-                    end += f" (claude stop failed: {why[:120]} — stop it by hand: " \
-                           f"claude stop {agent})"
-        if end:
-            _end_attention(slot, counters, rec, now, end, report)
-            out["ended"].append({"n": rec["n"], "key": rec.get("key"), "end": end,
-                                 "row": rec.get("row")})
+            continue
+        if alive and rec.get("agent_id"):
+            ok, why = claude_stop(rec["agent_id"], run=run)
+            if not ok:
+                rec["stop_tries"] = int(rec.get("stop_tries") or 0) + 1
+                if rec["stop_tries"] < ATTENTION_STOP_TRIES:
+                    rec.update(state="stop_failed", pending_end=end, stop_error=why[:160])
+                    _attention.log(slot, now, f"stop #{rec['n']} failed "
+                                              f"({rec['stop_tries']}): {why[:120]}")
+                    out["stop_failed"].append({"n": rec["n"], "why": why[:160]})
+                    continue
+                end += (f" (claude stop failed {rec['stop_tries']} times: {why[:100]} — "
+                        f"stop it by hand: claude stop {rec['agent_id']})")
+        _end_attention(slot, counters, rec, now, end, report)
+        out["ended"].append({"n": rec["n"], "key": rec.get("key"), "end": end,
+                             "row": rec.get("row")})
+    _attention_tokens(counters)
+    _write_counters(slot, counters)
+    return {k: v for k, v in out.items() if v}
+
+
+def _attention_liveness(counters: dict, rec: dict, now: _dt.datetime, agents,
+                        tokens) -> tuple[bool, str]:
+    """(alive?, why it ended) for one session's agent, its usage read on the
+    way. A session with no agent id (a dry or failed launch) is not alive.
+    One the CLI cannot be read for is treated as alive (it is stopped
+    before it is ended). Unlisted for `UNLISTED_READS_FOR_CRASH` reads past
+    `ATTENTION_UNLISTED_GRACE_S` is gone."""
+    agent = rec.get("agent_id")
+    if not agent:
+        return False, ""
+    kf = getattr(agents, "known_for", None) if agents is not None else None
+    known_for = (bool(kf(agent)) if kf else _liveness_known(agents)) if agents is not None \
+        else False
+    state = agents.state(agent) if known_for else None
+    ukey = f"attention-{rec['n']}"
+    if tokens is not None:
+        sid = agents.session_of(agent) if known_for else None
+        _measure(counters, ukey, sid, tokens, kind="attention", task=rec.get("key") or "")
+        # An attention session's unreadable usage never holds a worker's
+        # spawn: its own caps bound it, and the time cap needs no read.
+        if ukey in counters["usage_unavailable"]:
+            counters["usage_unavailable"].remove(ukey)
+        rec["tokens"] = int((counters["usage"].get(ukey) or {}).get("total") or 0)
+    if not known_for:
+        return True, ""
+    if state == "done" or state in ENDED_STATES:
+        return False, "the session ended without a report"
+    if state is None:
+        rec["unlisted"] = int(rec.get("unlisted") or 0) + 1
+        age = (now - _parse_iso(rec["started"])).total_seconds()
+        if rec["unlisted"] >= UNLISTED_READS_FOR_CRASH and age >= ATTENTION_UNLISTED_GRACE_S:
+            return False, "the session is gone without a report"
+        return False, ""
+    rec.pop("unlisted", None)
+    return True, ""
+
+
+def _attention_tokens(counters: dict) -> None:
     att = _attention_state(counters)
     att["tokens"] = sum(int(r.get("tokens") or 0) for r in att["sessions"].values()
                         if isinstance(r, dict))
-    _write_counters(slot, counters)
-    return {k: v for k, v in out.items() if v}
+
+
+def end_all_attention(slot: Path, counters: dict, now: _dt.datetime, why: str, *,
+                      agents=None, tokens=None, run=None) -> list[dict]:
+    """End every live attention session now — the shift is over (its digest,
+    an early close, the late sweep) or `STOP` is set: each still alive is
+    stopped (`claude stop`; a failure is named in its row for the human), and
+    each gets its intervention row and its keyed draft. `counters` is written."""
+    out = []
+    for _n, rec in sorted(attention_sessions(counters).items(), key=lambda kv: int(kv[0])):
+        if not isinstance(rec, dict) or rec.get("state") not in ATTENTION_LIVE:
+            continue
+        alive, _why = _attention_liveness(counters, rec, now, agents, tokens)
+        end = why
+        if rec.get("agent_id") and (alive or rec.get("state") == "stop_failed"):
+            ok, err = claude_stop(rec["agent_id"], run=run)
+            end += "; stopped" if ok else (f"; claude stop failed: {err[:100]} — stop it by "
+                                           f"hand: claude stop {rec['agent_id']}")
+        report = _attention.read_report(
+            _attention.session_dir(slot, int(rec["n"])) / _attention.REPORT_FILE)
+        _end_attention(slot, counters, rec, now, end, report)
+        out.append({"n": rec["n"], "key": rec.get("key"), "end": end, "row": rec.get("row")})
+    if out:
+        _attention_tokens(counters)
+        _write_counters(slot, counters)
+    return out
 
 
 def _attention_command(slot: Path, counters: dict, rec: dict, r, i: int, now: _dt.datetime,
@@ -4712,19 +4817,53 @@ def _attention_command(slot: Path, counters: dict, rec: dict, r, i: int, now: _d
     except _attention.AttentionError:
         _attention_refuse(slot, rec, now, f"/{cmd}: not an allowed command", out)
         return
+    shown = "/" + cmd + (f" {arg}" if arg else "")
+    why = _attention_command_why(counters, cmd, arg, ctx)
+    if why:
+        _attention_refuse(slot, rec, now, f"{shown}: {why}", out)
+        return
     at = _iso(now)
     ack = _apply_command(slot, counters, cmd, arg, ATTENTION_WHO, at, known, ctx=ctx)
-    shown = "/" + cmd + (f" {arg}" if arg else "")
     counters["commands"].append({"id": f"autonomic:{n}:{i + 1}", "command": shown,
                                  "by": ATTENTION_WHO, "at": at, "url": "", "ack": ack})
     if ack.startswith(("ignored", "refused")):
         _attention_refuse(slot, rec, now, f"{shown}: {ack}", out)
+        return
+    if ack in ATTENTION_NOOP_ACKS:
+        # Nothing changed: not an act, and not a refusal.
+        _attention.log(slot, now, f"no-op #{n} {shown}: {ack}")
         return
     rec["actions"].append(f"command:{cmd}")
     if cmd in ("cap",):
         out["replan"] = True
     out["applied"].append({"n": n, "action": f"command:{cmd}", "arg": arg, "ack": ack})
     _attention.log(slot, now, f"apply #{n} {shown}: {ack}")
+
+
+#: `_apply_command` acks that changed nothing.
+ATTENTION_NOOP_ACKS = ("already paused", "not paused: nothing to resume")
+
+
+def _attention_command_why(counters: dict, cmd: str, arg: str, ctx: dict | None) -> str:
+    """Why an allowed command is still refused for an attention session ('' to
+    apply it): a `/cap` that does not lower the cap as it now stands, and a
+    `/resume` of a pause the session did not make (the human's pause is the
+    human's)."""
+    if cmd == "resume":
+        paused = counters.get("paused") or {}
+        if paused and paused.get("by") != ATTENTION_WHO:
+            return f"refused: the pause is {paused.get('by') or 'the human'}'s — only a " \
+                   "pause Autonomic made may be resumed by it"
+    if cmd == "cap":
+        words = (arg or "").split()
+        key = CAP_KEYS.get(words[0]) if words else None
+        n = _cap_number(words[1], key == "token-budget") if key and len(words) == 2 else None
+        if key is None or n is None:
+            return ""          # `_cmd_cap` names what is wrong with it
+        now_at = _cap_ceiling(_brief.effective((ctx or {}).get("brief") or {}, counters), key)
+        if now_at is not None and n >= now_at:
+            return f"refused: {key} is {now_at} — an attention session may only lower a cap"
+    return ""
 
 
 def _attention_refuse(slot: Path, rec: dict, now: _dt.datetime, why: str, out: dict) -> None:
@@ -4734,7 +4873,7 @@ def _attention_refuse(slot: Path, rec: dict, now: _dt.datetime, why: str, out: d
 
 
 def _attention_repair(slot: Path, counters: dict, rec: dict, r, brief: dict, mind: Path,
-                      now: _dt.datetime, out: dict) -> None:
+                      now: _dt.datetime, out: dict, env: dict | None = None) -> None:
     """One line of a session's repair file: `_attention.check_repair` names
     the op, then this checks the op's own condition and applies it — through
     the one Mind writer or the slot directory only."""
@@ -4747,7 +4886,7 @@ def _attention_repair(slot: Path, counters: dict, rec: dict, r, brief: dict, min
         _attention_refuse(slot, rec, now, f"repair {op[:40] or '(none)'}: not an allowed op", out)
         return
     try:
-        why = REPAIRS[op](slot, counters, arg, brief, mind, now)
+        why = REPAIRS[op](slot, counters, arg, brief, mind, now, env or {})
     except Exception as e:  # noqa: BLE001 — one repair's failure is its refusal
         why = f"refused: could not be applied ({str(e)[:160]})"
     if why.startswith("refused"):
@@ -4797,13 +4936,25 @@ def _section_body(active_text: str, slug: str) -> str | None:
     return "\n".join(body) if inside or body else None
 
 
+def _section_text(active_text: str, slug: str) -> str:
+    """The exact text of the one `## slug` section: its heading line through
+    the line before the next `## ` heading (or the end)."""
+    lines = active_text.splitlines(keepends=True)
+    start = next(i for i, ln in enumerate(lines)
+                 if ln.startswith("## ") and ln[3:].strip() == slug)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+               len(lines))
+    return "".join(lines[start:end])
+
+
 def _repair_drop_claim(slot: Path, counters: dict, slug: str, brief: dict, mind: Path,
-                       now: _dt.datetime) -> str:
-    """`drop-branchless-claim <slug>`: a `drop-section` op on `active.md`
-    through the one Mind writer, only for a row on Mind `origin/main` (read
-    locally, no fetch) that has no branch, no worktree and a status other
-    than `filed` (a filed row already holds nothing), and claims a repo a
-    task this brief names needs."""
+                       now: _dt.datetime, env: dict | None = None) -> str:
+    """`drop-branchless-claim <slug>`: the row's removal from `active.md`
+    through the one Mind writer, as an exact-text `edit` of the row checked,
+    only for one row (its slug once) on Mind `origin/main` (read locally, no
+    fetch) that has no branch, no worktree and a status other than `filed`
+    (a filed row already holds nothing), and claims a repo a task this brief
+    names needs."""
     if not slug or "\n" in slug:
         return "refused: needs the claim row's `## slug`"
     try:
@@ -4812,9 +4963,12 @@ def _repair_drop_claim(slot: Path, counters: dict, slug: str, brief: dict, mind:
         text = None
     if text is None:
         return "refused: active.md is not readable on Mind origin/main"
+    heads = sum(1 for ln in text.splitlines() if ln.startswith("## ") and ln[3:].strip() == slug)
+    if heads > 1:
+        return f"refused: `## {slug}` appears {heads} times in active.md — not one row"
     sec = claim_sections(text).get(slug)
     body = _section_body(text, slug)
-    if sec is None or body is None:
+    if sec is None or body is None or not heads:
         return f"refused: no `## {slug}` row in active.md on Mind origin/main"
     status = re.findall(r"(?m)^- status:[ \t]*(.*)$", body)
     if sec.get("filed_not_started") or (status and status[-1].strip().startswith("filed")):
@@ -4839,15 +4993,24 @@ def _repair_drop_claim(slot: Path, counters: dict, slug: str, brief: dict, mind:
     hit = sorted(r for r in sec.get("repos") or [] if _repo_key(r) in needed)
     if not hit:
         return f"refused: `{slug}` holds no repo a task this brief names needs"
+    # The exact row checked here, as an expected-base edit: a row changed
+    # before the writer drains is not dropped (the edit's base is gone).
     _mind_writer.queue_op(slot / _mind_writer.LEDGER_DIR,
-                          {"op": "drop-section", "path": "active.md", "section": slug})
+                          {"op": "edit", "path": "active.md",
+                           "old": _section_text(text, slug), "new": ""})
     return f"drop of `## {slug}` (holding {', '.join(hit)}) queued for the Mind writer"
 
 
 def _repair_release_lease(slot: Path, counters: dict, task: str, brief: dict, mind: Path,
-                          now: _dt.datetime) -> str:
-    """`release-stale-lease <task>`: a `leases/<task>.done` marker, which the
-    next reap releases, only for a lease that is parked, blocked or unlisted."""
+                          now: _dt.datetime, env: dict | None = None) -> str:
+    """`release-stale-lease <task>`: free the library a stale worker holds.
+    Only a lease that is parked, blocked or unlisted, and only once its
+    session is over: ended or gone by `claude agents`, or stopped here by
+    `claude stop` (a stop that fails releases nothing). The task is recorded
+    `released` (`counters["released"]`, the worker's exit `released`): never
+    done, never finished, never re-picked this shift; a parked task stays
+    parked for the human."""
+    env = env or {}
     if not task or not _TASK_ARG_RE.match(task):
         return "refused: needs a task name"
     task = Path(task).stem
@@ -4857,14 +5020,42 @@ def _repair_release_lease(slot: Path, counters: dict, task: str, brief: dict, mi
     if not (lease.get("state") == "parked" or lease.get("stalled_since")
             or int(lease.get("unlisted") or 0) > 0):
         return f"refused: {task}'s lease is live, not stale"
-    marker = slot / "leases" / f"{task}.done"
-    if not _create_exclusive(marker, {"released_by": ATTENTION_WHO, "at": _iso(now)}):
-        return f"refused: {task} already has a .done marker"
-    return f"{task}'s lease marked done; the next reap releases it"
+    agent = lease.get("agent_id")
+    if not agent:
+        return f"refused: {task}'s worker is no claude session — release it by hand"
+    agents = env.get("agents")
+    kf = getattr(agents, "known_for", None) if agents is not None else None
+    known = (bool(kf(agent)) if kf else _liveness_known(agents)) if agents is not None else False
+    state = agents.state(agent) if known else None
+    expires = lease.get("expires")
+    try:
+        expired = bool(expires) and now >= _parse_iso(expires)
+    except ValueError:
+        expired = False
+    if known and (state == "done" or state in ENDED_STATES):
+        how = "its session had ended"
+    elif known and state is None and int(lease.get("unlisted") or 0) >= UNLISTED_READS_FOR_CRASH \
+            and expired:
+        how = "its session was gone"
+    else:
+        spawner = env.get("spawner")
+        ok, why = _stop_session(slot, agent, run=getattr(spawner, "run", None))
+        if not ok:
+            return f"refused: claude stop of {task}'s session {agent} failed ({why[:120]})"
+        how = "its session was stopped"
+    rec = worker_record(counters, _worker_key(lease, task), task, lease.get("started"))
+    _exit(rec, "released")
+    counters.setdefault("released", {})[task] = {"by": ATTENTION_WHO, "at": _iso(now),
+                                                 "how": how, "worker": rec.get("key")}
+    if agent in counters["usage"]:
+        counters["usage"][agent]["final"] = True
+    _write_counters(slot, counters)
+    (slot / "leases" / f"{task}.json").unlink(missing_ok=True)
+    return f"{task}'s lease released ({how}); recorded released, not done"
 
 
 def _repair_refetch(slot: Path, counters: dict, arg: str, brief: dict, mind: Path,
-                    now: _dt.datetime) -> str:
+                    now: _dt.datetime, env: dict | None = None) -> str:
     """`refetch-mind`: the one Mind writer's own fetch, inside its existing
     `ANSWER_FETCH_EVERY_S` cadence (shared with the in-shift answer fetch)."""
     last = (counters.get("origin_fetch") or {}).get("at") or ""
@@ -4885,7 +5076,7 @@ def _repair_refetch(slot: Path, counters: dict, arg: str, brief: dict, mind: Pat
 
 
 def _repair_exclude(slot: Path, counters: dict, path: str, brief: dict, mind: Path,
-                    now: _dt.datetime) -> str:
+                    now: _dt.datetime, env: dict | None = None) -> str:
     """`add-exclude <draft path>`: excluded for this shift only, as an overlay
     `_brief.effective` reads (`counters["excluded"]`); the brief is unchanged."""
     if not _EXCLUDE_PATH_RE.match(path or "") or ".." in path:
@@ -4898,7 +5089,7 @@ def _repair_exclude(slot: Path, counters: dict, path: str, brief: dict, mind: Pa
 
 
 def _repair_rekick(slot: Path, counters: dict, arg: str, brief: dict, mind: Path,
-                   now: _dt.datetime) -> str:
+                   now: _dt.datetime, env: dict | None = None) -> str:
     """`rekick-watcher`: a line appended to the kick file, so a tick starts early."""
     f = kick_path()
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -5062,6 +5253,19 @@ def _after_early_close(brief_path: Path, mind: Path, slot: Path, now: _dt.dateti
             _drop_lock(slot)
         _log(slot, now, result)
         return result
+    if attention_running(_safe_counters(slot)):
+        # An attention session still live after the close (physiology-life
+        # p5b): stopped, with its row, as at the shift's end.
+        if not _take_lock(slot, now):
+            return {"action": "busy", "reason": "another tick holds the lock"}
+        try:
+            ended = end_all_attention(slot, read_counters(slot), now, "the shift closed early",
+                                      agents=agents, tokens=tokens)
+        finally:
+            _drop_lock(slot)
+        result = {"action": "late", "attention": {"ended": ended}}
+        _log(slot, now, result)
+        return result
     at = (_safe_counters(slot) or {}).get("closed_early") or "?"
     return {"action": "idle", "reason": f"closed early at {at}; the digest is posted"}
 
@@ -5116,6 +5320,9 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     # A close-out that ended since the last tick lands in this digest; one
     # still out is reaped by the late sweep.
     reap_closeouts(slot, counters, now, agents, pr_state, tokens)
+    # Every attention session still live ends here, before the digest, so
+    # its row is in it (physiology-life p5b).
+    end_all_attention(slot, counters, now, "the shift ended", agents=agents, tokens=tokens)
     counters["pending_redispatch"] = []      # the grant has ended: never re-dispatched
     if not _brief.is_shadow(brief):
         _github_merges(counters, closed_at or _brief._iso(

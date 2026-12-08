@@ -1298,13 +1298,27 @@ The steering commands a session may issue are `pause`, `resume`, `drop`,
 brief keeps the shift report-only: reflexes and the digest, no session. A
 brief without an `attention:` line is `on`. Phase 5a records this rule and the
 code that bounds it (`agents/physiology/_attention.py` and the brief keys
-`brief --check` validates). Phase 5b (PyAutoBrain#835) wires the watcher to
-this rule; it adds no grant. It starts no session with fewer than 50,000
-tokens of the sub-budget left, within 20 minutes of `review-at:`, or while the
-CLI login has expired. A running session holds an early close until it
-ends or reaches its time cap, and the early-close-held reflex earns one
-session per shift.
+`brief --check` validates); nothing acts until phase 5b wires the watcher.
 The revert condition above stands.
+
+*Implementation note — 2026-12-08 (phase 5b, PyAutoBrain#835), narrowing
+only.* Phase 5b wires the watcher to the amendment above and adds no grant.
+Its code is narrower than the amendment: no session starts with fewer than
+50,000 tokens of the sub-budget left, with less than the session's time cap
+plus one tick interval before `review-at:`, or while the CLI login has
+expired; each session runs with permission deny rules for `gh`, `git push`,
+`git fetch`, `git pull`, `git -C`, `git remote`, `curl`, `wget`, `ssh`,
+`scp`, the shift ledger script and web tools, and without the shift's
+ledger directory, SSH agent or GitHub token in its environment; a session
+may only lower a `/cap` and only `/resume` a pause it made; the
+`release-stale-lease` repair releases a lease only once its session has
+ended or been stopped, and records the task `released`, never done;
+`drop-branchless-claim` drops only the exact row it checked; any running
+session holds an early close until it ends (and is stopped), and the
+`early-close-held` reflex earns one session per shift; a session's tokens
+count in the shift's `token-budget:` total; and every session still running
+when the shift ends, closes early or meets `STOP` is stopped and gets its
+intervention row.
 
 ### Unattended `glance` merges — 2026-11-03
 

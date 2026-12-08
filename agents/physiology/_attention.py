@@ -319,14 +319,16 @@ MIN_SESSION_TOKENS = 50_000
 
 
 def admit(anomaly: dict, counters: dict | None, bud: dict, *,
-          minutes_left: float | None = None, login_expired: bool = False) -> dict:
+          minutes_left: float | None = None, login_expired: bool = False,
+          margin_s: float = 0) -> dict:
     """`wants_session`, then the rules a shift adds:
 
     - one look before an early close: an `early-close-held` anomaly starts a
       session at most once per shift (`counters["attention"]["close_looked"]`),
       since the reflex fires again, under a new key, on each closing tick;
-    - a session needs its whole time cap before `review-at:`: with fewer than
-      `SESSION_MINUTES` left it would outlive the window the watcher stops it in;
+    - a session needs its whole time cap, plus `margin_s` (the watcher's tick
+      interval, so the tick that stops it is inside the window), before
+      `review-at:`;
     - a session needs at least `MIN_SESSION_TOKENS` (its cap is what is left
       of the sub-budget, so a small sub-budget starts none);
     - no session starts while the CLI login has expired (no worker does either).
@@ -349,9 +351,10 @@ def admit(anomaly: dict, counters: dict | None, bud: dict, *,
     if anomaly.get("reflex") == CLOSE_REFLEX:
         if att.get("close_looked"):
             return no("the one look before an early close was taken this shift")
-    if minutes_left is not None and minutes_left < bud.get("session_minutes", SESSION_MINUTES):
+    need = bud.get("session_minutes", SESSION_MINUTES) * 60 + margin_s
+    if minutes_left is not None and minutes_left * 60 < need:
         return no(f"{max(int(minutes_left), 0)} min before review-at — a session "
-                  f"needs {bud.get('session_minutes', SESSION_MINUTES)}")
+                  f"needs {bud.get('session_minutes', SESSION_MINUTES)} min and a tick")
     want["holds_close"] = anomaly.get("reflex") == CLOSE_REFLEX
     return want
 
@@ -400,10 +403,11 @@ def session_dir(slot: Path, n: int) -> Path:
 
 
 def read_requests(path: Path) -> list:
-    """The JSON lines of a session's commands or repairs file, in order, at
-    most `LINES_MAX`; a line that is not a JSON object stays in place as None
-    (so the tick refuses and counts it once). A missing or too-large file is
-    none."""
+    """The complete JSON lines of a session's commands or repairs file, in
+    order, at most `LINES_MAX`; a line that is not a JSON object stays in
+    place as None (so the tick refuses and counts it once). A last line with
+    no newline yet is still being written: it is left for the next read. A
+    missing or too-large file is none."""
     try:
         if Path(path).stat().st_size > FILE_MAX:
             return []
@@ -411,7 +415,7 @@ def read_requests(path: Path) -> list:
     except OSError:
         return []
     out: list = []
-    for line in raw.split(b"\n"):
+    for line in raw.split(b"\n")[:-1]:      # the tail after the last newline waits
         if not line.strip():
             continue
         if len(out) >= LINES_MAX:
@@ -426,8 +430,9 @@ def read_requests(path: Path) -> list:
 
 def read_report(path: Path) -> dict | None:
     """The session's `report.json` (`outcome`, `note`), or None while it has
-    not written one. A report that is not a JSON object is an empty report:
-    the session still ended."""
+    not written one, or while what it wrote does not parse yet (a write in
+    progress; the time cap ends a session whose report never parses). A
+    report that parses to anything but an object is an empty report."""
     try:
         if Path(path).stat().st_size > FILE_MAX:
             return {}
@@ -435,7 +440,7 @@ def read_report(path: Path) -> dict | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError):
-        return {}
+        return None
     return r if isinstance(r, dict) else {}
 
 
@@ -485,6 +490,6 @@ def draft_text(anomaly: dict, row: dict, today: str) -> str:
             "## What Autonomic did", "",
             *[f"- `{a}`" for a in actions],
             f"- outcome: {_text(row.get('outcome') or '?')}", "",
-            "## Diagnosis", "", _text(row.get("note") or "(the session left no note)",
-                                      NOTE_MAX), ""]
+            "## Diagnosis", "", "> " + _text(row.get("note") or "(the session left no note)",
+                                             NOTE_MAX), ""]
     return "\n".join(head + body)
