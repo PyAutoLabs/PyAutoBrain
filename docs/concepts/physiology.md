@@ -75,10 +75,18 @@ section lists it. The eight reflexes are:
 `pyauto-brain physiology reflexes --replay <slot>` shows what they would have
 said about a past shift.
 
-### Attention: the rules, before anything acts
+### Attention: how a session acts
 
-Attention's rules are written down, but the watcher does not use them yet.
-Nothing starts a session until the next phase of the work.
+When a reflex fires, the watcher may start one attention session for it. The
+session reads the shift's Autonomic log first (`autonomic_log.md` in the
+slot), looks into the fault, and acts only by writing two files in the slot:
+steering commands, and repair requests. The watcher applies them on its next
+tick, as `autonomic`, and refuses and records anything not on its lists. The
+session never comments on GitHub and never opens a PR. Its last act is a short
+report; the watcher then writes its row and files one bug draft about the
+fault. The same fault in a later shift adds one to that draft's `Seen:` count
+instead of filing a second draft. When the shift is about to close early with
+tasks still held, the close waits for one session to look first.
 
 - Only six reflexes can start a session: a stuck worker, a bad Mind checkout,
   an early close with tasks held, an idle shift with room, a stuck ledger
@@ -87,7 +95,10 @@ Nothing starts a session until the next phase of the work.
 - A shift starts at most three sessions, unless its brief sets
   `attention-cap:`. They share a token allowance taken out of the shift's
   `token-budget:`, never added to it: a tenth of it, unless the brief sets
-  `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens.
+  `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens:
+  the watcher stops it. No session starts with fewer than 50,000 tokens left
+  in the allowance, within 20 minutes of `review-at:`, or while the login has
+  expired.
 - `attention: off` in the brief keeps the shift report-only. A brief without
   the line has attention on. A brief whose `token-budget:` is 0 gets a
   warning: there are no tokens for attention, so no session can start.

@@ -28,6 +28,8 @@ Ops (one JSON object per file, applied in file-name order):
                                                              "asked": …, "worker": …}}
                     (kind `ruling`, from the readiness pass: `gate` required, `issue` optional)
     {"op": "question-retire", "path": "questions.md", "prompt": "x.md", "day": "YYYY-MM-DD", "by": "…"}
+    {"op": "draft-keyed",  "path": "draft/bug/pyautobrain/autonomic_<key>.md",
+                           "source_key": "attention:<reflex>:<subject>", "text": "..."}
 
 - `write` only creates; `edit` replaces `old`, which must appear exactly
   once, with `new` — an expected-base check, so an edit never clobbers a
@@ -44,6 +46,10 @@ Ops (one JSON object per file, applied in file-name order):
   written, so the rule is Mind's and ids are right on a replay over a moved
   main. A question whose prompt is in neither `draft/` nor `active/` is set
   aside; any other failure holds it pending.
+- `draft-keyed` (an attention session's bug draft, physiology-life p5b)
+  creates the draft, carrying its `Source-key:` and `Seen: 1`, or, when the
+  file is already on main with the same `Source-key:`, bumps its `Seen:`
+  count: a repeat of a fault never files a second draft.
 
 Every path must be *ledger* by PyAutoMind's own rule (`scripts/ledger_merge.py`
 `is_ledger_path`, default deny), so a worker cannot route code through here.
@@ -92,7 +98,12 @@ from pathlib import Path
 
 OPS = ("append", "write", "edit", "move", "remove", "drop-section", "table-append",
        "set-header", "jsonl-upsert", "table-upsert", "record-key", "queue-retire",
-       "question-add", "question-retire")
+       "question-add", "question-retire", "draft-keyed")
+#: A `draft-keyed` op's path: an attention session's keyed bug draft
+#: (Autonomic (master orchestrator), physiology-life p5b).
+DRAFT_KEYED_RE = re.compile(r"^draft/bug/pyautobrain/autonomic_[a-z0-9][a-z0-9_-]{0,100}\.md$")
+_SOURCE_KEY_LINE_RE = re.compile(r"(?m)^Source-key:[ \t]*(\S.*?)\s*$")
+_SEEN_LINE_RE = re.compile(r"(?m)^Seen:[ \t]*(\d+)\s*$")
 #: A worker's task name, as `shift_ledger.py --task` tags its ops.
 TASK_RE = re.compile(r"[A-Za-z0-9][\w.-]*")
 #: The `needs` of a set-aside op: already true on main, or the human's call.
@@ -335,6 +346,16 @@ def validate_op(op: dict, lm) -> list[str]:
             errs.append("question-retire: day must be YYYY-MM-DD")
         if not isinstance(op.get("by"), str) or not op["by"].strip() or "\n" in op["by"]:
             errs.append("question-retire: by must be one non-empty line")
+    if kind == "draft-keyed":
+        key, text = op.get("source_key"), op.get("text")
+        if not DRAFT_KEYED_RE.fullmatch(str(op.get("path", ""))):
+            errs.append("draft-keyed: path must be draft/bug/pyautobrain/autonomic_<key>.md")
+        if not isinstance(key, str) or not key.strip() or "\n" in key:
+            errs.append("draft-keyed: source_key must be one non-empty line")
+        elif not isinstance(text, str) or \
+                [m.group(1) for m in _SOURCE_KEY_LINE_RE.finditer(text)] != [key.strip()] \
+                or [m.group(1) for m in _SEEN_LINE_RE.finditer(text)] != ["1"]:
+            errs.append("draft-keyed: text must carry its one `Source-key:` and `Seen: 1`")
     if kind == "set-header":
         key, value = op.get("key"), op.get("value")
         if not isinstance(key, str) or not re.fullmatch(r"[A-Z][A-Za-z-]*", key):
@@ -454,6 +475,22 @@ def apply_op(tree: Path, op: dict, lm, ctx: dict | None = None) -> str | None:
         if len(kept) == len(entries):
             raise MindWriteError(f"drop-section: no `## {op['section']}` in {op['path']}")
         target.write_text(lm.join_entries(preamble, kept), encoding="utf-8")
+    elif kind == "draft-keyed":
+        # Create-or-bump: the first intervention on a source key files the
+        # draft; a repeat (this shift or a later one) bumps its `Seen:` count.
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(op["text"], encoding="utf-8")
+            return None
+        text = target.read_text(encoding="utf-8")
+        have = [m.group(1) for m in _SOURCE_KEY_LINE_RE.finditer(text)]
+        if have != [op["source_key"].strip()]:
+            raise MindWriteError(f"draft-keyed: {op['path']} carries Source-key "
+                                 f"{have[:1] or ['none']} — not {op['source_key']!r}")
+        seen = [int(m.group(1)) for m in _SEEN_LINE_RE.finditer(text)]
+        target.write_text(set_header(text, "Seen", str((seen[0] if seen else 1) + 1),
+                                     after=("Source-key",)), encoding="utf-8")
+        return None
     elif kind == "set-header":
         if not target.exists():
             return (f"set-header: {op['path']} is not on main (moved or retired "

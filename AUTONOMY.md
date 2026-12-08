@@ -1298,7 +1298,12 @@ The steering commands a session may issue are `pause`, `resume`, `drop`,
 brief keeps the shift report-only: reflexes and the digest, no session. A
 brief without an `attention:` line is `on`. Phase 5a records this rule and the
 code that bounds it (`agents/physiology/_attention.py` and the brief keys
-`brief --check` validates); nothing acts until phase 5b wires the watcher.
+`brief --check` validates). Phase 5b (PyAutoBrain#835) wires the watcher to
+this rule; it adds no grant. It starts no session with fewer than 50,000
+tokens of the sub-budget left, within 20 minutes of `review-at:`, or while the
+CLI login has expired. A running session holds an early close until it
+ends or reaches its time cap, and the early-close-held reflex earns one
+session per shift.
 The revert condition above stands.
 
 ### Unattended `glance` merges — 2026-11-03

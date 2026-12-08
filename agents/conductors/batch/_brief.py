@@ -71,7 +71,7 @@ FIRST_VALUES = ("glance",)
 #: `attention:` values: whether Autonomic (master orchestrator) may start
 #: attention sessions (agents/physiology/_attention.py).
 #: A brief without the line is `on` (both amendments ruled 2026-12-08);
-#: nothing acts until phase 5b wires the watcher.
+#: phase 5b wires the watcher (`_orchestrator.attend`).
 ATTENTION_VALUES = ("on", "off")
 ATTENTION_DEFAULT = "on"
 #: The organs a shift runs on: its watcher and planner (Brain), its one Mind
@@ -225,11 +225,15 @@ def effective(brief: dict, counters: dict | None) -> dict:
     """The brief as this shift now runs it: a copy with each `/cap` override's
     value (`counters["caps"]`) swapped in, and each task the human `/add`ed
     (`counters["added"]`) appended to `tasks:` and taken out of `exclude:` —
-    the human's newer word, as a brief that names a task again. The brief
-    file is never changed; with nothing steered it is `brief` itself."""
+    the human's newer word, as a brief that names a task again. Each path an
+    attention session of Autonomic (master orchestrator) excluded
+    (`counters["excluded"]`, the `add-exclude` repair, physiology-life p5b)
+    is added to `exclude:` for this shift, unless the human `/add`ed it. The
+    brief file is never changed; with nothing steered it is `brief` itself."""
     caps = (counters or {}).get("caps") or {}
     added = (counters or {}).get("added") or {}
-    if not brief or not (caps or added):
+    excluded = (counters or {}).get("excluded") or {}
+    if not brief or not (caps or added or excluded):
         return brief
     out = dict(brief)
     for key, ov in caps.items():
@@ -247,6 +251,13 @@ def effective(brief: dict, counters: dict | None) -> dict:
             out["exclude"] = {**ex, "children": [c for c in ex["children"]
                                                  if Path(c["text"]).name not in names]}
         out["added"] = {"value": " ".join(sorted(names)), "children": []}
+    names = {Path(p).name for p in prompts}
+    extra = [p for p in excluded if isinstance(p, str) and Path(p).name not in names]
+    if extra:
+        ex = out.get("exclude") or {"value": "", "children": []}
+        have = {c["text"] for c in ex["children"]}
+        out["exclude"] = {**ex, "children": list(ex["children"]) + [
+            {"text": p, "children": []} for p in sorted(extra) if p not in have]}
     return out
 
 

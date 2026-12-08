@@ -1526,10 +1526,31 @@ and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
 `pyauto-brain physiology reflexes --replay <slot>` runs a recorded slot's
 `tick.log` through the reflexes.
 
-**Autonomic (master orchestrator)'s attention (physiology-life phase 5a,
-nothing acts).** `agents/physiology/_attention.py` holds attention's rules and
-record; the tick does not call it yet. The brief keys `attention: on|off`
-(absent is `on`; nothing acts until 5b wires the watcher), `attention-cap:` and
+**Autonomic (master orchestrator)'s attention (physiology-life phases 5a and
+5b).** `agents/physiology/_attention.py` holds attention's rules and record;
+the tick calls it. After `_record_events` (which now returns the new events),
+`_orchestrator.attend` starts one session for each new anomaly
+`_attention.admit` admits (`spawn_attention`: `claude --bg --name
+autonomic:<key>`, `attention_template.md`, the workers' model and effort, the
+shift env plus `ATTENTION_DENY` permission rules; the dry `FakeSpawner` reports
+at once; a spawner without the method starts none). In `_tick_body`, right
+after `_steer`, `attention_tick` reads each running session's
+`attention/<n>/commands.jsonl` (applied by `_apply_command` as `who:
+autonomic`, only `ALLOWED_COMMANDS`, recorded in `counters["commands"]` with
+no GitHub act) and `repairs.jsonl` (`REPAIRS`: `drop-section` through the Mind
+writer for a branchless non-`filed` row holding a named task's repo,
+`leases/<task>.done` for a parked/blocked/unlisted lease, the writer's fetch
+inside `ANSWER_FETCH_EVERY_S`, a `counters["excluded"]` overlay that
+`_brief.effective` reads, a kick-file line), measures it
+(`counters["usage"]["attention-<n>"]`, kind `attention`, never in
+`usage_unavailable`), and ends it on `report.json`, its session ending, or its
+20-minute / token cap (`claude stop`). The end writes one `interventions.jsonl`
+row and queues one `draft-keyed` op (create, or bump `Seen:` on a repeat). A
+running session holds `early_close_ready`; the look before an early close is
+taken once a shift. `counters["attention"]` holds `keys`, `tokens`,
+`sessions`, `denied` and `close_looked`; `autonomic_log.md` is the shift's
+log. With `attention: off` nothing here writes anything. The brief keys
+`attention: on|off` (absent is `on`), `attention-cap:` and
 `attention-tokens:` (each above 0, the latter at most `token-budget:`) are
 checked by `brief --check` (`_brief.attention_errors`); attention on with no
 `token-budget:` above 0 is a warning (`_brief.attention_warnings`), never a

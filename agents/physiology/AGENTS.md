@@ -12,12 +12,16 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the
   watcher, and `replay` reads a recorded slot. None of them acts.
-- `_attention.py` — Autonomic (master orchestrator)'s attention (phase 5a,
-  nothing acts): the reflexes that earn a session (`ATTENTION_REFLEXES`), the
+- `_attention.py` — Autonomic (master orchestrator)'s attention (phases 5a
+  and 5b): the reflexes that earn a session (`ATTENTION_REFLEXES`), the
   steering commands and repair ops a session may use (`ALLOWED_COMMANDS`,
-  `REPAIR_OPS`; anything else is refused), `budget` and `wants_session`, and
-  the `interventions.jsonl` record (`append_intervention`,
-  `read_interventions`). Pure functions; the tick does not import it yet.
+  `REPAIR_OPS`; anything else is refused), `budget`, `wants_session` and the
+  shift's `admit` (one look before an early close, `MIN_SESSION_TOKENS`, the
+  window, an expired login), `over_cap`, the session's slot files
+  (`attention/<n>/commands.jsonl`, `repairs.jsonl`, `report.json`,
+  `autonomic_log.md`), the keyed bug draft (`draft_path`, `draft_text`) and
+  the `interventions.jsonl` record. No subprocess, no network; the watcher's
+  tick (`_orchestrator.attend`, `attention_tick`) calls it.
 
 Epic physiology-life phase 3: each answer delegates to the batch conductor's existing
 code, and the watcher's tick does not call these modules for decisions yet. A brief's

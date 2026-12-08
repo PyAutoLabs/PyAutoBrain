@@ -1,0 +1,700 @@
+"""Autonomic (master orchestrator)'s attention acts (epic physiology-life, phase 5b).
+
+A reflex that fires starts one short attention session (amendment A1,
+2026-12-08). The session acts only through two slot files: steering commands,
+applied as `who: autonomic` and only from `_attention.ALLOWED_COMMANDS`, and
+repair requests, applied by the tick only from `_attention.REPAIR_OPS` and only
+when each op's own condition holds. When it ends (its report, its session
+ending, or its time or token cap, which the watcher enforces with `claude
+stop`) the tick writes its one intervention row and queues its one keyed bug
+draft for the one Mind writer; a repeat of the fault bumps that draft's
+`Seen:`. No GitHub read or write (amendment A2).
+
+The attention session is never a real model session here: a test spawner
+writes the slot files the session would write.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+import _shift_fixtures as sf
+import test_orchestrator_dispatch as d  # noqa: E402 — the fake-shift fixtures
+from test_orchestrator_dispatch import orch  # noqa: E402
+import _brief  # noqa: E402
+import _events  # noqa: E402
+import _mind_writer  # noqa: E402
+
+BRAIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BRAIN / "agents" / "physiology"))
+import _attention as att  # noqa: E402
+
+NOW = d.NOW
+REVIEW_AT = _dt.datetime(2026, 11, 4, 11, 30, tzinfo=_dt.timezone.utc)
+#: A token budget whose 10% sub-budget is above `MIN_SESSION_TOKENS`.
+BUDGET = 1_000_000
+
+
+def _at(minutes: float, base: _dt.datetime = NOW) -> _dt.datetime:
+    return base + _dt.timedelta(minutes=minutes)
+
+
+class Acting(orch.RealSpawner):
+    """The real spawner over a fake `claude`, whose attention sessions are
+    simulated: each writes, at once, the command, repair and report files the
+    `script` gives for its reflex (`report: None` writes no report). With
+    `agent`, the session is launched through the fake `claude` too, so it has
+    an agent id the watcher can measure and stop."""
+
+    def __init__(self, brief, claude, script=None, agent=False):
+        super().__init__(brief, "auto", run=claude)
+        self.script, self.agent, self.started = script or {}, agent, []
+
+    def spawn_attention(self, n, anomaly, slot, lease_dir, tokens=att.SESSION_TOKENS):
+        self.started.append((n, anomaly["reflex"], anomaly["subject"], tokens))
+        got = super().spawn_attention(n, anomaly, slot, lease_dir, tokens=tokens) \
+            if self.agent else {"pid": 0, "agent_id": None}
+        act = self.script.get(anomaly["reflex"], {})
+        dd = att.session_dir(slot, n)
+        dd.mkdir(parents=True, exist_ok=True)
+        for name, key in ((att.COMMANDS_FILE, "commands"), (att.REPAIRS_FILE, "repairs")):
+            lines = act.get(key) or []
+            if lines:
+                (dd / name).write_text("".join(
+                    (x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines))
+        report = act.get("report", {"outcome": f"looked at {anomaly['reflex']}",
+                                     "note": "diagnosed in a test"})
+        if report is not None:
+            (dd / att.REPORT_FILE).write_text(json.dumps(report))
+        return got
+
+
+def _tick(brief, mind, home, now, spawner, agents=None, tokens=lambda s: 0):
+    return orch.tick(brief, mind, home=home, now=now, grace_s=0, spawner=spawner,
+                     agents=agents or orch.AgentsView([]), tokens=tokens)
+
+
+def _ops(slot: Path, kind: str, where: str = "pending") -> list[dict]:
+    if where == "pending":
+        files = _mind_writer.pending_ops(slot)
+    else:
+        files = sorted((slot / "ledger" / where).glob("*.json"))
+    return [op for f in files if (op := json.loads(f.read_text())).get("op") == kind]
+
+
+def _parsed(text: str) -> dict:
+    return _brief.parse(text)["brief"]
+
+
+def _anomaly(reflex, subject="shift", since="2026-11-04T09:00:00Z", **kw) -> dict:
+    a = {"kind": "anomaly", "reflex": reflex, "subject": subject, "since": since,
+         "line": f"Reflex {reflex}: test. Report only.", **kw}
+    a["key"] = f"anomaly:{reflex}:{subject}:{since}"
+    return a
+
+
+def _brief_dict(extra: str = "", budget: int = BUDGET) -> dict:
+    return _parsed(d.BRIEF.format(tasks="    - draft/feature/pyautobrain/t1.md",
+                                  budget=budget, extra=extra))
+
+
+# --- admission ----------------------------------------------------------------------
+
+def test_a_small_sub_budget_or_an_expired_login_starts_no_session():
+    bud = att.budget({"token-budget": "100000"})          # 10000 left: below the floor
+    want = att.admit(_anomaly("worker-blocked", "t1"), {}, bud)
+    assert not want["start"] and "needs 50000" in want["why"]
+    bud = att.budget({"token-budget": str(BUDGET)})
+    assert att.admit(_anomaly("worker-blocked", "t1"), {}, bud)["start"]
+    assert "login" in att.admit(_anomaly("worker-blocked", "t1"), {}, bud,
+                                login_expired=True)["why"]
+
+
+def test_the_look_before_an_early_close_is_taken_once_and_needs_the_window():
+    bud = att.budget({"token-budget": str(BUDGET)})
+    want = att.admit(_anomaly("early-close-held"), {}, bud, minutes_left=60)
+    assert want["start"] and want["holds_close"]
+    looked = {"attention": {"keys": ["other"], "close_looked": True}}
+    want = att.admit(_anomaly("early-close-held", since="later"), looked, bud)
+    assert not want["start"] and "once" not in want["why"] and "taken" in want["why"]
+    want = att.admit(_anomaly("worker-blocked", "t1"), {}, bud, minutes_left=19)
+    assert not want["start"] and "19 min before review-at" in want["why"]
+
+
+def test_the_cap_denies_a_session_and_records_why(tmp_path):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    spawner = Acting(tmp_path / "b.md", d.FakeClaude())
+    brief = _brief_dict("  - attention-cap: 1\n")
+    got = orch.attend(slot, brief, NOW, spawner,
+                      [_anomaly("worker-blocked", "t1"), _anomaly("idle-with-room")],
+                      REVIEW_AT)
+    assert [g["started"] for g in got] == [True, False]
+    assert got[1]["why"] == "attention-cap 1 reached"
+    c = orch.read_counters(slot)
+    assert c["attention"]["denied"][-1]["why"] == "attention-cap 1 reached"
+    assert "attention-cap 1 reached" in (slot / att.LOG_FILE).read_text()
+    assert len(spawner.started) == 1
+
+
+def test_a_spent_sub_budget_denies_a_session(tmp_path):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / orch.COUNTERS_FILE).write_text(json.dumps(
+        {"attention": {"keys": ["k0"], "tokens": 100000, "sessions": {}}}))
+    spawner = Acting(tmp_path / "b.md", d.FakeClaude())
+    got = orch.attend(slot, _brief_dict(), NOW, spawner,
+                      [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    assert got == [{"key": "anomaly:worker-blocked:t1:2026-11-04T09:00:00Z",
+                    "started": False, "why": "attention-tokens 100000 spent"}]
+    assert spawner.started == []
+
+
+def test_never_attended_reflexes_and_attention_off_write_nothing(tmp_path):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    spawner = Acting(tmp_path / "b.md", d.FakeClaude())
+    assert orch.attend(slot, _brief_dict(), NOW, spawner,
+                       [_anomaly("token-burn", "t1")], REVIEW_AT) == []
+    assert orch.attend(slot, _brief_dict("  - attention: off\n"), NOW, spawner,
+                       [_anomaly("worker-blocked", "t1")], REVIEW_AT) == []
+    assert sorted(p.name for p in slot.iterdir()) == [] and spawner.started == []
+
+
+# --- the session's argv and the dry session ---------------------------------------
+
+def test_the_attention_command_is_named_capped_and_denied_github(tmp_path):
+    a = _anomaly("worker-blocked", "t1")
+    argv = orch.attention_command(1, a, tmp_path / "b.md", tmp_path / "s" / "leases",
+                                  tmp_path / "s", "auto", tokens=60000)
+    assert argv[:4] == ["claude", "--bg", "--name",
+                        "autonomic:worker-blocked:t1:2026-11-04T09:00:00Z"]
+    assert argv[argv.index("--model") + 1] == orch.WORKER_MODEL
+    assert argv[argv.index("--effort") + 1] == orch.WORKER_EFFORT
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert "Bash(gh:*)" in settings["permissions"]["deny"]
+    assert "Bash(git push:*)" in settings["permissions"]["deny"]
+    assert settings["env"]["PYAUTO_SHIFT_WORKER"] == "1"
+    prompt = argv[-1]
+    assert "Never `/add`" in prompt and "60000 tokens" in prompt
+    assert str(tmp_path / "s" / att.LOG_FILE) in prompt
+    for op in att.REPAIR_OPS:
+        assert op in prompt
+
+
+def test_a_dry_shift_session_reports_at_once(tmp_path):
+    slot = tmp_path / "slot"
+    got = orch.FakeSpawner().spawn_attention(1, _anomaly("worker-blocked", "t1"), slot,
+                                             slot / "leases")
+    assert got["agent_id"] is None
+    assert "dry shift" in att.read_report(att.session_dir(slot, 1) / att.REPORT_FILE)["outcome"]
+
+
+# --- the steering file ----------------------------------------------------------------
+
+def _running(tmp_path, script, extra=""):
+    """A shift with one worker, and one attention session started for a fake
+    worker-blocked anomaly with `script`'s files."""
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET, extra=extra)
+    slot = orch.slot_dir(brief, home)
+    claude = d.FakeClaude()
+    spawner = Acting(brief, claude, {"worker-blocked": script})
+    _tick(brief, mind, home, NOW, spawner)
+    orch.attend(slot, _parsed(brief.read_text()), _at(1), spawner,
+                [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    return mind, brief, home, slot, claude, spawner
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_allowed_commands_apply_as_autonomic_and_off_list_ones_are_refused(tmp_path):
+    script = {"commands": [{"command": "/add draft/feature/pyautobrain/x.md"},
+                           {"command": "/merge t1"}, "not json",
+                           {"command": "/pause"}],
+              "repairs": [{"op": "force-merge"}, {"op": "push-fix", "arg": "x"},
+                          {"op": "drop-branchless-claim", "arg": "nobody"}]}
+    mind, brief, home, slot, claude, spawner = _running(tmp_path, script)
+    r = _tick(brief, mind, home, _at(2), spawner)
+    c = orch.read_counters(slot)
+    assert c["paused"]["by"] == "autonomic"
+    assert not c.get("added")
+    ours = [x for x in c["commands"] if x["by"] == "autonomic"]
+    assert [x["command"] for x in ours] == ["/pause"]
+    assert not r.get("commands")      # never a GitHub-read command, never a comment
+    (row,) = att.read_interventions(slot)
+    assert row["action"] == ["command:pause"]
+    for word in ("/add", "not one steering command", "force-merge", "push-fix",
+                 "drop-branchless-claim nobody"):
+        assert word in row["note"], word
+    log = (slot / att.LOG_FILE).read_text()
+    assert "refused #1 /add" in log and "apply #1 /pause" in log
+    assert len(r["attention"]["refused"]) == 6
+    # Nothing it refused reached any effect: no added task, no lease marker.
+    assert not list((slot / "leases").glob("*.done"))
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_a_line_is_applied_once_and_lines_after_the_end_are_ignored(tmp_path):
+    script = {"commands": [{"command": "/pause"}], "report": None}
+    mind, brief, home, slot, claude, spawner = _running(tmp_path, script)
+    _tick(brief, mind, home, _at(2), spawner)
+    _tick(brief, mind, home, _at(3), spawner)
+    assert [x["command"] for x in orch.read_counters(slot)["commands"]] == ["/pause"]
+    dd = att.session_dir(slot, 1)
+    (dd / att.REPORT_FILE).write_text(json.dumps({"outcome": "paused", "note": "n"}))
+    _tick(brief, mind, home, _at(4), spawner)
+    with open(dd / att.COMMANDS_FILE, "a") as fh:
+        fh.write(json.dumps({"command": "/resume"}) + "\n")
+    _tick(brief, mind, home, _at(5), spawner)
+    c = orch.read_counters(slot)
+    assert c["paused"] and [x["command"] for x in c["commands"]] == ["/pause"]
+
+
+# --- the caps ----------------------------------------------------------------------
+
+def _agents_with(slot, sessions):
+    base = d._agents({"t1": "working"}, slot)
+    return orch.AgentsView(list(base._sessions) + sessions)
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_the_time_cap_stops_the_session_with_claude_stop(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
+    slot = orch.slot_dir(brief, home)
+    claude = d.FakeClaude()
+    spawner = Acting(brief, claude, {"worker-blocked": {"report": None}}, agent=True)
+    _tick(brief, mind, home, NOW, spawner)
+    (got,) = orch.attend(slot, _parsed(brief.read_text()), NOW, spawner,
+                         [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    agent = orch.read_counters(slot)["attention"]["sessions"]["1"]["agent_id"]
+    live = [{"id": agent, "sessionId": "att-full", "state": "working"}]
+    _tick(brief, mind, home, _at(19), spawner, agents=_agents_with(slot, live))
+    assert orch.attention_running(orch.read_counters(slot)) == ["1"]
+    _tick(brief, mind, home, _at(20), spawner, agents=_agents_with(slot, live))
+    assert ["claude", "stop", agent] in [c[0] for c in claude.calls]
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "stopped at the 20-minute cap" and row["minutes"] == 20
+    assert orch.attention_running(orch.read_counters(slot)) == []
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_the_token_cap_stops_the_session_and_its_tokens_count(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=10_000_000)
+    slot = orch.slot_dir(brief, home)
+    claude = d.FakeClaude()
+    spawner = Acting(brief, claude, {"worker-blocked": {"report": None}}, agent=True)
+    _tick(brief, mind, home, NOW, spawner)
+    orch.attend(slot, _parsed(brief.read_text()), NOW, spawner,
+                [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    rec = orch.read_counters(slot)["attention"]["sessions"]["1"]
+    assert rec["session_tokens"] == att.SESSION_TOKENS
+    live = [{"id": rec["agent_id"], "sessionId": "att-full", "state": "working"}]
+    spend = {"att-full": 149_999}
+    tokens = lambda sid: spend.get(sid, 0)  # noqa: E731
+    _tick(brief, mind, home, _at(2), spawner, agents=_agents_with(slot, live), tokens=tokens)
+    assert orch.attention_running(orch.read_counters(slot)) == ["1"]
+    spend["att-full"] = 150_000
+    _tick(brief, mind, home, _at(3), spawner, agents=_agents_with(slot, live), tokens=tokens)
+    assert ["claude", "stop", rec["agent_id"]] in [c[0] for c in claude.calls]
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "stopped at the 150000-token cap" and row["tokens"] == 150_000
+    c = orch.read_counters(slot)
+    assert c["attention"]["tokens"] == 150_000 and c["tokens"] >= 150_000
+    assert c["usage"]["attention-1"]["kind"] == "attention"
+
+
+@pytest.mark.usefixtures("shift_held_open")
+def test_an_unreadable_attention_usage_never_holds_a_worker(tmp_path):
+    mind, brief, home = d._shift(tmp_path, names=("t1", "t2"), budget=BUDGET,
+                                 extra="  - max-workers: 1\n")
+    slot = orch.slot_dir(brief, home)
+    spawner = Acting(brief, d.FakeClaude(), {"worker-blocked": {"report": None}}, agent=True)
+    _tick(brief, mind, home, NOW, spawner)
+    orch.attend(slot, _parsed(brief.read_text()), NOW, spawner,
+                [_anomaly("worker-blocked", "t1")], REVIEW_AT)
+    _tick(brief, mind, home, _at(1), spawner, agents=d._agents({"t1": "working"}, slot))
+    c = orch.read_counters(slot)
+    assert c["usage_unavailable"] == []
+
+
+# --- the repairs ------------------------------------------------------------------
+
+def test_add_exclude_is_an_overlay_and_a_human_add_wins():
+    brief = _brief_dict()
+    c = {"excluded": {"draft/feature/pyautobrain/x.md": {"by": "autonomic"}}}
+    eff = _brief.effective(brief, c)
+    assert _brief.excluded_of(eff)[0] == {"draft/feature/pyautobrain/x.md"}
+    assert "exclude" not in brief
+    c["added"] = {"x": {"prompt": "draft/feature/pyautobrain/x.md"}}
+    assert _brief.excluded_of(_brief.effective(brief, c))[0] == set()
+
+
+def test_each_repair_checks_its_own_condition(tmp_path, monkeypatch):
+    slot = tmp_path / "slot"
+    (slot / "leases").mkdir(parents=True)
+    c = orch.read_counters(slot)
+    brief = _brief_dict()
+    # release-stale-lease: only a parked, blocked or unlisted lease.
+    (slot / "leases" / "t1.json").write_text(json.dumps({"task": "t1", "heartbeat": "x"}))
+    assert orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW).startswith("refused")
+    (slot / "leases" / "t1.json").write_text(json.dumps({"task": "t1", "state": "parked"}))
+    assert not orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW).startswith("ref")
+    assert (slot / "leases" / "t1.done").exists()
+    assert "already" in orch._repair_release_lease(slot, c, "t1", brief, tmp_path, NOW)
+    # refetch-mind: inside the writer's cadence it is refused, with no fetch.
+    fetched = []
+    monkeypatch.setattr(orch._mind_writer, "fetch", lambda m: fetched.append(m))
+    c["origin_fetch"] = {"at": "2026-11-04T08:55:00Z", "ok": True}
+    assert "cadence" in orch._repair_refetch(slot, c, "", brief, tmp_path, NOW)
+    assert fetched == []
+    c["origin_fetch"] = {"at": "2026-11-04T08:50:00Z", "ok": True}
+    assert orch._repair_refetch(slot, c, "", brief, tmp_path, NOW) == "Mind origin/main fetched"
+    assert fetched == [tmp_path] and c["origin_fetch"]["at"] == "2026-11-04T09:00:00Z"
+    # add-exclude: a draft path only.
+    assert orch._repair_exclude(slot, c, "../x.md", brief, tmp_path, NOW).startswith("refused")
+    assert orch._repair_exclude(slot, c, "/etc/x.md", brief, tmp_path, NOW).startswith("refused")
+    assert "excluded" in orch._repair_exclude(slot, c, "draft/a/b/x.md", brief, tmp_path, NOW)
+    # rekick-watcher: a line in the kick file.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    orch._repair_rekick(slot, c, "", brief, tmp_path, NOW)
+    assert orch.kick_path().read_text() == "autonomic 2026-11-04T09:00:00Z\n"
+
+
+HOLDER = """# Active Tasks
+
+## legacy-holder
+- issue: https://github.com/example/r/issues/3
+- status: in-progress
+- prompt: active/legacy_holder.md
+- repos:
+  - PyAutoFit
+
+## filed-holder
+- status: filed
+- repos:
+  - PyAutoFit
+
+## branched-holder
+- status: in-progress
+- repos:
+  - PyAutoFit: feature/x
+
+## worktree-holder
+- status: in-progress
+- worktree: /tmp/x
+- repos:
+  - PyAutoFit
+
+## elsewhere-holder
+- status: in-progress
+- repos:
+  - PyAutoGalaxy
+"""
+
+
+def _write_t2(canon: Path) -> None:
+    folder = canon / "draft" / "feature" / "pyautobrain"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "t2.md").write_text(sf.PROMPT.format(name="t2").replace(
+        "Repos:\n- PyAutoBrain\n", "Repos:\n- PyAutoFit\n"))
+
+
+@sf.needs_ledger_merge
+def test_drop_branchless_claim_only_for_a_branchless_unfiled_row_a_named_task_needs(
+        tmp_path, monkeypatch):
+    bare, canon = sf.ledger_mind(tmp_path, monkeypatch)
+    _write_t2(canon)
+    (canon / "active.md").write_text(HOLDER)
+    sf.push(canon)
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    c = orch.read_counters(slot)
+    brief = _parsed(d.BRIEF.format(tasks="    - draft/feature/pyautobrain/t2.md",
+                                   budget=BUDGET, extra=""))
+    for slug, word in (("filed-holder", "`filed` row"), ("branched-holder", "names a branch"),
+                       ("worktree-holder", "worktree or a branch"),
+                       ("elsewhere-holder", "no repo a task this brief names needs"),
+                       ("nobody", "no `## nobody` row")):
+        why = orch._repair_drop_claim(slot, c, slug, brief, canon, NOW)
+        assert why.startswith("refused") and word in why, (slug, why)
+    assert _ops(slot, "drop-section") == []
+    why = orch._repair_drop_claim(slot, c, "legacy-holder", brief, canon, NOW)
+    assert "PyAutoFit" in why
+    assert _ops(slot, "drop-section") == [{"op": "drop-section", "path": "active.md",
+                                           "section": "legacy-holder"}]
+
+
+# --- the keyed draft ------------------------------------------------------------------
+
+@sf.needs_ledger_merge
+def test_draft_keyed_creates_then_bumps_seen_and_refuses_another_key(tmp_path, monkeypatch):
+    bare, canon = sf.ledger_mind(tmp_path, monkeypatch)
+    (canon / "README.md").write_text("x\n")
+    sf.push(canon)
+    a = {"reflex": "mind-checkout", "subject": "checkout", "line": "dirty"}
+    row = {"action": ["repair:refetch-mind"], "outcome": "fetched", "note": "n"}
+    op = {"op": "draft-keyed", "path": att.draft_path(a), "source_key": att.source_key_of(a),
+          "text": att.draft_text(a, row, "2026-11-04")}
+    lm = _mind_writer._ledger_merge(canon)
+    assert _mind_writer.validate_op(op, lm) == []
+    assert _mind_writer.validate_op({**op, "path": "draft/bug/pyautobrain/x.md"}, lm)
+    assert _mind_writer.validate_op({**op, "text": "no headers"}, lm)
+    for n in (1, 2, 3):
+        slot = tmp_path / f"slot{n}"
+        _mind_writer.queue_op(slot / "ledger", op)
+        res = _mind_writer.commit_ledger(slot, canon, f"shift {n}")
+        assert res["committed"] and not res.get("set_aside"), res
+    text = sf.git_out(canon, "show", f"origin/main:{op['path']}")
+    assert "Seen: 3" in text and text.count("Source-key:") == 1
+    assert "Witness:" not in text and "Unattended: never" in text
+    other = {**op, "source_key": "attention:mind-checkout:other",
+             "text": op["text"].replace(op["source_key"], "attention:mind-checkout:other")}
+    _mind_writer.queue_op(tmp_path / "slot4" / "ledger", other)
+    res = _mind_writer.commit_ledger(tmp_path / "slot4", canon, "shift 4")
+    assert res["set_aside"] and "carries Source-key" in res["set_aside"][0]["why"]
+
+
+# --- the look before an early close ---------------------------------------------------
+
+class QuestionWorker(Acting):
+    """A worker that parks on a question at once: its `.done` names one."""
+
+    def spawn(self, task, prompt_path, lease_dir, **kw):
+        (Path(lease_dir) / f"{task}.done").write_text(
+            "question: https://github.com/example/r/issues/7\n")
+        return {"pid": 0, "agent_id": None}
+
+
+def test_an_early_close_with_tasks_held_waits_for_one_attention_session(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
+    slot = orch.slot_dir(brief, home)
+    spawner = QuestionWorker(brief, d.FakeClaude(),
+                             {"early-close-held": {"report": None}})
+    _tick(brief, mind, home, NOW, spawner)
+    r = _tick(brief, mind, home, _at(1), spawner)
+    assert r["early_close_holds"] == ["t1"] and "closed_early" not in r
+    assert r["early_close_waits"] and r["attention"]["started"][0]["holds_close"]
+    r = _tick(brief, mind, home, _at(2), spawner)
+    assert "closed_early" not in r and r.get("early_close_waits") is None
+    assert orch.attention_running(orch.read_counters(slot)) == ["1"]
+    # The session reports: it ends, and the next closing tick closes at once.
+    (att.session_dir(slot, 1) / att.REPORT_FILE).write_text(
+        json.dumps({"outcome": "nothing to do: the park is the human's", "note": "n"}))
+    r = _tick(brief, mind, home, _at(3), spawner)
+    assert r["closed_early"] == "2026-11-04T09:03:00Z"
+    assert [s[1] for s in spawner.started] == ["early-close-held"]
+    (row,) = att.read_interventions(slot)
+    assert row["reflex"] == "early-close-held" and row["action"] == ["none"]
+
+
+def test_an_early_close_session_is_released_at_its_time_cap(tmp_path):
+    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
+    slot = orch.slot_dir(brief, home)
+    spawner = QuestionWorker(brief, d.FakeClaude(), {"early-close-held": {"report": None}})
+    _tick(brief, mind, home, NOW, spawner)
+    _tick(brief, mind, home, _at(1), spawner)
+    r = _tick(brief, mind, home, _at(20), spawner)
+    assert "closed_early" not in r
+    r = _tick(brief, mind, home, _at(21), spawner)
+    assert r["closed_early"] == "2026-11-04T09:21:00Z"
+    (row,) = att.read_interventions(slot)
+    assert row["outcome"] == "stopped at the 20-minute cap"
+
+
+# --- attention: off is phase 4 --------------------------------------------------------
+
+def _park_shift(tmp_path, extra, *, phase4=False, monkeypatch=None):
+    """The blocked-then-parked worker shift of the dispatch suite, ticked to
+    its park and on; returns its slot."""
+    if phase4:
+        monkeypatch.setattr(orch, "attend", lambda *a, **k: [])
+        monkeypatch.setattr(orch, "attention_tick", lambda *a, **k: {})
+    mind, brief, home = d._shift(tmp_path, names=("t1", "t2"), budget=BUDGET, extra=extra)
+    slot = orch.slot_dir(brief, home)
+    claude = d.FakeClaude()
+    spawner = Acting(brief, claude, {})
+    blocked = lambda: d._agents({"t1": "blocked", "t2": "working"}, slot)  # noqa: E731
+    for m in (0, 1, 6, 7, 17, 22, 40):
+        _tick(brief, mind, home, _at(m), spawner, agents=blocked())
+    return slot, claude, spawner
+
+
+def _snapshot(slot: Path) -> dict:
+    out = {}
+    for f in sorted(p for p in slot.rglob("*") if p.is_file()):
+        rel = f.relative_to(slot)
+        key = (f"ledger/{rel.parts[1]}/" if len(rel.parts) > 2 and rel.parts[0] == "ledger"
+               else "ledger/" if rel.parts[0] == "ledger" else str(rel))
+        if key.startswith("ledger"):   # op files are named by the clock: compare contents
+            out.setdefault(key, []).append(f.read_text())
+        elif rel.name == "merge_slots.json":   # stamped with the wall clock, not the tick's
+            data = json.loads(f.read_text())
+            data.pop("published", None)
+            out[key] = json.dumps(data, sort_keys=True).encode()
+        elif rel.name != orch.LOCK_FILE:
+            out[key] = f.read_bytes()
+    return {k: (sorted(v) if isinstance(v, list) else v) for k, v in out.items()}
+
+
+def test_attention_off_is_byte_identical_to_phase_4(tmp_path, monkeypatch):
+    off, claude, spawner = _park_shift(tmp_path / "off", "  - attention: off\n")
+    assert spawner.started == []
+    assert not any("autonomic:" in " ".join(c[0]) for c in claude.calls)
+    names = {str(p.relative_to(off)) for p in off.rglob("*")}
+    assert not names & {att.INTERVENTIONS_FILE, att.LOG_FILE, att.ATTENTION_DIR}
+    assert "attention" not in orch.read_counters(off)
+    with monkeypatch.context() as m:
+        p4, _c, _s = _park_shift(tmp_path / "p4", "  - attention: off\n", phase4=True,
+                                 monkeypatch=m)
+    a, b = _snapshot(off), _snapshot(p4)
+    assert a.keys() == b.keys()
+    for k in a:
+        assert a[k] == b[k], k
+    # The same shift with attention on does act: one session for the block.
+    on, _c, spawner = _park_shift(tmp_path / "on", "")
+    assert [s[1] for s in spawner.started] == ["worker-blocked"]
+    assert len(att.read_interventions(on)) == 1
+
+
+# --- the witness -----------------------------------------------------------------------
+
+def _witness_mind(tmp_path, monkeypatch, *, claim: bool):
+    bare, canon = sf.ledger_mind(tmp_path, monkeypatch)
+    folder = canon / "draft" / "feature" / "pyautobrain"
+    folder.mkdir(parents=True)
+    (folder / "t1.md").write_text(sf.PROMPT.format(name="t1"))
+    _write_t2(canon)
+    (canon / "active.md").write_text(HOLDER.split("\n## filed-holder")[0] + "\n" if claim
+                                     else "# Active Tasks\n")
+    (canon / "notes.md").write_text("calm\n")
+    (canon / "batches").mkdir()
+    brief = canon / "batches" / "2026-11-04-am.md"
+    brief.write_text(d.BRIEF.format(tasks="    - draft/feature/pyautobrain/t1.md\n"
+                                          "    - draft/feature/pyautobrain/t2.md",
+                                    budget=BUDGET, extra=""))
+    sf.push(canon)
+    return bare, canon, brief, tmp_path / "home"
+
+
+SCRIPT = {
+    "worker-blocked": {"repairs": [{"op": "release-stale-lease", "arg": "t1"}],
+                       "report": {"outcome": "released t1's stale lease",
+                                  "note": "t1 blocked on a prompt; nobody answers it"}},
+    "mind-checkout": {"repairs": [{"op": "refetch-mind"}],
+                      "report": {"outcome": "refetched Mind; the dirt is the human's",
+                                 "note": "notes.md is changed in the canonical checkout"}},
+}
+#: Fault (a): whichever reflex fires on it, the session drops the ghost claim.
+CLAIM_SCRIPT = {r: {"repairs": [{"op": "drop-branchless-claim", "arg": "legacy-holder"}],
+                    "report": {"outcome": "dropped the ghost claim on PyAutoFit",
+                               "note": "legacy-holder has no branch and holds t2's repo"}}
+                for r in att.ATTENTION_REFLEXES}
+
+
+def _autonomic_drafts(canon: Path) -> list[str]:
+    out = sf.git_out(canon, "ls-tree", "-r", "--name-only", "origin/main",
+                     "draft/bug/pyautobrain/")
+    return sorted(p for p in out.splitlines() if "/autonomic_" in p)
+
+
+@sf.needs_ledger_merge
+def test_witness_blocked_worker_and_stale_mind_one_row_and_one_draft_each_and_a_repeat_bumps_seen(
+        tmp_path, monkeypatch):
+    """The phase's witness, faults (b) and (c): worker t1 blocked on a prompt,
+    and a dirty Mind checkout, in one fake shift. The shift keeps running;
+    each fault leaves exactly one intervention row and one keyed draft. A
+    second shift with the same Mind fault bumps that draft's `Seen:`.
+    Fault (a) is the strict xfail below."""
+    bare, canon, brief, home = _witness_mind(tmp_path, monkeypatch, claim=False)
+    slot = orch.slot_dir(brief, home)
+    claude = d.FakeClaude()
+    spawner = Acting(brief, claude, SCRIPT)
+    agents = lambda: d._agents({"t1": "blocked", "t2": "working"}, slot)  # noqa: E731
+    results = {}
+    for m in range(0, 22):
+        if m == 10:
+            (canon / "notes.md").write_text("dirty\n")   # fault (b)
+        results[m] = _tick(brief, canon, home, _at(m), spawner, agents=agents())
+    anomalies = [e for e in _events.read_events(slot) if e["kind"] == "anomaly"]
+    assert sorted((e["reflex"], e["subject"]) for e in anomalies) == [
+        ("mind-checkout", "checkout"), ("worker-blocked", "t1")]
+    assert [s[1] for s in spawner.started] == ["worker-blocked", "mind-checkout"]
+    rows = att.read_interventions(slot)
+    assert [(r["row"], r["reflex"], r["action"]) for r in rows] == [
+        (1, "worker-blocked", ["repair:release-stale-lease"]),
+        (2, "mind-checkout", ["repair:refetch-mind"])]
+    # One keyed draft op each, committed by the one Mind writer.
+    assert len(_ops(slot, "draft-keyed", "committed")) == 2
+    assert _ops(slot, "draft-keyed") == [] and not (slot / "ledger" / "set_aside").exists()
+    drafts = _autonomic_drafts(canon)
+    assert drafts == sorted(r["draft"] for r in rows)
+    for p in drafts:
+        assert "Seen: 1" in sf.git_out(canon, "show", f"origin/main:{p}")
+    # The repairs took effect and the shift is still running.
+    c = orch.read_counters(slot)
+    assert "t1" in c["done"]
+    assert c["origin_fetch"] == {"at": "2026-11-04T09:16:00Z", "ok": True}
+    last = results[21]
+    assert last["action"] == "ticked" and last["live"] == ["t2"]
+    assert "closed_early" not in last and not (slot / orch.STOP_FILE).exists()
+    assert orch.attention_running(c) == []
+    # Only worker launches went to `claude`; no `gh` anywhere.
+    assert [x[0][3] for x in claude.calls] == ["shift:t1", "shift:t2"]
+
+    # A second shift, the same Mind fault: the draft's `Seen:` counts up.
+    folder = canon / "draft" / "feature" / "pyautobrain"
+    (folder / "t3.md").write_text(sf.PROMPT.format(name="t3"))
+    brief2 = canon / "batches" / "2026-11-05-am.md"
+    brief2.write_text(d.BRIEF.format(tasks="    - draft/feature/pyautobrain/t3.md",
+                                     budget=BUDGET, extra="").replace("2026-11-04", "2026-11-05"))
+    sf.git(canon, "fetch", "-q", "origin")
+    sf.git(canon, "merge", "-q", "--ff-only", "origin/main")
+    # The human measured the first shift's review, as a new brief requires.
+    brief.write_text(brief.read_text().replace(
+        "- review-at: 2026-11-04T11:30Z\n",
+        "- review-at: 2026-11-04T11:30Z\n- review-minutes-actual: 30\n"))
+    sf.push(canon)                                          # commits the dirt too
+    (canon / "notes.md").write_text("dirty again\n")
+    slot2 = orch.slot_dir(brief2, home)
+    day2 = NOW + _dt.timedelta(days=1)
+    spawner2 = Acting(brief2, claude, {"mind-checkout": {}})
+    for m in range(0, 8):
+        r2 = _tick(brief2, canon, home, _at(m, day2), spawner2,
+                   agents=d._agents({"t3": "working"}, slot2))
+        assert r2["action"] == "ticked", r2
+    (row,) = att.read_interventions(slot2)
+    assert row["reflex"] == "mind-checkout" and row["source_key"] == rows[1]["source_key"]
+    assert _autonomic_drafts(canon) == drafts                # no second draft
+    text = sf.git_out(canon, "show", f"origin/main:{rows[1]['draft']}")
+    assert "Seen: 2" in text and text.count("Source-key:") == 1
+
+
+class DoneWorker(Acting):
+    """A worker that finishes at once, with no PR."""
+
+    def spawn(self, task, prompt_path, lease_dir, **kw):
+        (Path(lease_dir) / f"{task}.done").write_text("")
+        return {"pid": 0, "agent_id": None}
+
+
+@sf.needs_ledger_merge
+@pytest.mark.xfail(strict=True, reason=(
+    "witness fault (a): a named task kept out by a branchless claim row lands in "
+    "backlog_gates['origin'], which neither idle-with-room (_reflexes._skipped) nor "
+    "early_close_holds counts, and it is never a refusal — so no phase-4 reflex fires "
+    "and the shift closes early holding it. Needs a ruling on which reflex reads it."))
+def test_witness_fault_a_a_branchless_claim_row_holding_a_named_tasks_repo(
+        tmp_path, monkeypatch):
+    bare, canon, brief, home = _witness_mind(tmp_path, monkeypatch, claim=True)
+    slot = orch.slot_dir(brief, home)
+    spawner = DoneWorker(brief, d.FakeClaude(), CLAIM_SCRIPT)
+    for m in range(0, 6):
+        _tick(brief, canon, home, _at(m), spawner)
+    rows = att.read_interventions(slot)
+    assert [r["action"] for r in rows] == [["repair:drop-branchless-claim"]]
+    assert "legacy-holder" not in sf.git_out(canon, "show", "origin/main:active.md")
+    assert "t2" in orch.read_counters(slot)["picks"]
