@@ -728,7 +728,9 @@ def test_witness_blocked_worker_and_stale_mind_one_row_and_one_draft_each_and_a_
     assert "closed_early" not in last and not (slot / orch.STOP_FILE).exists()
     assert orch.attention_running(c) == []
     # Only worker launches and the stop of t1's session went to `claude`; no `gh`.
-    assert [x[0][3] if "--name" in x[0] else x[0] for x in claude.calls] == [
+    # Read the name after `--name`: a systemd-run scope wrapper (CI) shifts argv.
+    assert [x[0][x[0].index("--name") + 1] if "--name" in x[0] else x[0]
+            for x in claude.calls] == [
         "shift:t1", "shift:t2", ["claude", "stop", "00000001"]]
 
     # A second shift, the same Mind fault: the draft's `Seen:` counts up.
