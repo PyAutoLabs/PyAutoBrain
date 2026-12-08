@@ -7,9 +7,9 @@ diagnoses, acts through the steering commands or a fixed list of reversible
 repairs, writes one intervention record and ends.
 
 This module holds attention's decisions and its record, as pure functions
-(epic physiology-life phase 5a). Nothing calls it from the watcher's tick yet,
-so no session starts and no repair is applied; phase 5b wires it in. It
-holds:
+and slot-file reads and writes (epic physiology-life phases 5a and 5b). The
+watcher's tick (`_orchestrator`) calls it: the tick stays deterministic and
+every admission and allowlist decision is made here. It holds:
 
 - `ATTENTION_REFLEXES` — the reflexes that may earn a session. Never
   `watcher-silent` (a dead watcher starts nothing) or `token-burn`.
@@ -19,11 +19,20 @@ holds:
 - `budget(brief)` — the per-shift session cap, the token sub-budget carved out
   of `token-budget:`, and the per-session caps.
 - `wants_session(anomaly, counters, budget)` — whether a fired anomaly starts
-  a session now, and why not when it does not.
+  a session now, and why not when it does not; `admit` adds the shift-level
+  rules (one look before an early close, enough window left).
 - `append_intervention(slot, row)` / `read_interventions(slot)` — the
   intervention record, one JSON line per row in `<slot>/interventions.jsonl`.
+- The session's slot files (phase 5b): `<slot>/attention/<n>/commands.jsonl`
+  and `repairs.jsonl` (what the session asks the tick to apply),
+  `report.json` (its diagnosis, written last: the session's end), and the
+  shift's Autonomic log `<slot>/autonomic_log.md`, which each session reads
+  first.
+- The keyed bug draft each intervention files through the one Mind writer
+  (`draft_path`, `draft_text`): one draft per source key, a repeat bumps
+  its `Seen:` count.
 
-It reads and writes nothing but that file: no subprocess, no network.
+It runs no subprocess and makes no network call.
 """
 
 from __future__ import annotations
@@ -65,7 +74,7 @@ REPAIR_OPS = {
 }
 
 #: `attention:` values. A brief without the line is `on`: both amendments are
-#: ruled (2026-12-08). Nothing acts until phase 5b wires the watcher.
+#: ruled (2026-12-08), and phase 5b wires the watcher.
 ATTENTION_VALUES = ("on", "off")
 ATTENTION_DEFAULT = "on"
 #: Sessions per shift when the brief has no `attention-cap:`.
@@ -297,3 +306,190 @@ def append_intervention(slot: Path, row: dict, *, now: _dt.datetime | None = Non
         os.close(fd)
     return out
 
+
+
+# --- phase 5b: admission in a shift ---------------------------------------------------
+
+#: The reflex whose session holds the shift's early close until it ends.
+CLOSE_REFLEX = "early-close-held"
+#: The fewest tokens a session is started with. Less cannot diagnose anything
+#: (a Claude Code session's own context is larger), so a sub-budget with less
+#: left starts no session: stricter than amendment A1, never wider.
+MIN_SESSION_TOKENS = 50_000
+
+
+def admit(anomaly: dict, counters: dict | None, bud: dict, *,
+          minutes_left: float | None = None, login_expired: bool = False,
+          margin_s: float = 0) -> dict:
+    """`wants_session`, then the rules a shift adds:
+
+    - one look before an early close: an `early-close-held` anomaly starts a
+      session at most once per shift (`counters["attention"]["close_looked"]`),
+      since the reflex fires again, under a new key, on each closing tick;
+    - a session needs its whole time cap, plus `margin_s` (the watcher's tick
+      interval, so the tick that stops it is inside the window), before
+      `review-at:`;
+    - a session needs at least `MIN_SESSION_TOKENS` (its cap is what is left
+      of the sub-budget, so a small sub-budget starts none);
+    - no session starts while the CLI login has expired (no worker does either).
+
+    Same shape as `wants_session`, plus `holds_close` (the session holds the
+    early close until it ends)."""
+    want = wants_session(anomaly, counters, bud)
+    want["holds_close"] = False
+    if not want["start"]:
+        return want
+
+    def no(why: str) -> dict:
+        return {**want, "start": False, "session_tokens": 0, "holds_close": False, "why": why}
+    if login_expired:
+        return no("the CLI login has expired — no session starts until it passes")
+    if want["session_tokens"] < MIN_SESSION_TOKENS:
+        return no(f"{want['session_tokens']} tokens left of attention-tokens "
+                  f"{bud.get('tokens', 0)} — a session needs {MIN_SESSION_TOKENS}")
+    att = (counters or {}).get("attention") or {}
+    if anomaly.get("reflex") == CLOSE_REFLEX:
+        if att.get("close_looked"):
+            return no("the one look before an early close was taken this shift")
+    need = bud.get("session_minutes", SESSION_MINUTES) * 60 + margin_s
+    if minutes_left is not None and minutes_left * 60 < need:
+        return no(f"{max(int(minutes_left), 0)} min before review-at — a session "
+                  f"needs {bud.get('session_minutes', SESSION_MINUTES)} min and a tick")
+    want["holds_close"] = anomaly.get("reflex") == CLOSE_REFLEX
+    return want
+
+
+def over_cap(rec: dict, now: _dt.datetime) -> str:
+    """Why a running session must be stopped now ('' when it may run on): its
+    `SESSION_MINUTES` time cap, or its token cap (`rec["session_tokens"]`,
+    never above `SESSION_TOKENS`) by its last measured usage."""
+    started = _parse(rec.get("started"))
+    if started is not None and (now - started).total_seconds() >= \
+            int(rec.get("session_minutes") or SESSION_MINUTES) * 60:
+        return f"stopped at the {int(rec.get('session_minutes') or SESSION_MINUTES)}-minute cap"
+    cap = int(rec.get("session_tokens") or SESSION_TOKENS)
+    if int(rec.get("tokens") or 0) >= cap:
+        return f"stopped at the {cap}-token cap"
+    return ""
+
+
+def _parse(value) -> _dt.datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        t = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)
+
+
+# --- phase 5b: the session's slot files -----------------------------------------------
+
+ATTENTION_DIR = "attention"
+COMMANDS_FILE = "commands.jsonl"
+REPAIRS_FILE = "repairs.jsonl"
+REPORT_FILE = "report.json"
+LOG_FILE = "autonomic_log.md"
+#: The most lines of one session's command or repair file the tick reads:
+#: a session acts a few times, never a stream.
+LINES_MAX = 20
+#: The largest slot file the tick reads (commands, repairs, report).
+FILE_MAX = 64 * 1024
+
+
+def session_dir(slot: Path, n: int) -> Path:
+    """`<slot>/attention/<n>/`: the n-th session's files."""
+    return Path(slot) / ATTENTION_DIR / str(int(n))
+
+
+def read_requests(path: Path) -> list:
+    """The complete JSON lines of a session's commands or repairs file, in
+    order, at most `LINES_MAX`; a line that is not a JSON object stays in
+    place as None (so the tick refuses and counts it once). A last line with
+    no newline yet is still being written: it is left for the next read. A
+    missing or too-large file is none."""
+    try:
+        if Path(path).stat().st_size > FILE_MAX:
+            return []
+        raw = Path(path).read_bytes()
+    except OSError:
+        return []
+    out: list = []
+    for line in raw.split(b"\n")[:-1]:      # the tail after the last newline waits
+        if not line.strip():
+            continue
+        if len(out) >= LINES_MAX:
+            break
+        try:
+            r = json.loads(line)
+        except (ValueError, RecursionError):
+            r = None
+        out.append(r if isinstance(r, dict) else None)
+    return out
+
+
+def read_report(path: Path) -> dict | None:
+    """The session's `report.json` (`outcome`, `note`), or None while it has
+    not written one, or while what it wrote does not parse yet (a write in
+    progress; the time cap ends a session whose report never parses). A
+    report that parses to anything but an object is an empty report."""
+    try:
+        if Path(path).stat().st_size > FILE_MAX:
+            return {}
+        r = json.loads(Path(path).read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError):
+        return None
+    return r if isinstance(r, dict) else {}
+
+
+def log(slot: Path, now: _dt.datetime, text: str) -> None:
+    """One line of the shift's Autonomic log, which each session reads first."""
+    f = Path(slot) / LOG_FILE
+    head = "" if f.exists() else ("# Autonomic (master orchestrator) log\n\n"
+                                  "One line per attention session start, apply and end.\n\n")
+    with open(f, "a", encoding="utf-8") as fh:
+        fh.write(f"{head}- {_iso(now)} {_text(text, NOTE_MAX)}\n")
+
+
+# --- phase 5b: the keyed bug draft ---------------------------------------------------
+
+DRAFT_DIR = "draft/bug/pyautobrain"
+DRAFT_PREFIX = "autonomic_"
+DRAFT_PATH_RE = re.compile(r"^draft/bug/pyautobrain/autonomic_[a-z0-9][a-z0-9_-]{0,100}\.md$")
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")[:48] or "x"
+
+
+def draft_path(anomaly: dict) -> str:
+    """The keyed draft's path: one per reflex and subject, so the same fault
+    in a later shift lands on the same file (`source_key_of`)."""
+    return f"{DRAFT_DIR}/{DRAFT_PREFIX}{_slug(anomaly.get('reflex'))}_" \
+           f"{_slug(anomaly.get('subject'))}.md"
+
+
+def draft_text(anomaly: dict, row: dict, today: str) -> str:
+    """The keyed bug draft an intervention files: `Source-key:` names the
+    fault, `Seen: 1` counts it (the writer bumps it on a repeat). It names no
+    `Witness:` and is `Unattended: never`, so no shift ever picks it: the fix
+    is the human's (organ fixes are propose-only)."""
+    actions = row.get("action") or [NO_ACTION]
+    head = [f"# Autonomic: {_text(anomaly.get('reflex'), 40)} on "
+            f"{_text(anomaly.get('subject'), 80)}", "",
+            "Type: bug", "Target: PyAutoBrain", "Repos:", "- PyAutoBrain",
+            "Difficulty: small", "Autonomy: supervised", "Priority: normal",
+            "Status: draft", f"Filed: {today}", "Consequence: judge",
+            "Unattended: never", "Lane: local-dev",
+            f"Source-key: {source_key_of(anomaly)}", "Seen: 1"]
+    body = ["", "Filed by an attention session of Autonomic (master orchestrator). "
+                "A repeat of the same fault bumps `Seen:` instead of filing a second draft.",
+            "", "## What fired", "", f"> {_text(anomaly.get('line'), NOTE_MAX)}", "",
+            "## What Autonomic did", "",
+            *[f"- `{a}`" for a in actions],
+            f"- outcome: {_text(row.get('outcome') or '?')}", "",
+            "## Diagnosis", "", "> " + _text(row.get("note") or "(the session left no note)",
+                                             NOTE_MAX), ""]
+    return "\n".join(head + body)

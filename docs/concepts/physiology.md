@@ -75,27 +75,42 @@ section lists it. The eight reflexes are:
 `pyauto-brain physiology reflexes --replay <slot>` shows what they would have
 said about a past shift.
 
-### Attention: the rules, before anything acts
+### Attention: how a session acts
 
-Attention's rules are written down, but the watcher does not use them yet.
-Nothing starts a session until the next phase of the work.
+When a reflex fires, the watcher may start one attention session for it. The
+session reads the shift's Autonomic log first (`autonomic_log.md` in the
+slot), looks into the fault, and acts only by writing two files in the slot:
+steering commands, and repair requests. The watcher applies them on its next
+tick, as `autonomic`, and refuses and records anything not on its lists. The
+session never comments on GitHub and never opens a PR. Its last act is a short
+report; the watcher then writes its row and files one bug draft about the
+fault. The same fault in a later shift adds one to that draft's `Seen:` count
+instead of filing a second draft. When the shift is about to close early with
+tasks still held, the close waits for one session to look first.
 
 - Only six reflexes can start a session: a stuck worker, a bad Mind checkout,
-  an early close with tasks held, an idle shift with room, a stuck ledger
-  change, and a refusal that keeps repeating. A silent watcher or a heavy
+  an early close with tasks held, an idle shift with room (a named task
+  held only by another task's claim row with no branch counts as work it
+  could run), a stuck ledger change, and a refusal that keeps repeating. A silent watcher or a heavy
   token spend never does.
 - A shift starts at most three sessions, unless its brief sets
   `attention-cap:`. They share a token allowance taken out of the shift's
   `token-budget:`, never added to it: a tenth of it, unless the brief sets
-  `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens.
+  `attention-tokens:`. Each session stops after 20 minutes or 150,000 tokens:
+  the watcher stops it. No session starts with fewer than 50,000 tokens left
+  in the allowance, when 20 minutes plus one tick do not remain before
+  `review-at:`, or while the login has expired.
 - `attention: off` in the brief keeps the shift report-only. A brief without
   the line has attention on. A brief whose `token-budget:` is 0 gets a
   warning: there are no tokens for attention, so no session can start.
-- A session may pause, resume, drop, cap, kill or stop work, or clear the
-  workspace sweep's block. It may never add work. It may also make one of
+- A session may pause, resume its own pause, drop, lower a cap, kill or stop
+  work, or clear the workspace sweep's block. It may never add work. It may also make one of
   five small repairs that can be undone: drop a claim row with no branch,
   release a stale lease, refetch the Mind, exclude a task for this shift, or
-  wake the watcher early.
+  wake the watcher early. A stale lease's worker is stopped before the lease
+  is released, and the task is recorded as released, never as done.
+- A session still running at its cap, at STOP, at the shift's end or after
+  an early close is stopped with `claude stop`; a failed stop is retried.
 
 Each session writes one row to the shift's `interventions.jsonl`. The digest
 shows the rows in an **Interventions** table with a blank `ruling` column for

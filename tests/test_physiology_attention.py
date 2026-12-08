@@ -233,12 +233,11 @@ def test_reading_skips_corrupt_lines_and_a_missing_file_is_none(tmp_path):
     assert [r["row"] for r in rows] == [1, 2]
 
 
-def test_the_module_is_not_imported_by_the_tick():
-    for rel in ("agents/conductors/batch/_orchestrator.py", "agents/conductors/batch/_events.py",
-                "bin/orchestrator_watch.py"):
-        path = BRAIN / rel
-        if path.is_file():
-            assert "_attention" not in path.read_text(encoding="utf-8"), rel
+def test_the_module_is_imported_by_the_tick():
+    # Phase 5a held attention out of the tick; phase 5b (PyAutoBrain#835) wires
+    # it in through the orchestrator only.
+    assert "import _attention" in (BRAIN / "agents/conductors/batch/_orchestrator.py").read_text(
+        encoding="utf-8")
 
 
 # --- the digest ----------------------------------------------------------------------

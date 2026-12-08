@@ -182,16 +182,26 @@ def _skipped(result: dict, counters: dict) -> list[str]:
     refused this tick, still startable (a failed launch, an unread spend),
     waiting on the human's /prm of a green claim, or named in the brief and
     not started for a reason other than having no draft (a task already done
-    has none). Backlog drafts the plan never admits (no lane, no witness, a
-    claim held elsewhere, an answer that waits for its own shift) are not
-    candidates: counting them would fire on every healthy shift."""
+    has none), or named in the brief and kept out only by another task's
+    branchless claim row (`backlog_gates["origin_branchless"]`, human ruling
+    2026-12-08: it can run once that claim clears). Backlog drafts the plan
+    never admits (no lane, no witness, a claim held elsewhere, an answer
+    that waits for its own shift) are not candidates: counting them would
+    fire on every healthy shift."""
     gates = counters.get("backlog_gates") or {}
     names = [r.get("task") or "?" for r in result.get("refused") or []]
     names += [str(t) for t in result.get("startable") or []]
     names += [Path(str(t)).stem for t in counters.get("prm_waits") or {}]
     names += [Path(str(t)).stem for t, why in (gates.get("named") or {}).items()
               if not str(why).startswith(_NO_DRAFT)]
+    names += [Path(str(t)).stem for t in _origin_held(counters)]
     return list(dict.fromkeys(names))
+
+
+def _origin_held(counters: dict) -> dict[str, str]:
+    """{named task: the slug of the branchless claim row holding it}."""
+    held = (counters.get("backlog_gates") or {}).get("origin_branchless") or {}
+    return {str(t): str(s) for t, s in held.items()} if isinstance(held, dict) else {}
 
 
 def _spent(result: dict, refusal_class) -> bool:
@@ -228,11 +238,15 @@ def _idle_with_room(result, counters, info, state, now, refusal_class) -> list[d
         return []
     room_words = (f"{_span(left)} and {budget - tokens} of {budget} tokens left" if budget
                   else f"{_span(left)} left and no token budget set")
+    held = {Path(t).stem: slug for t, slug in _origin_held(counters).items()}
+    held_words = "".join(f" {t} is held by the branchless claim `{slug}`."
+                         for t, slug in sorted(held.items())[:3])
     return [anomaly("idle-with-room", "shift", run["since"],
                     f"no worker live with {room_words}; "
                     f"{len(skipped)} candidate{'s' if len(skipped) != 1 else ''} not started "
-                    f"({_names(skipped)}).",
+                    f"({_names(skipped)}).{held_words}",
                     skipped=skipped[:20], tokens=tokens, token_budget=budget,
+                    held_by=held,
                     minutes_left=int(left // 60), set_point=sp)]
 
 
