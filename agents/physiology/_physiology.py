@@ -1,13 +1,13 @@
 """agents/physiology/_physiology.py — the Physiology registry, importable.
 
-The processes and Life (master orchestrator), as `config/physiology.yaml`
+The processes and Autonomic (master orchestrator), as `config/physiology.yaml`
 holds them, for code that needs them at run time: the brief's `process:` key
 (`_brief.process_of`) and the process contract modules beside this file.
 
 Stdlib only, and nothing here is typed by hand: the block below is generated
 by `bin/physiology_sync.py --write` and checked by `--check` in the suite.
-The registry key `life` appears only as a dict key, never as an identifier
-(it would match `lifecycle` everywhere).
+No bare `life` identifier is ever written (it would match `lifecycle`
+everywhere); the master's registry key is `autonomic` (renamed 2026-12-08).
 """
 
 from __future__ import annotations
@@ -67,9 +67,9 @@ PROCESSES = {
         'goals_prefix': '',
         'code': '',
     },
-    'life': {
-        'label': 'Life (master orchestrator)',
-        'display': 'Life',
+    'autonomic': {
+        'label': 'Autonomic (master orchestrator)',
+        'display': 'Autonomic',
         'descriptive': 'master orchestrator',
         'kind': 'supervisor',
         'status': 'building',

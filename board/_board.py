@@ -530,7 +530,7 @@ def collect_devbox():
 def collect_doors():
     """EVERY door, from the two single sources: the dispatcher registry
     (conductors + faculties — all the agents — and the generated Physiology
-    roster: the processes and Life, which are listed, not driven) and
+    roster: the processes and Autonomic, which are listed, not driven) and
     skills/*/SKILL.md (the non-agent doors: compositions, dev-flow entries,
     ship/cleanup workflows). Never a second hand-written roster."""
     script = (
@@ -736,7 +736,7 @@ MAINTENANCE_ACTIONS = (
 
 #: The directory's Physiology group (ORGANISM.md "Physiology: processes and
 #: Life"), and a status pill's tone per registry status.
-PHYSIOLOGY_GROUP = "Physiology — processes and Life (listed, not driven)"
+PHYSIOLOGY_GROUP = "Physiology — processes and Autonomic (listed, not driven)"
 PHYSIOLOGY_TONE = {"live": "g", "planned": "n", "building": "y"}
 
 

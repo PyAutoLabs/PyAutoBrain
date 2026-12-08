@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """pyauto-brain physiology [--json] — list the Physiology registry.
 pyauto-brain physiology reflexes [--replay <slot dir>] [--review-at <iso>] [--json]
-    — Life (master orchestrator)'s reflexes and their set points; with
+    — Autonomic (master orchestrator)'s reflexes and their set points; with
     --replay, what they would have said on a recorded shift.
 
-A read-only surface over config/physiology.yaml: the four processes and Life
+A read-only surface over config/physiology.yaml: the four processes and Autonomic
 (master orchestrator), each with its paired name, kind, status, executor,
 unattended merge tiers and task sources. It decides nothing and starts
 nothing. ORGANISM.md "Physiology: processes and Life" says what the layer is.
@@ -76,7 +76,7 @@ def _slot_review_at(slot: Path) -> str:
 def reflexes_main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         prog="pyauto-brain physiology reflexes",
-        description="Life (master orchestrator)'s reflexes and their set points; "
+        description="Autonomic (master orchestrator)'s reflexes and their set points; "
                     "with --replay, what they say on a recorded slot (read-only).")
     ap.add_argument("--replay", type=Path, metavar="SLOT",
                     help="a slot directory holding tick.log and counters.json")
@@ -91,7 +91,7 @@ def reflexes_main(argv: list[str]) -> int:
         if args.json:
             print(json.dumps(table, indent=2))
         else:
-            print("Life (master orchestrator) — reflexes (report only)\n")
+            print("Autonomic (master orchestrator) — reflexes (report only)\n")
             for r in table:
                 sp = ", ".join(f"{k} {v}" for k, v in r["set_point"].items()) or "any"
                 print(f"  {r['reflex']:<17} {r['words']} (set point: {sp})")

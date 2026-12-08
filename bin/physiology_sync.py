@@ -3,8 +3,8 @@
 
 config/physiology.yaml is the single source of process identity: Growth (dev
 orchestrator), Homeostasis (maintenance orchestrator), Metabolism (science
-orchestrator), Adaptation (experiment orchestrator) and Life (master
-orchestrator). This script renders it into the marked generated blocks that
+orchestrator), Adaptation (experiment orchestrator) and Autonomic
+(master orchestrator). This script renders it into the marked generated blocks that
 show those names, modelled on PyAutoMind's `scripts/repos_sync.py`:
 
   * ORGANISM.md                            — the process list in "Physiology:
@@ -143,7 +143,7 @@ def load(brain: Path) -> list[dict]:
 
 def render_organism(entries: list[dict]) -> str:
     """The process list in ORGANISM.md: one bullet per process, the paired
-    name in bold, then its role and its status. Life (master orchestrator),
+    name in bold, then its role and its status. Autonomic (master orchestrator),
     the supervisor, is described in the prose after the list."""
     lines = []
     for e in entries:

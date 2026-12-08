@@ -188,7 +188,7 @@ def snapshot(brief_path: Path, slot: Path, now: _dt.datetime, *, agents=None,
             "inbox": len(counters.get("inbox") or []),
         },
         "ticks": _ticks(slot, tick_lines) if started else [],
-        # Life (master orchestrator)'s watcher-silent reflex, read from
+        # Autonomic (master orchestrator)'s watcher-silent reflex, read from
         # outside: a dead watcher cannot report itself (physiology-life p4).
         "watcher_silent": (_silence_line(slot, now, review_at, start)
                            if started and outside else ""),
@@ -531,7 +531,7 @@ def stream(record: Path, slot: Path, *, from_seq: int | None = None,
                       "Watch ended.\n")
             out.flush()
             return RC_DONE
-        # Life (master orchestrator)'s watcher-silent reflex: said once per
+        # Autonomic (master orchestrator)'s watcher-silent reflex: said once per
         # silence, from here because a dead watcher writes no event.
         silent = _events._reflexes.watcher_silence(slot, now, end, _start)
         if silent and silent["since"] != silent_said:

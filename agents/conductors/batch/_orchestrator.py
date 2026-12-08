@@ -1743,7 +1743,7 @@ def _fetch_once(mind: Path, counters: dict, now: _dt.datetime) -> None:
         counters["origin_fetch"] = {"at": _iso(now), "ok": False, "error": str(e)[:200]}
 
 
-#: The Mind checkout read for Life (master orchestrator)'s mind-checkout
+#: The Mind checkout read for Autonomic (master orchestrator)'s mind-checkout
 #: reflex: at most this often (physiology-life p4).
 MIND_CHECKOUT_EVERY_S = 5 * 60
 
@@ -3032,7 +3032,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     out = {"action": "ticked", "reaped": reaped, "spawned": spawned,
            "refused": refused, "live": sorted(live), "ledger": ledger,
            "closeouts": closeouts,
-           # Facts for Life (master orchestrator)'s reflexes (physiology-life
+           # Facts for Autonomic (master orchestrator)'s reflexes (physiology-life
            # p4): the spend so far, and each live worker blocked on a prompt.
            "tokens": counters.get("tokens") or 0,
            "sessions": {"used": counters.get("sessions") or 0, "max": max_sessions}}

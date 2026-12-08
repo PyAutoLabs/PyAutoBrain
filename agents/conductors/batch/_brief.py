@@ -68,6 +68,12 @@ MAINTENANCE_GOAL_PREFIX = "maintenance:"
 _SOURCE_KEY_HEADER_RE = re.compile(r"(?m)^Source-key:[ \t]*(\S.*?)\s*$")
 #: `first:` values: `glance` sorts ready glance work first.
 FIRST_VALUES = ("glance",)
+#: `attention:` values: whether Autonomic (master orchestrator) may start
+#: attention sessions (agents/physiology/_attention.py).
+#: A brief without the line is `on` (both amendments ruled 2026-12-08);
+#: nothing acts until phase 5b wires the watcher.
+ATTENTION_VALUES = ("on", "off")
+ATTENTION_DEFAULT = "on"
 #: The organs a shift runs on: its watcher and planner (Brain), its one Mind
 #: writer (Mind) and its release path (Hands). A shift never changes them, so
 #: the planner never dips a draft that targets one. A brief's named task is
@@ -626,6 +632,8 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.append(f"brief.{key}: not a whole number ({brief[key]['value']!r})")
 
     errors.extend(backend_errors(brief))
+    errors.extend(attention_errors(brief))
+    warnings.extend(attention_warnings(brief))
     if "worker-mode" in brief and brief["worker-mode"]["value"] not in WORKER_MODES:
         errors.append(f"brief.worker-mode: {brief['worker-mode']['value']} — one of "
                       + ", ".join(WORKER_MODES)
@@ -691,6 +699,38 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
     errors += _digest.validate(path.read_text(encoding="utf-8", errors="replace"))
 
     return {"ok": not errors, "errors": errors, "warnings": warnings}
+
+
+def attention_errors(brief: dict) -> list[str]:
+    """The attention keys: `attention: on|off`, `attention-cap:` (sessions per
+    shift) and `attention-tokens:` (the token sub-budget), each a whole number
+    above 0. The sub-budget is carved out of `token-budget:`, never added to
+    it, so it may not exceed it."""
+    errors = []
+    if "attention" in brief and brief["attention"]["value"].lower() not in ATTENTION_VALUES:
+        errors.append(f"brief.attention: {brief['attention']['value'] or 'empty'} — "
+                      + " | ".join(ATTENTION_VALUES) + " (or leave the line out)")
+    for key in ("attention-cap", "attention-tokens"):
+        if key in brief and not _nonneg_int(brief[key]["value"]):
+            errors.append(f"brief.{key}: not a whole number above 0 "
+                          f"({brief[key]['value']!r})")
+    sub = _nonneg_int(brief.get("attention-tokens", {}).get("value", ""))
+    total = _nonneg_int(brief.get("token-budget", {}).get("value", ""))
+    if sub and total is not None and sub > total:
+        errors.append(f"brief.attention-tokens: {sub} exceeds token-budget {total} — "
+                      "the sub-budget is carved out of it, never added")
+    return errors
+
+
+def attention_warnings(brief: dict) -> list[str]:
+    """A warning, never a refusal: attention is on (explicitly or by default)
+    but the brief has no token budget, so its sub-budget is 0 and no attention
+    session can start."""
+    on = (brief.get("attention", {}).get("value", "").lower() or ATTENTION_DEFAULT) == "on"
+    if on and not _nonneg_int(brief.get("token-budget", {}).get("value", "")):
+        return ["brief.attention: on but no token-budget above 0 — the attention "
+                "sub-budget is 0, so no attention session can start"]
+    return []
 
 
 def launch_errors(top: dict, brief: dict | None) -> list[str]:
@@ -795,18 +835,19 @@ def drafted_effects_warnings(top: dict) -> list[str]:
 
 # --- the organ rule for a named task ---------------------------------------------
 
-#: The shift's own code, per organ it runs on: its watcher and planner (Brain),
+#: The shift's own code, per organ it runs on: its watcher and planner, and the
+#: reflexes and attention of Autonomic (master orchestrator) (Brain),
 #: its one Mind writer and lifecycle (Mind) and its release path (all of Hands,
 #: so the empty prefix). A named task that names a path here is refused at
 #: `brief --check`: a shift never changes what runs it.
 SELF_PATHS = {
-    "PyAutoBrain": ("agents/conductors/batch/",),
+    "PyAutoBrain": ("agents/conductors/batch/", "agents/physiology/"),
     "PyAutoMind": ("scripts/", ".github/workflows/"),
     "PyAutoHands": ("",),
 }
 #: Self prefixes no other repo has: unprefixed, they still name that organ's
 #: code (`.github/workflows/` and `scripts/` are every repo's).
-DISTINCT_PREFIXES = ("agents/conductors/batch/",)
+DISTINCT_PREFIXES = ("agents/conductors/batch/", "agents/physiology/")
 _SELF_PREFIXES = {pre.lower() for pres in SELF_PATHS.values() for pre in pres if pre}
 #: Path candidates in a prompt: any backticked token, and an unbackticked
 #: token that looks like a file path (segments and a lettered extension).

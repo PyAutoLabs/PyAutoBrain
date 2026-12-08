@@ -125,7 +125,7 @@ The organism is described in three layers:
 |-------|------------|--------------------|
 | **Anatomy** | The organs, one repo each. | The body map, `PyAutoMind/repos.yaml`. |
 | **Cognition** | The Brain's conductors (decide and act) and faculties (read-only opinions). | The `bin/pyauto-brain` rosters. |
-| **Physiology** | Processes that run in cycles, supervised by Life. | The registry, `config/physiology.yaml`; `pyauto-brain physiology` lists it. |
+| **Physiology** | Processes that run in cycles, supervised by Autonomic (master orchestrator). | The registry, `config/physiology.yaml`; `pyauto-brain physiology` lists it. |
 
 The processes are always written with their descriptive name beside them.
 The list below is generated from `config/physiology.yaml` by
@@ -138,10 +138,13 @@ The list below is generated from `config/physiology.yaml` by
 - **Adaptation (experiment orchestrator)** will run experiments. Status: planned.
 <!-- physiology_sync:end -->
 
-**Life (master orchestrator)** supervises them within one shift. It has two
-halves: **reflexes**, deterministic health checks in the watcher's tick with no
-LLM in them, and **attention**, a session started only when a reflex fires,
-which diagnoses, acts, writes an intervention record and ends.
+**Life** is the processes running together: one cycle per shift.
+**Autonomic (master orchestrator)** supervises Life within one shift. It has
+two halves: **reflexes**, deterministic health checks in the watcher's tick
+with no LLM in them, and **attention**, a session started only when a reflex
+fires, which diagnoses, acts, writes an intervention record and ends.
+**Consciousness** is reserved for future autonomous goal-setting and
+reflection. (Renamed by the human 2026-12-08: the master was called Life.)
 
 Status today: Growth (dev orchestrator) and Homeostasis (maintenance
 orchestrator) run as one loop in `agents/conductors/batch/`; a brief's
@@ -149,21 +152,24 @@ orchestrator) run as one loop in `agents/conductors/batch/`; a brief's
 watcher tags every event, the counters and the digest with it. Each has a
 contract module in `agents/physiology/` that answers for it by delegating to
 that loop. Metabolism (science
-orchestrator) and Adaptation (experiment orchestrator) are planned. Life
-(master orchestrator) is being built by the physiology-life epic
+orchestrator) and Adaptation (experiment orchestrator) are planned.
+Autonomic (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
 reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,
 each with a set point, write `anomaly` events and the digest's Reflexes
 section; the watcher's own silence is read from outside by `batch watch`. Its
-attention is not built yet, so nothing acts on a reflex.
+attention's rules and record are in `agents/physiology/_attention.py`: which
+reflexes earn a session, the caps and token sub-budget, the fixed list of
+repairs, and the `interventions.jsonl` record the digest's Interventions table
+shows. The watcher does not call it yet, so nothing acts on a reflex.
 
 Vocabulary: a shift is one circadian cycle, a shadow shift is dreaming, and
 the M3 gate is maturation.
 
 The processes stay inside the Brain until Physiology is cut out; then the
-Brain keeps the rules and Physiology keeps the loops. What Life may and may
-never do is `AUTONOMY.md` "Life (master orchestrator) and its interventions —
-2026-12-07".
+Brain keeps the rules and Physiology keeps the loops. What Autonomic (master
+orchestrator) may and may never do is `AUTONOMY.md` "Autonomic (master
+orchestrator) and its interventions — 2026-12-07".
 
 ## No new organs by default
 

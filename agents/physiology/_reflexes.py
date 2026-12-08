@@ -1,9 +1,9 @@
-"""agents/physiology/_reflexes.py — Life (master orchestrator)'s reflexes.
+"""agents/physiology/_reflexes.py — Autonomic (master orchestrator)'s reflexes.
 
-Life has two halves (ORGANISM.md "Physiology: processes and Life"): its
-*reflexes*, health checks that run on every watcher tick with no LLM in them,
-and its *attention*, a session started only when a reflex fires (epic
-physiology-life phase 5). This module holds the reflexes. In phase 4 they
+Autonomic (master orchestrator) has two halves (ORGANISM.md "Physiology:
+processes and Life"): its *reflexes*, health checks that run on every watcher
+tick with no LLM in them, and its *attention*, a session started only when a
+reflex fires (epic physiology-life phase 5). This module holds the reflexes. In phase 4 they
 **report only**: each one that fires becomes one `anomaly` event in the
 slot's `events.jsonl` and one line in the digest's Reflexes section. No reflex
 pauses, stops, parks, spawns, comments or changes a cap, pick, merge or close

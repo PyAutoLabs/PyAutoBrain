@@ -1,6 +1,8 @@
 # config/physiology.yaml — the Physiology layer's single source.
 #
-# One entry per process, plus Life (master orchestrator), the supervisor.
+# One entry per process, plus Autonomic (master orchestrator), the supervisor.
+# Life is the processes running together, one cycle per shift; it is not an
+# entry (renamed by the human 2026-12-08: the master was Life).
 # This file is the only place a process name is typed. `bin/physiology_sync.py
 # --write` renders it into the generated blocks of ORGANISM.md ("Physiology:
 # processes and Life"), the `PHYSIOLOGY_*` roster in bin/pyauto-brain and the
@@ -11,19 +13,19 @@
 # Keys (the epic ledger, PyAutoMind/draft/feature/pyautobrain/
 # physiology_life_epic.md, "Design → The registry"):
 #
-#   name          registry key; `life` only ever appears here as a value, never
-#                 as a bare code identifier (it matches `lifecycle`)
+#   name          registry key. Never write a bare `life` identifier anywhere
+#                 (it matches `lifecycle`)
 #   display       the physiology name
 #   descriptive   what it is in plain words; every rendering pairs the two:
 #                 "Growth (dev orchestrator)"
 #   role          one sentence on what it does, rendered beside the pair
-#   kind          process | supervisor (Life only)
+#   kind          process | supervisor (Autonomic only)
 #   status        live | planned | building
 #   sources       where its tasks come from today, in the code's own words
 #   executor      pr-worker | ral-packet | campaign; empty for the supervisor
 #   merge-tiers   the Consequence tiers it may merge unattended, as AUTONOMY.md
 #                 already grants them ("Merge authority follows Consequence");
-#                 none for a planned entry or for Life
+#                 none for a planned entry or for Autonomic
 #   board         the board section that is its own, if any
 #   goals-prefix  the goals-line prefix its brief must carry (`brief --check`
 #                 refuses a Homeostasis brief without one); empty when none.
@@ -31,7 +33,7 @@
 #   code          its contract module (the loop itself is still the batch
 #                 conductor's watcher), or empty
 #
-# Four processes and Life. There is no fifth: the human confirmed on
+# Four processes and Autonomic. There is no fifth process: the human confirmed on
 # 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator).
 
 physiology:
@@ -87,10 +89,10 @@ physiology:
     goals-prefix: ""
     code: ""
 
-  - name: life
-    display: Life
+  - name: autonomic
+    display: Autonomic
     descriptive: master orchestrator
-    role: "Supervises the processes within one shift, through reflexes and attention."
+    role: "Supervises Life, the processes running together, within one shift, through reflexes and attention."
     kind: supervisor
     status: building
     sources: []

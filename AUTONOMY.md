@@ -1279,6 +1279,28 @@ close-out, no second digest, and the late sweep only while something is owed.
 *Revert condition:* one dispatch found outside a brief's scope returns batching
 to per-task `--auto` until the cause is found.
 
+**Amendment — 2026-12-08 (A1, physiology-life phase 5, PyAutoBrain#833), ruled
+by the human.** The brief's grant also covers starting attention sessions of
+Autonomic (master orchestrator) ("Autonomic (master orchestrator) and its
+interventions — 2026-12-07"), and only:
+
+- on a fired `worker-blocked`, `mind-checkout`, `early-close-held`,
+  `idle-with-room`, `ledger-stuck` or `refusal-repeats` reflex; never on
+  `watcher-silent` or `token-burn`;
+- at most `attention-cap:` sessions per shift (default 3);
+- from an `attention-tokens:` sub-budget (default 10% of `token-budget:`),
+  carved out of the brief's total and never added to it;
+- each session capped at 20 minutes and 150k tokens, which the watcher
+  enforces by stopping the session.
+
+The steering commands a session may issue are `pause`, `resume`, `drop`,
+`cap`, `kill`, `stop` and `clear-sweep`; never `add`. `attention: off` in the
+brief keeps the shift report-only: reflexes and the digest, no session. A
+brief without an `attention:` line is `on`. Phase 5a records this rule and the
+code that bounds it (`agents/physiology/_attention.py` and the brief keys
+`brief --check` validates); nothing acts until phase 5b wires the watcher.
+The revert condition above stands.
+
 ### Unattended `glance` merges — 2026-11-03
 
 This extends the 2026-10-02 table. For a declared `glance` task under an open
@@ -1655,38 +1677,66 @@ run id beyond its tries retires the watcher to fake mode.
 
 **RAL probe — 2026-11-22.** `batch brief --check`, for a brief whose `lanes:` include `ral`, runs one `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> true` in the launch chat (`agents/conductors/batch/_ral.py`). It never prompts, sends nothing but `true`, and a failure is a warning, never a refusal. The watcher never runs it. The host comes from `PYAUTO_RAL_SSH_HOST` or the Mind's `policy/hpc_ral.md`; `PYAUTO_RAL_PROBE=off` skips it. Asked for by the human 2026-11-22 after shift 2026-11-20-am granted a lane its worker could not reach.
 
-## Life (master orchestrator) and its interventions — 2026-12-07
+**Amendment — 2026-12-08 (A2, physiology-life phase 5, PyAutoBrain#833), ruled
+by the human.** For the attention sessions of Autonomic (master orchestrator)
+("Shift brief = launch", amendment 2026-12-08):
+
+- the watcher makes **no new network call**. Starting an attention session
+  is dispatch, ruled by that amendment, not a network read;
+- attention steering travels through a file in the slot directory, which the
+  watcher applies as `who: autonomic` (the ruling's `who: life`, renamed
+  2026-12-08), never through a GitHub comment. The steering rule above is
+  unchanged: a command on the shift issue counts only from the human's login;
+- an attention session makes **no GitHub write**: no comment, PR, label or
+  review. Its only network act is the Mind refetch repair, inside the
+  writer's existing 10-minute cadence;
+- interventions reach the human in the existing digest, never in a new
+  comment.
+
+The revert condition above stands.
+
+## Autonomic (master orchestrator) and its interventions — 2026-12-07
+
+Renamed 2026-12-08 by the human (was Life); Life now names the processes running together.
 
 Human ruling 2026-12-07, recorded in the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`, "Human
-decisions"). This section is the rule the epic's later phases build Life to.
-None of Life's code exists yet, and no shift behaves differently until those
-phases land. It widens no merge, Heart or budget rule above: Life acts only
-through the effects of the steering commands and a fixed list of repairs. The
-process names are in `ORGANISM.md` "Physiology: processes and Life".
+decisions"). This section is the rule the epic's later phases build
+Autonomic to. It widens no merge, Heart or budget rule above: Autonomic acts
+only through the effects of the steering commands and a fixed list of
+repairs. The process names are in `ORGANISM.md` "Physiology: processes and
+Life".
 
-**Two halves.** Life (master orchestrator) supervises the processes of one
-shift. Its **reflexes** are deterministic health checks computed in the
+**Names (human, 2026-12-08).** **Life** is the processes running together:
+one cycle per shift. **Autonomic (master orchestrator)** supervises Life; its
+two halves are its reflexes and its attention. This supersedes the
+2026-12-07 note that turned the name Autonomic down because the master does
+think: thinking, the attention half, is Autonomic's own. **Consciousness** is
+reserved for future autonomous goal-setting and reflection.
+
+**Two halves.** Autonomic (master orchestrator) supervises the processes of
+one shift. Its **reflexes** are deterministic health checks computed in the
 watcher's tick, each against a set point, with no LLM in them; a reflex that
 fires emits an `anomaly` event with its evidence. Its **attention** is a
 session started only when a reflex fires: it diagnoses, acts, writes an
-intervention record and ends. Life is never a long-lived session. Each
+intervention record and ends. Autonomic is never a long-lived session. Each
 attention session ends at its deliverable, the intervention record, so
-`PyAutoMind/policy/end_at_deliverable.md` and its hook are unchanged and Life
-needs no exemption from them. A per-shift Life log in the slot gives the
-sessions continuity; each session reads it first. No tokens are spent
+`PyAutoMind/policy/end_at_deliverable.md` and its hook are unchanged and
+Autonomic needs no exemption from them. A per-shift Autonomic log in the slot
+gives the sessions continuity; each session reads it first. No tokens are spent
 watching.
 
 **What an attention session may do.** It may read anything. It may act only
 through:
 
-- the steering commands (`pause`, `resume`, `drop`, `stop`, `add`, `cap`,
-  `kill`, `clear-sweep`), once the amendments below are ruled;
+- the steering commands `pause`, `resume`, `drop`, `cap`, `kill`, `stop`
+  and `clear-sweep`, never `add` (amendment A1, 2026-12-08);
 - an allowlist of reversible repair ops: clear a branchless claim row, release
   a stale lease, refetch origin, add a brief exclude, re-kick the watcher.
   They are applied only through the one Mind writer or the slot directory,
-  never by a direct commit to the Mind. Phase 5 of the epic fixes the
-  allowlist in code, and anything not on it is not permitted;
+  never by a direct commit to the Mind. Phase 5a fixed the allowlist in code
+  (`agents/physiology/_attention.py`, `REPAIR_OPS`), and anything not on it
+  is not permitted;
 - one bug draft per intervention, filed through the one Mind writer ("One Mind
   writer per shift") with a `Source-key:` header, so a repeat lands on the same
   draft and counts up.
@@ -1695,10 +1745,14 @@ Today a steering command counts only when it comes from the human's login
 (`PYAUTO_SHIFT_MENTION` or `mention_login:`), a command from any other login
 retires the watcher to fake mode, and the watcher starts only worker sessions
 for work the brief covers. So starting an attention session, and an attention
-session issuing a steering command, each need a dated amendment to "Shift
-brief = launch" and "The watcher's network surface", which phase 5 of the
-epic brings to the human. Until those amendments are ruled, nothing in this
-section is granted.
+session issuing a steering command, each needed a dated amendment to "Shift
+brief = launch" and "The watcher's network surface". The human ruled both on
+2026-12-08: amendment A1 under "Shift brief = launch" (which reflexes start a
+session, the caps and the token sub-budget, the allowed commands) and
+amendment A2 under "The watcher's network surface" (steering through a slot
+file, no GitHub write, the Mind refetch the only network act). Phase 5a
+records them with the code that bounds them; phase 5b wires them into the
+watcher.
 
 **What it may never do:**
 
@@ -1711,8 +1765,10 @@ section is granted.
 - edit dotfiles or SSH config;
 - reorder, hold or cancel another campaign's RAL jobs;
 - merge a fix to an organ mid-shift. Organ fixes are **propose-only**: the
-  session works around the problem, opens the fix PR and files the draft, and
-  the merge stays the human's at `/prm`.
+  session works around the problem and files the draft, and the fix and its
+  merge stay the human's. Under amendment A2 (2026-12-08) an attention session
+  opens no PR; a session that opens the fix PR itself needs a new dated ruling
+  (phase 7 of the epic).
 
 The organ rule stays as it is: a shift never changes its own watcher, writer
 or release path (`_brief.SELF_PATHS`, "Shift brief = launch").
@@ -1735,7 +1791,7 @@ tick.
 dated ruling, made on a window of judged interventions (phase 7 of the epic).
 Until then the never-list above stands whole.
 
-*Revert condition:* one intervention the human rules harmful returns Life to
+*Revert condition:* one intervention the human rules harmful returns Autonomic to
 report-only (reflexes and the digest; no attention session acts) until the
 human re-grants it.
 
@@ -2045,8 +2101,9 @@ Codex hook list.
   the watcher may reach, and that it is opt-in, laptop-only and never writes;
   amended 2026-11-12 (mentions, #611) and 2026-11-13 (the live status comment
   and the steering commands, #622).
-- `batch` (the watcher, the digest and Life's attention sessions) — "Life
-  (master orchestrator) and its interventions" (2026-12-07): reflexes and
+- `batch` (the watcher, the digest and Autonomic's attention sessions) —
+  "Autonomic (master orchestrator) and its interventions" (2026-12-07,
+  renamed from Life 2026-12-08; amendments A1 and A2, 2026-12-08): reflexes and
   attention, what an attention session may and may never do, propose-only
   organ fixes, the intervention record and its digest table, and the tick
   rule. Later phases of the physiology-life epic build to it.
