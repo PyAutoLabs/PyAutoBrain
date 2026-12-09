@@ -73,6 +73,32 @@ PROCESS_LABEL = {
 _BRIEF_RE = re.compile(r"^- brief:[ \t]*$")
 _MAINTENANCE_RE = re.compile(r"^[ \t]+- maintenance:")
 _PROCESS_RE = re.compile(r"^[ \t]+- process:[ \t]*([a-z][a-z0-9-]*)")
+#: A `- processes:` block under `- brief:` (physiology-life p6a), its process
+#: keys and their `share:` lines.
+_PROCESSES_RE = re.compile(r"^([ \t]+)- processes:[ \t]*$")
+_ITEM_KEY_RE = re.compile(r"^([ \t]+)- ([a-z][a-z0-9-]*):[ \t]*(\S*)")
+
+
+def _blocks(lines: list[str], start: int) -> dict[str, str]:
+    """{process: share} of the `- processes:` block at `lines[start]`."""
+    base = len(_PROCESSES_RE.match(lines[start]).group(1).expandtabs(2))
+    out: dict[str, str] = {}
+    child, current = None, None
+    for line in lines[start + 1:]:
+        if not line.strip():
+            continue
+        m = _ITEM_KEY_RE.match(line)
+        indent = len(line) - len(line.lstrip())
+        if indent <= base:
+            break
+        if not m:
+            continue
+        if child is None or indent <= child:
+            child, current = indent, m.group(2)
+            out.setdefault(current, "")
+        elif m.group(2) == "share" and current and not out[current]:
+            out[current] = m.group(3)
+    return out
 
 
 def process_label(text: str) -> str:
@@ -81,16 +107,27 @@ def process_label(text: str) -> str:
     phase 3); otherwise the phase 1 reading: Homeostasis (maintenance
     orchestrator) when the `- brief:` block carries a `maintenance:` block,
     Growth (dev orchestrator) otherwise. A display label only; the brief's
-    own reading is `_brief.process_of`."""
+    own reading is `_brief.process_of`. A `processes:` block (phase 6a)
+    names its one process, or each of several with its share:
+    `Growth (dev orchestrator) 70% · Homeostasis (maintenance orchestrator) 30%`."""
     in_brief = maintenance = False
     explicit = ""
-    for line in (text or "").splitlines():
+    lines = (text or "").splitlines()
+    for i, line in enumerate(lines):
         if line.startswith("## "):
             break
         if _BRIEF_RE.match(line):
             in_brief = True
         elif in_brief and line.strip() and not line[:1].isspace():
             in_brief = False
+        elif in_brief and _PROCESSES_RE.match(line):
+            blocks = _blocks(lines, i)
+            if len(blocks) == 1:
+                name = next(iter(blocks))
+                return PROCESS_LABEL.get(name, PROCESS_LABEL["growth"])
+            if blocks:
+                return " · ".join(f"{PROCESS_LABEL.get(n, n)} {s or '?'}%"
+                                  for n, s in blocks.items())
         elif in_brief:
             m = _PROCESS_RE.match(line)
             if m and not explicit:

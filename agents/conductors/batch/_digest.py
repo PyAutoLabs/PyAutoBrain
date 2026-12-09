@@ -1117,8 +1117,9 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     backlog = [t for t in picks if t not in named and not is_settled(t, counters)]
 
     lines = [DIGEST_HEADING, ""]
-    # The process this shift ran as (physiology-life p3): one per shift until
-    # the multi-process brief (phase 6).
+    # The process this shift ran as (physiology-life p3); with several
+    # process blocks, each with its share (p6a), and a section per process
+    # below the counters (`process_lines`).
     lines += [f"{PROCESS_PREFIX}{_brief.process_label(brief)}.", ""]
     # A maintenance brief (Phase 14.3) is named as one: its goal line.
     maint = _brief.maintenance_line(brief)
@@ -1178,9 +1179,10 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         lines += ["", WORKERS_HEADING] + (worker_lines(counters, links) or [NO_PICKS])
         lines += ["", REFUSALS_HEADING] + (refusal_lines(counters) or [NO_PICKS])
         lines += sweep_lines(counters)
+    lines += process_lines(brief, counters)
     lines += report_lines(slot)
     lines += reflex_lines(slot)
-    lines += interventions_lines(slot)
+    lines += interventions_lines(slot, brief=brief, counters=counters)
     lines += identity_lines(counters)
     # The readiness pass's count is the digest's last line.
     try:
@@ -1371,7 +1373,23 @@ def _clip(text, limit: int = INTERVENTIONS_CELL_MAX) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def interventions_lines(slot: Path) -> list[str]:
+#: The column a multi-process shift's Interventions table adds (p6a): the
+#: process of the pick a row is about, or `shift` when no pick is involved.
+INTERVENTIONS_PROCESS_COLUMN = "process"
+INTERVENTIONS_NO_PICK = "shift"
+
+
+def _intervention_process(row: dict, picks: dict) -> str:
+    """The process of the pick an intervention row is about: the subject of
+    its anomaly key (`anomaly:<reflex>:<subject>:<since>`) when that is a
+    pick, else `INTERVENTIONS_NO_PICK`."""
+    parts = str(row.get("anomaly") or "").split(":")
+    pick = picks.get(parts[2]) if len(parts) > 2 else None
+    return (pick.get("process") if isinstance(pick, dict) else None) or INTERVENTIONS_NO_PICK
+
+
+def interventions_lines(slot: Path, *, brief: dict | None = None,
+                        counters: dict | None = None) -> list[str]:
     """Autonomic (master orchestrator)'s interventions this shift, as a table
     the human rules on row by row (physiology-life p5a), then a finding for
     each source key also intervened on in an earlier shift under the same
@@ -1379,7 +1397,9 @@ def interventions_lines(slot: Path) -> list[str]:
     its fix is overdue. Each cell is clipped and the table shows at most
     `INTERVENTIONS_ROWS_MAX` rows. A file too large to read is a one-line
     notice. Nothing when the shift has no row. Not in `SECTIONS`, so a digest
-    written before it validates."""
+    written before it validates. A shift with several process blocks
+    (`brief`) adds a `process` column: the process of the pick a row is
+    about (`counters` picks), or `shift`."""
     rows, too_large = _intervention_rows(slot)
     if too_large:
         return ["", INTERVENTIONS_HEADING,
@@ -1387,14 +1407,18 @@ def interventions_lines(slot: Path) -> list[str]:
                 f"`{INTERVENTIONS_FILE}` in the slot"]
     if not rows:
         return []
+    multi = _brief.is_multi(brief)
+    picks = (counters or {}).get("picks") or {}
+    columns = INTERVENTIONS_COLUMNS[:1] + ((INTERVENTIONS_PROCESS_COLUMN,) if multi else ()) \
+        + INTERVENTIONS_COLUMNS[1:]
     out = ["", INTERVENTIONS_HEADING,
-           "| " + " | ".join(INTERVENTIONS_COLUMNS) + " |",
-           "|" + "---|" * len(INTERVENTIONS_COLUMNS)]
+           "| " + " | ".join(columns) + " |",
+           "|" + "---|" * len(columns)]
     for i, r in enumerate(rows[:INTERVENTIONS_ROWS_MAX], 1):
         action = r.get("action")
         action = ", ".join(map(str, action)) if isinstance(action, list) else action
-        cells = [r.get("row") or i, r.get("reflex"), action, r.get("outcome"),
-                 r.get("draft"), ""]
+        cells = [r.get("row") or i] + ([_intervention_process(r, picks)] if multi else []) \
+            + [r.get("reflex"), action, r.get("outcome"), r.get("draft"), ""]
         out.append("| " + " | ".join(_cell(_clip(c)) for c in cells) + " |")
     if len(rows) > INTERVENTIONS_ROWS_MAX:
         out.append(f"- +{len(rows) - INTERVENTIONS_ROWS_MAX} more in `{INTERVENTIONS_FILE}`")
@@ -1791,6 +1815,86 @@ def review_forecast(counters: dict) -> int | str:
             return NOT_APPLICABLE
         total += minutes
     return total
+
+
+#: The usage rows a process's totals count: its picks' workers and their
+#: PRs' close-outs. Attention sessions are the shift's own (their
+#: sub-budget is carved out of the whole), never a process's.
+PROCESS_USAGE_KINDS = ("worker", "closeout")
+
+
+def process_totals(counters: dict, brief: dict | None) -> dict:
+    """{process: {share, picks, sessions, tokens, merges}} for each of the
+    brief's process blocks (physiology-life p6a): one block at share 100
+    for a brief without `processes:`. A pick counts for the process its
+    record names (`pick_record`'s `process`; every pick is the one block's
+    in a single-process slot); `sessions` and `tokens` are its worker and
+    close-out `usage` rows, `merges` its tasks' merged PRs."""
+    blocks = _brief.processes_of(brief or {})
+    only = next(iter(blocks)) if len(blocks) == 1 else None
+    out = {n: {"share": b["share"], "picks": 0, "sessions": 0, "tokens": 0, "merges": 0}
+           for n, b in blocks.items()}
+    picks = counters.get("picks") or {}
+
+    def of(task) -> str | None:
+        return only or (picks.get(task) or {}).get("process")
+
+    for task in picks:
+        if of(task) in out:
+            out[of(task)]["picks"] += 1
+    for u in (counters.get("usage") or {}).values():
+        p = of(u.get("task"))
+        if p in out and u.get("kind") in PROCESS_USAGE_KINDS:
+            out[p]["sessions"] += int(u.get("kind") == "worker")
+            out[p]["tokens"] += int(u.get("total") or 0)
+    for task, o in (counters.get("outcomes") or {}).items():
+        if of(task) in out and isinstance(o, dict):
+            out[of(task)]["merges"] += len(o.get("merged") or [])
+    return out
+
+
+def process_forecast(counters: dict, brief: dict | None) -> dict:
+    """{process: its picks' summed review-minute estimate} (`review_forecast`
+    per process block; ruling 4: review-minutes stay one budget for the
+    shift, each process's forecast shown against it)."""
+    blocks = _brief.processes_of(brief or {})
+    only = next(iter(blocks)) if len(blocks) == 1 else None
+    out: dict = {n: 0 for n in blocks}
+    for pick in (counters.get("picks") or {}).values():
+        p = only or pick.get("process")
+        if pick.get("proposed") or p not in out or out[p] == NOT_APPLICABLE:
+            continue
+        minutes = pick.get("review_minutes")
+        out[p] = out[p] + minutes if isinstance(minutes, (int, float)) else NOT_APPLICABLE
+    return out
+
+
+#: The heading of one process's section, in a digest of a shift with several
+#: process blocks (physiology-life p6a). Not in `SECTIONS`.
+PROCESS_SECTION_PREFIX = "### Process: "
+
+
+def process_lines(brief: dict, counters: dict) -> list[str]:
+    """One section per process block, for a shift with more than one: its
+    share, picks, sessions, tokens, merges and review-minute forecast
+    against the shift's one review-minutes budget. Nothing for a
+    single-process shift, whose digest is unchanged."""
+    if not _brief.is_multi(brief):
+        return []
+    totals = process_totals(counters, brief)
+    forecast = process_forecast(counters, brief)
+    budget = brief.get("review-minutes", {}).get("value", "?")
+    picks = counters.get("picks") or {}
+    out = []
+    for name, t in totals.items():
+        label = _brief.PROCESSES[name]["label"] if name in _brief.PROCESSES else name
+        mine = [task for task, p in picks.items() if p.get("process") == name]
+        out += ["", f"{PROCESS_SECTION_PREFIX}{label} — share {t['share']}%",
+                f"- picks: {t['picks']}" + (f" ({', '.join(mine)})" if mine else ""),
+                f"- sessions: {t['sessions']}", f"- tokens: {t['tokens']}",
+                f"- merges: {t['merges']}",
+                f"- review-minutes-forecast: {forecast.get(name, 0)} of the shift's {budget}"]
+    return out
 
 
 #: The machine-readable pilot ledger: one JSON line per shift, keyed by `slot`
