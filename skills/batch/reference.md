@@ -112,6 +112,15 @@ review file's path) and **`review-minutes-actual:`**. That last number is the
 only calibration the review estimate will ever get, so ask for it if the human
 does not volunteer it.
 
+If the digest has an **Interventions** table, the review also takes a ruling
+per row: `right`, `wrong` or `asked` (should have asked), with an optional
+note. Ask for them as for `review-minutes-actual:`. Record them verbatim in the
+record's header as an `intervention-rulings:` block keyed by the table's `row`
+(PyAutoMind `batches/AGENTS.md`). Never rule a row yourself. A `wrong` ruling
+turns attention off for later shifts until the human dictates a dated
+`attention-regrant:` line; write that line only in their words.
+`pyauto-brain batch interventions` shows the whole window.
+
 ## `/batch watch` and steering a running shift (PyAutoBrain#622)
 
 - **On the laptop** (the slot is local): `bin/pyauto-brain batch watch --record

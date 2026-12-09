@@ -828,6 +828,26 @@ def _measured(mind: Path, prev: Path) -> bool:
     return bool(text) and _has_minutes(text)
 
 
+def revert_errors(brief: dict, mind: Path, here: Path, text: str) -> list[str]:
+    """The revert condition (physiology-life p7a, AUTONOMY.md "Autonomic
+    (master orchestrator) and its interventions"): while a `wrong` ruling
+    stands with no later `attention-regrant:`, a brief with attention on
+    (`attention: on`, or no line: `ATTENTION_DEFAULT`) is refused. The records
+    at or before this one are read as `_measured` reads them: the working
+    tree and Mind's local `origin/main`, never a fetch; `text` stands in for
+    this record."""
+    if (brief.get("attention", {}).get("value", "").lower() or ATTENTION_DEFAULT) != "on":
+        return []
+    import _rulings  # noqa: E402 — agents/physiology, on the path above
+    rev = _rulings.revert_standing(
+        _rulings.read_records(mind, upto=here.stem, current=(here.stem, text)))
+    if not rev["standing"]:
+        return []
+    return [f"brief.attention: on while a revert stands ({rev['record']} row "
+            f"{rev['row']} ruled wrong) — write attention: off, or record the "
+            "human's attention-regrant:"]
+
+
 def check(path: Path, mind: Path, record: str | None = None) -> dict:
     """Validate one brief. `errors` refuse it; `warnings` do not. `record` is
     the brief's path inside Mind when `path` is a copy of it (the watcher
@@ -961,6 +981,8 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
         if prev is not None and not _measured(mind, prev):
             errors.append(f"review-minutes-actual: missing on the previous "
                           f"record {prev.name} — measure it before a new brief")
+        errors.extend(revert_errors(brief, mind, here,
+                                    path.read_text(encoding="utf-8", errors="replace")))
 
     # The digest, once collect has appended one.
     import _digest  # noqa: E402 — deferred: _digest imports this module

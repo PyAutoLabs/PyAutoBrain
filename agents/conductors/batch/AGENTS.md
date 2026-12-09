@@ -1382,6 +1382,18 @@ both ratios; the medians; and minutes per PR per tier, counted only from shifts
 whose PRs are all one tier (it names the mixed shifts it cannot split). The
 sizing seeds are re-seeded from it (`_sizing.REVIEW_MINUTES_SEED` cites the run).
 
+`pyauto-brain batch interventions [--mind M] [--json]` (read-only,
+physiology-life p7a) reads every record's digest Interventions table and the
+human's `intervention-rulings:` (`agents/physiology/_rulings.py`). It prints
+the shifts with an intervention; rows by reflex, action and ruling (right,
+wrong, asked, unjudged), with unjudged rows named; tables cut short by the
+digest's row cap; source keys intervened on in two or more shifts; each
+filed draft's state and `Consequence:`; whether the proposed phase 7b
+threshold (`THRESHOLD_*` in `_batch.py`) is met and what is missing; and the
+revert state. While a `wrong` ruling has no later `attention-regrant:`,
+`brief --check` refuses attention on (`_brief.revert_errors`) and the three
+`brief --new` composers write `attention: off` (`revert_attention`).
+
 **Unattended `glance` close-out (phase 4b).** A `glance` worker under a brief
 ends at PR-open (`worker_template.md`). Each tick, `_closeouts` first reaps
 running close-outs — `<task>.closeout` (`merged` | `refused`, `why`, `gate`,
@@ -1769,6 +1781,7 @@ pyauto-brain batch plan --budget 45          # review-minutes available
 pyauto-brain batch plan --awaiting-review 6  # backpressure input
 pyauto-brain batch plan --json
 pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
+pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

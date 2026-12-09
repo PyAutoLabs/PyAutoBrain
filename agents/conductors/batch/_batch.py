@@ -1290,12 +1290,210 @@ def _main_calibrate(argv: list[str]) -> int:
     return RC_OK
 
 
+# --- batch interventions: the window of judged interventions (physiology-life p7a) -
+
+#: The proposed phase 7b threshold (human, 2026-12-09). Reported only: the
+#: human rules on it in a dated AUTONOMY.md amendment (7b).
+THRESHOLD_JUDGED = 10        # at least this many judged intervention rows
+THRESHOLD_SHIFTS = 3         # over at least this many real (not shadow) shifts
+THRESHOLD_WRONG_MAX = 0      # rows ruled wrong
+THRESHOLD_ASKED_MAX = 1      # rows ruled "should have asked"
+THRESHOLD_GLANCE_DRAFTS = 2  # filed organ drafts whose fix is glance-sized
+_CONSEQUENCE_RE = re.compile(r"^Consequence:\s*(\S+)", re.M)
+
+
+def _draft_state(mind: Path, rel: str) -> tuple[str, Path | None]:
+    """(draft | active | complete | missing, the file) for an intervention's
+    draft path: the path itself, else a file of its name in `active/`,
+    `complete/` or `draft/` (a draft moves when it is issued and completed)."""
+    rel = rel.strip().strip("`")
+    if not rel:
+        return "missing", None
+    f = mind / rel
+    if f.is_file() and rel.split("/", 1)[0] in ("draft", "active", "complete"):
+        return rel.split("/", 1)[0], f
+    name = Path(rel).name
+    if (mind / "active" / name).is_file():
+        return "active", mind / "active" / name
+    for state in ("complete", "draft"):
+        hit = next(iter(sorted((mind / state).glob(f"**/{name}"))), None) \
+            if (mind / state).is_dir() else None
+        if hit is not None:
+            return state, hit
+    return "missing", None
+
+
+def interventions_report(mind: Path) -> dict:
+    """The window report over every batch record: what Autonomic's
+    interventions were, how the human ruled them, the drafts they filed, the
+    proposed 7b threshold and the revert state. Read-only."""
+    import _rulings  # noqa: E402 — agents/physiology, on the path via _brief
+    mind = Path(mind)
+    records = _rulings.read_records(mind)
+    by_reflex: dict[str, int] = {}
+    by_action: dict[str, int] = {}
+    by_ruling = {k: 0 for k in _rulings.RULINGS + (_rulings.UNJUDGED,)}
+    unjudged, incomplete, errors, shifts, rows_out = [], [], [], [], []
+    drafts: dict[str, dict] = {}
+    real_shifts: set[str] = set()
+    for rec in records:
+        table = rec["table"]
+        errors += [f"{rec['name']}: {e}" for e in rec["errors"]]
+        if table["more"] or table["too_large"]:
+            incomplete.append({"record": rec["name"], "more": table["more"],
+                               "too_large": table["too_large"]})
+        if not table["rows"] and not table["too_large"]:
+            continue
+        shifts.append(rec["name"])
+        f = mind / "batches" / f"{rec['name']}.md"
+        try:
+            brief = _brief.parse(f.read_text(encoding="utf-8", errors="replace"))["brief"]
+            shadow = bool(brief) and _brief.is_shadow(brief)
+        except (OSError, _brief.BriefError):
+            shadow = False
+        for row in table["rows"]:
+            n = str(row.get("row", ""))
+            ruling = _rulings.ruling_of(rec, row)
+            by_ruling[ruling] += 1
+            if ruling == _rulings.UNJUDGED:
+                unjudged.append(f"{rec['name']} row {n}")
+            elif not shadow:
+                real_shifts.add(rec["name"])
+            reflex = row.get("reflex") or "?"
+            by_reflex[reflex] = by_reflex.get(reflex, 0) + 1
+            for act in _rulings.actions_of(row) or ["?"]:
+                by_action[act] = by_action.get(act, 0) + 1
+            draft = (row.get("draft") or "").strip()
+            rows_out.append({"record": rec["name"], "row": n, "reflex": reflex,
+                             "action": row.get("action", ""), "draft": draft,
+                             "ruling": ruling, "shadow": shadow})
+            if draft:
+                d = drafts.setdefault(draft, {"path": draft, "shifts": []})
+                if rec["name"] not in d["shifts"]:
+                    d["shifts"].append(rec["name"])
+    for d in drafts.values():
+        state, f = _draft_state(mind, d["path"])
+        text = ""
+        if f is not None:
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                state = "missing"
+        c = _CONSEQUENCE_RE.search(text)
+        d.update({"state": state, "source_key": _brief.source_key(text) if text else "",
+                  "consequence": c.group(1) if c else ""})
+    keys: dict[str, list[str]] = {}
+    for d in drafts.values():
+        if d["source_key"]:
+            seen = keys.setdefault(d["source_key"], [])
+            seen += [s for s in d["shifts"] if s not in seen]
+    repeated = [{"source_key": k, "shifts": sorted(v)} for k, v in sorted(keys.items())
+                if len(v) >= 2]
+    judged = sum(by_ruling[k] for k in _rulings.RULINGS)
+    glance = sorted(d["path"] for d in drafts.values() if d["consequence"] == "glance")
+    missing = []
+    if judged < THRESHOLD_JUDGED:
+        missing.append(f"judged rows: {judged} of {THRESHOLD_JUDGED}")
+    if len(real_shifts) < THRESHOLD_SHIFTS:
+        missing.append(f"real shifts with a judged row: {len(real_shifts)} of "
+                       f"{THRESHOLD_SHIFTS}")
+    if by_ruling["wrong"] > THRESHOLD_WRONG_MAX:
+        missing.append(f"rows ruled wrong: {by_ruling['wrong']} (at most "
+                       f"{THRESHOLD_WRONG_MAX})")
+    if by_ruling["asked"] > THRESHOLD_ASKED_MAX:
+        missing.append(f"rows ruled asked: {by_ruling['asked']} (at most "
+                       f"{THRESHOLD_ASKED_MAX})")
+    if by_ruling[_rulings.UNJUDGED]:
+        missing.append(f"unjudged rows: {by_ruling[_rulings.UNJUDGED]} (all must be judged)")
+    if incomplete:
+        missing.append(f"evidence incomplete in {len(incomplete)} shift(s): rows not in "
+                       "the record cannot be judged")
+    if len(glance) < THRESHOLD_GLANCE_DRAFTS:
+        missing.append(f"glance-sized organ drafts: {len(glance)} of "
+                       f"{THRESHOLD_GLANCE_DRAFTS}")
+    return {
+        "records": len(records), "shifts": shifts, "rows": rows_out,
+        "by_reflex": dict(sorted(by_reflex.items())),
+        "by_action": dict(sorted(by_action.items())), "by_ruling": by_ruling,
+        "unjudged": unjudged, "incomplete": incomplete, "errors": errors,
+        "drafts": sorted(drafts.values(), key=lambda d: d["path"]),
+        "repeated_keys": repeated,
+        "threshold": {"judged": THRESHOLD_JUDGED, "shifts": THRESHOLD_SHIFTS,
+                      "wrong_max": THRESHOLD_WRONG_MAX, "asked_max": THRESHOLD_ASKED_MAX,
+                      "glance_drafts": THRESHOLD_GLANCE_DRAFTS, "all_judged": True,
+                      "real_shifts": sorted(real_shifts), "glance": glance,
+                      "met": not missing, "missing": missing},
+        "revert": _rulings.revert_standing(records),
+    }
+
+
+def interventions_lines(rep: dict) -> list[str]:
+    """`batch interventions`' plain-text report."""
+    def counts(d):
+        return ", ".join(f"{k} {v}" for k, v in d.items()) or "none"
+    out = [f"batch interventions: {len(rep['shifts'])} shift(s) with an intervention, "
+           f"{len(rep['rows'])} row(s), over {rep['records']} record(s)"]
+    if rep["shifts"]:
+        out.append(f"shifts: {', '.join(rep['shifts'])}")
+    out += [f"by reflex: {counts(rep['by_reflex'])}",
+            f"by action: {counts(rep['by_action'])}",
+            f"by ruling: {counts(rep['by_ruling'])}"]
+    if rep["unjudged"]:
+        out.append(f"unjudged: {', '.join(rep['unjudged'])}")
+    for inc in rep["incomplete"]:
+        out.append(f"evidence incomplete: {inc['record']}: " +
+                   ("the interventions file was too large; its rows are not in the record"
+                    if inc["too_large"] else f"+{inc['more']} rows not in the record"))
+    for e in rep["errors"]:
+        out.append(f"error: {e}")
+    if rep["repeated_keys"]:
+        out.append("source keys intervened on in two or more shifts (the fix is overdue):")
+        out += [f"  {r['source_key']}: {', '.join(r['shifts'])}" for r in rep["repeated_keys"]]
+    if rep["drafts"]:
+        out.append("drafts the interventions filed:")
+        out += [f"  {d['path']} — {d['state']} — Consequence: {d['consequence'] or '?'} — "
+                f"Source-key: {d['source_key'] or '?'} — shifts {', '.join(d['shifts'])}"
+                for d in rep["drafts"]]
+    t = rep["threshold"]
+    out += ["", f"proposed 7b threshold (reported only; the human rules on it): at least "
+                f"{t['judged']} judged rows over {t['shifts']} real shifts, at most "
+                f"{t['wrong_max']} wrong and {t['asked_max']} asked, every row judged, and "
+                f"{t['glance_drafts']} glance-sized organ drafts"]
+    out.append("threshold: met" if t["met"] else "threshold: not met — " +
+               "; ".join(t["missing"]))
+    rev = rep["revert"]
+    out.append(("revert: STANDS — " if rev["standing"] else "revert: none — ") + rev["why"])
+    return out
+
+
+def _main_interventions(argv: list[str]) -> int:
+    """`batch interventions [--mind M] [--json]` — read-only: the window of
+    judged interventions phase 7b rules on (physiology-life p7a)."""
+    ap = argparse.ArgumentParser(prog="batch interventions")
+    ap.add_argument("--mind", type=Path, default=None,
+                    help="the PyAutoMind checkout (default: the canonical one)")
+    ap.add_argument("--json", action="store_true", dest="as_json")
+    a = ap.parse_args(argv)
+    mind = (a.mind or BODY_MAP_PATH.parent).resolve()
+    if not (mind / "batches").is_dir():
+        print(f"batch interventions: no batches/ in {mind}", file=sys.stderr)
+        return RC_NO_MIND
+    rep = interventions_report(mind)
+    if a.as_json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print("\n".join(interventions_lines(rep)))
+    return RC_OK
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["collect"]:
         return _main_collect(argv[1:])
     if argv[:1] == ["calibrate"]:
         return _main_calibrate(argv[1:])
+    if argv[:1] == ["interventions"]:
+        return _main_interventions(argv[1:])
     if argv[:1] == ["deltas"]:
         return _main_deltas(argv[1:])
     if argv[:1] == ["maintain"]:
@@ -2751,6 +2949,34 @@ def _main_leg4(a) -> int:
     return 0 if res["ok"] else RC_FINDINGS
 
 
+_TOKEN_BUDGET_LINE_RE = re.compile(r"^  - token-budget:", re.M)
+
+
+def revert_attention(mind: Path, text: str) -> str:
+    """A composed brief with `attention: off` added after its `token-budget:`
+    while a revert stands (physiology-life p7a: a `wrong` intervention ruling
+    with no later `attention-regrant:`), saying why on stderr. Otherwise the
+    text unchanged, byte for byte. Records are read as `brief --check` reads
+    them: working tree and local `origin/main`, no fetch."""
+    import _rulings  # noqa: E402 — agents/physiology, on the path via _brief
+    rev = _rulings.revert_standing(_rulings.read_records(mind))
+    if not rev["standing"]:
+        return text
+    m = _TOKEN_BUDGET_LINE_RE.search(text)
+    line = (f"  - attention: off                 # a revert stands: {rev['record']} row "
+            f"{rev['row']} ruled wrong")
+    if m:
+        end = text.index("\n", m.end())
+        text = text[:end + 1] + line + "\n" + text[end + 1:]
+    else:
+        at = text.index("- brief:\n") + len("- brief:\n")
+        text = text[:at] + line + "\n" + text[at:]
+    print(f"batch brief --new: attention: off — a revert stands ({rev['record']} row "
+          f"{rev['row']} ruled wrong); only the human's attention-regrant: restores it",
+          file=sys.stderr)
+    return text
+
+
 def _main_brief(mind: Path, a) -> int:
     """`batch brief --check <file>` — exit 0 valid, 1 refused; read-only but
     for one write: a Heart RED or YELLOW that ruling R1 lets launch without a
@@ -2820,8 +3046,9 @@ def _main_brief(mind: Path, a) -> int:
                                   epic_ledgers=read_epic_ledgers(mind))
         for f in fates:
             print(f"batch brief --new: {fate_line(f)}", file=sys.stderr)
-        text = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
-                         fates=fates, records=records, lanes=lanes)
+        text = revert_attention(mind, new_brief(mind, a.new, a.review_at, heart=heart,
+                                                issue=issue, fates=fates,
+                                                records=records, lanes=lanes))
         if a.out:
             try:
                 Path(a.out).write_text(text, encoding="utf-8")
@@ -3553,7 +3780,8 @@ def _main_maintenance_brief(mind: Path, a) -> int:
                   "Pass --issue <url> to name one by hand.", file=sys.stderr)
             return RC_FINDINGS
         print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
-    text = new_maintenance_brief(a.new, a.review_at, res, live=a.live, issue=issue)
+    text = revert_attention(mind, new_maintenance_brief(a.new, a.review_at, res,
+                                                        live=a.live, issue=issue))
     if not a.out:
         sys.stdout.write(text)
         return RC_OK
@@ -3774,7 +4002,8 @@ def _main_process_brief(mind: Path, a) -> int:
     growth = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
                        fates=fates, records=records, lanes=lanes)
     maint = new_maintenance_brief(a.new, a.review_at, res, live=True, issue=issue)
-    text = new_process_brief(growth, maint, shares, shadow=a.shadow)
+    text = revert_attention(mind, new_process_brief(growth, maint, shares,
+                                                    shadow=a.shadow))
     if not read_goals(mind):
         print("batch brief --new: goals.md has no goals — Growth's block has only "
               "the maintenance goal beside it", file=sys.stderr)
