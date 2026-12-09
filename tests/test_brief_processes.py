@@ -4,8 +4,9 @@ A brief may carry several process blocks under one `processes:` block —
 `growth:` and `homeostasis:` — each with a `share:` of the shift's budgets and
 its own task lists. A brief without the block is one process at share 100,
 exactly as before. Records are admitted and released by their own block;
-picks, events, totals and the digest are tagged per process. The watcher's
-tick still refuses a brief with more than one block until phase 6b.
+picks, events, totals and the digest are tagged per process. Since phase 6b
+the watcher's tick runs a brief with several blocks in one loop
+(`tests/test_physiology_allocate.py`); its 6a gate test is retired below.
 
 Fixture repos are organ repos (the tenant firewall); fictional prompts only.
 """
@@ -400,7 +401,9 @@ def _cli(argv):
     return rc, out.getvalue(), err.getvalue()
 
 
-def test_brief_check_accepts_a_two_block_brief_and_the_tick_refuses_it(tmp_path):
+def test_brief_check_accepts_a_two_block_brief_and_the_tick_runs_it(tmp_path):
+    # Retired in phase 6b (PyAutoBrain#841): the 6a gate that refused a
+    # multi-block brief at the tick is lifted; both blocks start in one loop.
     mind = _mind(tmp_path)
     brief = _write(tmp_path, _two_block(growth=70, homeostasis=30))
     heart = tmp_path / "heart.json"
@@ -413,6 +416,6 @@ def test_brief_check_accepts_a_two_block_brief_and_the_tick_refuses_it(tmp_path)
     assert rc == 0 and res["ok"], (res["errors"], err)
     claude = d.FakeClaude()
     r = d._tick(brief, mind, tmp_path / "home", sf.NOW, claude)
-    assert r["action"] == "idle"
-    assert "multi-process briefs run from phase 6b" in r["reason"]
-    assert claude.calls == []          # nothing started
+    assert r["action"] == "ticked", r
+    assert {s["task"] for s in r["spawned"]} == {"t1", "g1"}
+    assert not hasattr(_brief, "MULTI_PROCESS_REASON")

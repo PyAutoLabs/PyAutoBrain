@@ -538,6 +538,33 @@ def planner_pool(records: list[dict]) -> list[dict]:
     return [r for r in records if not pool_gate(r, next_phase)]
 
 
+def contention_order(pool: list[dict], brief: dict, named_names: set[str],
+                     contention: dict[str, float]) -> list[dict]:
+    """`pool` with library contention settled by ruling 3 (physiology-life
+    p6b): walking the pool in order, a record that wants a library repo is
+    replaced by the best of the records still to come that want one of the
+    same libraries — a named task first, then the process furthest below its
+    share (`contention`), then pool order. One worker per library is still
+    the planner's and the spawn loop's own rule; this only says who is first."""
+    def libs(r):
+        return {x for x in r.get("repos") or [] if x in LIBRARY_REPOS}
+
+    def key(r, i):
+        name = Path(r["path"]).name
+        p = _brief.record_block(brief, name, r.get("source_key"))
+        return (name not in named_names, contention.get(p, float("inf")), i)
+
+    rest, out = list(pool), []
+    while rest:
+        mine = libs(rest[0])
+        rivals = [(r, i) for i, r in enumerate(rest) if mine and libs(r) & mine] \
+            or [(rest[0], 0)]
+        best = min(rivals, key=lambda ri: key(*ri))[0]
+        out.append(best)
+        rest.remove(best)
+    return out
+
+
 def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
          session_lane: str = "web-github", awaiting_review: int = 0,
          cap: int = DEFAULT_BACKPRESSURE_CAP, queue: list[str] | None = None,
@@ -545,7 +572,8 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
          attended: bool = False, released: set[str] | None = None,
          epic_ledgers: dict[str, str] | None = None,
          withheld: list[tuple[dict, str]] | None = None,
-         held_why: dict[str, str] | None = None) -> dict:
+         held_why: dict[str, str] | None = None,
+         contention: dict[str, float] | None = None) -> dict:
     """Compose the next batch — a BatchDecision.
 
     Every constraint states itself in `rejected`, because a planner that
@@ -579,6 +607,13 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
     per queued epic, what it contributes or why nothing; `withheld` is the
     (record, why) pairs the caller kept out before planning (claimed on Mind
     origin/main, parked), read only for that summary.
+
+    `contention` ({process: how far into its share it is}, a multi-process
+    shift's only, physiology-life p6b) decides which of the records that
+    want one library goes first (ruling 3): a task the brief names, else the
+    process furthest below its share, else the order above. Records that
+    share no library keep their order. None (a single-process shift) leaves
+    the order exactly as it was.
     """
     rejected: list[tuple[str, str]] = []
     queue_given = queue is not None
@@ -677,6 +712,8 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
             r["queued_via"] = via
     pool.sort(key=lambda r: (r["queue_rank"], priority_rank(r),
                              r["review_minutes"], r["path"]))
+    if contention and brief is not None:
+        pool = contention_order(pool, brief, named_names, contention)
 
     # `released`: the watcher's own picks whose worker has ended (PR open or
     # not) and that wait on no question, re-dispatch or restart. They stay

@@ -12,6 +12,11 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the
   watcher, and `replay` reads a recorded slot. None of them acts.
+- `_allocate.py` — per-process ceilings and the allocator (phase 6b): `ceilings`
+  splits the shift's token, session and merge totals by each block's `share:`
+  (largest remainder; tokens net of the attention sub-budget), and `allocate`
+  moves an idle process's whole unspent remainder of a budget to a process its
+  own ceiling refused this tick (ruling 2). Pure: the tick enforces and records.
 - `_attention.py` — Autonomic (master orchestrator)'s attention (phases 5a
   and 5b): the reflexes that earn a session (`ATTENTION_REFLEXES`), the
   steering commands and repair ops a session may use (`ALLOWED_COMMANDS`,

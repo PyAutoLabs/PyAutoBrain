@@ -715,9 +715,35 @@ every block is Homeostasis's. In a multi-process shift each pick records its
 (share, picks, sessions, tokens, merges per process), and the digest gains a
 `### Process: …` section per process and a `process` column in Interventions
 (`shift` when no pick is involved). A single-process shift's output is
-unchanged bar `counters["processes"]`. The watcher's tick refuses a brief with
-more than one block ("multi-process briefs run from phase 6b") until 6b adds
-per-process admission and budgets.
+unchanged bar `counters["processes"]`.
+
+**One loop, per-process budgets (phase 6b, PyAutoBrain#841).** The tick runs
+a multi-block brief in one loop. Each process's `share:` gives it its own
+token, session and merge ceiling (`agents/physiology/_allocate.py`
+`ceilings`: largest remainder, ties by brief order, so 70/30 of 8 sessions is
+6 and 2; tokens are net of the attention sub-budget). The spawn loop checks a
+pick against its process's ceilings beside the shift-wide caps, with reasons
+that name the process (`growth max-sessions share 6 reached`, `homeostasis
+token share 300: …`); `max-workers` stays shift-wide, and each worker reserves
+the larger of the shift's and its process's per-worker share. Merge slots
+publish `process_caps` and `task_process`, and a take or `room` is refused
+when the task's process is at its own cap. Library contention (ruling 3): a
+named task first, then the process furthest below its share (committed tokens
+over its token ceiling, else sessions over its session ceiling; ties by brief
+order), in the planner (`_batch.contention_order`) and the spawn order. The
+allocator (`allocate`, ruling 2) runs after the spawn pass: an idle process
+(no live worker, nothing startable) moves its whole unspent remainder of a
+budget to a process refused this tick by its own ceiling of it, which then
+gets one more pass; each move is a `reallocated` event (`from`, `to`,
+`budget`, `amount`), a `counters["reallocations"]` entry and a digest row in
+the receiving process's section, and `counters["processes"][p]` gains
+`ceiling`, `moved_in` and `moved_out`. No total is ever raised. A task its own
+share refused is `startable` while another process holds budget that could
+move to it (`reallocatable`, which also holds the early close), else final.
+`brief --check` warns when a share rounds to 0 sessions. A single-process
+brief's ceilings are its totals; none of this runs for it. Deferred to 6c or
+later: `/add <task> <process>`, `/cap … <process>` and a per-pick Heart stale
+exemption.
 
 ## The maintenance brief (Phase 14.3, PyAutoBrain#737)
 
