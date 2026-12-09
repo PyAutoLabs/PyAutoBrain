@@ -129,12 +129,9 @@ within 3 ticks (about 3 min), or `steer-unread` arrives, say so once.
   (`<BRAIN>/bin/pyauto-brain batch watch --once --record <record>`). "The
   PyAutoLens one" is resolved from it. If two match, ask.
 - **`/add`**: resolve the paste to a Mind-relative `draft/…/x.md` path. Then run
-  `<BRAIN>/bin/pyauto-brain batch premise <path>` once in the foreground, and do
-  not post when it says `obsolete` (say why). The watcher's own gates (cutoff
-  30 min before `review-at`, lanes, claims, organ rule) answer in the ack. In
-  a shift with process blocks, when the human names one, post
-  `/add <path> growth` or `/add <path> homeostasis`; without it the task joins
-  Growth.
+  `<BRAIN>/bin/pyauto-brain batch premise <path>` once in the foreground, and do not post when
+  it says `obsolete` (say why). With process blocks, post `/add <path> homeostasis` when the human
+  names it (default Growth). The watcher's gates (cutoff 30 min before `review-at`, lanes, claims, organ rule) answer in the ack.
 - **`/cap`** sets `merges`, `workers`, `sessions` or `tokens` for the rest of
   the shift, never above the brief's own value (the watcher refuses that).
   `merges` counts the **whole shift**, not merges from now on: read merged
