@@ -161,6 +161,13 @@ def _nonneg_int(value: str):
 
 
 def tasks_of(brief: dict) -> list[str]:
+    """The brief's named tasks. A brief with process blocks (`processes:`)
+    names the tasks of every block, in block order (`block_view`)."""
+    if has_blocks(brief):
+        out: list[str] = []
+        for name in processes_of(brief):
+            out += [t for t in tasks_of(block_view(brief, name)) if t not in out]
+        return out
     node = brief.get("tasks")
     return [c["text"] for c in node["children"]] if node else []
 
@@ -373,12 +380,21 @@ def process_of(brief: dict) -> str:
     """The process a shift runs as: the brief's `process:` line when it names a
     live process, else `derived_process`. `process_errors` refuses a line that
     does not; a watcher ticking such a brief still tags it by its shape."""
+    if has_blocks(brief):
+        live = [n for n in processes_of(brief) if n in LIVE_PROCESSES]
+        return live[0] if live else "growth"
     value = ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip().lower()
     return value if value in LIVE_PROCESSES else derived_process(brief or {})
 
 
 def process_label(brief: dict) -> str:
-    """The paired name of `process_of(brief)`: `Growth (dev orchestrator)`."""
+    """The paired name of `process_of(brief)`: `Growth (dev orchestrator)`.
+    A brief with several process blocks names each with its share:
+    `Growth (dev orchestrator) 70% · Homeostasis (maintenance orchestrator) 30%`."""
+    if is_multi(brief):
+        return " · ".join(f"{PROCESSES[n]['label'] if n in PROCESSES else n} "
+                          f"{b['share'] if b['share'] is not None else '?'}%"
+                          for n, b in processes_of(brief).items())
     return PROCESSES[process_of(brief)]["label"]
 
 
@@ -386,8 +402,8 @@ def process_errors(brief: dict) -> list[str]:
     """`brief --check`'s refusals for a `process:` line (none without one): an
     unknown or not-live process, or one the brief's shape contradicts."""
     node = (brief or {}).get(PROCESS_KEY)
-    if node is None:
-        return []
+    if node is None or has_blocks(brief):
+        return []   # beside `processes:`, `processes_errors` refuses it
     value = node["value"].strip().lower()
     if value not in LIVE_PROCESSES:
         known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
@@ -400,6 +416,224 @@ def process_errors(brief: dict) -> list[str]:
         return [f"brief.{PROCESS_KEY}: {value} but the brief {shape} — a "
                 "Homeostasis brief has one and a Growth brief does not"]
     return []
+
+
+# --- process blocks (physiology-life phase 6a) -------------------------------------
+
+#: The brief's process blocks: one key per process under one `processes:`
+#: block, each with its `share:` of the shift's budgets and its own task
+#: lists. `_keyed` keeps the first occurrence of a key, so a second
+#: `process:` or `maintenance:` block would be dropped silently: processes
+#: are keys under ONE `processes:` block instead. A brief without it is one
+#: block, share 100, in today's `process:` / `maintenance:` shape.
+PROCESSES_KEY = "processes"
+#: The keys a process block may carry. `maintenance:` only in Homeostasis's.
+BLOCK_KEYS = ("share", "tasks", "backlog", "scoped", "exclude", "maintenance")
+#: The block keys that stand in for the brief's own in a `block_view`.
+_BLOCK_VIEW_KEYS = ("tasks", "backlog", "scoped", "exclude", "maintenance")
+#: Keys a `processes:` brief carries only inside its blocks.
+_BLOCK_ONLY_KEYS = ("process", "maintenance", "tasks", "backlog", "scoped")
+#: The whole-brief share of a brief without process blocks.
+WHOLE_SHARE = 100
+#: Why the watcher's tick refuses a brief with more than one process block:
+#: per-process admission and budgets come in phase 6b. `brief --check`
+#: accepts such a brief.
+MULTI_PROCESS_REASON = ("multi-process briefs run from phase 6b — this brief has "
+                        "several process blocks under `processes:`; the watcher "
+                        "runs one process per shift until per-process admission "
+                        "and budgets land")
+
+
+def has_blocks(brief: dict | None) -> bool:
+    """Whether the brief carries a `processes:` block."""
+    return PROCESSES_KEY in (brief or {})
+
+
+def _block_nodes(brief: dict) -> list[tuple[str, dict]]:
+    """Each child of `processes:` as (name, node), in order, repeats kept."""
+    node = (brief or {}).get(PROCESSES_KEY)
+    out = []
+    for c in node["children"] if node else ():
+        m = _KEY_RE.match(c["text"])
+        out.append((m.group(1), {"value": m.group(2).strip(), "children": c["children"]})
+                   if m else (c["text"], {"value": "", "children": c["children"]}))
+    return out
+
+
+def processes_of(brief: dict) -> dict[str, dict]:
+    """{process: {"share", "block"}}, in the brief's order. `share` is the
+    block's whole-number percent (None when missing or malformed: `check`
+    refuses it) and `block` its keys. A brief without `processes:` is one
+    block, `process_of(brief)` at share 100, with `block` None (the brief
+    itself is the block)."""
+    if not has_blocks(brief):
+        return {process_of(brief or {}): {"share": WHOLE_SHARE, "block": None}}
+    out: dict[str, dict] = {}
+    for name, node in _block_nodes(brief):
+        if name not in out:
+            kv = _keyed(node["children"])
+            out[name] = {"share": _nonneg_int((kv.get("share") or {}).get("value", "")),
+                         "block": kv}
+    return out
+
+
+def is_multi(brief: dict | None) -> bool:
+    """Whether the brief has more than one process block."""
+    return has_blocks(brief) and len(processes_of(brief)) > 1
+
+
+def _added_block(brief: dict) -> str:
+    """The block a task `/add`ed to a `processes:` brief joins (`effective`
+    lists it under the brief's own `tasks:`): Growth's, else the first. Phase
+    6b may route an `/add` by process."""
+    names = list(processes_of(brief))
+    return "growth" if "growth" in names else names[0]
+
+
+def block_view(brief: dict, name: str) -> dict:
+    """A brief-shaped view of one process block, so every per-brief rule
+    (`scope`, `pick_reason`, `takes_answered_restart`, …) runs per block:
+    the brief's shared keys (goals, caps, lanes, …) with the block's
+    `tasks:`, `backlog:`, `scoped:`, `exclude:` and `maintenance:` in place
+    of the brief's, and `process: <name>`. A shift-wide `exclude:` (an
+    attention session's, via `effective`) holds in every block; a task the
+    human `/add`ed joins `_added_block`. A brief without `processes:` is its
+    own one block: the view is the brief itself, unchanged."""
+    if not has_blocks(brief):
+        return brief
+    kv = (processes_of(brief).get(name) or {}).get("block") or {}
+    out = {k: v for k, v in brief.items()
+           if k not in (PROCESSES_KEY, PROCESS_KEY) + _BLOCK_VIEW_KEYS}
+    for key in _BLOCK_VIEW_KEYS:
+        if key in kv:
+            out[key] = kv[key]
+    out[PROCESS_KEY] = {"value": name, "children": []}
+    top_ex = brief.get("exclude")
+    if top_ex and top_ex["children"]:
+        ex = out.get("exclude") or {"value": "", "children": []}
+        out["exclude"] = {**ex, "children": list(ex["children"]) + list(top_ex["children"])}
+    top_tasks = brief.get("tasks")
+    if top_tasks and top_tasks["children"] and name == _added_block(brief):
+        own = out.get("tasks") or {"value": "", "children": []}
+        have = {Path(c["text"]).name for c in own["children"]}
+        out["tasks"] = {**own, "children": list(own["children"]) + [
+            c for c in top_tasks["children"] if Path(c["text"]).name not in have]}
+    return out
+
+
+def record_block(brief: dict, name: str, source_key: str | None = None) -> str:
+    """The process block a task (prompt file name `name`) belongs to: the
+    block that names it; else, unnamed, Homeostasis's for a generated prompt
+    (`source_key`) and Growth's for any other — generated drafts are
+    admissible only in the Homeostasis block (PyAutoBrain#741, #762, per
+    block) — or the first block when the brief has not that one. A brief
+    without `processes:` has one block: `process_of(brief)`."""
+    if not has_blocks(brief):
+        return process_of(brief)
+    blocks = processes_of(brief)
+    for b in blocks:
+        if name in {Path(t).name for t in tasks_of(block_view(brief, b))}:
+            return b
+    want = "homeostasis" if source_key else "growth"
+    return want if want in blocks else next(iter(blocks))
+
+
+def record_view(brief: dict, record: dict) -> dict:
+    """`block_view` of the record's own block (`record_block`)."""
+    if not has_blocks(brief):
+        return brief
+    return block_view(brief, record_block(brief, Path(record["path"]).name,
+                                          record.get("source_key")))
+
+
+def maintenance_view(brief: dict | None) -> dict | None:
+    """The brief (or, with process blocks, its Homeostasis block's view) when
+    it has a `maintenance:` block; else None."""
+    if has_blocks(brief):
+        if "homeostasis" not in processes_of(brief):
+            return None
+        brief = block_view(brief, "homeostasis")
+    return brief if maintenance_of(brief) is not None else None
+
+
+def homeostasis_only(brief: dict | None) -> bool:
+    """Whether every block of the brief is a maintenance one: a brief without
+    `processes:` that has a `maintenance:` block, or one whose every process
+    block has one. What only a whole-Homeostasis shift is granted (the Heart
+    stale exemption at launch) reads this, so a Growth block never runs
+    under it."""
+    if not brief:
+        return False
+    return all(is_maintenance(block_view(brief, n)) for n in processes_of(brief))
+
+
+def processes_errors(brief: dict) -> list[str]:
+    """`brief --check`'s refusals for a `processes:` block (none without one):
+    a top-level key that belongs in a block, an unknown or not-live process,
+    a process named twice, an unknown block key, a share outside 1-100 or
+    shares summing over 100, a task named in two blocks, and `maintenance:`
+    in the wrong process."""
+    if not has_blocks(brief):
+        return []
+    errors = []
+    for key in _BLOCK_ONLY_KEYS:
+        if key in brief:
+            errors.append(f"brief.{key}: not beside `processes:` — "
+                          + ("each process is a block under it"
+                             if key in (PROCESS_KEY, "maintenance")
+                             else "it belongs in a process block"))
+    nodes = _block_nodes(brief)
+    if not nodes:
+        return errors + ["brief.processes: empty — one block per process: "
+                         + ", ".join(f"{n}:" for n in LIVE_PROCESSES)]
+    seen: set[str] = set()
+    for name, node in nodes:
+        if name in seen:
+            errors.append(f"brief.processes.{name}: named twice — one block per process")
+            continue
+        seen.add(name)
+        if name not in LIVE_PROCESSES:
+            known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
+            why = "not live yet" if name in known else "not a process"
+            errors.append(f"brief.processes.{name}: {why}; one of "
+                          + " | ".join(LIVE_PROCESSES))
+        if node["value"]:
+            errors.append(f"brief.processes.{name}: {node['value']!r} — a block takes "
+                          "no value; its `share:` and lists go under it")
+        for key in _keyed(node["children"]):
+            if key not in BLOCK_KEYS:
+                errors.append(f"brief.processes.{name}.{key}: unknown — one of "
+                              + ", ".join(BLOCK_KEYS))
+    blocks = processes_of(brief)
+    total = 0
+    for name, b in blocks.items():
+        raw = ((b["block"] or {}).get("share") or {}).get("value")
+        if raw is None:
+            errors.append(f"brief.processes.{name}.share: missing — a whole percent, 1-100")
+        elif b["share"] is None or not 1 <= b["share"] <= 100:
+            errors.append(f"brief.processes.{name}.share: {raw!r} — a whole percent, 1-100")
+        else:
+            total += b["share"]
+    if total > 100:
+        errors.append(f"brief.processes: shares sum to {total} — at most 100, carved out "
+                      "of the shift's budgets, never added to them")
+    owner: dict[str, str] = {}
+    for name in blocks:
+        node = (blocks[name]["block"] or {}).get("tasks")
+        for t in [c["text"] for c in node["children"]] if node else ():
+            first = owner.setdefault(Path(t).name, name)
+            if first != name:
+                errors.append(f"brief.processes: {t} is named in both {first} and {name} "
+                              "— a task belongs to one process")
+    for name, b in blocks.items():
+        has = "maintenance" in (b["block"] or {})
+        if name == "homeostasis" and not has:
+            errors.append("brief.processes.homeostasis: no `maintenance:` block — a "
+                          "Homeostasis block has one")
+        elif name == "growth" and has:
+            errors.append("brief.processes.growth.maintenance: a Growth block has none — "
+                          "maintenance is Homeostasis's")
+    return errors
 
 
 #: Why an ordinary (dev) brief keeps a generated prompt it does not name out:
@@ -482,7 +716,9 @@ def maintenance_errors(brief: dict) -> list[str]:
 
 
 def maintenance_line(brief: dict) -> str:
-    """The digest's line naming a maintenance shift, or "" for any other."""
+    """The digest's line naming a maintenance shift, or "" for any other. A
+    brief with process blocks names its Homeostasis block's, if it has one."""
+    brief = maintenance_view(brief) or {}
     m = maintenance_of(brief)
     if m is None:
         return ""
@@ -605,31 +841,22 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
     if not (brief.get("goals") and brief["goals"]["children"]):
         errors.append("brief.goals: missing or empty — name at least one goal")
 
-    backlog = brief.get("backlog", {}).get("value", "")
-    if backlog not in BACKLOG_POLICIES:
-        errors.append(f"brief.backlog: {backlog or 'missing'!s} — one of "
-                      + " | ".join(BACKLOG_POLICIES))
-    scoped = scoped_of(brief)
-    if backlog == "scoped" and not scoped:
-        errors.append("brief.scoped: missing — `backlog: scoped` needs epics, "
-                      "tags, tiers or sources")
-    for key in scoped:
-        if key not in SCOPED_KEYS:
-            errors.append(f"brief.scoped.{key}: unknown — one of "
-                          + ", ".join(SCOPED_KEYS))
-    bad_tiers = [t for t in scoped.get("tiers", []) if t not in CONSEQUENCE_TIERS]
-    if bad_tiers:
-        errors.append(f"brief.scoped.tiers: {', '.join(bad_tiers)} — tiers are "
-                      + " | ".join(CONSEQUENCE_TIERS))
-    _ex_paths, ex_keyed = excluded_of(brief)
-    for where, vals in (("scoped", scoped.get("sources", [])),
-                        ("exclude", ex_keyed.get("sources", []))):
-        bad_src = [x for x in vals if x not in SCOPED_SOURCES]
-        if bad_src:
-            errors.append(f"brief.{where}.sources: {', '.join(bad_src)} — one of "
-                          + ", ".join(SCOPED_SOURCES))
-    errors.extend(maintenance_errors(brief))
-    errors.extend(process_errors(brief))
+    # The dip policy and the `maintenance:` block: the brief's own, or each
+    # process block's (`block_view`), its keys named under `processes:`.
+    if has_blocks(brief):
+        errors.extend(processes_errors(brief))
+        views = {n: block_view(brief, n) for n in processes_of(brief)
+                 if n in LIVE_PROCESSES}
+        for name, view in views.items():
+            pre = f"brief.{PROCESSES_KEY}.{name}."
+            errors.extend(_dip_errors(view, pre))
+            errors.extend(pre + e[len("brief."):] if e.startswith("brief.maintenance")
+                          else e for e in maintenance_errors(view))
+    else:
+        views = {process_of(brief): brief}
+        errors.extend(_dip_errors(brief, "brief."))
+        errors.extend(maintenance_errors(brief))
+        errors.extend(process_errors(brief))
 
     for key in ("review-minutes", "merge-cap", "token-budget"):
         if key not in brief:
@@ -680,18 +907,21 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
     # Named tasks. An unresolved path warns rather than refuses: a brief kept
     # as an example outlives the prompts it names.
     tiers = []
-    maint = "maintenance" in brief
-    for t in tasks_of(brief):
-        f = _resolve(mind, t)
-        if f is None:
-            warnings.append(f"brief.tasks: {t} resolves to no prompt in draft/ or active/")
-        else:
-            tiers.append(_tier(f, mind))
-            if maint and not source_key(f.read_text(encoding="utf-8", errors="replace")):
-                warnings.append(f"brief.tasks: {t} has no `Source-key:` — a maintenance "
-                                "brief names only generated prompts, none by hand")
+    for view in views.values():
+        maint = "maintenance" in view
+        for t in tasks_of(view):
+            f = _resolve(mind, t)
+            if f is None:
+                warnings.append(f"brief.tasks: {t} resolves to no prompt in draft/ or active/")
+            else:
+                tiers.append(_tier(f, mind))
+                if maint and not source_key(f.read_text(encoding="utf-8", errors="replace")):
+                    warnings.append(f"brief.tasks: {t} has no `Source-key:` — a maintenance "
+                                    "brief names only generated prompts, none by hand")
+    backlog_none = bool(views) and all(
+        v.get("backlog", {}).get("value", "") == "none" for v in views.values())
     cap = _nonneg_int(brief.get("merge-cap", {}).get("value", ""))
-    if cap and tiers and all(t == "judge" for t in tiers) and backlog == "none":
+    if cap and tiers and all(t == "judge" for t in tiers) and backlog_none:
         errors.append(f"brief.merge-cap: {cap} but every named task is judge and "
                       "backlog: none — nothing this shift may merge unattended; "
                       "set 0")
@@ -710,6 +940,36 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
     errors += _digest.validate(path.read_text(encoding="utf-8", errors="replace"))
 
     return {"ok": not errors, "errors": errors, "warnings": warnings}
+
+
+def _dip_errors(brief: dict, pre: str) -> list[str]:
+    """`check`'s refusals for a brief's (or one process block's) dip policy:
+    `backlog:`, `scoped:` and `exclude: sources:`, each named under `pre`."""
+    errors = []
+    backlog = brief.get("backlog", {}).get("value", "")
+    if backlog not in BACKLOG_POLICIES:
+        errors.append(f"{pre}backlog: {backlog or 'missing'!s} — one of "
+                      + " | ".join(BACKLOG_POLICIES))
+    scoped = scoped_of(brief)
+    if backlog == "scoped" and not scoped:
+        errors.append(f"{pre}scoped: missing — `backlog: scoped` needs epics, "
+                      "tags, tiers or sources")
+    for key in scoped:
+        if key not in SCOPED_KEYS:
+            errors.append(f"{pre}scoped.{key}: unknown — one of "
+                          + ", ".join(SCOPED_KEYS))
+    bad_tiers = [t for t in scoped.get("tiers", []) if t not in CONSEQUENCE_TIERS]
+    if bad_tiers:
+        errors.append(f"{pre}scoped.tiers: {', '.join(bad_tiers)} — tiers are "
+                      + " | ".join(CONSEQUENCE_TIERS))
+    _ex_paths, ex_keyed = excluded_of(brief)
+    for where, vals in (("scoped", scoped.get("sources", [])),
+                        ("exclude", ex_keyed.get("sources", []))):
+        bad_src = [x for x in vals if x not in SCOPED_SOURCES]
+        if bad_src:
+            errors.append(f"{pre}{where}.sources: {', '.join(bad_src)} — one of "
+                          + ", ".join(SCOPED_SOURCES))
+    return errors
 
 
 def attention_errors(brief: dict) -> list[str]:
@@ -1021,7 +1281,23 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
 
     Named tasks first (returned as the order the planner must honour), then
     the dip policy. Backlog the brief does not cover is never dipped.
+
+    Each record is decided by its own process block (`record_view`, phase
+    6a): a brief without `processes:` is its own one block, so it decides
+    exactly as before.
     """
+    if not has_blocks(brief):
+        return _scope(records, brief)
+    kept, rejected = [], []
+    for r in records:
+        k, rej, _named = _scope([r], record_view(brief, r))
+        kept += k
+        rejected += rej
+    return kept, rejected, tasks_of(brief)
+
+
+def _scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str, str]], list[str]]:
+    """`scope` for one block: a brief without `processes:`, or a `block_view`."""
     named = tasks_of(brief)
     named_names = {Path(t).name for t in named}
     backlog = brief.get("backlog", {}).get("value", "none")
@@ -1112,8 +1388,10 @@ def pick_reason(record: dict, brief: dict) -> str:
     digest's one-line `why:`.
 
     Recorded at dispatch, when the record is in hand: by `review-at:` the
-    prompt may have moved to `complete/` and its headers with it.
+    prompt may have moved to `complete/` and its headers with it. Read from
+    the record's own process block (`record_view`).
     """
+    brief = record_view(brief, record)
     if Path(record["path"]).name in {Path(t).name for t in tasks_of(brief)}:
         return "named task"
     backlog = brief.get("backlog", {}).get("value", "none")

@@ -625,7 +625,11 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
     next_phase = next_phases(all_records + held_out)
 
     shift_dip = brief is not None and not attended
-    scoped_dip = shift_dip and brief.get("backlog", {}).get("value") == "scoped"
+    # `backlog: scoped` is each record's own process block's (phase 6a): a
+    # brief without `processes:` is its own one block.
+    def scoped_dip_of(r) -> bool:
+        return shift_dip and _brief.record_view(brief, r).get(
+            "backlog", {}).get("value") == "scoped"
     pool, lane_absent, reach, witness_absent = [], [], [], []
     for r in records:
         # A brief's named task is the human's own pick, not a backlog dip:
@@ -652,7 +656,7 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
             rejected.append((r["path"], "no Witness — a shift dips only witnessed "
                                         "drafts (declare one to make it pickable)"))
             witness_absent.append(r["path"])
-        elif scoped_dip and backlog \
+        elif scoped_dip_of(r) and backlog \
                 and queue_standing(r, queue, epic_ranks)[0] >= len(queue) \
                 and scoped_reach_why(r):
             rejected.append((r["path"], scoped_reach_why(r)))
@@ -2511,7 +2515,9 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     if status == "green":
         return res, [], []
     reasons = heart.get("reasons") or []
-    if (status == "stale" and "maintenance" in brief and reasons
+    # Only a shift whose every process block is Homeostasis's: a Growth
+    # block's picks never launch under the exemption (phase 6a).
+    if (status == "stale" and _brief.homeostasis_only(brief) and reasons
             and all(r.get("severity") == "stale" and r.get("text") == RULING_A_REASON
                     for r in reasons)
             and age is not None and age <= _green.MAX_AGE_HOURS):
@@ -2654,7 +2660,7 @@ def goal_one_warning(path: Path, mind: Path) -> str:
         brief = _brief.parse(path.read_text(encoding="utf-8", errors="replace"))["brief"]
     except (OSError, _brief.BriefError):
         return ""
-    if brief and "maintenance" in brief:
+    if brief and _brief.homeostasis_only(brief):
         return ""   # a maintenance shift's one goal is the boards (Phase 14.3)
     node = (brief or {}).get("goals")
     have = " ".join(c["text"] for c in node["children"]) if node else ""
@@ -2837,9 +2843,10 @@ def _main_brief(mind: Path, a) -> int:
             res["warnings"].append(res["forecast"]["line"])
         else:
             res["notes"].append(res["forecast"]["line"])
-        if "maintenance" in rec["brief"]:
-            res["maintenance"] = maintenance_tasks(rec["brief"], mind)
-            res["notes"] += [_brief.maintenance_line(rec["brief"])]
+        maint_view = _brief.maintenance_view(rec["brief"])   # Homeostasis's block (6a)
+        if maint_view is not None:
+            res["maintenance"] = maintenance_tasks(maint_view, mind)
+            res["notes"] += [_brief.maintenance_line(maint_view)]
             res["notes"] += [f"maintenance task: {m['path']} [{m['tier']}] "
                              f"Witness: {m['witness'] or 'NONE'} · Source-key: "
                              f"{m['source_key'] or 'NONE'}" for m in res["maintenance"]]
@@ -3529,7 +3536,7 @@ def apply_deltas(record: Path, snap: dict, reads: dict, raw: dict, timings: dict
         parsed = _brief.parse(text)["brief"]
     except _brief.BriefError:
         parsed = None
-    if not parsed or not _brief.is_maintenance(parsed):
+    if not parsed or _brief.maintenance_view(parsed) is None:
         return RC_USAGE, f"{record} is not a maintenance record (no `maintenance:` block)"
     slot = _board_delta.record_slot(text)
     if snap.get("slot") and slot and snap["slot"] != slot:
