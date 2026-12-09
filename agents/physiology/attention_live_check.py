@@ -113,7 +113,7 @@ BRIEF = """\
   - merge-cap: 0
   - token-budget: 1000000
   - sandbox: yes
-  - worker-mode: acceptEdits
+  - worker-mode: {mode}
   - attention: on
   - attention-cap: 4
   - attention-tokens: 500000
@@ -136,9 +136,12 @@ def _git(cwd, *args, check=True) -> subprocess.CompletedProcess:
 
 def ledger_merge_source() -> Path:
     """PyAutoMind's `scripts/ledger_merge.py` (read only), from `$PYAUTO_MIND_SOURCE`,
-    the workspace checkout beside this Brain, or the canonical one."""
+    the checkout beside this Brain, or the canonical one under the workspace
+    root (the shared resolver)."""
+    sys.path.insert(0, str(BRAIN / "agents"))
+    from _pyauto_root import pyauto_root  # noqa: E402
     cands = [os.environ.get("PYAUTO_MIND_SOURCE", ""), str(BRAIN.parent / "PyAutoMind"),
-             str(Path.home() / "Code" / "PyAutoLabs" / "organs" / "PyAutoMind")]
+             str(pyauto_root() / "organs" / "PyAutoMind")]
     for c in cands:
         if c and (Path(c) / "scripts" / "ledger_merge.py").is_file():
             return Path(c) / "scripts" / "ledger_merge.py"
@@ -153,7 +156,7 @@ def env_for(root: Path, mind: Path) -> dict:
 
 
 def build(root: Path, now: _dt.datetime, *, ledger_merge: Path | None = None,
-          review_minutes: int = 60) -> dict:
+          review_minutes: int = 60, worker_mode: str = "acceptEdits") -> dict:
     """Seed the isolated root (starts nothing): a bare repo as the Mind's
     origin, its clone as the Mind with `scripts/ledger_merge.py`, the two
     fixture tasks, `active.md` with fault (a)'s branchless row, and the brief.
@@ -181,7 +184,7 @@ def build(root: Path, now: _dt.datetime, *, ledger_merge: Path | None = None,
     brief.write_text(BRIEF.format(
         date=f"{now:%Y-%m-%d}", dispatched=_iso_min(now - _dt.timedelta(minutes=1)),
         review_at=_iso_min(now + _dt.timedelta(minutes=review_minutes)),
-        free=FREE_TASK, held=HELD_TASK, keep=KEEP_TASK))
+        free=FREE_TASK, held=HELD_TASK, keep=KEEP_TASK, mode=worker_mode))
     _git(mind, "add", "-A")
     _git(mind, "commit", "-q", "-m", "seed: live attention check fixture")
     _git(mind, "push", "-q", "origin", "HEAD:main")
@@ -397,12 +400,12 @@ def end_live_sessions(paths: dict, spawner, recorder: Recorder, why: str) -> lis
 
 
 def run(root: Path, evidence: Path, *, interval_s: float = 60, max_minutes: float = 35,
-        review_minutes: int = 60) -> dict:
+        review_minutes: int = 60, worker_mode: str = "acceptEdits") -> dict:
     evidence.mkdir(parents=True, exist_ok=True)
     log = (evidence / "run.log").open("a", encoding="utf-8")
     before = real_mind_head()
     start = _now()
-    paths = build(root, start, review_minutes=review_minutes)
+    paths = build(root, start, review_minutes=review_minutes, worker_mode=worker_mode)
     os.environ.update(env_for(paths["root"], paths["mind"]))
     recorder = Recorder()
     brief_dict = _brief.parse(paths["brief"].read_text())["brief"]
@@ -535,15 +538,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
     ap.add_argument("--interval", type=float, default=60.0, help="seconds between ticks")
     ap.add_argument("--max-minutes", type=float, default=35.0)
+    ap.add_argument("--worker-mode", default="acceptEdits", choices=_brief.WORKER_MODES,
+                    help="the brief's worker-mode, which attention sessions run in")
     ap.add_argument("--build-only", action="store_true",
                     help="seed the root and stop (no tick, no session)")
     args = ap.parse_args(argv)
     root = args.root or DEFAULT_ROOT / f"{_now():%Y%m%dT%H%M%SZ}"
     if args.build_only:
-        paths = build(root, _now())
+        paths = build(root, _now(), worker_mode=args.worker_mode)
         print(json.dumps({k: str(v) for k, v in paths.items()}, indent=2))
         return 0
-    out = run(root, args.evidence, interval_s=args.interval, max_minutes=args.max_minutes)
+    out = run(root, args.evidence, interval_s=args.interval, max_minutes=args.max_minutes,
+              worker_mode=args.worker_mode)
     print(json.dumps({"verdict": out["verdict"], "checks": out["checks"]}, indent=2))
     return 0 if out["verdict"] == "PASS" else 1
 
