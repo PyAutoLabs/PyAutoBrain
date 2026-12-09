@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -1176,6 +1177,17 @@ class ScriptedLive(alc.LiveCheckSpawner):
     SCRIPT = {"idle-with-room": [{"op": "drop-branchless-claim", "arg": alc.HOLDER}],
               "worker-blocked": [{"op": "release-stale-lease", "arg": alc.HELD_TASK}],
               "mind-checkout": []}
+
+    def spawn(self, task, prompt_path, lease_dir, **kw):
+        """The free task's stub worker is a real process that sleeps in wall
+        time while the ticks run in simulated minutes; waiting for it here
+        ends it before the next tick, so the faults fire by the same simulated
+        minute on any machine (a fast runner once reaped it too late for
+        worker-blocked to fire inside the 24 ticks)."""
+        got = super().spawn(task, prompt_path, lease_dir, **kw)
+        if got.get("pid"):
+            os.waitpid(got["pid"], 0)
+        return got
 
     def spawn_attention(self, n, anomaly, slot, lease_dir, tokens=att.SESSION_TOKENS):
         got = super().spawn_attention(n, anomaly, slot, lease_dir, tokens=tokens)
