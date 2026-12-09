@@ -88,9 +88,10 @@ worktree, and a re-check of a pushed record only notes the launch read.
 **Pushing the brief is the launch.** The watcher finds it on Mind
 `origin/main` itself, ticks it from `dispatched:` to `review-at:`, and stops
 45 min after `review-at:`. Never two open briefs at once. The watcher reads
-the `origin/main` ref of the Mind checkout in its env file **without
-fetching**, so push the brief from that checkout or `git fetch` it before
-launch; otherwise the watcher idles with "no open brief". After a push from a separate
+the `origin/main` ref of the Mind checkout in its env file; while no brief is
+open it fetches Mind `main` at most every 5 minutes (AUTONOMY.md, amendment
+2026-12-09), so a brief pushed from elsewhere (the phone) opens within about 5
+minutes. Push from that checkout, or `git fetch` it, for the next tick instead. After a push from a separate
 worktree, also verify the configured Mind checkout contains the pushed brief:
 compare the local file's `git hash-object` with `git rev-parse origin/main:batches/<slot>.md`.
 When its `main` lags, use `git merge --ff-only origin/main` there and repeat
@@ -133,9 +134,10 @@ does not volunteer it.
   Never post a command for them.
 - **More verbs (PyAutoBrain#644):** `/cap merges|workers|sessions|tokens <n>`
   lowers a cap for this shift, or raises it back, never above the brief's own
-  value (`tokens` takes `400k`, `1.2M`); `/add <prompt>` makes a draft on Mind
+  value (`tokens` takes `400k`, `1.2M`); `/add <prompt> [<process>]` makes a draft on Mind
   origin/main a named task (refused within 30 min of `review-at:`; overrides the
-  brief's `exclude:`, never the organ rule); `/kill <task>` runs `claude stop` on
+  brief's `exclude:`, never the organ rule; in a two-process shift the optional
+  `growth` or `homeostasis` names its block, else Growth's); `/kill <task>` runs `claude stop` on
   that task's running worker, which is re-dispatched once unless dropped first.
   An ack starting `ignored:` or `refused:` is a needs-you event: at most 5 such
   comments a shift, no `@`.

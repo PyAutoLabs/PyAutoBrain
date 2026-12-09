@@ -123,6 +123,14 @@ call, so the Brain is not bypassed):
   `origin/main`, committed with `prompt_sync_push`, then `lifecycle.py check`,
   as `/queue` writes the queue.
 
+- **`/shift`** — launch one shift that runs Growth (dev work) and Homeostasis
+  (maintenance) together (physiology-life p6c, PyAutoBrain#843): `batch brief
+  --new <slot> --processes growth=N,homeostasis=M` composes one brief with both
+  blocks, `brief --check` checks it, and the door shows each process's share,
+  tasks and merge split in plain words ("Growth may merge 4 glance tasks
+  unattended"), takes the heart-ack in the human's words and pushes on their
+  "Go." A thin door over `/batch`'s launch steps, which it links.
+
 - **`/cockpit`** — watch a running shift from chat and steer it
   (PyAutoBrain#646). Codex reads in the current turn; Claude uses one Monitor on the canonical `batch watch --stream`
   command, inside the shift's window, re-armed only at `segment-end`; the one

@@ -1,0 +1,81 @@
+# /shift — one shift, two processes
+
+A shift can run two processes in one loop (physiology-life phase 6): **Growth**,
+the dev orchestrator (the goals, `queue.md` and the dip), and **Homeostasis**,
+the maintenance orchestrator (the maintenance writer's generated prompts). Each
+gets a share of every budget: tokens, sessions and merges (ruling 1). This door
+composes that brief, shows the human what each process will do, and pushes it on
+their "Go." Everything else is `/batch`'s: read [`../batch/batch.md`](../batch/batch.md)
+"The three things a human says", and follow
+[`../batch/reference.md`](../batch/reference.md) "Launching a shift brief" for
+the check, the heart-ack and the push. Constraints and why: `agents/conductors/batch/AGENTS.md`.
+
+Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
+
+## 1. Ask for what only the human decides
+
+- **The shares.** `growth=N,homeostasis=M`, whole percents that sum to at most
+  100. If they did not say, offer 70/30 and ask.
+- **`review-at:`**, when they expect to be back. Never infer it.
+- **Live or shadow.** Live by default; `--shadow` makes the whole shift
+  propose only.
+
+## 2. Compose
+
+From a temporary Mind worktree on `origin/main` (the maintenance writer files
+and closes drafts there, never in the shared checkout):
+
+```bash
+bin/pyauto-brain batch brief --new <slot> --processes growth=N,homeostasis=M \
+  --review-at <ISO> --mind <mind-worktree> --home "$PYAUTO_ORCHESTRATOR_HOME" \
+  --out <mind-worktree>/batches/<slot>.md [--shadow]
+```
+
+It writes one brief: goals.md's goals then the maintenance goal, Growth's block
+(the dev composer's named tasks, `backlog: scoped` and the keep-Heart-green
+lane), Homeostasis's block (the generated prompts and `maintenance:`), the dev
+lanes, and `merge-cap: 5`. A live brief gets its shift issue. It prints one
+line per process with its share of each budget.
+
+## 3. Check and show the plan
+
+Run `bin/pyauto-brain batch brief --check <file>` (reference.md, same section).
+Relay its refusals and warnings as written, then show the plan **per process**:
+
+- each process's share, sessions, tokens and merges, from the check's
+  `process …` notes;
+- its named tasks with tier and Witness (Homeostasis's are the check's
+  `maintenance task:` lines; Growth's are its named tasks and dip);
+- the forecast review minutes against the **one** `review-minutes:` budget
+  (ruling 4: review is never split), from `bin/pyauto-brain batch plan
+  --brief <file>` ("Planned: N review-minutes"); say which members are each
+  process's;
+- **the merge split in plain words**, from the same notes: "Growth may merge 4
+  glance tasks unattended; Homeostasis may merge 1." The cap is split by share,
+  so if that is not what they want, they change the shares or `merge-cap:`
+  before Go. Merge budget an idle process does not use can move to the other
+  during the shift; nothing raises the total.
+
+## 4. Heart, in the human's words
+
+When the check refuses for Heart, ask the human to acknowledge the reason set
+for this shift and write their words as `heart-ack:` (batch.md, "Go.", step 1).
+A shift with a Growth block never gets the maintenance-only stale exemption.
+Re-run the check until it passes.
+
+## 5. Stop at Go
+
+Wait for the human's "Go." Then push the brief exactly as reference.md
+"Launching a shift brief" says (pushing is the launch), confirm what launched,
+and stop. The watcher finds it on Mind `origin/main`; a brief pushed from the
+phone or another machine opens within about 5 minutes (AUTONOMY.md, amendment
+2026-12-09). To watch it, load `/cockpit` in this chat. Mid-shift,
+`/add <task> <process>` puts a task in a named block; without a process it
+joins Growth.
+
+## Never
+
+- Push without the human's "Go." in this conversation.
+- Write a `heart-ack:` the human did not say, or reuse an earlier shift's.
+- Hand-edit a second `process:` or `maintenance:` block into a brief: processes
+  are blocks under one `processes:` key, and the composer writes them.

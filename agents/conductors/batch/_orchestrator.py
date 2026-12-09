@@ -3359,17 +3359,23 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # it, else final.
     moves: list[dict] = []
     reallocatable = False
-    if own_refused:
+    # A close-out its own process's merge cap held this tick (p6c): that
+    # process was refused by its own `merges` ceiling.
+    merge_capped = {w.get("process") for w in (counters.get("merge_cap_waits") or {})
+                    .values() if isinstance(w, dict)} - {None} if multi else set()
+    if own_refused or merge_capped:
         first_refused, own_refused[:] = list(own_refused), []
         used = process_used(brief, counters, member_proc)
         waiting = set(startable) | set(counters["pending_redispatch"]) \
             | set(planned.get("park_waits") or []) | set(counters["prm_waits"]) \
             | {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
         busy = {task_process(brief, counters, t, member_proc) for t in set(live) | waiting} \
-            | {p for _m, p, _k, _w in first_refused}
+            | {p for _m, p, _k, _w in first_refused} | merge_capped
         kinds: dict[str, set] = {}
         for _m, p, k, _w in first_refused:
             kinds.setdefault(p, set()).add(k)
+        for p in merge_capped:
+            kinds.setdefault(p, set()).add("merges")
         moves = _allocate.allocate(eff, used, [p for p in eff if p not in busy], kinds)
         if moves:
             log = counters.setdefault("reallocations", [])
@@ -3693,8 +3699,9 @@ LIVE_KEY_FILE = "live.key"
 COMMANDS = ("pause", "resume", "drop", "stop", "add", "cap", "kill", "clear-sweep")
 _COMMAND_RE = re.compile(
     r"^/(pause|resume|drop|stop|add|cap|kill|clear-sweep)\b[ \t]*(\S+)?(?:[ \t]+(\S+))?[ \t]*$")
-#: The one verb that takes two arguments (`/cap <what> <n>`).
-_TWO_ARGS = ("cap",)
+#: The verbs that take two arguments: `/cap <what> <n>`, and `/add <task>
+#: <process>` (its second optional, physiology-life p6c).
+_TWO_ARGS = ("cap", "add")
 _TASK_ARG_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 #: `/add` is refused this close to `review-at:` — a worker needs longer.
 ADD_CUTOFF_S = 1800
@@ -4056,11 +4063,32 @@ def _in_shift(task: str, slot: Path, counters: dict, brief: dict) -> str:
     return ""
 
 
+def _add_process(brief: dict, name: str) -> tuple[str, str]:
+    """(the process block an `/add` names, "") or ("", the refusal): `name`
+    must be a process of this brief — a block under `processes:`, or the one
+    process of a brief without them."""
+    p = name.lower()
+    blocks = list(_brief.processes_of(brief))
+    if p in blocks:
+        return p, ""
+    known = [n for n in _brief.PROCESSES if _brief.PROCESSES[n]["kind"] == "process"]
+    if p not in known:
+        return "", (f"refused: /add: {name!r} is not a process — one of "
+                    f"{', '.join(blocks)} in this shift")
+    return "", (f"refused: /add: this shift has no {p} process — its processes: "
+                f"{', '.join(blocks)}")
+
+
 def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict) -> str:
-    """`/add <prompt>`: make a draft a brief-named task for the rest of this
-    shift. The planner's own gates judge it as they judge a named task; it
-    overrides the brief's `exclude:` and an earlier shift's parked hold (the
-    human's newer word), never the organ rule."""
+    """`/add <prompt> [<process>]`: make a draft a brief-named task for the
+    rest of this shift. The planner's own gates judge it as they judge a named
+    task; it overrides the brief's `exclude:` and an earlier shift's parked
+    hold (the human's newer word), never the organ rule. In a brief with
+    process blocks it joins the block `<process>` names (physiology-life p6c),
+    else Growth's as before; a process the shift does not run is refused."""
+    words = (arg or "").split()
+    arg = words[0] if words else ""
+    named = words[1] if len(words) > 1 else ""
     if not arg or not _TASK_ARG_RE.match(arg):
         return "ignored: /add needs a prompt (draft/…/x.md, x.md or x)"
     now, review_at = ctx.get("now") or _now(), ctx.get("review_at")
@@ -4070,6 +4098,13 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
     brief = ctx.get("brief") or {}
     if _brief.is_shadow(brief):
         return "refused: shadow shift: nothing is dispatched."
+    process = ""
+    if named:
+        process, why = _add_process(brief, named)
+        if not process:
+            return why
+        if not _brief.has_blocks(brief):
+            process = ""     # the brief's one process: nothing to route
     mind = Path(ctx["mind"])
     try:
         # One fetch per `/add` (AUTONOMY.md "The watcher's network surface"):
@@ -4094,11 +4129,13 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
         return f"refused: {task} {organ} (the organ rule: /add never overrides it)"
     if (lane := _batch.lane_absent_why(rec)):
         return f"refused: {task}: no Lane: line ({lane})"
-    ex_paths, ex_keyed = _brief.excluded_of(_brief.record_view(brief, rec))
+    view = _brief.block_view(brief, process) if process else _brief.record_view(brief, rec)
+    ex_paths, ex_keyed = _brief.excluded_of(view)
     excluded = Path(rel).name in {Path(p).name for p in ex_paths} \
         or rec.get("epic") in ex_keyed.get("epics", []) \
         or bool(set(rec.get("themes") or []) & set(ex_keyed.get("tags", [])))
-    trial = dict(counters, added={**counters.get("added", {}), task: {"prompt": rel}})
+    entry = {"prompt": rel, **({"process": process} if process else {})}
+    trial = dict(counters, added={**counters.get("added", {}), task: entry})
     eff = _brief.effective(brief, trial)
     d = _batch.plan([rec], session_lane="local-dev", brief=eff, queue=None)
     if not any(m.get("path") == rel for m in d["members"]):
@@ -4109,14 +4146,15 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
         return f"refused: {task}: {claimed.get(rel) or 'claimed on Mind origin/main'}"
     # The inbox's word on earlier parks: an answered park is not "was parked".
     was_parked = task in parked_elsewhere(slot, _questions.read_origin(mind))
-    counters.setdefault("added", {})[task] = {"prompt": rel, "by": who, "at": at, "record": rec}
+    counters.setdefault("added", {})[task] = {**entry, "by": who, "at": at, "record": rec}
     notes = "".join([" (was excluded in the brief)" if excluded else "",
                      " (was parked)" if was_parked else ""])
     max_workers = _brief.cap_of(_brief.effective(brief, counters), "max-workers")
     live = len(active_leases(slot))
     when = ("starts this tick" if live < max_workers
             else "starts when a worker slot frees (next in line)")
-    return (f"added {task} ({rec.get('consequence') or '?'}){notes}: {when}; "
+    to = f" to {process}" if process else ""
+    return (f"added {task} ({rec.get('consequence') or '?'}){to}{notes}: {when}; "
             f"max-workers {max_workers}, {live} running.")
 
 
@@ -6266,6 +6304,13 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
     sweep_waits: dict = {}
     counters["sweep_waits"] = sweep_waits
     seen = counters.setdefault("pr_seen", {})   # when the watcher first saw each PR
+    # Close-outs refused only by their own process's merge cap, waiting for
+    # the allocator to move merge budget (physiology-life p6c), rebuilt each
+    # tick. Only a multi-process shift has per-process merge caps to wait on.
+    before_capped = counters.get("merge_cap_waits") or {}
+    capped: dict = {}
+    if _brief.is_multi(brief):
+        counters["merge_cap_waits"] = capped
 
     def refuse(pr: str, task: str, why: str, held: bool = False) -> None:
         prev = counters["closeouts"].get(pr) or {}
@@ -6477,9 +6522,22 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
                 taken, why = _merge_slots.room(slot, pr, task, pending, **mine)
             except (_merge_slots.MergeSlotError, OSError) as e:
                 taken, why = False, f"merge slot cannot tell ({str(e)[:200]}) — left for your /prm"
+        if not taken and mine and _merge_slots.process_capped(why):
+            # Refused only by its own process's merge cap (the shift's had
+            # room): not final while another process holds merge budget the
+            # allocator could move to it (physiology-life p6c). It waits — no
+            # session, no slot, no refusal — and its process counts as
+            # refused by its own `merges` ceiling at the allocator step.
+            p = task_process(brief, counters, task)
+            _base, eff = process_ceilings(brief, counters)
+            if _allocate.could_receive(eff, process_used(brief, counters), p, "merges"):
+                prev = before_capped.get(pr) or {}
+                capped[pr] = {"task": task, "process": p, "why": why,
+                              "since": prev.get("since") or _iso(now)}
+                continue
         if not taken:
-            # Final for this shift, like every refusal: the PR waits for a
-            # human `/prm`, and the digest says why.
+            # Final for this shift, like every other refusal: the PR waits for
+            # a human `/prm`, and the digest says why.
             refuse(pr, task, why, held=again)
             continue
         prompt = counters["picks"].get(task, {}).get("prompt", "")
@@ -6805,21 +6863,88 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     return paths, "; ".join(reasons + abandoned)
 
 
+# --- the idle fetch: launching a shift from the phone (physiology-life p6c) --------
+
+#: While no brief is open, at most one read-only `git fetch` of Mind `main`
+#: this often (AUTONOMY.md "The watcher's network surface", amendment
+#: 2026-12-09, PyAutoBrain#843), so a brief pushed from another machine opens.
+IDLE_FETCH_EVERY_S = 5 * 60
+#: In the watcher home: when the idle fetch last ran, and how it went.
+IDLE_FETCH_FILE = "idle_fetch.json"
+#: `off` turns the idle fetch off (a pushed brief then opens only once the
+#: Mind checkout's `origin/main` has it, as before p6c).
+IDLE_FETCH_ENV = "PYAUTO_IDLE_FETCH"
+
+
+def brief_open_on_ref(mind: Path, now: _dt.datetime, home: Path,
+                      override: Path | None = None, ref: str = ORIGIN_REF) -> bool | None:
+    """Whether a brief is open now: an override inside its window that has not
+    closed early, or a brief on `ref` with `dispatched:` <= now <
+    `review-at:` whose slot has not closed early. None when `mind` has no
+    such ref to read (not its own git checkout). Local reads only."""
+    if override is not None and _override_state(override, now) == "open" \
+            and not closed_early(Path(home) / Path(override).stem):
+        return True
+    briefs = shift_briefs(mind, ref)
+    if briefs is None:
+        return None
+    return any(b["dispatched"] <= now < b["review_at"]
+               and not closed_early(Path(home) / b["name"]) for b in briefs)
+
+
+def idle_fetch(mind: Path, now: _dt.datetime, home: Path,
+               override: Path | None = None) -> dict | None:
+    """The idle watcher's one network read (AUTONOMY.md amendment 2026-12-09):
+    while no brief is open, one read-only `git fetch` of Mind `main`
+    (`_mind_writer.fetch`: refs and objects only — never a pull, never the
+    working tree or index), at most every `IDLE_FETCH_EVERY_S`, its time
+    kept in `<home>/IDLE_FETCH_FILE`. Nothing while `<home>/STOP` exists, while
+    a brief is open, with `IDLE_FETCH_ENV=off`, or for a Mind that is not its
+    own git checkout. The time is claimed before the fetch, so a fetch that
+    fails or dies is not retried until the next interval. None when no fetch
+    ran; else {"at", "ok"[, "error"]}."""
+    if os.environ.get(IDLE_FETCH_ENV, "").strip().lower() == "off":
+        return None
+    home = Path(home)
+    if (home / STOP_FILE).exists():
+        return None
+    stamp = home / IDLE_FETCH_FILE
+    last = _iso_or_none((_read_json(stamp) or {}).get("at") or "")
+    if last is not None and (now - last).total_seconds() < IDLE_FETCH_EVERY_S:
+        return None
+    if brief_open_on_ref(mind, now, home, override) is not False:
+        return None       # open (its shift's own fetches cover it) or unreadable
+    home.mkdir(parents=True, exist_ok=True)
+    rec = {"at": _iso(now), "ok": None}
+    _write_if_changed(stamp, json.dumps(rec, sort_keys=True) + "\n")
+    try:
+        _mind_writer.fetch(mind)
+        rec["ok"] = True
+    except _mind_writer.MindWriteError as e:
+        rec.update(ok=False, error=str(e)[:200])
+    _write_if_changed(stamp, json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
 def watch(mind: Path, *, home: Path | None = None, now: _dt.datetime | None = None,
           override: Path | None = None, **kw) -> dict:
     """One timer firing: find the brief(s) on Mind `origin/main` and tick
     each. {"action": "idle", "reason"} when there is none; else
     {"action": "watch", "ticked": {slot: tick result}} plus a `reason` for
-    what was left out."""
+    what was left out. While no brief is open it first makes the idle fetch
+    (`idle_fetch`, at most every 5 minutes), so a brief pushed from another
+    machine is found on the `origin/main` it brought; `idle_fetch` names it."""
     now = now or _now()
+    fetched = idle_fetch(mind, now, Path(home or orchestrator_home()), override)
     paths, why = find_briefs(mind, now, override=override, home=home)
-    out: dict = {"action": "watch", "ticked": {}}
+    kw_fetch = {"idle_fetch": fetched} if fetched is not None else {}
+    out: dict = {"action": "watch", "ticked": {}, **kw_fetch}
     if override is not None and Path(override) not in paths:
         out["override"] = (f"{override} not honoured: outside its window "
                            "(dispatched → review-at + 45 min)")
     if not paths:
-        return {"action": "idle", "reason": why, **({"override": out["override"]}
-                                                    if "override" in out else {})}
+        return {"action": "idle", "reason": why, **kw_fetch,
+                **({"override": out["override"]} if "override" in out else {})}
     for path in paths:
         try:
             out["ticked"][path.stem] = tick(path, mind, home=home, now=now, **kw)
@@ -6866,6 +6991,10 @@ def main(argv=None) -> int:
             print((f"{name}: " if len(ticked) > 1 else "") + _result_line(r))
         if res.get("reason"):
             print(f"idle: {res['reason']}")
+        f = res.get("idle_fetch")
+        if f:
+            print(f"idle fetch of Mind main at {f['at']}: "
+                  + ("ok" if f.get("ok") else f"failed ({f.get('error') or '?'})"))
     errors = [r["reason"] for r in ticked.values() if r.get("action") == "error"]
     for e in errors:
         print(f"orchestrator_watch: {e}", file=sys.stderr)

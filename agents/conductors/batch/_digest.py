@@ -315,6 +315,8 @@ def _task_state(task: str, counters: dict, health, *, live: bool = False,
             state = wait_state(url, counters)          # merge order
         elif url in (counters.get("sweep_waits") or {}):
             state = sweep_wait_state(url, counters)    # unknown sweep
+        elif url in (counters.get("merge_cap_waits") or {}):
+            state = merge_cap_wait_state(url, counters)   # its process's merge cap
         elif co.get("settled"):
             state = co.get("why") or SETTLED
         elif co.get("state") == "refused":
@@ -389,6 +391,15 @@ def sweep_wait_state(url: str, counters: dict) -> str:
     _, sep, since = str(wait.get("why") or "").partition(" since ")
     since = (since if sep else "") or wait.get("since") or "?"
     return f"waiting: workspace sweep unknown since {since}"
+
+
+def merge_cap_wait_state(url: str, counters: dict) -> str:
+    """A green PR its own process's merge cap held while another process
+    still had merge budget the allocator could move (physiology-life p6c)."""
+    wait = (counters.get("merge_cap_waits") or {}).get(url) or {}
+    return (f"waiting: {wait.get('process') or '?'}'s merge-cap share is used, since "
+            f"{wait.get('since') or '?'} — it merges if the allocator moves it an idle "
+            "process's merge budget; otherwise your /prm")
 
 
 def wait_state(url: str, counters: dict) -> str:

@@ -1483,8 +1483,9 @@ the exemption it runs under is `PyAutoMind/policy/shift_watcher.md`).
   close-outs start as Opus at medium effort (`WORKER_MODEL`/`WORKER_EFFORT`,
   PyAutoBrain#672).
 - **Opt-in and laptop-only.** It runs only from a systemd user timer the human
-  installs, only while a brief is open, and never while `STOP` exists. No
-  conductor, faculty or skill calls it; no session arms it.
+  installs, only while a brief is open, and never while `STOP` exists. While
+  no brief is open its one act is the idle fetch of the 2026-12-09 amendment
+  below. No conductor, faculty or skill calls it; no session arms it.
 - **Never:** a merge, a push, a label, a PR, a review, a second comment in the
   same shift, or any write to a repository. Merges stay with the `/prm`
   close-out the section above grants.
@@ -1714,6 +1715,31 @@ by the human.** For the attention sessions of Autonomic (master orchestrator)
   comment.
 
 The revert condition above stands.
+
+**Amendment — 2026-12-09 (physiology-life phase 6c, PyAutoBrain#843), approved
+by the human at plan approval.** So that a shift can be launched from the phone
+(or any machine but the laptop), the watcher's surface gains, and only:
+
+- **the idle fetch.** While no brief is open, the watcher may run one
+  read-only `git fetch` of PyAutoMind `main` (the one Mind writer's own fetch:
+  refs and objects only) at most every 5 minutes, the time kept in its home
+  (`idle_fetch.json`, claimed before the fetch, so a failed fetch waits for
+  the next interval). It never pulls, merges or resets the shared checkout and
+  never writes its working tree or index, and it does nothing while a `STOP`
+  file exists in the watcher's home. `PYAUTO_IDLE_FETCH=off` turns it off;
+- **a brief so found is ticked from `origin/main` content** (`git show`, into
+  its slot), never from the working tree, as every brief has been since
+  shift-reliability 2 (PyAutoBrain#805). Pushing the brief, from any machine,
+  is still the launch.
+
+A brief is open from its `dispatched:` to its `review-at:`, unless it closed
+early; a late brief is not open, so the idle fetch may run beside its late
+sweep. While a brief is open the shift's own fetches (once per shift, per
+`/add`, and the parked-answer cadence above) are unchanged.
+
+The revert condition now also covers a second idle fetch inside 5 minutes, an
+idle fetch while a brief is open or `STOP` exists, and any pull or write to the
+shared checkout: any of these retires the watcher to fake mode.
 
 ## Autonomic (master orchestrator) and its interventions — 2026-12-07
 

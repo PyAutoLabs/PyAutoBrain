@@ -745,6 +745,38 @@ brief's ceilings are its totals; none of this runs for it. Deferred to 6c or
 later: `/add <task> <process>`, `/cap … <process>` and a per-pick Heart stale
 exemption.
 
+**The `/shift` door, merge budget, `/add` by process (phase 6c,
+PyAutoBrain#843; rulings of 2026-12-09).** `batch brief --new <slot>
+--processes growth=N,homeostasis=M` writes one brief from the two composers
+(`_batch.new_process_brief`): the header, `expected-effects:`, `goals:`
+(goals.md's, then the maintenance goal), `review-minutes:`, `lanes:` (the dev
+lanes: `--lanes`, else the host's), `token-budget:` and `ral-allowance:` stay
+at the top; Growth's block takes `new_brief`'s `tasks:`, `backlog:` and
+`scoped:`, Homeostasis's takes `new_maintenance_brief`'s `tasks:`, `backlog:`
+and `maintenance:`; then `## Heart` and `## Maintenance`. It is live unless
+`--shadow` (the whole shift), writes `merge-cap: 5` split by share
+(`_allocate.split`; 70/30 gives Growth 4 and Homeostasis 1), makes the shift
+issue as `brief --new` does (none for `--shadow`), and runs the maintenance
+writer with exactly `--maintenance`'s side effects (`--mind` a linked worktree
+or non-git directory with `--out`, `maintain.json` and `board_before.<slot>.json`
+in `--home`, drafts filed and closed). It refuses `--maintenance` and `--live`
+beside it. `brief --check` adds one `process …` note per block with its share
+of sessions, tokens and merges and "may merge N glance tasks unattended"
+(`process_split_lines`); `skills/shift/` shows them. Without `--processes`
+both composers' output is unchanged. **Merge budget moves:** a merge close-out
+refused only by its own process's merge cap (`_merge_slots.process_capped`:
+the shift's cap had room) waits in `counters["merge_cap_waits"]` (no session,
+no slot, no refusal; the digest says so) while `_allocate.could_receive(...,
+"merges")`, and its process counts as refused by its own `merges` ceiling at
+the allocator step, so an idle process's unspent merge budget moves (one
+`reallocated` event) and the close-out starts on a later tick under the
+published larger cap. Every other close-out refusal stays final. **`/add
+<task> <process>`:** the optional second word names the block the task joins
+(`effective` writes `added-process`, which `block_view` routes by); without it
+Growth's, as before; a word that is not a process, or a process the shift
+does not run, is refused. Filed as drafts, not built: `/cap … <process>` and
+the per-pick Heart stale exemption.
+
 ## The maintenance brief (Phase 14.3, PyAutoBrain#737)
 
 `batch brief --new <slot> --maintenance --review-at <ISO> --out <record> --mind <dir>`
@@ -1017,6 +1049,17 @@ never a fetch), so only a pushed brief opens. It ticks the one open brief
 (`dispatched:` <= now < `review-at:`) and every late one (`review-at:` <= now
 < + 45 min, for the digest and the late sweep). Two open briefs tick neither:
 the tick prints `idle: two open briefs on origin/main (a, b)`.
+
+**The idle fetch (physiology-life p6c, PyAutoBrain#843; AUTONOMY.md amendment
+2026-12-09).** So a brief pushed from the phone opens, `watch` first makes
+`idle_fetch`: while no brief is open (`brief_open_on_ref`: an override or a
+brief in its window that has not closed early), one `_mind_writer.fetch` of
+Mind `main` (refs and objects only) at most every `IDLE_FETCH_EVERY_S` (5
+minutes), its time claimed in `<home>/idle_fetch.json` before the fetch.
+Nothing while `<home>/STOP` exists, with `PYAUTO_IDLE_FETCH=off`, or for a Mind
+that is not its own git checkout. The brief it finds is ticked from its
+`origin/main` copy (`slot_brief`), as every brief is; the working tree is never
+read or written. `watch` names the fetch as `idle_fetch` in its result.
 
 **A fresh brief after an early close (shift-reliability 1d, PyAutoBrain#803;
 ruling R2, "fresh brief only").** A shift that closed early (its digest
@@ -1531,10 +1574,11 @@ shown `dropped, still running` until the human stops it, by hand or by `/kill`)
 and `/stop` (writes `STOP`; that tick commits nothing to Mind). PyAutoBrain#644
 adds three, making seven: `/cap merges|workers|sessions|tokens <n>` (lowers a
 cap for this shift, or raises it back, never above the brief's own value;
-`_brief.effective` applies it from that tick), `/add <prompt>` (one Mind fetch
+`_brief.effective` applies it from that tick), `/add <prompt> [<process>]` (one Mind fetch
 per command; the draft on origin/main becomes a named task, refused within 30
 min of `review-at:`; it overrides `exclude:` and an earlier shift's parked hold,
-never the organ rule) and `/kill <task>` (the watcher runs a local `claude stop`
+never the organ rule; in a brief with process blocks the optional process names
+its block, p6c) and `/kill <task>` (the watcher runs a local `claude stop`
 on that task's running worker; the reap marks the exit `killed`, not crashed,
 and it is re-dispatched once unless dropped first). M3.7e adds `/clear-sweep`, making
 eight: it clears the red sweep block for the latest red run id only

@@ -258,6 +258,11 @@ def effective(brief: dict, counters: dict | None) -> dict:
             out["exclude"] = {**ex, "children": [c for c in ex["children"]
                                                  if Path(c["text"]).name not in names]}
         out["added"] = {"value": " ".join(sorted(names)), "children": []}
+        # `/add <task> <process>` (p6c): the block each such task joins.
+        routed = sorted(f"{Path(a['prompt']).name}={a['process']}" for a in added.values()
+                        if isinstance(a, dict) and a.get("prompt") and a.get("process"))
+        if routed:
+            out[ADDED_PROCESS_KEY] = {"value": " ".join(routed), "children": []}
     names = {Path(p).name for p in prompts}
     extra = [p for p in excluded if isinstance(p, str) and Path(p).name not in names]
     if extra:
@@ -473,11 +478,22 @@ def is_multi(brief: dict | None) -> bool:
     return has_blocks(brief) and len(processes_of(brief)) > 1
 
 
-def _added_block(brief: dict) -> str:
+#: The key `effective` writes for `/add <task> <process>` (physiology-life
+#: p6c): `<prompt name>=<process>` pairs, space-separated. Never in a file.
+ADDED_PROCESS_KEY = "added-process"
+
+
+def _added_block(brief: dict, name: str = "") -> str:
     """The block a task `/add`ed to a `processes:` brief joins (`effective`
-    lists it under the brief's own `tasks:`): Growth's, else the first. Phase
-    6c may route an `/add` by process."""
+    lists it under the brief's own `tasks:`): the block its `/add` named
+    (`ADDED_PROCESS_KEY`, p6c) when the brief has it, else Growth's, else the
+    first."""
     names = list(processes_of(brief))
+    if name:
+        for pair in (brief.get(ADDED_PROCESS_KEY) or {}).get("value", "").split():
+            task, _, p = pair.rpartition("=")
+            if task == name and p in names:
+                return p
     return "growth" if "growth" in names else names[0]
 
 
@@ -504,11 +520,13 @@ def block_view(brief: dict, name: str) -> dict:
         ex = out.get("exclude") or {"value": "", "children": []}
         out["exclude"] = {**ex, "children": list(ex["children"]) + list(top_ex["children"])}
     top_tasks = brief.get("tasks")
-    if top_tasks and top_tasks["children"] and name == _added_block(brief):
+    mine = [c for c in (top_tasks or {}).get("children") or []
+            if _added_block(brief, Path(c["text"]).name) == name]
+    if mine:
         own = out.get("tasks") or {"value": "", "children": []}
         have = {Path(c["text"]).name for c in own["children"]}
         out["tasks"] = {**own, "children": list(own["children"]) + [
-            c for c in top_tasks["children"] if Path(c["text"]).name not in have]}
+            c for c in mine if Path(c["text"]).name not in have]}
     return out
 
 
