@@ -13,7 +13,8 @@ end at their deliverable") and `AUTONOMY.md` "Shift briefs and unattended
 5. ask the planner what the brief admits (`plan(..., brief=...)`);
 6. for each candidate: the caps, then an exclusive-create lease, then spawn.
 
-Workers are fake stubs (`PYAUTO_ORCHESTRATOR_FAKE=1`) or real `claude --bg`
+Workers are fake stubs (`PYAUTO_ORCHESTRATOR_FAKE=1`; with `=attention`, stub
+workers but real attention sessions) or real `claude --bg`
 sessions from one session template. A real worker's liveness is its
 `claude agents --json` state; one left `blocked` past a grace is parked for a
 human — never killed, never re-dispatched. Workers never commit to PyAutoMind:
@@ -135,6 +136,11 @@ SHIFT_LEDGER = Path(__file__).resolve().parents[3] / "bin" / "shift_ledger.py"
 BRAIN_CLI = Path(__file__).resolve().parents[3] / "bin" / "pyauto-brain"
 
 FAKE_ENV = "PYAUTO_ORCHESTRATOR_FAKE"
+#: `PYAUTO_ORCHESTRATOR_FAKE` values: `1` is a dry shift (stub workers, stub
+#: attention sessions); `attention` keeps the stub workers but starts REAL
+#: `claude --bg` attention sessions (`FakeWorkersLiveAttention`), for the live
+#: attention check (PyAutoBrain#837). Neither merges anything.
+FAKE_DRY, FAKE_LIVE_ATTENTION = "1", "attention"
 HOME_ENV = "PYAUTO_ORCHESTRATOR_HOME"
 
 
@@ -936,8 +942,36 @@ class CodexSpawner(RealSpawner):
                              lease_path=Path(lease_dir) / f"{task}.json")
 
 
+class FakeWorkersLiveAttention(FakeSpawner):
+    """Stub workers, REAL attention sessions (`PYAUTO_ORCHESTRATOR_FAKE=attention`).
+
+    Workers, close-outs and PR reads are `FakeSpawner`'s: nothing is merged
+    and GitHub is never asked. An attention session goes through
+    `RealSpawner.spawn_attention` itself, so it is the live `claude --bg`
+    launch (its argv, its `--settings` with `ATTENTION_DENY`, its env without
+    `ATTENTION_BLANK_ENV`). `real` stays False: a stub worker spends no tokens
+    (no reserve), needs no login probe and has no park to stop. `run` is the
+    attention route's, so the watcher's `claude stop` of a session uses it."""
+
+    real = False
+
+    def __init__(self, brief_path: Path, mode: str, cwd: Path | None = None, run=None,
+                 seconds: float = 0.5, crash: set[str] | None = None):
+        super().__init__(seconds=seconds, crash=crash)
+        self.attention = RealSpawner(brief_path, mode, cwd=cwd, run=run)
+
+    @property
+    def run(self):
+        return self.attention.run
+
+    def spawn_attention(self, n: int, anomaly: dict, slot: Path, lease_dir: Path,
+                        tokens: int = _attention.SESSION_TOKENS) -> dict:
+        return self.attention.spawn_attention(n, anomaly, slot, lease_dir, tokens=tokens)
+
+
 def default_spawner(brief_path: Path, brief: dict):
-    if os.environ.get(FAKE_ENV) == "1":
+    fake = os.environ.get(FAKE_ENV)
+    if fake == FAKE_DRY:
         return FakeSpawner()
     cwd = None
     try:
@@ -946,6 +980,8 @@ def default_spawner(brief_path: Path, brief: dict):
         cwd = pyauto_root()
     except Exception:
         cwd = None
+    if fake == FAKE_LIVE_ATTENTION:
+        return FakeWorkersLiveAttention(brief_path, _brief.worker_mode_of(brief), cwd=cwd)
     if _brief.backend_of(brief) == "codex":
         return CodexSpawner(brief_path, brief, cwd=cwd)
     return RealSpawner(brief_path, _brief.worker_mode_of(brief), cwd=cwd)
@@ -1690,8 +1726,10 @@ def _late_closed(brief_path: Path, now: _dt.datetime) -> str:
 
 
 def _default_pr_state():
-    """GitHub's word on a PR at `review-at:` — none asked in a dry shift."""
-    return FakeSpawner().pr_state if os.environ.get(FAKE_ENV) == "1" else gh_pr_state
+    """GitHub's word on a PR at `review-at:` — none asked in a dry shift
+    (stub workers open no PR, with or without live attention)."""
+    return FakeSpawner().pr_state if os.environ.get(FAKE_ENV) in (FAKE_DRY, FAKE_LIVE_ATTENTION) \
+        else gh_pr_state
 
 
 def tick(brief_path: Path, mind: Path, *, home: Path | None = None,

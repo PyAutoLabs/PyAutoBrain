@@ -897,7 +897,11 @@ mean spend of finished workers in this and the last three shifts. State lives
 under `$PYAUTO_ORCHESTRATOR_HOME` (default `.orchestrator` under the worktree
 root), one directory per brief: `STOP`, `leases/`, `counters.json`, `tick.log`.
 Until phase 3b it spawns only stub workers (`PYAUTO_ORCHESTRATOR_FAKE=1`); a real
-dispatch is refused. Doctrine: `AUTONOMY.md` "The watcher's network surface —
+dispatch is refused. `PYAUTO_ORCHESTRATOR_FAKE=attention` keeps the stub workers
+but starts each attention session for real (`FakeWorkersLiveAttention`: the
+`RealSpawner.spawn_attention` route, its deny settings and stripped env); the
+live attention check `bin/attention_live_check.py` runs under it (PyAutoBrain#837).
+Doctrine: `AUTONOMY.md` "The watcher's network surface —
 2026-11-03"; the exemption it runs under, `PyAutoMind/policy/shift_watcher.md`.
 
 **A library is held while its worker runs; merges wait in PR order (M3.6j,
