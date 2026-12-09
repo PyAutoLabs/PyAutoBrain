@@ -154,7 +154,6 @@ def test_a_single_process_shift_never_waits_on_a_merge_cap(tmp_path):
     mind, brief, home, sp = tc._shift(tmp_path, cap=1)
     tc._tick(brief, mind, home, sp, 1)
     c = orch.read_counters(orch.slot_dir(brief, home))
-    assert c.get("merge_cap_waits") == {}
-    assert "reallocations" not in c
+    assert "merge_cap_waits" not in c and "reallocations" not in c
     assert _merge_slots.process_capped("homeostasis merge-cap share 1 reached")
     assert not _merge_slots.process_capped("merge-cap 1 reached this shift")

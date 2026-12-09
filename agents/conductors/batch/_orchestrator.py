@@ -6305,10 +6305,12 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
     counters["sweep_waits"] = sweep_waits
     seen = counters.setdefault("pr_seen", {})   # when the watcher first saw each PR
     # Close-outs refused only by their own process's merge cap, waiting for
-    # the allocator to move merge budget (physiology-life p6c), rebuilt each tick.
+    # the allocator to move merge budget (physiology-life p6c), rebuilt each
+    # tick. Only a multi-process shift has per-process merge caps to wait on.
     before_capped = counters.get("merge_cap_waits") or {}
     capped: dict = {}
-    counters["merge_cap_waits"] = capped
+    if _brief.is_multi(brief):
+        counters["merge_cap_waits"] = capped
 
     def refuse(pr: str, task: str, why: str, held: bool = False) -> None:
         prev = counters["closeouts"].get(pr) or {}
