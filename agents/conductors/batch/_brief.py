@@ -435,15 +435,6 @@ _BLOCK_VIEW_KEYS = ("tasks", "backlog", "scoped", "exclude", "maintenance")
 _BLOCK_ONLY_KEYS = ("process", "maintenance", "tasks", "backlog", "scoped")
 #: The whole-brief share of a brief without process blocks.
 WHOLE_SHARE = 100
-#: Why the watcher's tick refuses a brief with more than one process block:
-#: per-process admission and budgets come in phase 6b. `brief --check`
-#: accepts such a brief.
-MULTI_PROCESS_REASON = ("multi-process briefs run from phase 6b — this brief has "
-                        "several process blocks under `processes:`; the watcher "
-                        "runs one process per shift until per-process admission "
-                        "and budgets land")
-
-
 def has_blocks(brief: dict | None) -> bool:
     """Whether the brief carries a `processes:` block."""
     return PROCESSES_KEY in (brief or {})
@@ -485,7 +476,7 @@ def is_multi(brief: dict | None) -> bool:
 def _added_block(brief: dict) -> str:
     """The block a task `/add`ed to a `processes:` brief joins (`effective`
     lists it under the brief's own `tasks:`): Growth's, else the first. Phase
-    6b may route an `/add` by process."""
+    6c may route an `/add` by process."""
     names = list(processes_of(brief))
     return "growth" if "growth" in names else names[0]
 
@@ -634,6 +625,21 @@ def processes_errors(brief: dict) -> list[str]:
             errors.append("brief.processes.growth.maintenance: a Growth block has none — "
                           "maintenance is Homeostasis's")
     return errors
+
+
+def share_warnings(brief: dict) -> list[str]:
+    """A warning, never a refusal (physiology-life p6b): a process whose share
+    of `max-sessions:` rounds to 0 sessions can start nothing until the
+    allocator moves an idle process's sessions to it."""
+    if not is_multi(brief):
+        return []
+    from _allocate import split  # noqa: E402 — the physiology directory is on sys.path
+    sessions = split(cap_of(brief, "max-sessions"),
+                     {n: b["share"] for n, b in processes_of(brief).items()})
+    return [f"brief.processes.{n}.share: rounds to 0 of max-sessions "
+            f"{cap_of(brief, 'max-sessions')} — this process starts nothing until "
+            "the allocator moves it an idle process's sessions"
+            for n, s in sessions.items() if s == 0]
 
 
 #: Why an ordinary (dev) brief keeps a generated prompt it does not name out:
@@ -844,7 +850,10 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
     # The dip policy and the `maintenance:` block: the brief's own, or each
     # process block's (`block_view`), its keys named under `processes:`.
     if has_blocks(brief):
-        errors.extend(processes_errors(brief))
+        block_errors = processes_errors(brief)
+        errors.extend(block_errors)
+        if not block_errors:
+            warnings.extend(share_warnings(brief))
         views = {n: block_view(brief, n) for n in processes_of(brief)
                  if n in LIVE_PROCESSES}
         for name, view in views.items():

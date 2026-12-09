@@ -78,7 +78,10 @@ SET_POINTS = {
 #: worker slot full, the session or token budget spent) or a library held by
 #: a live worker for as long as that worker runs.
 _NOT_A_REPEAT = re.compile(r"^(?:max-workers \d+ reached|max-sessions \d+ reached"
-                           r"|token-budget \d+)|\bheld by \S+ while its worker runs$")
+                           r"|token-budget \d+"
+                           # A process's own share (physiology-life p6b): a cap too.
+                           r"|[a-z]+ max-sessions share \d+ reached|[a-z]+ token share \d+)"
+                           r"|\bheld by \S+ while its worker runs$")
 _BLOCKED_SINCE = re.compile(r"blocked since (\S+)")
 LEDGER_DIR = "ledger"
 TICK_LOG = "tick.log"
@@ -172,7 +175,9 @@ def tick_anomalies(result: dict, counters: dict, info: dict, state: dict,
 
 
 #: Refusal classes that mean the shift's budget is spent, not that room remains.
-_SPENT = re.compile(r"^(max-sessions \d+ reached|token-budget \d+)")
+_SPENT = re.compile(r"^(max-sessions \d+ reached|token-budget \d+"
+                    # A process's own share, spent with nothing left to move to it (p6b).
+                    r"|[a-z]+ max-sessions share \d+ reached|[a-z]+ token share \d+)")
 #: A named task's reason that is not a candidate: it has no draft to start.
 _NO_DRAFT = "no draft prompt"
 

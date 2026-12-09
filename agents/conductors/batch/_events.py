@@ -57,6 +57,9 @@ KINDS = ("shift-open", "spawned", "redispatched", "crashed", "pr-opened", "finis
          "question", "parked", "ci", "closeout-started", "merged", "merged-outside",
          "refused", "cap", "steer", "steer-unread", "impaired", "late", "digest",
          "stopped", "shift-end", "login-expired", "waiting", "anomaly")
+#: Kinds only a multi-process shift writes (physiology-life p6b): the
+#: allocator's moves. Not in `KINDS`, the single-process stream's.
+MULTI_PROCESS_KINDS = ("reallocated",)
 #: The kinds after which the stream has nothing more to follow.
 FINAL_KINDS = ("shift-end", "stopped")
 
@@ -495,6 +498,19 @@ def _anomalies(b: _Batch, result: dict, counters: dict, info: dict) -> None:
               evidence=_evidence(a["evidence"]))
 
 
+def _reallocated(b: _Batch, result: dict) -> None:
+    """One `reallocated` event per allocator move (physiology-life p6b,
+    ruling 2): from, to, the budget it moved and how much. A shift-wide
+    event: it carries no process tag (`from` and `to` name both)."""
+    for mv in result.get("reallocated") or []:
+        frm, to = mv.get("from") or "?", mv.get("to") or "?"
+        b.add("reallocated", f"reallocated:{mv.get('n', '?')}",
+              f"Moved {mv.get('amount', '?')} {mv.get('kind', '?')} from {frm} (idle) to "
+              f"{to} (refused by its own share). No total raised.",
+              **{"from": frm, "to": to, "budget": mv.get("kind"),
+                 "amount": mv.get("amount")})
+
+
 def _evidence(ev: dict) -> str:
     """The evidence bundle as JSON within an event field's 300 characters:
     long lists cut to their first three, else only the keys it had."""
@@ -545,6 +561,7 @@ def record_tick(slot: Path, now: _dt.datetime, result: dict, counters: dict | No
     _login_expired(b, result)
     _late(b, result)
     _anomalies(b, result, counters, info)
+    _reallocated(b, result)
     if action in ("ticked", "shadow", "stopped"):
         if counters.get("commands_unread"):
             if not b.state["unread_run"]:

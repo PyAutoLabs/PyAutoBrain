@@ -1626,6 +1626,10 @@ _REFUSAL_CLASSES = (
     (re.compile(r"^(token-budget \d+): \d+ committed \+ (\d+) reserved per worker"),
      r"\1: committed + \2 reserved per worker would pass it"),
     (re.compile(r"^token usage unavailable\b"), "token usage unavailable"),
+    # A process's own token share (physiology-life p6b).
+    (re.compile(r"^([a-z]+ token share \d+) spent\b"), r"\1 spent"),
+    (re.compile(r"^([a-z]+ token share \d+): \d+ committed \+ (\d+) reserved per worker"),
+     r"\1: committed + \2 reserved per worker would pass it"),
     (re.compile(r"^spawn failed\b"), "spawn failed"),
     # Close-out refusals, so the event stream's `cls` is stable. The
     # public-name check's wording is `bin/public_names.py` `reason`'s.
@@ -1885,6 +1889,17 @@ def process_lines(brief: dict, counters: dict) -> list[str]:
     forecast = process_forecast(counters, brief)
     budget = brief.get("review-minutes", {}).get("value", "?")
     picks = counters.get("picks") or {}
+    import _allocate  # noqa: E402 — physiology-life p6b; `_brief` put its directory on the path
+    moves = [m for m in counters.get("reallocations") or [] if isinstance(m, dict)]
+    base = _allocate.ceilings(brief, _allocate.totals_of(brief))
+    eff = _allocate.effective(base, moves)
+    # Workers started per process, as the session ceiling counts them (a
+    # failed launch is none; a dry shift's stub workers have no usage row).
+    started: dict = {}
+    for w in counters.get("workers") or []:
+        p = (picks.get(w.get("task")) or {}).get("process")
+        if p and not str(w.get("key") or "").startswith("launch-"):
+            started[p] = started.get(p, 0) + 1
     out = []
     for name, t in totals.items():
         label = _brief.PROCESSES[name]["label"] if name in _brief.PROCESSES else name
@@ -1894,6 +1909,19 @@ def process_lines(brief: dict, counters: dict) -> list[str]:
                 f"- sessions: {t['sessions']}", f"- tokens: {t['tokens']}",
                 f"- merges: {t['merges']}",
                 f"- review-minutes-forecast: {forecast.get(name, 0)} of the shift's {budget}"]
+        if name in eff:
+            # Ceilings against spend (physiology-life p6b): the share's
+            # ceiling, after the allocator's moves.
+            out.append("- ceilings: " + ", ".join(
+                f"{k} {'unbounded' if eff[name][k] is None else eff[name][k]}"
+                + (f" (share {base[name][k]})" if eff[name][k] != base[name][k] else "")
+                for k in _allocate.KINDS)
+                + f" — spent: sessions {started.get(name, 0)}, tokens {t['tokens']}, "
+                  f"merges {t['merges']}")
+        # One row per allocator move, in the section of the process it moved to.
+        out += [f"- reallocated #{m.get('n', '?')}: {m.get('amount', '?')} {m.get('kind', '?')} "
+                f"from {m.get('from', '?')} (idle) at {m.get('at', '?')} — no total raised"
+                for m in moves if m.get("to") == name]
     return out
 
 

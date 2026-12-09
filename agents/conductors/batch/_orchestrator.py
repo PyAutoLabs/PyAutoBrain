@@ -53,6 +53,7 @@ import _codex  # noqa: E402
 import _digest  # noqa: E402
 import _events  # noqa: E402
 import _attention  # noqa: E402 — Autonomic's attention (physiology-life p5b); _events put agents/physiology on the path
+import _allocate  # noqa: E402 — per-process ceilings and the allocator (physiology-life p6b)
 import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
 import _mind_writer  # noqa: E402
@@ -1691,11 +1692,8 @@ def brief_open(brief_path: Path, mind: Path, now: _dt.datetime) -> tuple[bool, s
     if not res["ok"]:
         return False, "brief refused: " + "; ".join(res["errors"]), None
     rec = _brief.parse(brief_path.read_text(encoding="utf-8"))
-    # Several process blocks pass `brief --check`, but the tick runs one
-    # process per shift until phase 6b turns on per-process admission and
-    # budgets (physiology-life p6a).
-    if _brief.is_multi(rec["brief"]):
-        return False, "brief refused: " + _brief.MULTI_PROCESS_REASON, None
+    # Several process blocks run in this one loop, each within its own
+    # share of the budgets (physiology-life p6b, `_allocate`).
     at = _brief._iso(rec["top"]["review-at"]["value"])
     if now >= at:
         return False, f"review-at {rec['top']['review-at']['value']} has passed", None
@@ -2381,6 +2379,75 @@ def park_holds_in_grace(counters: dict, now: _dt.datetime | None) -> dict[str, s
             if (e := park_hold_end(counters, t, now))}
 
 
+# --- per-process budgets (physiology-life p6b) ------------------------------------
+
+def task_process(brief: dict, counters: dict, task: str, known: dict | None = None) -> str:
+    """The process block a task belongs to: its pick's `process`, else what
+    the caller already knows (`known`, the plan's members), else
+    `_brief.record_block` of its prompt name."""
+    pick = (counters.get("picks") or {}).get(task) or {}
+    if pick.get("process"):
+        return pick["process"]
+    if known and task in known:
+        return known[task]
+    return _brief.record_block(brief, f"{task}.md", pick.get("source_key"))
+
+
+def process_ceilings(brief: dict, counters: dict) -> tuple[dict, dict]:
+    """(base, effective) ceilings per process: `_allocate.ceilings` of the
+    brief's totals, and the same after every move recorded so far
+    (`counters["reallocations"]`)."""
+    base = _allocate.ceilings(brief, _allocate.totals_of(brief))
+    return base, _allocate.effective(base, counters.get("reallocations") or [])
+
+
+def process_used(brief: dict, counters: dict, known: dict | None = None) -> dict:
+    """{process: {tokens, sessions, merges, spent}} — what each process has
+    spent or committed: `tokens` as `_committed_tokens` counts it over the
+    process's worker and close-out usage rows, `spent` their measured total,
+    `sessions` the workers it started this shift (a failed launch is none),
+    `merges` the merge slots its tasks hold."""
+    out = {p: {"tokens": 0, "sessions": 0, "merges": 0, "spent": 0}
+           for p in _brief.processes_of(brief)}
+
+    def of(task):
+        return task_process(brief, counters, task, known) if task else None
+
+    for u in (counters.get("usage") or {}).values():
+        p = of(u.get("task"))
+        if p not in out or u.get("kind") not in _digest.PROCESS_USAGE_KINDS:
+            continue
+        used, reserve = u.get("total"), int(u.get("reserve") or 0)
+        if u.get("final") and not u.get("unmeasured"):
+            out[p]["tokens"] += int(used) if used is not None else reserve
+        else:
+            out[p]["tokens"] += max(int(used or 0), reserve)
+        out[p]["spent"] += int(used or 0)
+    for w in counters.get("workers") or []:
+        p = of(w.get("task"))
+        if p in out and not str(w.get("key") or "").startswith("launch-"):
+            out[p]["sessions"] += 1
+    for h in (counters.get("slot_holders") or {}).values():
+        p = of((h or {}).get("task"))
+        if p in out:
+            out[p]["merges"] += 1
+    return out
+
+
+def below_share(ceilings_now: dict, used: dict, has_budget: bool) -> dict:
+    """{process: how far into its share it is} — committed tokens over its
+    token ceiling, or with no `token-budget:` sessions started over its
+    session ceiling (ruling 3's "furthest below its share": lowest first).
+    A ceiling of 0 is as full as can be."""
+    kind = "tokens" if has_budget else "sessions"
+    out = {}
+    for p, c in ceilings_now.items():
+        cap = c.get(kind)
+        n = int((used.get(p) or {}).get(kind) or 0)
+        out[p] = (n / cap) if cap else (0.0 if cap is None else float("inf"))
+    return out
+
+
 def _library_holder(counters: dict, live: dict, task: str, repos,
                     now: _dt.datetime | None = None) -> tuple[str, str] | None:
     """(library repo, holding task) when a live, re-dispatch-pending or
@@ -2909,10 +2976,19 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             withheld = [(r, why_out.get(r["path"], "kept out before planning "
                                                    "(carried or resumed elsewhere)"))
                         for r in surveyed if r["path"] not in kept]
+            # Library contention between processes (ruling 3, p6b): the
+            # process furthest below its share first. None for one process.
+            contention = None
+            if _brief.is_multi(brief):
+                _base, eff_now = process_ceilings(brief, counters)
+                contention = below_share(eff_now, process_used(brief, counters),
+                                         _brief._nonneg_int(brief.get("token-budget", {})
+                                                            .get("value", "")) is not None)
             planned["d"] = _batch.plan(recs, session_lane="local-dev", brief=brief,
                                        queue=_batch.read_queue(mind), released=freed,
                                        epic_ledgers=_batch.read_epic_ledgers(mind),
-                                       withheld=withheld, held_why=why)
+                                       withheld=withheld, held_why=why,
+                                       contention=contention)
             # A release `scope()` turned down is not resumed here: the
             # digest lists it apart, answer kept, with the shift it waits
             # for — the next ordinary one (#741: a maintenance shift runs
@@ -3062,19 +3138,69 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # usage passes it, so the budget binds on the first tick. A fake
     # (dry-shift) worker spends nothing.
     reserve = 0
+    estimate = None
     if getattr(spawner, "real", False):
+        if token_reserve is None:
+            estimate = worker_token_estimate(slot, counters, budget, mind)
         reserve = token_reserve if token_reserve is not None \
-            else default_token_reserve(budget, max_sessions,
-                                       worker_token_estimate(slot, counters, budget, mind))
+            else default_token_reserve(budget, max_sessions, estimate)
+    # Several process blocks (physiology-life p6b): each process has its own
+    # ceilings from its share (`_allocate`), checked beside the shift-wide
+    # caps; `max-workers` stays shift-wide. A single-process shift's ceilings
+    # are its totals, so none of this runs for it.
+    multi = _brief.is_multi(brief)
+    member_proc = {task_id(m["path"]): _brief.record_block(brief, Path(m["path"]).name,
+                                                           m.get("source_key"))
+                   for m in d["members"]} if multi else {}
+    base, eff = process_ceilings(brief, counters) if multi else ({}, {})
+
+    def proc_reserve(p: str) -> int:
+        """The per-worker reservation against process `p`'s token ceiling."""
+        if not getattr(spawner, "real", False):
+            return 0
+        if token_reserve is not None:
+            return token_reserve
+        return default_token_reserve(eff[p]["tokens"], eff[p]["sessions"], estimate)
+
+    def own_ceiling(p: str, redo: bool) -> tuple[str, str] | None:
+        """(budget, why) when process `p`'s own ceiling refuses a start."""
+        used = process_used(brief, counters, member_proc)[p]
+        c = eff[p]
+        if used["sessions"] >= c["sessions"] + (REDISPATCH_SESSIONS if redo else 0):
+            return "sessions", (f"{p} max-sessions share {c['sessions']} reached"
+                                + (f" (+{REDISPATCH_SESSIONS} for a re-dispatch)"
+                                   if redo else ""))
+        if c["tokens"] is not None:
+            if used["spent"] >= c["tokens"]:
+                return "tokens", f"{p} token share {c['tokens']} spent ({used['spent']})"
+            r = proc_reserve(p)
+            if used["tokens"] + r > c["tokens"]:
+                return "tokens", (f"{p} token share {c['tokens']}: {used['tokens']} "
+                                  f"committed + {r} reserved per worker")
+        return None
+
+    own_refused: list[tuple[dict, str, str, str]] = []
     spawned, refused = [], []
     # A re-dispatch goes first: a backlog dip never takes the worker slot a
     # killed task is waiting for.
     first_glance = (brief.get("first") or {}).get("value") == "glance"
-    members = sorted(d["members"],
-                     key=lambda m: (task_id(m["path"]) not in counters["pending_redispatch"],
-                                    # `first: glance`: spawn order only — the plan's
-                                    # selection is unchanged.
-                                    not (first_glance and m.get("consequence") == "glance")))
+    named = {Path(t).name for t in _brief.tasks_of(brief)} if multi else set()
+    share_used = below_share(eff, process_used(brief, counters, member_proc),
+                             budget is not None) if multi else {}
+
+    def spawn_order(m: dict) -> tuple:
+        key = (task_id(m["path"]) not in counters["pending_redispatch"],
+               # `first: glance`: spawn order only — the plan's selection is
+               # unchanged.
+               not (first_glance and m.get("consequence") == "glance"))
+        if multi:
+            # Library contention (ruling 3): a task the human named first,
+            # then the process furthest below its share (ties: brief order),
+            # then the plan's order (a stable sort).
+            p = member_proc[task_id(m["path"])]
+            key += (Path(m["path"]).name not in named, share_used[p], list(eff).index(p))
+        return key
+    members = sorted(d["members"], key=spawn_order)
     # The CLI login: an expired one holds every spawn, as its own event —
     # never a worker "blocked on a person".
     login = _login_hold(counters, spawner, [] if paused else members, live, now)
@@ -3098,122 +3224,177 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     if hold and not paused:
         startable = [task_id(m["path"]) for m in members
                      if not settled(task_id(m["path"]), m)]
-    for member in [] if hold else members:
-        task = task_id(member["path"])
-        released = member.get("resume") and task in (counters.get("inshift_pending") or {})
-        if settled(task, member):
-            continue
-        # Never two workers on one library: a live, parked or
-        # re-dispatch-pending task holds its library repos whatever the
-        # plan's rank order made of it this tick. A park holds only for its
-        # grace (ruling d, amended 2026-11-24): a task it holds can still
-        # start this shift, so it is `startable`, not final.
-        holder = _library_holder(counters, live, task, member.get("repos") or [], now)
-        if holder:
-            why, can = _held_reason(counters, live, holder[1], holder[0], now)
-            refused.append({"task": task, "why": why})
-            if can:
-                startable.append(task)
-            else:
+    def _pass(batch: list[dict]) -> None:
+        """Start what the caps allow of `batch`, in order."""
+        for member in batch:
+            task = task_id(member["path"])
+            released = member.get("resume") and task in (counters.get("inshift_pending") or {})
+            if settled(task, member):
+                continue
+            # Never two workers on one library: a live, parked or
+            # re-dispatch-pending task holds its library repos whatever the
+            # plan's rank order made of it this tick. A park holds only for its
+            # grace (ruling d, amended 2026-11-24): a task it holds can still
+            # start this shift, so it is `startable`, not final.
+            holder = _library_holder(counters, live, task, member.get("repos") or [], now)
+            if holder:
+                why, can = _held_reason(counters, live, holder[1], holder[0], now)
+                refused.append({"task": task, "why": why})
+                if can:
+                    startable.append(task)
+                else:
+                    final.add(task)
+                continue
+            if (slot / "leases" / f"{task}.json").exists():
+                # A stopped park's lease is reaped once its session has ended:
+                # the restart waits for that, and never runs beside it.
+                if _stop_overdue(counters, task, now):
+                    refused.append({"task": task, "why": "its stopped session has not ended"})
+                    final.add(task)
+                else:
+                    refused.append({"task": task, "why": "its stopped session is still ending"})
+                    startable.append(task)
+                continue
+            if len(live) >= max_workers:
+                refused.append({"task": task, "why": f"max-workers {max_workers} reached"})
                 final.add(task)
-            continue
-        if (slot / "leases" / f"{task}.json").exists():
-            # A stopped park's lease is reaped once its session has ended:
-            # the restart waits for that, and never runs beside it.
-            if _stop_overdue(counters, task, now):
-                refused.append({"task": task, "why": "its stopped session has not ended"})
+                continue
+            # A re-dispatch may pass `max-sessions` by REDISPATCH_SESSIONS, so a
+            # killed worker is not left "awaiting re-dispatch" once early dips
+            # have used every session.
+            redo = task in counters["pending_redispatch"]
+            limit = max_sessions + (REDISPATCH_SESSIONS if redo else 0)
+            if counters["sessions"] >= limit:
+                refused.append({"task": task, "why": f"max-sessions {max_sessions} reached"
+                                + (f" (+{REDISPATCH_SESSIONS} for a re-dispatch)" if redo else "")})
                 final.add(task)
-            else:
-                refused.append({"task": task, "why": "its stopped session is still ending"})
+                continue
+            if counters["usage_unavailable"]:
+                # Never counted as 0: a spend the watcher cannot read could be
+                # anything, so nothing more starts until it can be read.
+                refused.append({"task": task, "why": "token usage unavailable ("
+                                + ", ".join(counters["usage_unavailable"]) + ")"})
                 startable.append(task)
-            continue
-        if len(live) >= max_workers:
-            refused.append({"task": task, "why": f"max-workers {max_workers} reached"})
-            final.add(task)
-            continue
-        # A re-dispatch may pass `max-sessions` by REDISPATCH_SESSIONS, so a
-        # killed worker is not left "awaiting re-dispatch" once early dips
-        # have used every session.
-        redo = task in counters["pending_redispatch"]
-        limit = max_sessions + (REDISPATCH_SESSIONS if redo else 0)
-        if counters["sessions"] >= limit:
-            refused.append({"task": task, "why": f"max-sessions {max_sessions} reached"
-                            + (f" (+{REDISPATCH_SESSIONS} for a re-dispatch)" if redo else "")})
-            final.add(task)
-            continue
-        if counters["usage_unavailable"]:
-            # Never counted as 0: a spend the watcher cannot read could be
-            # anything, so nothing more starts until it can be read.
-            refused.append({"task": task, "why": "token usage unavailable ("
-                            + ", ".join(counters["usage_unavailable"]) + ")"})
-            startable.append(task)
-            continue
-        if budget is not None and counters["tokens"] >= budget:
-            refused.append({"task": task, "why": f"token-budget {budget} spent "
-                                                f"({counters['tokens']})"})
-            final.add(task)
-            continue
-        committed = _committed_tokens(counters)
-        if budget is not None and committed + reserve > budget:
-            refused.append({"task": task, "why": f"token-budget {budget}: {committed} "
-                                                f"committed + {reserve} reserved per worker"})
-            final.add(task)
-            continue
-        lease = {"task": task, "prompt": member["path"], "started": _iso(now),
-                 "heartbeat": _iso(now),
-                 "expires": _iso(now + _dt.timedelta(seconds=grace_s)),
-                 "pid": 0, "session_id": None, "worktree": None}
-        if getattr(spawner, "backend", None) == "codex":
-            lease["launch"] = {"reserve": reserve, "pick": pick_record(member, brief),
-                               "redispatch": redo, "released": bool(released)}
-        if (shift or {}).get("issue"):
-            # Where a worker blocked past the grace is filed in the inbox.
-            lease["shift_issue"] = shift["issue"]
-        lease_path = slot / "leases" / f"{task}.json"
-        if not _create_exclusive(lease_path, lease):
-            continue  # a lease appeared since we read them: never a second worker
-        try:
-            # Only a re-dispatch passes the flag, so a spawner without it
-            # (a test's) is called without the keyword.
-            again = {"redispatch": True} if task in counters["pending_redispatch"] else {}
-            if member.get("resume"):
-                again["resume"] = member["resume"]   # answered: RESUME_NOTE
-            siblings = sibling_prs(counters, member.get("repos") or [])
-            if siblings:
-                again["siblings"] = siblings         # open on its library
-            lease.update(spawner.spawn(task, member["path"], slot / "leases", **again))
-        except Exception as e:
-            # One task's failed launch is that task's refusal, not the tick's:
-            # what this tick already reaped stays written, the rest carry on.
-            lease_path.unlink(missing_ok=True)
-            refused.append({"task": task, "why": f"spawn failed: {str(e)[:300]}"})
-            startable.append(task)
-            # One record per task however often the launch is retried: a
-            # failed launch is a crashed worker in the digest.
-            rec = worker_record(counters, f"launch-{task}", task, _iso(now))
-            rec["exits"] = ["launch-failed"]
-            rec["attempts"] = int(rec.get("attempts") or 0) + 1
+                continue
+            if budget is not None and counters["tokens"] >= budget:
+                refused.append({"task": task, "why": f"token-budget {budget} spent "
+                                                    f"({counters['tokens']})"})
+                final.add(task)
+                continue
+            committed = _committed_tokens(counters)
+            if budget is not None and committed + reserve > budget:
+                refused.append({"task": task, "why": f"token-budget {budget}: {committed} "
+                                                    f"committed + {reserve} reserved per worker"})
+                final.add(task)
+                continue
+            if multi:
+                own = own_ceiling(member_proc[task], redo)
+                if own:
+                    # Its own share refuses it: judged after the allocator (below).
+                    own_refused.append((member, member_proc[task], *own))
+                    continue
+            # The reservation this worker holds: in a multi-process shift the
+            # larger of the shift's and its process's, so both checks bind.
+            held_reserve = max(reserve, proc_reserve(member_proc[task])) if multi else reserve
+            lease = {"task": task, "prompt": member["path"], "started": _iso(now),
+                     "heartbeat": _iso(now),
+                     "expires": _iso(now + _dt.timedelta(seconds=grace_s)),
+                     "pid": 0, "session_id": None, "worktree": None}
+            if getattr(spawner, "backend", None) == "codex":
+                lease["launch"] = {"reserve": held_reserve, "pick": pick_record(member, brief),
+                                   "redispatch": redo, "released": bool(released)}
+            if (shift or {}).get("issue"):
+                # Where a worker blocked past the grace is filed in the inbox.
+                lease["shift_issue"] = shift["issue"]
+            lease_path = slot / "leases" / f"{task}.json"
+            if not _create_exclusive(lease_path, lease):
+                continue  # a lease appeared since we read them: never a second worker
+            try:
+                # Only a re-dispatch passes the flag, so a spawner without it
+                # (a test's) is called without the keyword.
+                again = {"redispatch": True} if task in counters["pending_redispatch"] else {}
+                if member.get("resume"):
+                    again["resume"] = member["resume"]   # answered: RESUME_NOTE
+                siblings = sibling_prs(counters, member.get("repos") or [])
+                if siblings:
+                    again["siblings"] = siblings         # open on its library
+                lease.update(spawner.spawn(task, member["path"], slot / "leases", **again))
+            except Exception as e:
+                # One task's failed launch is that task's refusal, not the tick's:
+                # what this tick already reaped stays written, the rest carry on.
+                lease_path.unlink(missing_ok=True)
+                refused.append({"task": task, "why": f"spawn failed: {str(e)[:300]}"})
+                startable.append(task)
+                # One record per task however often the launch is retried: a
+                # failed launch is a crashed worker in the digest.
+                rec = worker_record(counters, f"launch-{task}", task, _iso(now))
+                rec["exits"] = ["launch-failed"]
+                rec["attempts"] = int(rec.get("attempts") or 0) + 1
+                _write_counters(slot, counters)
+                continue
+            lease["worker"] = _worker_key(lease, task)
+            lease_path.write_text(json.dumps(lease, sort_keys=True))
+            worker_record(counters, lease["worker"], task, lease["started"])
+            if lease.get("agent_id"):
+                counters["usage"][lease["worker"]] = {"kind": "worker", "task": task,
+                                                      "total": None, "reserve": held_reserve}
+            counters["picks"][task] = pick_record(member, brief)
+            # A new worker: an earlier park's stop record no longer applies.
+            for key in ("park_released", "park_stop_failed"):
+                (counters.get(key) or {}).pop(task, None)
+            if released:
+                _spawned_release(counters, task, now)
+            if task in counters["pending_redispatch"]:
+                counters["pending_redispatch"].remove(task)
+                counters["redispatched"][task] = counters["redispatched"].get(task, 0) + 1
+            counters["sessions"] += 1
             _write_counters(slot, counters)
-            continue
-        lease["worker"] = _worker_key(lease, task)
-        lease_path.write_text(json.dumps(lease, sort_keys=True))
-        worker_record(counters, lease["worker"], task, lease["started"])
-        if lease.get("agent_id"):
-            counters["usage"][lease["worker"]] = {"kind": "worker", "task": task,
-                                                  "total": None, "reserve": reserve}
-        counters["picks"][task] = pick_record(member, brief)
-        # A new worker: an earlier park's stop record no longer applies.
-        for key in ("park_released", "park_stop_failed"):
-            (counters.get(key) or {}).pop(task, None)
-        if released:
-            _spawned_release(counters, task, now)
-        if task in counters["pending_redispatch"]:
-            counters["pending_redispatch"].remove(task)
-            counters["redispatched"][task] = counters["redispatched"].get(task, 0) + 1
-        counters["sessions"] += 1
-        _write_counters(slot, counters)
-        live[task] = lease
-        spawned.append({"task": task, "pid": lease["pid"]})
+            live[task] = lease
+            spawned.append({"task": task, "pid": lease["pid"]})
+    _pass([] if hold else members)
+    # The allocator (physiology-life p6b, ruling 2): an idle process's
+    # unspent budget moves to a process its own ceiling refused this tick,
+    # which then gets one more pass. A task still refused by its own share
+    # is startable while another process holds budget that could move to
+    # it, else final.
+    moves: list[dict] = []
+    reallocatable = False
+    if own_refused:
+        first_refused, own_refused[:] = list(own_refused), []
+        used = process_used(brief, counters, member_proc)
+        waiting = set(startable) | set(counters["pending_redispatch"]) \
+            | set(planned.get("park_waits") or []) | set(counters["prm_waits"]) \
+            | {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
+        busy = {task_process(brief, counters, t, member_proc) for t in set(live) | waiting} \
+            | {p for _m, p, _k, _w in first_refused}
+        kinds: dict[str, set] = {}
+        for _m, p, k, _w in first_refused:
+            kinds.setdefault(p, set()).add(k)
+        moves = _allocate.allocate(eff, used, [p for p in eff if p not in busy], kinds)
+        if moves:
+            log = counters.setdefault("reallocations", [])
+            for mv in moves:
+                mv.update(n=len(log) + 1, at=_iso(now))
+                log.append(dict(mv))
+            base, eff = process_ceilings(brief, counters)
+            _write_counters(slot, counters)
+            gained = {mv["to"] for mv in moves}
+            _pass([m for m, p, _k, _w in first_refused if p in gained])
+            own_refused[:] = [r for r in first_refused if r[1] not in gained] + own_refused
+        else:
+            own_refused[:] = first_refused
+        used = process_used(brief, counters, member_proc)
+        for m, p, k, why in own_refused:
+            task = task_id(m["path"])
+            refused.append({"task": task, "why": why})
+            if _allocate.could_receive(eff, used, p, k):
+                startable.append(task)
+                reallocatable = True
+            else:
+                final.add(task)
+    if multi:
+        counters["processes"] = _allocate.annotate(
+            counters.get("processes") or {}, base, counters.get("reallocations") or [])
     _digest.note_refusals(counters, refused, _iso(now))
     _write_counters(slot, counters)
     # A re-dispatch still owed holds the shift open unless a cap refused it.
@@ -3242,6 +3423,10 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         _write_counters(slot, counters)
     if startable:
         out["startable"] = sorted(set(startable))
+    if moves:
+        out["reallocated"] = moves          # the `reallocated` events
+    if reallocatable:
+        out["reallocatable"] = True         # the early close waits for the allocator
     if mentions:
         out["mentions"] = mentions
     if login:
@@ -5259,10 +5444,16 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
     running or waiting on the updated head's CI; and every open PR of the
     shift is judged — refused, merged, or waiting in merge order behind an
     earlier PR (a wait behind a /prm-bound PR does not hold the shift open);
-    and no attention session of Autonomic (master orchestrator) is running."""
+    and no attention session of Autonomic (master orchestrator) is running;
+    and, in a multi-process shift, the allocator has no move left for a
+    process its own share refused (`reallocatable`, physiology-life p6b)."""
     if result.get("action") != "ticked" or result.get("paused") or counters.get("paused"):
         return False
     if result.get("spawned") or result.get("startable"):
+        return False
+    # A process its own share refused while another holds budget the
+    # allocator could still move to it (physiology-life p6b).
+    if result.get("reallocatable"):
         return False
     # Look before an early close (physiology-life p5b): an attention session
     # of Autonomic (master orchestrator) still running holds it; each ends at
@@ -5600,8 +5791,18 @@ def _closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.dateti
     # close-out. A shadow or paused shift publishes a pause: a worker's take
     # is refused and the PR waits for /prm.
     try:
+        # A multi-process shift: each process's own merge cap too (its share
+        # of the merge-cap after the allocator's moves) and each pick's
+        # process (physiology-life p6b).
+        multi = {}
+        if _brief.is_multi(brief):
+            _base, eff = process_ceilings(brief, counters)
+            multi = {"process_caps": {p: c["merges"] for p, c in eff.items()},
+                     "task_process": {t: task_process(brief, counters, t)
+                                      for t in counters.get("picks") or {}}}
         _merge_slots.publish(slot, _brief._nonneg_int(brief.get("merge-cap", {}).get("value", ""))
-                             or 0, _brief.is_shadow(brief) or bool(counters.get("paused")))
+                             or 0, _brief.is_shadow(brief) or bool(counters.get("paused")),
+                             **multi)
         # Who holds which slot, for the live view and the digest's label of
         # each in-turn merge (slot or NO slot).
         counters["slot_holders"] = _merge_slots.holders(slot)
@@ -6263,8 +6464,17 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
             pending = sum(1 for u, c in counters["closeouts"].items()
                           if c.get("state") == "running" and c.get("kind") != "update"
                           and _merge_slots.pr_key(u) not in counters.get("slot_holders", {}))
+            mine = {}
+            if _brief.is_multi(brief):
+                # The same count, for the task's own process's merge cap.
+                p = task_process(brief, counters, task)
+                mine = {"pending_process": sum(
+                    1 for u, c in counters["closeouts"].items()
+                    if c.get("state") == "running" and c.get("kind") != "update"
+                    and _merge_slots.pr_key(u) not in counters.get("slot_holders", {})
+                    and task_process(brief, counters, c.get("task") or "") == p)}
             try:
-                taken, why = _merge_slots.room(slot, pr, task, pending)
+                taken, why = _merge_slots.room(slot, pr, task, pending, **mine)
             except (_merge_slots.MergeSlotError, OSError) as e:
                 taken, why = False, f"merge slot cannot tell ({str(e)[:200]}) — left for your /prm"
         if not taken:

@@ -116,18 +116,48 @@ def _write(slot: Path, data: dict) -> None:
         raise
 
 
-def publish(slot: Path, cap: int, paused: bool) -> None:
-    """The watcher's word on this tick's cap and pause, for every take."""
+def publish(slot: Path, cap: int, paused: bool, process_caps: dict | None = None,
+            task_process: dict | None = None) -> None:
+    """The watcher's word on this tick's cap and pause, for every take. A
+    multi-process shift (physiology-life p6b) also publishes each process's
+    own merge cap (`process_caps`, its share of `merge-cap:` after the
+    allocator's moves) and which process each task is (`task_process`); a
+    single-process shift publishes neither, and its takes are judged as
+    before."""
     with _locked(slot) as data:
         data["cap"], data["paused"] = int(cap), bool(paused)
+        if process_caps is not None:
+            data["process_caps"] = {str(p): int(n) for p, n in process_caps.items()
+                                    if n is not None}
+            data["task_process"] = {str(t): str(p) for t, p in (task_process or {}).items()}
         if not data.get("published"):
             data["published"] = _now()
 
 
-def _judge(data: dict, key: str, task: str, pending: int = 0) -> tuple[bool | None, str]:
+def _process_cap(data: dict, task: str, pending_process: int = 0) -> tuple[bool, str]:
+    """(refused?, why) for the task's own process's merge cap: never refused
+    without published `process_caps` (a single-process shift), for a task no
+    process claims, or for a process with no cap of its own."""
+    caps, procs = data.get("process_caps"), data.get("task_process") or {}
+    if not isinstance(caps, dict) or not task or task not in procs:
+        return False, ""
+    p = procs[task]
+    if p not in caps:
+        return False, ""
+    used = sum(1 for h in data["slots"].values() if procs.get(h.get("task")) == p)
+    if used + pending_process >= int(caps[p]):
+        return True, (f"{p} merge-cap share {caps[p]} reached this shift — "
+                      "left for your /prm")
+    return False, ""
+
+
+def _judge(data: dict, key: str, task: str, pending: int = 0,
+           pending_process: int = 0) -> tuple[bool | None, str]:
     """(True, why) when `key` already holds a slot for `task`; (None, "") when
-    a slot is free for it; (False, why) when it is refused. `pending` counts
-    slots promised but not yet taken (`room`)."""
+    a slot is free for it; (False, why) when it is refused — by the shift's
+    cap, or by the task's own process's (`_process_cap`). `pending` counts
+    slots promised but not yet taken (`room`); `pending_process` those of
+    them the task's own process holds."""
     held = data["slots"].get(key)
     cap, used = data.get("cap"), len(data["slots"])
     if held and task and held.get("task") == task:
@@ -142,6 +172,9 @@ def _judge(data: dict, key: str, task: str, pending: int = 0) -> tuple[bool | No
         return False, "the shift is paused — left for your /prm"
     if used + pending >= int(cap):
         return False, f"merge-cap {cap} reached this shift — left for your /prm"
+    over, why = _process_cap(data, task, pending_process)
+    if over:
+        return False, why
     return None, ""
 
 
@@ -163,17 +196,19 @@ def take(slot: Path, pr: str, by: str, task: str = "") -> tuple[bool, str]:
         return False, why
 
 
-def room(slot: Path, pr: str, task: str, pending: int = 0) -> tuple[bool, str]:
+def room(slot: Path, pr: str, task: str, pending: int = 0,
+         pending_process: int = 0) -> tuple[bool, str]:
     """(free, why) — whether `take(pr, task)` would succeed now, read only:
     nothing is taken and no refusal recorded. The watcher reads this before a
     merge close-out; the session takes its slot itself, immediately before
     the merge. `pending` is the slots already promised to close-outs still
-    running without one, so the cap is never oversold."""
+    running without one, so the cap is never oversold; `pending_process` is
+    how many of them are the task's own process's."""
     key = pr_key(pr)
     if key is None:
         return False, (f"{pr!r} is not a https://github.com/<owner>/<repo>/pull/<n> URL "
                        "— left for your /prm")
-    ok, why = _judge(state(slot), key, task, pending)
+    ok, why = _judge(state(slot), key, task, pending, pending_process)
     return ok is not False, why
 
 
