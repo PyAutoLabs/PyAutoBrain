@@ -698,6 +698,27 @@ modules, never in the watcher's tick logic. The epic ledger is
 key on the brief, the events, the counters and the digest arrives in phase 3
 of the epic; nothing in this conductor's behaviour has changed yet.
 
+**Process blocks (phase 6a, PyAutoBrain#839).** A brief may carry one
+`processes:` block with a key per process (`growth:`, `homeostasis:`), each
+with `share:` (a whole percent, 1-100; shares sum to at most 100) and its own
+`tasks:`, `backlog:`, `scoped:`, `exclude:` and, for Homeostasis only,
+`maintenance:`. A brief without it is one block at share 100
+(`_brief.processes_of`). `brief --check` refuses `processes:` beside a
+top-level `process:`, `maintenance:`, `tasks:`, `backlog:` or `scoped:`; an
+unknown or not-live process; a bad share or shares over 100; a task named in
+two blocks; and `maintenance:` in the wrong block. Each record is admitted and
+released by its own block (`_brief.record_block` / `block_view`): the block
+naming it, else Homeostasis's for a generated (`Source-key:`) prompt and
+Growth's for any other. The Heart STALE exemption at launch holds only when
+every block is Homeostasis's. In a multi-process shift each pick records its
+`process`; events about a pick take it, `counters.json` gains `processes`
+(share, picks, sessions, tokens, merges per process), and the digest gains a
+`### Process: …` section per process and a `process` column in Interventions
+(`shift` when no pick is involved). A single-process shift's output is
+unchanged bar `counters["processes"]`. The watcher's tick refuses a brief with
+more than one block ("multi-process briefs run from phase 6b") until 6b adds
+per-process admission and budgets.
+
 ## The maintenance brief (Phase 14.3, PyAutoBrain#737)
 
 `batch brief --new <slot> --maintenance --review-at <ISO> --out <record> --mind <dir>`

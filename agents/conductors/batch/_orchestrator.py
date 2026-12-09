@@ -1691,6 +1691,11 @@ def brief_open(brief_path: Path, mind: Path, now: _dt.datetime) -> tuple[bool, s
     if not res["ok"]:
         return False, "brief refused: " + "; ".join(res["errors"]), None
     rec = _brief.parse(brief_path.read_text(encoding="utf-8"))
+    # Several process blocks pass `brief --check`, but the tick runs one
+    # process per shift until phase 6b turns on per-process admission and
+    # budgets (physiology-life p6a).
+    if _brief.is_multi(rec["brief"]):
+        return False, "brief refused: " + _brief.MULTI_PROCESS_REASON, None
     at = _brief._iso(rec["top"]["review-at"]["value"])
     if now >= at:
         return False, f"review-at {rec['top']['review-at']['value']} has passed", None
@@ -2018,7 +2023,11 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
     and answer stay for the next ordinary shift. Under a dev brief a pick of a
     generated prompt (`Source-key:`) the brief does not name is deferred the
     same way, waiting for the next maintenance shift (`waits_for:
-    "maintenance"`, PyAutoBrain#762). Each release returned carries `own: True`."""
+    "maintenance"`, PyAutoBrain#762). Each release returned carries `own: True`.
+
+    Each task is judged by its own process block (`_brief.record_block`,
+    physiology-life p6a), not the whole brief: a brief without `processes:`
+    is its own one block, so it is judged exactly as before."""
     pending = counters.setdefault("inshift_pending", {})
     if review_at is None or (review_at - now).total_seconds() <= INSHIFT_RESTART_S:
         pending.clear()
@@ -2036,11 +2045,13 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
         pick = (counters.get("picks") or {}).get(task)
         own = not _picked_on_answer(pick)
         waits = None
-        if brief is not None and not _brief.takes_answered_restart(
-                brief, f"{task}.md", {"own": own}, (pick or {}).get("source_key")):
+        sk = (pick or {}).get("source_key")
+        view = None if brief is None else _brief.block_view(
+            brief, _brief.record_block(brief, f"{task}.md", sk))
+        if view is not None and not _brief.takes_answered_restart(
+                view, f"{task}.md", {"own": own}, sk):
             waits = "ordinary"
-        elif brief is not None and not _brief.dev_takes_generated(
-                brief, f"{task}.md", (pick or {}).get("source_key")):
+        elif view is not None and not _brief.dev_takes_generated(view, f"{task}.md", sk):
             waits = "maintenance"
         if waits:
             pending.pop(task, None)
@@ -2806,7 +2817,13 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                tokens, health=None, pr_state=None, *, poster=None, shift=None,
                token_reserve=None, whoami=None, github=None, pr_files=None) -> dict:
     counters = read_counters(slot)
-    counters["process"] = _brief.process_of(brief)   # a tag only (physiology-life p3)
+    # The process the shift runs as: a tag only (physiology-life p3), kept
+    # for a single-process slot; `processes` totals each block (p6a).
+    if _brief.is_multi(brief):
+        counters.pop("process", None)
+    else:
+        counters["process"] = _brief.process_of(brief)
+    counters["processes"] = _digest.process_totals(counters, brief)
     counters["usage_unavailable"] = []   # this tick's reads decide
     reaped = _reap(slot, counters, now, grace_s, agents, tokens)
     import _batch  # noqa: E402 — deferred: _batch imports this module's sibling
@@ -3892,7 +3909,7 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
         return f"refused: {task} {organ} (the organ rule: /add never overrides it)"
     if (lane := _batch.lane_absent_why(rec)):
         return f"refused: {task}: no Lane: line ({lane})"
-    ex_paths, ex_keyed = _brief.excluded_of(brief)
+    ex_paths, ex_keyed = _brief.excluded_of(_brief.record_view(brief, rec))
     excluded = Path(rel).name in {Path(p).name for p in ex_paths} \
         or rec.get("epic") in ex_keyed.get("epics", []) \
         or bool(set(rec.get("themes") or []) & set(ex_keyed.get("tags", [])))
@@ -4252,8 +4269,12 @@ def _event_info(brief_path: Path, slot: Path) -> dict:
             "named": len(_brief.tasks_of(eff)),
             "merge_cap": _cap_ceiling(eff, "merge-cap"),
             "token_budget": (eff.get("token-budget") or {}).get("value", ""),
-            # The process this shift runs as: a tag on every event (physiology-life p3).
-            "process": _brief.process_of(rec["brief"] or {})}
+            # The process this shift runs as: a tag on every event
+            # (physiology-life p3). With several process blocks, an event
+            # about a pick takes the pick's process and a shift-wide one
+            # none (p6a; `_events._Batch.add`).
+            "process": ("" if _brief.is_multi(rec["brief"])
+                        else _brief.process_of(rec["brief"] or {}))}
 
 
 def shift_quiet(slot: Path) -> bool:
@@ -6318,6 +6339,13 @@ def pick_record(member: dict, brief: dict, *, proposed: bool = False) -> dict:
            "tier": member.get("consequence") or "?",
            "title": member.get("title") or "", "size": member.get("difficulty") or "",
            "repos": list(member.get("repos") or [])}
+    if _brief.is_multi(brief):
+        # The process block the pick belongs to (physiology-life p6a): its
+        # events, totals and digest section go by it. A single-process
+        # shift's picks are all its one process's (`counters["process"]`),
+        # so their record is unchanged.
+        rec["process"] = _brief.record_block(brief, Path(member["path"]).name,
+                                             member.get("source_key"))
     if member.get("source_key"):
         # A generated prompt: a dev shift's own park of one it does not
         # name waits for a maintenance shift (`released_here`, #762).
