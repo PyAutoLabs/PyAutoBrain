@@ -18,6 +18,9 @@ them and enforces the result. No subprocess, no network, no file.
   ceiling less what it has spent or committed). The same rule runs both
   ways every tick. Spent and committed budget never moves, and no total is
   ever raised: a move only shifts a ceiling from one process to another.
+  Since p6c a merge close-out refused only by its own process's merge cap
+  waits, and counts as that process's own-ceiling refusal of `merges`
+  (`_orchestrator._start_closeouts`), so merge budget moves the same way.
 """
 
 from __future__ import annotations

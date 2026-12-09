@@ -3359,17 +3359,23 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # it, else final.
     moves: list[dict] = []
     reallocatable = False
-    if own_refused:
+    # A close-out its own process's merge cap held this tick (p6c): that
+    # process was refused by its own `merges` ceiling.
+    merge_capped = {w.get("process") for w in (counters.get("merge_cap_waits") or {})
+                    .values() if isinstance(w, dict)} - {None} if multi else set()
+    if own_refused or merge_capped:
         first_refused, own_refused[:] = list(own_refused), []
         used = process_used(brief, counters, member_proc)
         waiting = set(startable) | set(counters["pending_redispatch"]) \
             | set(planned.get("park_waits") or []) | set(counters["prm_waits"]) \
             | {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
         busy = {task_process(brief, counters, t, member_proc) for t in set(live) | waiting} \
-            | {p for _m, p, _k, _w in first_refused}
+            | {p for _m, p, _k, _w in first_refused} | merge_capped
         kinds: dict[str, set] = {}
         for _m, p, k, _w in first_refused:
             kinds.setdefault(p, set()).add(k)
+        for p in merge_capped:
+            kinds.setdefault(p, set()).add("merges")
         moves = _allocate.allocate(eff, used, [p for p in eff if p not in busy], kinds)
         if moves:
             log = counters.setdefault("reallocations", [])
@@ -6266,6 +6272,11 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
     sweep_waits: dict = {}
     counters["sweep_waits"] = sweep_waits
     seen = counters.setdefault("pr_seen", {})   # when the watcher first saw each PR
+    # Close-outs refused only by their own process's merge cap, waiting for
+    # the allocator to move merge budget (physiology-life p6c), rebuilt each tick.
+    before_capped = counters.get("merge_cap_waits") or {}
+    capped: dict = {}
+    counters["merge_cap_waits"] = capped
 
     def refuse(pr: str, task: str, why: str, held: bool = False) -> None:
         prev = counters["closeouts"].get(pr) or {}
@@ -6477,9 +6488,22 @@ def _start_closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.
                 taken, why = _merge_slots.room(slot, pr, task, pending, **mine)
             except (_merge_slots.MergeSlotError, OSError) as e:
                 taken, why = False, f"merge slot cannot tell ({str(e)[:200]}) — left for your /prm"
+        if not taken and mine and _merge_slots.process_capped(why):
+            # Refused only by its own process's merge cap (the shift's had
+            # room): not final while another process holds merge budget the
+            # allocator could move to it (physiology-life p6c). It waits — no
+            # session, no slot, no refusal — and its process counts as
+            # refused by its own `merges` ceiling at the allocator step.
+            p = task_process(brief, counters, task)
+            _base, eff = process_ceilings(brief, counters)
+            if _allocate.could_receive(eff, process_used(brief, counters), p, "merges"):
+                prev = before_capped.get(pr) or {}
+                capped[pr] = {"task": task, "process": p, "why": why,
+                              "since": prev.get("since") or _iso(now)}
+                continue
         if not taken:
-            # Final for this shift, like every refusal: the PR waits for a
-            # human `/prm`, and the digest says why.
+            # Final for this shift, like every other refusal: the PR waits for
+            # a human `/prm`, and the digest says why.
             refuse(pr, task, why, held=again)
             continue
         prompt = counters["picks"].get(task, {}).get("prompt", "")

@@ -134,6 +134,17 @@ def publish(slot: Path, cap: int, paused: bool, process_caps: dict | None = None
             data["published"] = _now()
 
 
+#: The words of a refusal by the task's own process's merge cap alone (the
+#: shift's cap had room): the close-out waits while the allocator could move
+#: merge budget to that process (physiology-life p6c).
+PROCESS_CAP_MARK = "merge-cap share"
+
+
+def process_capped(why: str) -> bool:
+    """Whether a `room`/`take` refusal is its own process's merge cap's alone."""
+    return PROCESS_CAP_MARK in (why or "")
+
+
 def _process_cap(data: dict, task: str, pending_process: int = 0) -> tuple[bool, str]:
     """(refused?, why) for the task's own process's merge cap: never refused
     without published `process_caps` (a single-process shift), for a task no
@@ -146,7 +157,7 @@ def _process_cap(data: dict, task: str, pending_process: int = 0) -> tuple[bool,
         return False, ""
     used = sum(1 for h in data["slots"].values() if procs.get(h.get("task")) == p)
     if used + pending_process >= int(caps[p]):
-        return True, (f"{p} merge-cap share {caps[p]} reached this shift — "
+        return True, (f"{p} {PROCESS_CAP_MARK} {caps[p]} reached this shift — "
                       "left for your /prm")
     return False, ""
 
