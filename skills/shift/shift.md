@@ -47,7 +47,9 @@ Relay its refusals and warnings as written, then show the plan **per process**:
 - its named tasks with tier and Witness (Homeostasis's are the check's
   `maintenance task:` lines; Growth's are its named tasks and dip);
 - the forecast review minutes against the **one** `review-minutes:` budget
-  (ruling 4: review is never split);
+  (ruling 4: review is never split), from `bin/pyauto-brain batch plan
+  --brief <file>` ("Planned: N review-minutes"); say which members are each
+  process's;
 - **the merge split in plain words**, from the same notes: "Growth may merge 4
   glance tasks unattended; Homeostasis may merge 1." The cap is split by share,
   so if that is not what they want, they change the shares or `merge-cap:`
