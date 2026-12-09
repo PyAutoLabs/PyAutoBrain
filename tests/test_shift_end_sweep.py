@@ -699,6 +699,8 @@ def test_r2_3_the_real_policy_turns_the_sweep_on_and_fake_mode_off(monkeypatch):
     assert cfg["workflow"] == WORKFLOW and "/" in cfg["repo"] and cfg["siblings"]
     monkeypatch.setenv(orch.FAKE_ENV, "1")
     assert orch._sweep_cfg() == {}
+    monkeypatch.setenv(orch.FAKE_ENV, "attention")     # stub workers, live attention
+    assert orch._sweep_cfg() == {}
 
 
 def test_r1_3_a_shift_whose_only_merge_is_a_chain_repo_dispatches(tmp_path, sweep):

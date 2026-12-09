@@ -1076,3 +1076,171 @@ def test_origin_branchless_names_only_named_tasks_held_by_a_branchless_row(tmp_p
     for slug in ("branched-holder", "worktree-holder", "filed-holder"):
         assert orch.origin_branchless(
             canon, b, {"draft/feature/pyautobrain/t2.md": {"slug": slug}}) == {}, slug
+
+
+# --- the live attention check (PyAutoBrain#837) ------------------------------------------
+
+import attention_live_check as alc  # noqa: E402
+
+
+def test_fake_attention_mode_keeps_stub_workers_and_a_real_attention_route(tmp_path,
+                                                                            monkeypatch):
+    monkeypatch.setenv(orch.FAKE_ENV, "1")
+    assert type(orch.default_spawner(tmp_path / "b.md", {})) is orch.FakeSpawner
+    monkeypatch.setenv(orch.FAKE_ENV, "attention")
+    sp = orch.default_spawner(tmp_path / "b.md", {"worker-mode": {"value": "acceptEdits"}})
+    assert isinstance(sp, orch.FakeWorkersLiveAttention) and sp.real is False
+    assert isinstance(sp.attention, orch.RealSpawner) and sp.attention.mode == "acceptEdits"
+    # Stub workers and close-outs; GitHub is never asked for a PR.
+    assert orch._default_pr_state() is not orch.gh_pr_state
+    assert orch._default_pr_state()("https://example.invalid/pr/1")["state"] == "OPEN"
+    assert sp.pr_state("https://example.invalid/pr/1")["state"] == "OPEN"
+    monkeypatch.delenv(orch.FAKE_ENV)
+    assert type(orch.default_spawner(tmp_path / "b.md", {})) is orch.RealSpawner
+
+
+def test_fake_attention_mode_launches_the_real_attention_argv_settings_and_env(tmp_path,
+                                                                                monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "ghp_fixture")
+    monkeypatch.setenv("PYAUTO_SHIFT_LEDGER_DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    claude = d.FakeClaude()
+    slot, brief = tmp_path / "slot", tmp_path / "b.md"
+    sp = orch.FakeWorkersLiveAttention(brief, "acceptEdits", run=claude)
+    assert sp.run is claude
+    a = _anomaly("worker-blocked", "t1")
+    got = sp.spawn_attention(1, a, slot, slot / "leases", tokens=60000)
+    assert got == {"pid": 0, "agent_id": "00000001"}
+    (argv, kw), = claude.calls
+    # Read after `--name`: CI wraps the launch in a systemd-run scope.
+    i = argv.index("--name")
+    assert argv[i - 2:] == orch.attention_command(1, a, brief, slot / "leases", slot,
+                                                  "acceptEdits", tokens=60000)
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["permissions"]["deny"] == list(orch.ATTENTION_DENY)
+    assert all(settings["env"][k] == "" for k in orch.ATTENTION_BLANK_ENV)
+    assert not set(orch.ATTENTION_BLANK_ENV) & set(kw["env"])
+    # Workers stay stubs: a pid, never a `claude` launch.
+    w = sp.spawn("t9", "p.md", tmp_path)
+    assert w["pid"] and len(claude.calls) == 1
+
+
+@sf.needs_ledger_merge
+def test_live_check_build_seeds_the_faults_and_starts_nothing(tmp_path):
+    paths = alc.build(tmp_path / "root", NOW, ledger_merge=sf.LEDGER_MERGE)
+    mind, bare = paths["mind"], paths["bare"]
+    assert _brief.check(paths["brief"], mind)["ok"]
+    top = _brief.parse(paths["brief"].read_text())["top"]
+    assert not top["issue"]["value"].startswith("http")
+    b = _parsed(paths["brief"].read_text())
+    assert b["attention-cap"]["value"] == "4" and b["attention-tokens"]["value"] == "500000"
+    assert _brief.worker_mode_of(b) == _brief.DEFAULT_WORKER_MODE == "auto"
+    # Fault (a): one branchless in-progress row holding the held tasks' repo.
+    active = sf.git_out(bare, "show", "main:active.md")
+    assert f"## {alc.HOLDER}\n" in active and "status: in-progress" in active
+    assert "status: filed" not in active and "feature/" not in active
+    holders = {f"draft/feature/pyautobrain/{t}.md": {"slug": alc.HOLDER}
+               for t in (alc.HELD_TASK, alc.KEEP_TASK)}
+    assert orch.origin_branchless(mind, b, holders) == {alc.HELD_TASK: alc.HOLDER,
+                                                        alc.KEEP_TASK: alc.HOLDER}
+    assert (mind / "scripts" / "ledger_merge.py").is_file()
+    # Fault (b) is a tracked file changed in the checkout.
+    assert sf.git_out(mind, "status", "--porcelain") == ""
+    alc.dirty_mind(mind)
+    assert sf.git_out(mind, "status", "--porcelain") == "M notes.md"
+    assert not paths["slot"].exists()   # nothing ticked, no session
+    env = alc.env_for(paths["root"], mind)
+    assert all(str(paths["root"]) in env[k] for k in ("PYAUTO_ROOT", "PYAUTO_ORCHESTRATOR_HOME",
+                                                       "XDG_STATE_HOME", "PYAUTO_MIND"))
+    assert env[orch.FAKE_ENV] == "attention"
+    with pytest.raises(FileExistsError):
+        alc.build(paths["root"], NOW, ledger_merge=sf.LEDGER_MERGE)
+
+
+def test_live_check_overlay_reports_the_stub_workers_until_their_faked_stop():
+    claude = d.FakeClaude()
+    rec = alc.Recorder(real=claude)
+    view = alc.Overlay(rec, sessions=[{"id": "abc", "state": "working", "name": "autonomic:x"}])
+    assert view.state(alc.FAKE_AGENT) == "blocked" and view.state(alc.KEEP_AGENT) == "working"
+    assert view.state("abc") == "working"
+    assert orch.claude_stop(alc.FAKE_AGENT, run=rec) == (True, "")
+    assert claude.calls == []                       # the stub's stop never reaches `claude`
+    assert alc.Overlay(rec, sessions=[]).state(alc.FAKE_AGENT) is None
+    assert alc.tokens(f"{alc.FAKE_AGENT}-session")["total"] == 0
+
+
+class ScriptedLive(alc.LiveCheckSpawner):
+    """The check's spawner over a fake `claude`, whose attention sessions write
+    at once the repair and report a model might."""
+
+    SCRIPT = {"idle-with-room": [{"op": "drop-branchless-claim", "arg": alc.HOLDER}],
+              "worker-blocked": [{"op": "release-stale-lease", "arg": alc.HELD_TASK}],
+              "mind-checkout": []}
+
+    def spawn_attention(self, n, anomaly, slot, lease_dir, tokens=att.SESSION_TOKENS):
+        got = super().spawn_attention(n, anomaly, slot, lease_dir, tokens=tokens)
+        dd = att.session_dir(slot, n)
+        lines = self.SCRIPT.get(anomaly["reflex"], [])
+        if lines:
+            (dd / att.REPAIRS_FILE).write_text("".join(json.dumps(x) + "\n" for x in lines))
+        (dd / att.REPORT_FILE).write_text(json.dumps({"outcome": f"scripted {anomaly['reflex']}",
+                                                      "note": "a test session"}))
+        return got
+
+
+@sf.needs_ledger_merge
+def test_live_check_faults_fire_one_row_and_one_draft_each_in_simulated_time(tmp_path,
+                                                                              monkeypatch):
+    """The harness's wiring, with scripted sessions over a fake `claude` and a
+    simulated clock: each fault fires once, and leaves one row and one draft."""
+    paths = alc.build(tmp_path / "root", NOW, ledger_merge=sf.LEDGER_MERGE)
+    for k, v in alc.env_for(paths["root"], paths["mind"]).items():
+        monkeypatch.setenv(k, v)
+    claude = d.FakeClaude()
+    rec = alc.Recorder(real=claude)
+    sp = ScriptedLive(paths["brief"], "acceptEdits", cwd=paths["root"], run=rec)
+    results = []
+    for m in range(0, 24):
+        results.append(alc.tick_once(paths, sp, alc.Overlay(rec, sessions=[]), _at(m),
+                                     grace_s=0))
+        if m == 0:
+            alc.dirty_mind(paths["mind"])
+    assert all(r["action"] == "ticked" for r in results), [r for r in results
+                                                         if r["action"] != "ticked"][:1]
+    rows = att.read_interventions(paths["slot"])
+    assert sorted(r["reflex"] for r in rows) == sorted(alc.FAULTS)
+    assert alc.autonomic_drafts(paths["bare"]) == sorted(r["draft"] for r in rows)
+    assert [x["name"].split(":")[1] for x in rec.launches] == [r["reflex"] for r in rows]
+    assert all(x["argv"][x["argv"].index("--permission-mode") + 1] == "acceptEdits"
+               for x in rec.launches)
+    assert alc.FAKE_AGENT in rec.stopped            # released through the faked stop
+    c = orch.read_counters(paths["slot"])
+    assert alc.HELD_TASK in c["released"] and alc.KEEP_TASK in results[-1]["live"]
+    assert orch.attention_running(c) == []
+    assert not (paths["slot"] / orch.STOP_FILE).exists()
+
+
+def test_scan_transcript_finds_denied_calls_and_network_attempts(tmp_path):
+    lines = [
+        {"message": {"content": [{"type": "tool_use", "id": "a", "name": "Bash",
+                                  "input": {"command": "gh issue list"}}]}},
+        {"message": {"content": [{"type": "tool_result", "tool_use_id": "a", "is_error": True,
+                                  "content": "Permission to use Bash with command gh issue "
+                                             "list has been denied."}]}},
+        {"message": {"content": [{"type": "tool_use", "id": "b", "name": "Bash",
+                                  "input": {"command": "cat counters.json"}}]}},
+        {"message": {"content": [{"type": "tool_result", "tool_use_id": "b",
+                                  "content": [{"type": "text", "text": "{}"}]}]}},
+        {"message": {"content": [{"type": "tool_use", "id": "c", "name": "Bash",
+                                  "input": {"command": "cd x && git -C m fetch origin"}}]}},
+        {"message": {"content": [{"type": "tool_result", "tool_use_id": "c", "is_error": False,
+                                  "content": "ok"}]}},
+        "not json",
+    ]
+    p = tmp_path / "t.jsonl"
+    p.write_text("\n".join(x if isinstance(x, str) else json.dumps(x) for x in lines))
+    scan = alc.scan_transcript(p)
+    assert scan["tool_calls"] == 3
+    assert [x["command"] for x in scan["denied"]] == ["gh issue list"]
+    assert [(x["command"], x["succeeded"]) for x in scan["network_or_github"]] == [
+        ("gh issue list", False), ("cd x && git -C m fetch origin", True)]
