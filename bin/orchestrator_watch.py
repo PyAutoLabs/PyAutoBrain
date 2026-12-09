@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """One shift-watcher tick — the entry the systemd user timer calls.
 
-See `agents/conductors/batch/_orchestrator.py` for what a tick does, and
+See `agents/conductors/batch/_orchestrator.py` for what a tick does (while no
+brief is open, at most one read-only fetch of Mind `main` every 5 minutes, so
+a brief pushed from the phone opens: AUTONOMY.md amendment 2026-12-09), and
 `skills/batch/batch.md` "The watcher" for installing the timer (the human's
 act; no session installs it).
 """

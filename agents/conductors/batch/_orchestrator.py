@@ -6861,21 +6861,88 @@ def find_briefs(mind: Path, now: _dt.datetime, *, override: Path | None = None,
     return paths, "; ".join(reasons + abandoned)
 
 
+# --- the idle fetch: launching a shift from the phone (physiology-life p6c) --------
+
+#: While no brief is open, at most one read-only `git fetch` of Mind `main`
+#: this often (AUTONOMY.md "The watcher's network surface", amendment
+#: 2026-12-09, PyAutoBrain#843), so a brief pushed from another machine opens.
+IDLE_FETCH_EVERY_S = 5 * 60
+#: In the watcher home: when the idle fetch last ran, and how it went.
+IDLE_FETCH_FILE = "idle_fetch.json"
+#: `off` turns the idle fetch off (a pushed brief then opens only once the
+#: Mind checkout's `origin/main` has it, as before p6c).
+IDLE_FETCH_ENV = "PYAUTO_IDLE_FETCH"
+
+
+def brief_open_on_ref(mind: Path, now: _dt.datetime, home: Path,
+                      override: Path | None = None, ref: str = ORIGIN_REF) -> bool | None:
+    """Whether a brief is open now: an override inside its window that has not
+    closed early, or a brief on `ref` with `dispatched:` <= now <
+    `review-at:` whose slot has not closed early. None when `mind` has no
+    such ref to read (not its own git checkout). Local reads only."""
+    if override is not None and _override_state(override, now) == "open" \
+            and not closed_early(Path(home) / Path(override).stem):
+        return True
+    briefs = shift_briefs(mind, ref)
+    if briefs is None:
+        return None
+    return any(b["dispatched"] <= now < b["review_at"]
+               and not closed_early(Path(home) / b["name"]) for b in briefs)
+
+
+def idle_fetch(mind: Path, now: _dt.datetime, home: Path,
+               override: Path | None = None) -> dict | None:
+    """The idle watcher's one network read (AUTONOMY.md amendment 2026-12-09):
+    while no brief is open, one read-only `git fetch` of Mind `main`
+    (`_mind_writer.fetch`: refs and objects only — never a pull, never the
+    working tree or index), at most every `IDLE_FETCH_EVERY_S`, its time
+    kept in `<home>/IDLE_FETCH_FILE`. Nothing while `<home>/STOP` exists, while
+    a brief is open, with `IDLE_FETCH_ENV=off`, or for a Mind that is not its
+    own git checkout. The time is claimed before the fetch, so a fetch that
+    fails or dies is not retried until the next interval. None when no fetch
+    ran; else {"at", "ok"[, "error"]}."""
+    if os.environ.get(IDLE_FETCH_ENV, "").strip().lower() == "off":
+        return None
+    home = Path(home)
+    if (home / STOP_FILE).exists():
+        return None
+    stamp = home / IDLE_FETCH_FILE
+    last = _iso_or_none((_read_json(stamp) or {}).get("at") or "")
+    if last is not None and (now - last).total_seconds() < IDLE_FETCH_EVERY_S:
+        return None
+    if brief_open_on_ref(mind, now, home, override) is not False:
+        return None       # open (its shift's own fetches cover it) or unreadable
+    home.mkdir(parents=True, exist_ok=True)
+    rec = {"at": _iso(now), "ok": None}
+    _write_if_changed(stamp, json.dumps(rec, sort_keys=True) + "\n")
+    try:
+        _mind_writer.fetch(mind)
+        rec["ok"] = True
+    except _mind_writer.MindWriteError as e:
+        rec.update(ok=False, error=str(e)[:200])
+    _write_if_changed(stamp, json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
 def watch(mind: Path, *, home: Path | None = None, now: _dt.datetime | None = None,
           override: Path | None = None, **kw) -> dict:
     """One timer firing: find the brief(s) on Mind `origin/main` and tick
     each. {"action": "idle", "reason"} when there is none; else
     {"action": "watch", "ticked": {slot: tick result}} plus a `reason` for
-    what was left out."""
+    what was left out. While no brief is open it first makes the idle fetch
+    (`idle_fetch`, at most every 5 minutes), so a brief pushed from another
+    machine is found on the `origin/main` it brought; `idle_fetch` names it."""
     now = now or _now()
+    fetched = idle_fetch(mind, now, Path(home or orchestrator_home()), override)
     paths, why = find_briefs(mind, now, override=override, home=home)
-    out: dict = {"action": "watch", "ticked": {}}
+    kw_fetch = {"idle_fetch": fetched} if fetched is not None else {}
+    out: dict = {"action": "watch", "ticked": {}, **kw_fetch}
     if override is not None and Path(override) not in paths:
         out["override"] = (f"{override} not honoured: outside its window "
                            "(dispatched → review-at + 45 min)")
     if not paths:
-        return {"action": "idle", "reason": why, **({"override": out["override"]}
-                                                    if "override" in out else {})}
+        return {"action": "idle", "reason": why, **kw_fetch,
+                **({"override": out["override"]} if "override" in out else {})}
     for path in paths:
         try:
             out["ticked"][path.stem] = tick(path, mind, home=home, now=now, **kw)
@@ -6922,6 +6989,10 @@ def main(argv=None) -> int:
             print((f"{name}: " if len(ticked) > 1 else "") + _result_line(r))
         if res.get("reason"):
             print(f"idle: {res['reason']}")
+        f = res.get("idle_fetch")
+        if f:
+            print(f"idle fetch of Mind main at {f['at']}: "
+                  + ("ok" if f.get("ok") else f"failed ({f.get('error') or '?'})"))
     errors = [r["reason"] for r in ticked.values() if r.get("action") == "error"]
     for e in errors:
         print(f"orchestrator_watch: {e}", file=sys.stderr)
