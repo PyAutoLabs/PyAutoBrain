@@ -1841,6 +1841,24 @@ Until then the never-list above stands whole.
 report-only (reflexes and the digest; no attention session acts) until the
 human re-grants it.
 
+**Where rulings live, and the revert in code (2026-12-09, phase 7a).** This
+clarifies the text above. It grants nothing and leaves the never-list whole.
+
+- At review the human rules each Interventions row `right`, `wrong` or
+  `asked` (should have asked). The review writes the rulings into the shift's
+  Mind record as an `intervention-rulings:` block, beside
+  `review-minutes-actual:` (PyAutoMind `batches/AGENTS.md`). A row with no
+  ruling stays unjudged.
+- A re-grant is a dated `attention-regrant:` line in a record, written only
+  from the human's own words, like `heart-ack:`. An agent never writes one on
+  its own.
+- `pyauto-brain batch interventions` reads every record and reports the
+  window: rows by reflex, action and ruling, unjudged rows, repeated source
+  keys, the drafts filed, and whether the proposed phase 7b threshold is met.
+- The revert condition is now enforced. While a `wrong` ruling has no later
+  re-grant, `batch brief --check` refuses a brief with attention on (written
+  or by default), and `batch brief --new` writes `attention: off`.
+
 ## Human override for Heart RED (development only)
 
 Heart RED still parks every autonomous run and blocks every release. After the

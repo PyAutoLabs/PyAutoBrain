@@ -27,6 +27,13 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `autonomic_log.md`), the keyed bug draft (`draft_path`, `draft_text`) and
   the `interventions.jsonl` record. No subprocess, no network; the watcher's
   tick (`_orchestrator.attend`, `attention_tick`) calls it.
+- `_rulings.py` — the human's rulings on Autonomic's interventions (phase 7a):
+  reads a record's digest Interventions table, its `intervention-rulings:`
+  block and its `attention-regrant:` lines (header only, never the digest),
+  and `revert_standing` says whether a `wrong` ruling still holds attention
+  off. `read_records` reads the working tree and the local `origin/main` ref
+  with read-only `git show` and `git rev-parse`, never a fetch. Mind's
+  `scripts/lifecycle.py` keeps a twin of the parse.
 
 Epic physiology-life phase 3: each answer delegates to the batch conductor's existing
 code, and the watcher's tick does not call these modules for decisions yet. A brief's
