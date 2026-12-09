@@ -4064,8 +4064,9 @@ def _cmd_kill(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict
 def _sweep_cfg() -> dict:
     """The sweep's repo and workflow (`config/policy.yaml` `shift_watcher:`
     `sweep_repo`, `sweep_workflow`, `sweep_siblings`); empty: the sweep is
-    off — always in fake mode (a dry shift makes no GitHub call)."""
-    if os.environ.get(FAKE_ENV) == "1":
+    off — always in fake mode, with or without live attention (a dry shift
+    makes no GitHub call)."""
+    if os.environ.get(FAKE_ENV) in (FAKE_DRY, FAKE_LIVE_ATTENTION):
         return {}
     return _sweep.config(POLICY_PATH)
 
