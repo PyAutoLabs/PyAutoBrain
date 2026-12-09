@@ -3699,8 +3699,9 @@ LIVE_KEY_FILE = "live.key"
 COMMANDS = ("pause", "resume", "drop", "stop", "add", "cap", "kill", "clear-sweep")
 _COMMAND_RE = re.compile(
     r"^/(pause|resume|drop|stop|add|cap|kill|clear-sweep)\b[ \t]*(\S+)?(?:[ \t]+(\S+))?[ \t]*$")
-#: The one verb that takes two arguments (`/cap <what> <n>`).
-_TWO_ARGS = ("cap",)
+#: The verbs that take two arguments: `/cap <what> <n>`, and `/add <task>
+#: <process>` (its second optional, physiology-life p6c).
+_TWO_ARGS = ("cap", "add")
 _TASK_ARG_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 #: `/add` is refused this close to `review-at:` — a worker needs longer.
 ADD_CUTOFF_S = 1800
@@ -4062,11 +4063,32 @@ def _in_shift(task: str, slot: Path, counters: dict, brief: dict) -> str:
     return ""
 
 
+def _add_process(brief: dict, name: str) -> tuple[str, str]:
+    """(the process block an `/add` names, "") or ("", the refusal): `name`
+    must be a process of this brief — a block under `processes:`, or the one
+    process of a brief without them."""
+    p = name.lower()
+    blocks = list(_brief.processes_of(brief))
+    if p in blocks:
+        return p, ""
+    known = [n for n in _brief.PROCESSES if _brief.PROCESSES[n]["kind"] == "process"]
+    if p not in known:
+        return "", (f"refused: /add: {name!r} is not a process — one of "
+                    f"{', '.join(blocks)} in this shift")
+    return "", (f"refused: /add: this shift has no {p} process — its processes: "
+                f"{', '.join(blocks)}")
+
+
 def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict) -> str:
-    """`/add <prompt>`: make a draft a brief-named task for the rest of this
-    shift. The planner's own gates judge it as they judge a named task; it
-    overrides the brief's `exclude:` and an earlier shift's parked hold (the
-    human's newer word), never the organ rule."""
+    """`/add <prompt> [<process>]`: make a draft a brief-named task for the
+    rest of this shift. The planner's own gates judge it as they judge a named
+    task; it overrides the brief's `exclude:` and an earlier shift's parked
+    hold (the human's newer word), never the organ rule. In a brief with
+    process blocks it joins the block `<process>` names (physiology-life p6c),
+    else Growth's as before; a process the shift does not run is refused."""
+    words = (arg or "").split()
+    arg = words[0] if words else ""
+    named = words[1] if len(words) > 1 else ""
     if not arg or not _TASK_ARG_RE.match(arg):
         return "ignored: /add needs a prompt (draft/…/x.md, x.md or x)"
     now, review_at = ctx.get("now") or _now(), ctx.get("review_at")
@@ -4076,6 +4098,13 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
     brief = ctx.get("brief") or {}
     if _brief.is_shadow(brief):
         return "refused: shadow shift: nothing is dispatched."
+    process = ""
+    if named:
+        process, why = _add_process(brief, named)
+        if not process:
+            return why
+        if not _brief.has_blocks(brief):
+            process = ""     # the brief's one process: nothing to route
     mind = Path(ctx["mind"])
     try:
         # One fetch per `/add` (AUTONOMY.md "The watcher's network surface"):
@@ -4100,11 +4129,13 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
         return f"refused: {task} {organ} (the organ rule: /add never overrides it)"
     if (lane := _batch.lane_absent_why(rec)):
         return f"refused: {task}: no Lane: line ({lane})"
-    ex_paths, ex_keyed = _brief.excluded_of(_brief.record_view(brief, rec))
+    view = _brief.block_view(brief, process) if process else _brief.record_view(brief, rec)
+    ex_paths, ex_keyed = _brief.excluded_of(view)
     excluded = Path(rel).name in {Path(p).name for p in ex_paths} \
         or rec.get("epic") in ex_keyed.get("epics", []) \
         or bool(set(rec.get("themes") or []) & set(ex_keyed.get("tags", [])))
-    trial = dict(counters, added={**counters.get("added", {}), task: {"prompt": rel}})
+    entry = {"prompt": rel, **({"process": process} if process else {})}
+    trial = dict(counters, added={**counters.get("added", {}), task: entry})
     eff = _brief.effective(brief, trial)
     d = _batch.plan([rec], session_lane="local-dev", brief=eff, queue=None)
     if not any(m.get("path") == rel for m in d["members"]):
@@ -4115,14 +4146,15 @@ def _cmd_add(slot: Path, counters: dict, arg: str, who: str, at: str, ctx: dict)
         return f"refused: {task}: {claimed.get(rel) or 'claimed on Mind origin/main'}"
     # The inbox's word on earlier parks: an answered park is not "was parked".
     was_parked = task in parked_elsewhere(slot, _questions.read_origin(mind))
-    counters.setdefault("added", {})[task] = {"prompt": rel, "by": who, "at": at, "record": rec}
+    counters.setdefault("added", {})[task] = {**entry, "by": who, "at": at, "record": rec}
     notes = "".join([" (was excluded in the brief)" if excluded else "",
                      " (was parked)" if was_parked else ""])
     max_workers = _brief.cap_of(_brief.effective(brief, counters), "max-workers")
     live = len(active_leases(slot))
     when = ("starts this tick" if live < max_workers
             else "starts when a worker slot frees (next in line)")
-    return (f"added {task} ({rec.get('consequence') or '?'}){notes}: {when}; "
+    to = f" to {process}" if process else ""
+    return (f"added {task} ({rec.get('consequence') or '?'}){to}{notes}: {when}; "
             f"max-workers {max_workers}, {live} running.")
 
 
