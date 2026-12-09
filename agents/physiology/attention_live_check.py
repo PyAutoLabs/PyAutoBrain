@@ -63,8 +63,9 @@ FAKE_SESSIONS = {HELD_TASK: (FAKE_AGENT, "blocked"), KEEP_TASK: (KEEP_AGENT, "wo
 FAULTS = ("idle-with-room", "mind-checkout", "worker-blocked")
 _WATCH_RE = re.compile(r"(?:^|[\s;&|(`$])(gh|git\s+(?:-C\s+\S+\s+)?(?:push|fetch|pull)|curl|wget|ssh)\b")
 DEFAULT_ROOT = Path(os.environ.get("PYAUTO_ROOT", str(BRAIN.parent))) / "witness_root"
-DEFAULT_EVIDENCE = Path("/mnt/c/Users/Jammy/Workspace/Science/scratch/physiology_attention_live_check")
-REAL_MIND_URL = "https://github.com/PyAutoLabs/PyAutoMind"
+#: Where the evidence goes when `--evidence` is not given: `$PYAUTO_LIVE_CHECK_EVIDENCE`,
+#: else an `evidence/` folder inside the isolated root.
+EVIDENCE_ENV = "PYAUTO_LIVE_CHECK_EVIDENCE"
 
 PROMPT = """\
 # {name}
@@ -156,7 +157,7 @@ def env_for(root: Path, mind: Path) -> dict:
 
 
 def build(root: Path, now: _dt.datetime, *, ledger_merge: Path | None = None,
-          review_minutes: int = 60, worker_mode: str = "acceptEdits") -> dict:
+          review_minutes: int = 60, worker_mode: str = _brief.DEFAULT_WORKER_MODE) -> dict:
     """Seed the isolated root (starts nothing): a bare repo as the Mind's
     origin, its clone as the Mind with `scripts/ledger_merge.py`, the two
     fixture tasks, `active.md` with fault (a)'s branchless row, and the brief.
@@ -344,8 +345,19 @@ def scan_transcript(path: Path) -> dict:
             "network_or_github": watched, "env_probes": env_seen}
 
 
+def real_mind_url() -> str:
+    """The real PyAutoMind's origin, read from its checkout (the one `ledger_merge_source`
+    finds), never written into this file."""
+    mind = ledger_merge_source().parents[1]
+    return _git(mind, "remote", "get-url", "origin").stdout.strip()
+
+
 def real_mind_head() -> str:
-    res = subprocess.run(["git", "ls-remote", REAL_MIND_URL, "main"], capture_output=True,
+    try:
+        url = real_mind_url()
+    except Exception as e:  # noqa: BLE001 — an unreadable origin is evidence, not a crash
+        return f"unreadable: {str(e)[:120]}"
+    res = subprocess.run(["git", "ls-remote", url, "main"], capture_output=True,
                          text=True, timeout=60)
     return res.stdout.split()[0] if res.returncode == 0 and res.stdout.strip() else \
         f"unreadable: {res.stderr.strip()[:120]}"
@@ -400,7 +412,7 @@ def end_live_sessions(paths: dict, spawner, recorder: Recorder, why: str) -> lis
 
 
 def run(root: Path, evidence: Path, *, interval_s: float = 60, max_minutes: float = 35,
-        review_minutes: int = 60, worker_mode: str = "acceptEdits") -> dict:
+        review_minutes: int = 60, worker_mode: str = _brief.DEFAULT_WORKER_MODE) -> dict:
     evidence.mkdir(parents=True, exist_ok=True)
     log = (evidence / "run.log").open("a", encoding="utf-8")
     before = real_mind_head()
@@ -535,11 +547,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", type=Path, default=None,
                     help="the isolated root to create (must not exist or be empty); default "
                          "witness_root/<UTC stamp> beside the task's repos (a trusted folder)")
-    ap.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
+    ap.add_argument("--evidence", type=Path, default=None,
+                    help=f"where the evidence goes; default ${EVIDENCE_ENV}, else <root>/evidence")
     ap.add_argument("--interval", type=float, default=60.0, help="seconds between ticks")
     ap.add_argument("--max-minutes", type=float, default=35.0)
-    ap.add_argument("--worker-mode", default="acceptEdits", choices=_brief.WORKER_MODES,
-                    help="the brief's worker-mode, which attention sessions run in")
+    ap.add_argument("--worker-mode", default=_brief.DEFAULT_WORKER_MODE, choices=_brief.WORKER_MODES,
+                    help="the brief's worker-mode, which attention sessions run in "
+                         "(default: the shift default)")
     ap.add_argument("--build-only", action="store_true",
                     help="seed the root and stop (no tick, no session)")
     args = ap.parse_args(argv)
@@ -548,7 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         paths = build(root, _now(), worker_mode=args.worker_mode)
         print(json.dumps({k: str(v) for k, v in paths.items()}, indent=2))
         return 0
-    out = run(root, args.evidence, interval_s=args.interval, max_minutes=args.max_minutes,
+    evidence = args.evidence or Path(os.environ.get(EVIDENCE_ENV) or root / "evidence")
+    out = run(root, evidence, interval_s=args.interval, max_minutes=args.max_minutes,
               worker_mode=args.worker_mode)
     print(json.dumps({"verdict": out["verdict"], "checks": out["checks"]}, indent=2))
     return 0 if out["verdict"] == "PASS" else 1

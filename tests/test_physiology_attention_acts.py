@@ -1134,7 +1134,7 @@ def test_live_check_build_seeds_the_faults_and_starts_nothing(tmp_path):
     assert not top["issue"]["value"].startswith("http")
     b = _parsed(paths["brief"].read_text())
     assert b["attention-cap"]["value"] == "4" and b["attention-tokens"]["value"] == "500000"
-    assert _brief.worker_mode_of(b) == "acceptEdits"
+    assert _brief.worker_mode_of(b) == _brief.DEFAULT_WORKER_MODE == "auto"
     # Fault (a): one branchless in-progress row holding the held tasks' repo.
     active = sf.git_out(bare, "show", "main:active.md")
     assert f"## {alc.HOLDER}\n" in active and "status: in-progress" in active
