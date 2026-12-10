@@ -260,6 +260,14 @@ def write_checkin(root: Path, stamp: str) -> Path:
 STATUS_RANK = {"active": 0, "planned": 1, "dormant": 2, "retired": 3}
 
 
+def results_site_of(row: dict) -> str:
+    """The row's optional `results_site` URL (Cortex schema decision 67), or ""
+    when it has none — absent, empty or `none`. Read from the row directly, so
+    a Cortex checkout older than the field simply renders no link."""
+    site = str(row.get("results_site") or "").strip()
+    return site if site.startswith("https://") else ""
+
+
 def _ledger_dict(mod, led, row: dict) -> dict:
     issue = led.issue
     return {
@@ -272,6 +280,7 @@ def _ledger_dict(mod, led, row: dict) -> dict:
         "partition": row.get("partition", ""),
         "local_path": row.get("local_path", ""),
         "ral_root": row.get("ral_root", ""),
+        "results_site": results_site_of(row),
         "category": category_of(row),
         "kind": kind_of(row),
         "now": led.now,
@@ -648,7 +657,9 @@ def _card_md(d: dict, row: dict, blob: str) -> list[str]:
     L += ["", f"<details><summary>{_history_label(d)}</summary>", ""]
     L += [f"- {e['date']} — *{e['kind']}* — {_md_text(e['text'])}"
           for e in d["log"][:LOG_SHOWN]] or ["- _empty_"]
-    L += ["", f"[full log]({_ledger_link(d, blob)})", "",
+    site = d.get("results_site", "")
+    L += ["", f"[full log]({_ledger_link(d, blob)})"
+          + (f" · [results site →]({site})" if site else ""), "",
           f"{d['status']} · {d['partition']} · {issue}", "",
           "</details>", "", "</details>", ""]
     return L
@@ -721,7 +732,9 @@ def _card_html(d: dict, row: dict, blob: str) -> list[str]:
             for e in d["log"][:LOG_SHOWN]] + ["</ul>"]
     else:
         H.append('<p class="muted">empty</p>')
-    H += [f'<p class="muted"><a href="{_attr(_ledger_link(d, blob))}">full log</a></p>',
+    site = d.get("results_site", "")
+    H += [f'<p class="muted"><a href="{_attr(_ledger_link(d, blob))}">full log</a>'
+          + (f' · <a href="{_attr(site)}">results site →</a>' if site else "") + "</p>",
           f'<p class="muted">{_esc(d["status"])} · {_esc(d["partition"])} · {issue}</p>',
           "</details>", "</div>", "</details>"]
     return H

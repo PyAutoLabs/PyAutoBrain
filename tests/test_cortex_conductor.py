@@ -1735,3 +1735,59 @@ def test_the_category_filter_narrows_the_pull_and_the_checkin(tmp_skeleton):
     assert _cortex.checkin_keys(c["projects"], ledgers, [], "development")[0] == ["single"]
     assert _cortex.checkin_keys(c["projects"], ledgers, [], "active")[0] == ["example"]
     assert _cortex.checkin_keys(c["projects"], ledgers, ["example"], "development")[0] == []
+
+
+# --- results_site (Cortex schema decision 67; results-library slice 6e) -----
+SITE = "https://pyauto-results-site.pages.dev/example/"
+
+
+def _set_site(root: Path, value: str) -> None:
+    yml = root / "projects.yaml"
+    text = yml.read_text(encoding="utf-8")
+    old = '  note: "the fixture project"'
+    assert old in text
+    yml.write_text(text.replace(old, f"{old}\n  results_site: {value}", 1), encoding="utf-8")
+
+
+def _site_field_known(root: Path) -> bool:
+    return "results_site" in getattr(_cortex.load_cortex(root.parents[2]),
+                                     "PROJECT_OPTIONAL_FIELDS", ())
+
+
+def test_the_card_links_the_results_site_when_set(tmp_skeleton, skeleton):
+    if not _site_field_known(skeleton):
+        pytest.skip("this PyAutoCortex checkout predates results_site")
+    _set_site(tmp_skeleton, f'"{SITE}"')
+    c = _cortex.census(tmp_skeleton)
+    assert c["problems"] == []
+    assert _cortex.ledger_of(c, "example")["results_site"] == SITE
+    card = _md_card(_cortex.render_dashboard(c), "example")
+    assert f"[full log](projects/example.md) · [results site →]({SITE})\n" in card
+    html = _cortex.render_dashboard_html(c)
+    assert (f'<p class="muted"><a href="projects/example.md">full log</a> · '
+            f'<a href="{SITE}">results site →</a></p>') in html
+    # only the row that has it
+    assert html.count("results site →") == 1
+
+
+@pytest.mark.parametrize("value", [None, "none"])
+def test_the_cards_are_unchanged_without_a_results_site(tmp_skeleton, skeleton, value):
+    before = _cortex.census(tmp_skeleton)
+    md, html = _cortex.render_dashboard(before), _cortex.render_dashboard_html(before)
+    assert "results site" not in md + html
+    assert _cortex.ledger_of(before, "example")["results_site"] == ""
+    if value is None:
+        return
+    if not _site_field_known(skeleton):
+        pytest.skip("this PyAutoCortex checkout predates results_site")
+    _set_site(tmp_skeleton, value)
+    after = _cortex.census(tmp_skeleton)
+    assert after["problems"] == []
+    assert _cortex.render_dashboard(after) == md
+    assert _cortex.render_dashboard_html(after) == html
+
+
+def test_results_site_of_reads_only_an_https_url():
+    assert _cortex.results_site_of({"results_site": SITE}) == SITE
+    for row in ({}, {"results_site": ""}, {"results_site": "none"}, {"results_site": None}):
+        assert _cortex.results_site_of(row) == ""
