@@ -56,6 +56,14 @@ Relay its refusals and warnings as written, then show the plan **per process**:
   before Go. Merge budget an idle process does not use can move to the other
   during the shift; nothing raises the total.
 
+Then relay the check's **Unblock before Go** table as it is printed. Each row
+is something only the human can clear (a ruling, a claim, a PR awaiting
+`/prm`, an epic with no next-phase draft), with the drafts and queue entries it
+holds and the action that clears it. The rows with the most drafts held come
+first. If a `brief.goals:` warning says a goal has nothing this shift can do
+for it, say so beside the table. Neither one changes the check's result; the
+human decides whether to clear anything before Go.
+
 ## 4. Heart, in the human's words
 
 When the check refuses for Heart, ask the human to acknowledge the reason set
