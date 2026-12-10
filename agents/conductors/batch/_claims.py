@@ -35,6 +35,24 @@ _COORDINATION_LINE_RE = re.compile(r"(?m)^- (?:coordination|conflict-override):(
 _CLAIM_PR_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 
 
+#: A PR marked merged after its URL on the same line, e.g.
+#: `- workspace-pr: <url> (MERGED 2026-12-07, 68e6546c)`.
+_MERGED_RE = re.compile(r"\bmerged\b", re.I)
+
+
+def merged_prs(text: str) -> list[str]:
+    """The PR URLs in a claim's text that a note after them on the same
+    line marks merged (the text up to the next URL or the line's end)."""
+    out = set()
+    for line in text.splitlines():
+        hits = list(_CLAIM_PR_RE.finditer(line))
+        for i, m in enumerate(hits):
+            end = hits[i + 1].start() if i + 1 < len(hits) else len(line)
+            if _MERGED_RE.search(line[m.end():end]):
+                out.add(m.group(0))
+    return sorted(out)
+
+
 def _slug_form(text: str) -> str:
     return re.sub(r"[-_]+", "-", text.lower())
 
@@ -122,7 +140,10 @@ def claim_sections(active_text: str) -> dict[str, dict]:
     `conflict-override:`), and the PR URLs it names (`prs`). Entries that
     are not claims (`_not_a_claim`) are left out of `repos`; a section that
     is `filed_not_started` claims nothing, and `unclaimed` lists the repos
-    it names, for `brief --check` to say why they are free."""
+    it names, for `brief --check` to say why they are free. `issued` is the
+    date of its `- issued:` line ("" without one), `status` its last
+    `- status:` value, and `merged_prs` those of its `prs` marked merged
+    on their own line (`merged_prs`)."""
     out: dict[str, dict] = {}
     slug, body = None, []
 
@@ -148,14 +169,21 @@ def claim_sections(active_text: str) -> dict[str, dict]:
         filed = filed_not_started(text, entries)
         repos = [] if filed else [r for r, br in entries if not _not_a_claim(br, parked)]
         keys = dict(re.findall(r"(?m)^- (session|prompt):[ \t]*(.*?)\s*$", "\n".join(body)))
+        issued = re.search(r"(?m)^- issued:[ \t]*(\d{4}-\d{2}-\d{2})", text)
+        statuses = _STATUS_LINE_RE.findall(text)
         out[slug] = {"repos": repos,
                      "coordinated": bool(_COORDINATION_RE.search("\n".join(body))),
                      "coordination": " ".join(m.group(1) for m in
                                               _COORDINATION_LINE_RE.finditer("\n".join(body))),
                      "session": keys.get("session", ""), "prompt": keys.get("prompt", ""),
                      "prs": sorted(set(_CLAIM_PR_RE.findall(text))),
+                     "merged_prs": merged_prs(text),
                      "filed_not_started": filed,
-                     "unclaimed": [r for r, _ in entries] if filed else []}
+                     "unclaimed": [r for r, _ in entries] if filed else [],
+                     # For `brief --check`'s Unblock before Go table: the
+                     # claim's age, and whether it only waits on a /prm.
+                     "issued": issued.group(1) if issued else "",
+                     "status": statuses[-1].strip() if statuses else ""}
     for ln in active_text.splitlines():
         if ln.startswith("## "):
             flush()

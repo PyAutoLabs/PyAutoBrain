@@ -1,0 +1,55 @@
+# Batch 2026-12-10 pm
+- dispatched: 2026-12-10T16:55Z
+- review-at: 2026-12-10T18:30:00Z
+- shift: afternoon
+- issue: https://github.com/PyAutoLabs/PyAutoMind/issues/633
+- expected-effects:               # human, 2026-12-10 at launch: "Ack, confirm, Go" — all three confirmed
+  - adaptive_rectangular_meshes_coverage_page_source_reconstructions: merges into autoarray and may stale autoarray release validation (witness: `results/rectangular/index.html` in `adapt_snr_cap` shows, for every dataset, the source reconstruction on each rectangular mesh variant (Bilinear and RTU; cap…)
+  - campaign_per_stage_status_root: merges into autofit and may stale autofit release validation (witness: a campaign test with one stage whose `status_root:` differs from the campaign's (records written under e.g. `output_sed/`) shows `status` reporting that stage'…)
+  - campaign_zip_complete_pattern: merges into autofit and may stale autofit release validation (witness: a campaign test with real-style `<hash>.zip` outputs shows `zip_complete` given a glob (or a directory) marking the task successful when exactly one zip matche…)
+- heart-ack:                       # human, 2026-12-10 at launch: "Ack, confirm, Go" on this exact set
+  - [red] PyAutoFit: 13 commit(s) behind origin
+  - [red] PyAutoArray: 5 commit(s) behind origin
+  - [red] PyAutoGalaxy: 4 commit(s) behind origin
+  - [red] PyAutoLens: 2 commit(s) behind origin
+  - [stale] release validation incomplete: no rehearsal for current source
+  - [stale] release push credential check stale (pyautolabs-bot, 68h old)
+  - [yellow] euclid_strong_lens_modeling_pipeline: open PR 8d old
+- brief:
+  - goals:                          # goals.md's, then the maintenance goal
+    - 1. Fix 3 bugs in the PyAutoMind dashboard in every orchestrator run
+    - 2. maintenance: board findings (census, monitoring, release, hygiene, timing, noise) — the maintenance writer's generated prompts, none named by hand
+  - processes:                      # each block's share of every budget (ruling 1)
+    - growth:
+      - share: 70
+      - tasks:                          # queue.md's standalone prompts
+        - draft/research/autoarray/adaptive_rectangular_meshes_coverage_page_source_reconstructions.md
+        - draft/feature/autofit/campaign_per_stage_status_root.md
+        - draft/feature/autofit/campaign_zip_complete_pattern.md
+      - backlog: scoped                 # tiers a shift may merge; beyond queue.md small single-repo only (ruling 2026-11-16)
+      - scoped:
+        - tiers: notify, glance
+        - epics: likelihood-lifecycle, hpc-campaign, results-library, cti-upkeep, cluster-usability, adaptive-rectangular-meshes-repeat-the-adapt-ima, interferometer-adapt-image-get-the-imaging-mesh                 # queue.md's queued epics
+    - homeostasis:
+      - share: 30
+      - tasks:                          # generated (Source-key), see ## Maintenance
+        - draft/maintenance/autolens_workspace_test/maint_no_run_autolens_workspace_test_cluster_visualization.md
+        - draft/maintenance/pyautoeyes/maint_ci_pyautoeyes_pages_dashboard.md
+        - draft/maintenance/pyautoinsight/maint_ci_pyautoinsight_pages_dashboard_e02498ab.md
+        - draft/maintenance/pyautomemory/maint_ci_pyautomemory_dashboard_8ce6d92e.md
+        - draft/maintenance/pyautomind/maint_ci_pyautomind_lifecycle_drift.md
+        - draft/maintenance/autofit_workspace/maint_no_run_autofit_workspace_features_expectation_propagation_py.md
+        - draft/maintenance/pyautobrain/maint_ci_pyautobrain_brain_board.md
+      - backlog: none                   # only the named tasks: nothing passed over comes back as a dip
+      - maintenance:
+        - sources: census, monitoring, release, hygiene, timing, noise
+        - cap: glance 5, judge 3
+        - tiers: glance, judge
+  - review-minutes: 45
+  - lanes: any local-dev ral gpu wsl-data
+  - merge-cap: 5                     # unattended glance merges, split by share: growth 4, homeostasis 1
+  - token-budget: 5000000
+  - ral-allowance:                   # what the shift may spend on RAL; edit per shift
+    - packets: 2
+    - partition: ral
+    - cpu-hours: 64

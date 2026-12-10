@@ -1,0 +1,9 @@
+{
+  "mind_commit": "2a116b151072e1e7924ef7de93f8cba90c107b66",
+  "prm_prs": [
+    "https://github.com/PyAutoLabs/ECLIPSE_lens_catalogue/pull/14",
+    "https://github.com/PyAutoLabs/euclid_strong_lens_modeling_pipeline/pull/147"
+  ],
+  "prm_action": "/prm ECLIPSE_lens_catalogue#14 euclid_strong_lens_modeling_pipeline#147",
+  "goal_repo": "pyautomind"
+}

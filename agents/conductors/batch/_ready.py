@@ -344,10 +344,11 @@ def run(mind, *, root=None, fetch: bool = False, shift: str = "", now=None,
             if r.get("consequence") == "judge":
                 u["notes"].append("judge tier: a human judges the result at review "
                                   "(a note, not a gate)")
-    origin = _questions.read_origin(mind)
+    origin = _questions.read_origin(mind, asked=True)
     if origin is None:
         notes.append("questions.md on Mind origin/main not read: open rulings not checked")
-    open_ = sorted(({"task": t, "gate": x.get("gate", ""), "id": x["id"]}
+    open_ = sorted(({"task": t, "gate": x.get("gate", ""), "id": x["id"],
+                     "asked": x.get("asked", "")}
                     for t, xs in (origin or {}).items() for x in xs
                     if _questions.is_ruling(x) and x["state"] in ("open", "deferred")),
                    key=lambda x: int(x["id"][1:]) if x["id"][1:].isdigit() else 0)
@@ -388,7 +389,8 @@ def record(res: dict, counters: dict) -> list[dict]:
     c = counters.setdefault("rulings", {})
     c.pop("error", None)
     fresh = [r for r in res["rulings"] if _questions.note_added(counters, r)]
-    c["open"] = [{"task": o["task"], "gate": o["gate"], "id": o["id"]} for o in res["open"]]
+    c["open"] = [{"task": o["task"], "gate": o["gate"], "id": o["id"],
+                  "asked": o.get("asked", "")} for o in res["open"]]
     if res["not_filed"]:
         c["not_filed"] = f"{res['not_filed']} — {len(res['would_file'])} found"
     else:

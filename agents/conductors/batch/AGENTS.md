@@ -272,6 +272,31 @@ warns "likely to close early" (incident 12: a 10M budget closed with ~2M
 spent); with no measured spend it says so. `--json` carries `queue_fates` and
 `forecast`.
 
+**`brief --check` reports goal reach and an Unblock before Go table
+(PyAutoBrain#852, `_unblock.py`).** Shifts 2026-12-08-pm and 2026-12-10-pm led
+with a goal no draft could serve, and ten rulings sat open for two weeks; the
+check said neither. For each goal but the maintenance goal it now counts the
+drafts that serve it: those in its `epics:` or `tags:`, or, with neither, those
+whose target or repos name a repo the goal names AND whose title or file name
+holds another of its words (stopwords such as "fix", "bugs" and "orchestrator"
+do not count; a word in the body does not). A goal with nothing startable gets
+a `brief.goals:` warning that says why: no draft, all drafts held, or none can
+start. Then a Markdown table, after the notes: one row per blocker only the
+human can clear, sorted by drafts held, then age. The rows are an open ruling
+(one per Q-id, aged from its `- asked:`), a claim grouped by slug (the drafts
+the check's claim gate holds for it, one holder per draft, aged from
+`- issued:`), and a queued epic with no draft for its next phase. A claim
+whose `status:` says `awaiting-merge` or `awaiting-review` anywhere is a `/prm`
+row naming its PRs (any PR URL in the claim, from `library-pr:` or
+`workspace-pr:`). A PR marked merged on its own line is left out; with no PR
+left it is a plain claim row. Each row gives the drafts and queue entries it
+holds and the action that clears it. Cells escape `|`, and a long status is
+cut short.
+Reporting only: `ok`, `errors` and the exit code are the same without it, and
+if it fails the check keeps its verdict and adds an `unblock: … not computed`
+note. Offline: the inbox and claims are read from Mind's local `origin/main`.
+`--json` carries `goal_reach` and `unblock`.
+
 **The launch preflight (M3.6a, PyAutoBrain#659).** With `--out`, `brief --new`
 first makes the shift issue: one `gh issue create` on the Mind's `origin` repo
 (`create_shift_issue`), written as `- issue: <url>`. It runs in the launch
@@ -1564,7 +1589,9 @@ no `ruling` kind. Dry run by default;
 `--queue <slot>` queues `question-add` ops, `--apply` writes a session-branch
 checkout (never main). `finish_shift` runs it offline before the digest, whose
 last line is "The next shift needs N rulings from you." Rulings never hold or
-release a parked task, and the inbox line leaves them out.
+release a parked task, and the inbox line leaves them out. The next `brief
+--check` lists each open ruling in its Unblock before Go table, with its age
+in days and `/questions Q<n>` as the action.
 
 **Watching and steering a shift from its issue (PyAutoBrain#622).** Each open
 tick ends with the shift's **status comment** on the brief's `issue:`: the
