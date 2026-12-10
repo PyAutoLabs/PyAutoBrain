@@ -201,6 +201,18 @@ def age_days(since: str, now: _dt.datetime) -> int | None:
     return max((today - day).days, 0)
 
 
+#: A claim status that says its PRs wait on the human's /prm: `awaiting-merge`
+#: or `awaiting-review` anywhere in it ("library-shipped, awaiting-merge").
+PRM_STATUS_RE = re.compile(r"awaiting-(?:merge|review)", re.I)
+#: The most of a claim's free-text status a Blocker cell shows.
+STATUS_MAX = 60
+
+
+def _clip(text: str, limit: int = STATUS_MAX) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def pr_ref(url: str) -> str:
     """`repo#n` for a GitHub PR URL; the URL itself otherwise."""
     m = _PR_RE.match(url or "")
@@ -219,8 +231,9 @@ def unblock_rows(planned: tuple[dict, dict, str], *, queue: list[str],
       holds its own task;
     - a claim in `active.md`, grouped by its slug: the drafts the check's
       claim gate keeps out for it (`holders`, one holder per draft, so a draft
-      two claims hold counts once, under the first). A claim whose status is
-      `awaiting-review` and that names PRs is a `prm` row naming every PR;
+      two claims hold counts once, under the first). A claim whose status
+      says `awaiting-merge` or `awaiting-review` and that names a PR not marked
+      merged is a `prm` row naming each such PR;
     - a queued epic that gives nothing and has no draft for its next phase."""
     d, _held, _note = planned
     records = d.get("surveyed") or []
@@ -264,16 +277,18 @@ def unblock_rows(planned: tuple[dict, dict, str], *, queue: list[str],
                 held_q |= {i for i, n in enumerate(qnames) if n == Path(e["ledger"]).name}
         prs = list(sec.get("prs") or []) or sorted(
             {u for p in paths for u in holders[p].get("prs") or []})
+        merged = set(sec.get("merged_prs") or [])
+        prs = [u for u in prs if u not in merged]
         status = sec.get("status") or ""
         row = {"kind": "claim", "ref": slug, "age_days": age_days(sec.get("issued") or "", now),
                "drafts": len(paths), "queue": len(held_q)}
-        if status.lower().startswith("awaiting-review") and prs:
+        if PRM_STATUS_RE.search(status) and prs:
             refs = [pr_ref(u) for u in prs]
             row.update(kind="prm", blocker=f"PR {', '.join(refs)} awaiting /prm "
                                            f"(claim `{slug}`)",
                        action="/prm " + " ".join(refs), prs=prs)
         else:
-            row.update(blocker=f"claim `{slug}`" + (f" ({status})" if status else ""),
+            row.update(blocker=f"claim `{slug}`" + (f" ({_clip(status)})" if status else ""),
                        action=f"finish `{slug}` (its /prm releases the claim) or "
                               "release the claim in active.md")
         rows.append(row)
@@ -292,9 +307,14 @@ def unblock_rows(planned: tuple[dict, dict, str], *, queue: list[str],
     return rows
 
 
+def _cell(text) -> str:
+    """One Markdown table cell: newlines collapsed to a space, `|` escaped."""
+    return re.sub(r"\s*\n\s*", " ", str(text)).replace("|", "\\|")
+
+
 def render(rows: list[dict]) -> list[str]:
     """The table as lines: a heading, then a Markdown table the launch chat
-    relays as it is."""
+    relays as it is. Every cell is escaped (`_cell`)."""
     if not rows:
         return ["Unblock before Go: nothing — no blocker only you can clear"]
     out = [f"Unblock before Go — {len(rows)} blocker(s) only you can clear, "
@@ -303,6 +323,6 @@ def render(rows: list[dict]) -> list[str]:
            "|---|---|---|---|---|"]
     for r in rows:
         age = "—" if r["age_days"] is None else f"{r['age_days']}d"
-        out.append(f"| {r['blocker']} | {age} | {r['drafts']} | {r['queue']} | "
-                   f"{r['action']} |")
+        out.append("| " + " | ".join(_cell(c) for c in (
+            r["blocker"], age, r["drafts"], r["queue"], r["action"])) + " |")
     return out

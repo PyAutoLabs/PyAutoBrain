@@ -180,6 +180,58 @@ def test_claims_group_by_slug_and_a_claim_with_prs_awaiting_review_is_a_prm_row(
     assert prm["blocker"] == "PR RepoA#7, RepoB#9 awaiting /prm (claim `review`)"
 
 
+def _claim_row(active_text, slug="c"):
+    """The one row a claim in `active_text` holding one draft gives."""
+    records = [rec("draft/a/t0.md")]
+    holders = {"draft/a/t0.md": {"slug": slug, "repo": "R", "prs": []}}
+    [row] = _unblock.unblock_rows(planned(records, holders=holders), queue=[],
+                                  inbox={}, sections=_claims.claim_sections(active_text),
+                                  now=NOW)
+    return row
+
+
+@pytest.mark.parametrize("status", ["awaiting-merge", "library-shipped, awaiting-merge",
+                                    "Awaiting-Review (human /prm)"])
+def test_a_claim_awaiting_merge_or_review_with_open_prs_is_a_prm_row(status):
+    row = _claim_row(f"## c\n- status: {status}\n- library-pr: {PR_A}\n"
+                     f"- library-pr: {PR_B}\n- repos:\n  - RepoA: feature/c\n")
+    assert row["kind"] == "prm" and row["prs"] == [PR_A, PR_B]
+    assert row["action"] == "/prm RepoA#7 RepoB#9"
+
+
+def test_the_older_comma_separated_pr_line_is_read_the_same_way():
+    row = _claim_row(f"## c\n- status: awaiting-merge\n- library-pr: {PR_A}, {PR_B}\n")
+    assert row["kind"] == "prm" and row["prs"] == [PR_A, PR_B]
+
+
+def test_awaiting_merge_with_no_pr_is_a_plain_claim_row():
+    row = _claim_row("## c\n- status: awaiting-merge\n- repos:\n  - RepoA: feature/c\n")
+    assert row["kind"] == "claim" and row["blocker"] == "claim `c` (awaiting-merge)"
+
+
+def test_a_claim_whose_prs_are_all_marked_merged_is_a_plain_claim_row():
+    row = _claim_row(f"## c\n- status: awaiting-merge\n"
+                     f"- workspace-pr: {PR_A} (MERGED 2026-12-07, 68e6546c)\n"
+                     f"- library-pr: {PR_B} (merged)\n")
+    assert row["kind"] == "claim" and "prs" not in row
+    # one still open: only that one is offered
+    row = _claim_row(f"## c\n- status: awaiting-merge\n"
+                     f"- workspace-pr: {PR_A} (MERGED 2026-12-07, 68e6546c)\n"
+                     f"- library-pr: {PR_B}\n")
+    assert row["kind"] == "prm" and row["prs"] == [PR_B]
+
+
+def test_cells_escape_pipes_and_newlines_and_a_long_status_is_clipped():
+    long = "library-dev | phase 2 " + "running on the cluster " * 10
+    row = _claim_row(f"## c|d\n- status: {long}\n", slug="c|d")
+    assert len(row["blocker"]) < 90 and row["blocker"].endswith("…)")
+    row["blocker"] += "\nsecond line"
+    [line] = _unblock.render([row])[3:]
+    assert "c\\|d" in line and "library-dev \\| phase 2" in line and "\n" not in line
+    # five columns: the escaped pipes split no cell
+    assert len(line.replace("\\|", "").split("|")) == 7
+
+
 def test_sort_by_drafts_held_then_age_then_an_epic_with_no_next_phase():
     records = [rec(f"draft/a/t{i}.md") for i in range(3)] + [rec("draft/a/q.md")]
     holders = {"draft/a/t0.md": {"slug": "young", "repo": "R", "prs": []},

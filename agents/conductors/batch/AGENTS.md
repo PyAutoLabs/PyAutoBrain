@@ -285,9 +285,13 @@ start. Then a Markdown table, after the notes: one row per blocker only the
 human can clear, sorted by drafts held, then age. The rows are an open ruling
 (one per Q-id, aged from its `- asked:`), a claim grouped by slug (the drafts
 the check's claim gate holds for it, one holder per draft, aged from
-`- issued:`), a claim with `status: awaiting-review` and PRs as a `/prm` row
-naming every PR, and a queued epic with no draft for its next phase. Each row
-gives the drafts and queue entries it holds and the action that clears it.
+`- issued:`), and a queued epic with no draft for its next phase. A claim
+whose `status:` says `awaiting-merge` or `awaiting-review` anywhere is a `/prm`
+row naming its PRs (any PR URL in the claim, from `library-pr:` or
+`workspace-pr:`). A PR marked merged on its own line is left out; with no PR
+left it is a plain claim row. Each row gives the drafts and queue entries it
+holds and the action that clears it. Cells escape `|`, and a long status is
+cut short.
 Reporting only: `ok`, `errors` and the exit code are the same without it, and
 if it fails the check keeps its verdict and adds an `unblock: … not computed`
 note. Offline: the inbox and claims are read from Mind's local `origin/main`.

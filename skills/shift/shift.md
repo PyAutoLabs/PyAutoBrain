@@ -57,7 +57,8 @@ Relay its refusals and warnings as written, then show the plan **per process**:
   during the shift; nothing raises the total.
 
 Then relay the check's **Unblock before Go** table as it is printed. Each row
-is something only the human can clear (a ruling, a claim, a PR awaiting
+is something only the human can clear (a ruling, a claim, the unmerged PRs of
+a claim whose status says `awaiting-merge` or `awaiting-review`, which wait on
 `/prm`, an epic with no next-phase draft), with the drafts and queue entries it
 holds and the action that clears it. The rows with the most drafts held come
 first. If a `brief.goals:` warning says a goal has nothing this shift can do

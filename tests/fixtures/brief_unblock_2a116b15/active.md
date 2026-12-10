@@ -116,6 +116,7 @@
 - issued: 2026-12-10
 - session: (a session)
 - status: awaiting-merge
+- pr: https://github.com/PyAutoLabs/autolens_workspace_developer/pull/149
 - worktree: (a worktree)
 - repos:
   - autolens_workspace_developer: feature/cluster-tutorial-timing
