@@ -2338,22 +2338,30 @@ def check_plan(brief: dict, mind: Path) -> tuple[dict, dict[str, str], str]:
     """(plan, {path: why held}, note) — the watcher's plan under `brief`, as
     `brief --check` runs it: the claim gate against Mind's local
     `origin/main` (never a fetch), then `plan` unattended on the watcher's
-    lane. `note` says when the claims could not be read."""
+    lane. `note` says when the claims could not be read.
+
+    The plan also keeps what the check's reports read, so none of them
+    grades the drafts again: `surveyed`, every surveyed record, and
+    `holders`, {path: {slug, repo, prs}} for each draft another claim holds
+    (`on_origin`'s, one holder per draft)."""
     import _orchestrator as orch  # noqa: E402 — deferred: it imports this module
     recs = survey(mind)
+    surveyed = recs
     note = ""
     claims = orch.origin_claims(mind)
     held: dict[str, str] = {}
+    holders: dict[str, dict] = {}
     withheld: list[tuple[dict, str]] = []
     if claims is not None and "error" in claims:
         note = (f"brief.tasks: claims on Mind origin/main not read ({claims['error']}) — "
                 "the watcher fails closed on that; repo claims not checked here")
     elif claims is not None:
-        kept, held = orch.on_origin(recs, mind, own=set())
+        kept, held = orch.on_origin(recs, mind, own=set(), holders=holders)
         withheld = [(r, held[r["path"]]) for r in recs if r["path"] in held]
         recs = kept
     d = plan(recs, session_lane="local-dev", brief=brief, queue=read_queue(mind),
              epic_ledgers=read_epic_ledgers(mind), withheld=withheld)
+    d["surveyed"], d["holders"] = surveyed, holders
     return d, held, note
 
 
@@ -2918,6 +2926,47 @@ def goal_one_warning(path: Path, mind: Path) -> str:
             "in this brief — `batch brief --new` copies the current list")
 
 
+def _now() -> _dt.datetime:
+    """The clock `unblock_report` ages blockers by (a test fixes it)."""
+    return _dt.datetime.now(_dt.timezone.utc)
+
+
+def unblock_report(res: dict, brief: dict, mind: Path,
+                   planned: tuple[dict, dict[str, str], str]) -> None:
+    """Add goal reach and the Unblock before Go table to a `brief --check`
+    result (`_unblock`, PyAutoBrain#852): `res["goal_reach"]` and
+    `res["unblock"]`, a warning per goal nothing this shift can serve, a
+    note per goal that has startable work. Reporting only: it never touches
+    `res["errors"]` or `res["ok"]`, and if it fails the check keeps its own
+    verdict and says so in a note. Offline: the inbox and the claims are
+    read from Mind's local `origin/main` (the working tree when Mind is not
+    a checkout of its own), as the claim gate reads them."""
+    res["goal_reach"], res["unblock"] = None, None
+    try:
+        import _orchestrator as orch  # noqa: E402 — deferred: it imports this module
+        import _questions  # noqa: E402
+        import _unblock  # noqa: E402 — deferred: it imports this module
+        d = planned[0]
+        reach = _unblock.goal_reach(_unblock.brief_goals(brief, read_goals(mind)),
+                                    d.get("surveyed") or survey(mind), planned)
+        inbox = _questions.read_origin(mind, asked=True)
+        if inbox is None:
+            inbox = _questions.by_task(_questions.read(mind), asked=True)
+        claims = orch.origin_claims(mind)
+        sections = (_active_claims(mind) if claims is None
+                    else claims.get("sections") or {})
+        rows = _unblock.unblock_rows(planned, queue=read_queue(mind), inbox=inbox,
+                                     sections=sections, now=_now())
+    except Exception as e:  # noqa: BLE001 — a report must never change the verdict
+        res["notes"].append(f"unblock: goal reach and the Unblock before Go table not "
+                            f"computed ({type(e).__name__}: {e})")
+        return
+    warns, notes = _unblock.goal_lines(reach)
+    res["goal_reach"], res["unblock"] = reach, rows
+    res["warnings"] += warns
+    res["notes"] += notes
+
+
 def _main_leg4(a) -> int:
     """`batch brief --leg4 MEMBER --record FILE` — the leg-4 matcher a shift
     member runs at its ship step (`_brief.leg4_licence`): its confirmed
@@ -3125,6 +3174,9 @@ def _main_brief(mind: Path, a) -> int:
             res["warnings"].append(res["forecast"]["line"])
         else:
             res["notes"].append(res["forecast"]["line"])
+        # Goal reach and the Unblock before Go table (PyAutoBrain#852):
+        # reporting only, never an error.
+        unblock_report(res, rec["brief"], mind, planned)
         maint_view = _brief.maintenance_view(rec["brief"])   # Homeostasis's block (6a)
         if maint_view is not None:
             res["maintenance"] = maintenance_tasks(maint_view, mind)
@@ -3198,6 +3250,10 @@ def _main_brief(mind: Path, a) -> int:
             print(f"  ! {w}")
         for n in res.get("notes") or []:
             print(f"  · {n}")
+        if res.get("unblock") is not None:
+            import _unblock  # noqa: E402 — deferred: it imports this module
+            for line in _unblock.render(res["unblock"]):
+                print(f"  {line}")
         for p in res["premise"]:
             print(f"  premise {p['status']}: {p['task']}")
     return RC_OK if res["ok"] else RC_FINDINGS

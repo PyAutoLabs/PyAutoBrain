@@ -88,8 +88,10 @@ def read(mind) -> list[dict]:
         return []
 
 
-def by_task(entries: list[dict]) -> dict[str, list[dict]]:
-    """`{task: [{id, shift, issue, state, answer, comment}]}`."""
+def by_task(entries: list[dict], *, asked: bool = False) -> dict[str, list[dict]]:
+    """`{task: [{id, shift, issue, state, answer, comment}]}`. With `asked`,
+    each also carries its `- asked:` time as written ("" without one), which
+    `brief --check` ages its rulings by."""
     out: dict[str, list[dict]] = {}
     for e in entries:
         f = e["fields"]
@@ -100,15 +102,18 @@ def by_task(entries: list[dict]) -> dict[str, list[dict]]:
             "gate": f.get("gate", ""),
             "answered": (f.get("answered") or "").split(" ")[0],
             "task": f.get("task", "")})
+        if asked:
+            out[task_of(e)][-1]["asked"] = f.get("asked", "")
     return out
 
 
-def read_origin(mind, ref: str = "origin/main", fetch=None, run=None) -> dict | None:
+def read_origin(mind, ref: str = "origin/main", fetch=None, run=None,
+                asked: bool = False) -> dict | None:
     """`questions.md` on Mind `origin/main`, as `by_task`, read locally and
     read-only after the shift's one fetch (`fetch`, the writer's own, run first
     when given). `{}` when the ref has no such file (nothing asked yet). None
     when it cannot be read — not a Mind checkout of its own, or git failed — so
-    the caller keeps every hold (fail closed)."""
+    the caller keeps every hold (fail closed). `asked` as in `by_task`."""
     run = run or subprocess.run
 
     def git(*args):
@@ -128,7 +133,7 @@ def read_origin(mind, ref: str = "origin/main", fetch=None, run=None) -> dict | 
             return None
     except (OSError, subprocess.SubprocessError):
         return None
-    return by_task(parse(shown.stdout))
+    return by_task(parse(shown.stdout), asked=asked)
 
 
 # --- the parked hold -------------------------------------------------------------
