@@ -1407,6 +1407,15 @@ both ratios; the medians; and minutes per PR per tier, counted only from shifts
 whose PRs are all one tier (it names the mixed shifts it cannot split). The
 sizing seeds are re-seeded from it (`_sizing.REVIEW_MINUTES_SEED` cites the run).
 
+Its last block is a cap report. It takes the last five live shifts with
+dispatched work and a numeric actual. It splits each shift's measured minutes
+across tiers in proportion to that shift's seed forecast, so the per-tier
+minutes are apportioned, not measured; the single-tier minutes-per-PR lines are
+the direct check. For each tier it prints tasks, PRs, minutes per task and the
+cap the median brief budget would allow, by measurement and by seed, beside the
+current cap. It names records it skipped. It is a report only: a maintenance
+cap changes only by the human's dated ruling (`cap_report` in `_batch.py`).
+
 `pyauto-brain batch interventions [--mind M] [--json]` (read-only,
 physiology-life p7a) reads every record's digest Interventions table and the
 human's `intervention-rulings:` (`agents/physiology/_rulings.py`). It prints

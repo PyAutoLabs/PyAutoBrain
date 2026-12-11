@@ -1127,7 +1127,11 @@ def calibration_record(path: Path, text: str) -> dict | None:
     sizing seed (`estimate_review_minutes`) of each dispatched entry's
     recorded tier and size. A recovered forecast cannot see a prompt's declared
     `Review-minutes:` header, and an entry without a recorded tier is counted
-    as `judge` (the seed's default for an unknown tier) and reported."""
+    as `judge` (the seed's default for an unknown tier) and reported.
+
+    `forecast_by_tier` is that same seed sum split by tier (untiered under
+    `judge`), recorded whatever the forecast's source — the cap report's
+    shares come from it."""
     from _sizing import estimate_review_minutes  # noqa: E402
     m = _ACTUAL_RE.search(text)
     if not m:
@@ -1141,7 +1145,7 @@ def calibration_record(path: Path, text: str) -> dict | None:
     row = {"slot": path.stem, "mode": "shadow" if shadow else "live",
            "budget": int(b.group(1)) if b else None, "forecast": None,
            "forecast_source": "-", "actual": actual, "dispatched": 0,
-           "untiered": 0, "prs": 0, "pr_tiers": {}, "tiers": {}}
+           "untiered": 0, "prs": 0, "pr_tiers": {}, "tiers": {}, "forecast_by_tier": {}}
     if digest and not shadow:
         import _digest  # noqa: E402 — the digest's own section reader
         secs = _digest._sections(digest)
@@ -1152,7 +1156,10 @@ def calibration_record(path: Path, text: str) -> dict | None:
             tier, size = _entry_tier_size(item)
             if not tier:
                 row["untiered"] += 1
-            recovered += estimate_review_minutes(tier or "judge", size)
+            seed = estimate_review_minutes(tier or "judge", size)
+            recovered += seed
+            fbt = row["forecast_by_tier"]
+            fbt[tier or "judge"] = fbt.get(tier or "judge", 0) + seed
             key = tier or "?"
             row["tiers"][key] = row["tiers"].get(key, 0) + 1
             for url in _PR_URL_RE.findall(item):
@@ -1183,7 +1190,7 @@ def calibrate(mind: Path) -> dict:
     per shift budget, forecast, actual and ratios; overall medians; and the
     minutes per PR of each tier, counted only from shifts whose PRs are all one
     tier — a mixed shift's minutes cannot be split between tiers."""
-    rows = []
+    rows, no_actual = [], []
     for path in sorted((Path(mind) / "batches").glob("*.md")):
         if path.name == "AGENTS.md":
             continue
@@ -1194,6 +1201,8 @@ def calibrate(mind: Path) -> dict:
         row = calibration_record(path, text)
         if row:
             rows.append(row)
+        else:
+            no_actual.append(path.stem)
     live = [r for r in rows if r["mode"] == "live"]
     worked = [r for r in live if r["dispatched"]]
     per_tier = {}
@@ -1219,7 +1228,100 @@ def calibrate(mind: Path) -> dict:
             "forecast_live_with_work": _median([r["forecast"] for r in worked]),
         },
         "per_tier": per_tier, "mixed_tier_shifts": mixed, "live_shifts_without_prs": no_prs,
+        "cap_report": cap_report(rows, no_actual=no_actual),
     }
+
+
+_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+
+
+def cap_report(rows: list[dict], n: int = 5, caps: dict | None = None,
+               no_actual: list[str] = ()) -> dict:
+    """The maintenance cap each tier's measured review time would support —
+    report only; a cap changes only by the human's dated ruling.
+
+    The window is the last `n` live rows with dispatched work, in slot order.
+    `budget` is the median brief `review-minutes:` of the window. Each row's
+    `actual` is split across tiers in proportion to its `forecast_by_tier`
+    (the seed split, not the digest's forecast counter, which may differ):
+    apportioned, not measured per tier. A row whose seed split sums to 0 is
+    skipped and listed. Untiered tasks and PRs count as `judge`, as in the
+    forecast. `supported_cap_measured = floor(budget / min_per_task)`;
+    `supported_cap_seed = floor(budget / REVIEW_MINUTES_SEED[tier])`; either
+    is None where the divisor is 0 (unbounded by review time) or missing.
+    `no_actual` names `batches/` records without a numeric actual; those at or
+    after the window's oldest slot are listed as skipped."""
+    import math
+    from _sizing import REVIEW_MINUTES_SEED  # noqa: E402
+    caps = _brief.MAINTENANCE_DEFAULT_CAPS if caps is None else caps
+    window = [r for r in rows if r["mode"] == "live" and r["dispatched"]][-n:] if n else []
+    budget = _median([r["budget"] for r in window])
+    used = [r for r in window if sum(r["forecast_by_tier"].values()) > 0]
+    zero = [r["slot"] for r in window if r not in used]
+    mismatch = [(r["slot"], r["forecast"], sum(r["forecast_by_tier"].values()))
+                for r in used if r["forecast_source"] == "digest"
+                and r["forecast"] != sum(r["forecast_by_tier"].values())]
+    oldest = window[0]["slot"] if window else None
+    tiers = {}
+    for tier in CALIBRATE_TIERS:
+        def count(key, r, tier=tier):
+            return r[key].get(tier, 0) + (r[key].get("?", 0) if tier == "judge" else 0)
+        tasks = sum(count("tiers", r) for r in used)
+        prs = sum(count("pr_tiers", r) for r in used)
+        forecast = sum(r["forecast_by_tier"].get(tier, 0) for r in used)
+        appo = round(sum(r["actual"] * r["forecast_by_tier"].get(tier, 0)
+                         / sum(r["forecast_by_tier"].values()) for r in used), 2)
+        mpt = round(appo / tasks, 2) if tasks else None
+        seed = REVIEW_MINUTES_SEED.get(tier, 0)
+        tiers[tier] = {
+            "tasks": tasks, "prs": prs, "forecast_minutes": forecast,
+            "apportioned_minutes": appo if tasks else None, "minutes_per_task": mpt,
+            "supported_cap_measured": math.floor(budget / mpt)
+            if budget is not None and mpt else None,
+            "supported_cap_seed": math.floor(budget / seed)
+            if budget is not None and seed else None,
+            "seed": seed, "current_cap": caps.get(tier)}
+    return {"n": n, "window": [r["slot"] for r in window], "budget": budget,
+            "tiers": tiers, "skipped_zero_forecast": zero,
+            "skipped_no_actual": sorted(s for s in no_actual if oldest and s >= oldest),
+            "forecast_counter_mismatch": mismatch}
+
+
+def cap_report_lines(cr: dict) -> list[str]:
+    """`batch calibrate`'s closing block: the caps the window supports."""
+    out = [f"maintenance caps the last {_NUMBER_WORDS.get(cr['n'], cr['n'])} reviewed "
+           "shifts support (report only; changing a cap is the human's dated ruling)",
+           "measured minutes split across tiers in proportion to each shift's seed "
+           "forecast — apportioned, not measured per tier; the single-tier minutes-per-PR "
+           "lines above are the direct check"]
+    if not cr["window"]:
+        return out + ["  no live shift with dispatched work and a numeric "
+                      "review-minutes-actual"]
+    out.append(f"  window: {', '.join(cr['window'])}; budget = median brief "
+               f"review-minutes: {'-' if cr['budget'] is None else cr['budget']}")
+    for tier, d in cr["tiers"].items():
+        if not d["tasks"]:
+            out.append(f"  {tier:<7} no {tier} task in the window")
+            continue
+        if d["minutes_per_task"] == 0:
+            measured = "unbounded by review time (0 min/task)"
+        else:
+            measured = f"{'-' if d['supported_cap_measured'] is None else d['supported_cap_measured']}"
+        seed = ("unbounded by review time (seed 0)" if not d["seed"] else
+                f"{'-' if d['supported_cap_seed'] is None else d['supported_cap_seed']}")
+        out.append(f"  {tier:<7} {d['tasks']} task(s), {d['prs']} PR(s): forecast "
+                   f"{d['forecast_minutes']} min, apportioned {d['apportioned_minutes']} min, "
+                   f"{d['minutes_per_task']} min/task; supported cap measured {measured}, "
+                   f"by seed {seed} (current cap {'-' if d['current_cap'] is None else d['current_cap']})")
+    if cr["forecast_counter_mismatch"]:
+        out.append("  digest forecast counter differs from the seed split (shares use the "
+                   "seed split): " + ", ".join(f"{s} {f} vs {x}"
+                                               for s, f, x in cr["forecast_counter_mismatch"]))
+    if cr["skipped_zero_forecast"]:
+        out.append("  skipped: seed forecast 0 — " + ", ".join(cr["skipped_zero_forecast"]))
+    if cr["skipped_no_actual"]:
+        out.append("  skipped: no review-minutes-actual — " + ", ".join(cr["skipped_no_actual"]))
+    return out
 
 
 def calibrate_lines(rep: dict) -> list[str]:
@@ -1267,6 +1369,8 @@ def calibrate_lines(rep: dict) -> list[str]:
     if rep["live_shifts_without_prs"]:
         out.append(f"  live shifts without a PR (minutes on questions/verdicts only): "
                    f"{', '.join(rep['live_shifts_without_prs'])}")
+    if "cap_report" in rep:
+        out += [""] + cap_report_lines(rep["cap_report"])
     return out
 
 
