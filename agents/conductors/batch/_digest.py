@@ -1758,7 +1758,7 @@ def merged_prs(counters: dict) -> list[dict]:
     closeouts = counters.get("closeouts", {})
     out = []
     for task, o in counters.get("outcomes", {}).items():
-        for url in o.get("prs") or []:
+        for url in o.get("prs") or o.get("merged") or []:
             gh = gh_all.get(url)
             recorded = url in (o.get("merged") or [])
             if not (gh.get("in_window") if gh is not None else recorded):
@@ -1862,9 +1862,10 @@ def process_totals(counters: dict, brief: dict | None) -> dict:
         if p in out and u.get("kind") in PROCESS_USAGE_KINDS:
             out[p]["sessions"] += int(u.get("kind") == "worker")
             out[p]["tokens"] += int(u.get("total") or 0)
-    for task, o in (counters.get("outcomes") or {}).items():
-        if of(task) in out and isinstance(o, dict):
-            out[of(task)]["merges"] += len(o.get("merged") or [])
+    for pr in merged_prs(counters):
+        process = of(pr["task"])
+        if process in out:
+            out[process]["merges"] += 1
     return out
 
 
@@ -1933,6 +1934,9 @@ def process_lines(brief: dict, counters: dict) -> list[str]:
         out += [f"- reallocated #{m.get('n', '?')}: {m.get('amount', '?')} {m.get('kind', '?')} "
                 f"from {m.get('from', '?')} (idle) at {m.get('at', '?')} — no total raised"
                 for m in moves if m.get("to") == name]
+    unassigned = len(merged_prs(counters)) - sum(t["merges"] for t in totals.values())
+    if unassigned:
+        out.extend(["", f"Unassigned merges across the shift: {unassigned}"])
     return out
 
 

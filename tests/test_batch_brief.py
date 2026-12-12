@@ -581,3 +581,12 @@ def test_check_json_carries_the_heart_result(tmp_path, capsys):
     assert rc == 0 and heart["state"] == "red" and heart["r1"] is True
     assert heart["written"] is True and heart["touched"] == ["libalpha"]
     assert f"[red] {REPORT_ONLY[0]}" in heart["reasons"]
+
+
+def test_preflight_shows_support_provider_and_budget(tmp_path, capsys):
+    mind = _mind(tmp_path)
+    path = _brief(tmp_path, extra="  - shadow: yes\n  - worker-backend: codex\n"
+                                 "  - support-backend: codex\n  - codex-model: selected\n")
+    rc, text = _check(path, mind, capsys)
+    assert rc == 0, text
+    assert "Workers codex, independent review and support codex, token budget 5000000" in text

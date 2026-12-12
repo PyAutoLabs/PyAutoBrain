@@ -15,9 +15,8 @@ No timer is installed or enabled by the backend.
   `--approve-for-me`, authenticated with `codex login` using the subscription.
   API-key authentication is refused; inherited OpenAI API-key variables are
   removed from the worker. No OpenAI SDK or API fallback is used.
-- Claude CLI authenticated for independent Opus reviews and close-outs. This
-  remains required even when a shift has `merge-cap: 0`: pre-ship review is
-  separate from close-out.
+- For mixed shifts, sign in to Claude for independent Opus reviews and support.
+  This applies even with `merge-cap: 0`. A Codex-only shift needs only Codex.
 - The existing local `gh` identity, Heart readiness, Python environment,
   trusted workspace and generated skills/hooks. Review the current Codex
   project hook hash with `/hooks`; the backend never bypasses hook trust.
@@ -30,15 +29,26 @@ Read-only check, with no model call:
 python3 PyAutoBrain/bin/codex_orchestrator_check.py
 ```
 
-It checks CLI capabilities and both logins. Hook trust, GitHub permissions and
+Add `--support-backend codex` to check a Codex-only shift. The default checks
+both logins for mixed shifts. Hook trust, GitHub permissions and
 Heart remain separate checks; a green result is not a shift launch grant.
 
 ## Opt into Codex in an approved brief
 
-Add these under the existing `brief:` block before approval/dispatch:
+Choose who runs the shift when composing it with `batch brief --new`.
+
+| Workers | Review, close-out, branch updates and attention | Extra options |
+|---|---|---|
+| Claude | Claude | None |
+| Codex | Claude | `--worker-backend codex --codex-model MODEL` |
+| Codex | Codex | `--worker-backend codex --support-backend codex --codex-model MODEL` |
+
+Replace `MODEL` with a model available on your account. The chat you use to
+compose a shift does not select the workers. A Codex-only brief looks like this.
 
 ```yaml
   - worker-backend: codex
+  - support-backend: codex
   - codex-model: <your-installed-model-id>
   - codex-effort: medium
   - worker-mode: auto
@@ -62,10 +72,13 @@ identities retain the backend that actually launched them.
 The shared worker prompt still requires independent pre-ship review. A Codex
 worker calls `agents/conductors/batch/_codex_review.py --task <task> --repo
 <checkout>` (repeat `--repo` for each affected repository). The helper starts a
-fresh Opus CLI session with the existing review-faculty instructions and a
+fresh CLI session on the selected support backend with the existing review-faculty instructions and a
 structured CLEAN/FINDINGS/BLOCKED verdict. It records every attempt before
-calling the model. It cannot substitute a Codex self-review. The later
-close-out remains the existing independent Opus session, with unchanged gates.
+calling the model. A Codex reviewer runs read-only with a fresh context.
+The helper blocks on missing evidence or usage. The later close-out has a
+separate session and the same gates. A Codex attention session can write
+only in its own directory, with network access for shell commands disabled.
+The watcher still validates each proposed action.
 
 Codex multi-agent tools are disabled for shift workers; the accounted review
 helper is their only model delegation. Reviewer input, output and cache
@@ -112,7 +125,7 @@ run a reviewer, or prove repository permissions. It times out after five minutes
 
 For the first real approved shift, use one named low-risk task, `backlog: none`,
 `max-workers: 1`, `merge-cap: 0`, an explicit token budget and a human-stated
-`review-at:`. Inspect its Opus pre-ship verdict, proof packet, usage, questions
+`review-at:`. Inspect its independent pre-ship verdict, proof packet, usage, questions
 and final PR before increasing concurrency or enabling merges. Use the
 existing watcher installation and cockpit; do not create another timer.
 

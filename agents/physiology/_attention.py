@@ -185,6 +185,12 @@ def spent(counters: dict | None) -> dict:
     att = (counters or {}).get("attention") or {}
     keys = att.get("keys") if isinstance(att.get("keys"), list) else []
     tokens = att.get("tokens") if isinstance(att.get("tokens"), int) else 0
+    # A Codex turn can publish its report before its usage. Reserve the
+    # allowance for admission without inflating the measured total.
+    for entry in ((counters or {}).get("usage") or {}).values():
+        if (isinstance(entry, dict) and entry.get("kind") == "attention"
+                and entry.get("codex_session") and entry.get("total") is None):
+            tokens += int(entry.get("reserve") or 0)
     return {"keys": [str(k) for k in keys], "tokens": max(tokens, 0)}
 
 

@@ -7,6 +7,13 @@ Read [`../../agents/conductors/batch/AGENTS.md`](../../agents/conductors/batch/A
 before acting — it holds the constraints, why each exists, and the full slot
 procedure. This page is how to *converse* with it.
 
+Choose providers when composing the brief. Both default to Claude. For mixed
+shifts add `--worker-backend codex --codex-model MODEL` to `batch brief --new`.
+For Codex-only shifts also add `--support-backend codex`. Use the operator's
+model selection. Show both providers and the dispatch budget before Go.
+[Run the matching prerequisite check](../../docs/codex_orchestrator.md).
+The chat client does not change an existing brief.
+
 ## The three things a human says
 
 **1. "What should I run?"** — `/batch`, or any ask for the next batch.

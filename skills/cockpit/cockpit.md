@@ -11,6 +11,10 @@ its reason in one line and stop. Never retry it in another form.
 
 Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
 
+Read the worker and support providers from the saved brief when attaching.
+The chat client does not determine either provider. Use the recorded session
+identity to diagnose a stop or a usage gap. Never switch providers mid-shift.
+
 ## Attach only when asked
 
 Attach only when explicitly asked in this session, e.g. `/cockpit` or "watch the shift" (a batch launch chat hands over here, in the same chat).

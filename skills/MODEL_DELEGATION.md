@@ -88,7 +88,8 @@ missing phase.
 - Anthropic execution workers (Agent-tool subagents, shift workers, shift
   close-outs) run Opus at medium effort unless the human asks otherwise,
   whatever the session's own effort. An independent reviewer on another model
-  leaves effort unset.
+  leaves effort unset unless the human selects Codex support in a shift brief.
+  In that case the fresh reviewer uses the brief's Codex model and effort.
 - An independent review or adversary pass the orchestrator starts runs on
   Opus by default, as a fresh session or sub-agent that did not write the
   branch — also when the session that starts it is Fable. Fable reads a

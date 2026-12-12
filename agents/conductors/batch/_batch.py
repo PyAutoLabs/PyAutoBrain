@@ -1741,6 +1741,11 @@ def main(argv=None) -> int:
                          "the human's word for the shift is --live plus "
                          "`merge-cap:` above 0")
     # the two-process brief (physiology-life p6c, PyAutoBrain#843)
+    ap.add_argument("--worker-backend", choices=("claude", "codex"))
+    ap.add_argument("--support-backend", choices=("claude", "codex"),
+                    help="Independent review, close-out, update and attention (default claude)")
+    ap.add_argument("--codex-model")
+    ap.add_argument("--codex-effort", choices=("low", "medium", "high", "xhigh"))
     ap.add_argument("--processes", default="", metavar="SHARES",
                     help="brief --new: one brief with a Growth and a Homeostasis "
                          "block, `growth=N,homeostasis=M` (whole percents, summing "
@@ -2683,10 +2688,14 @@ def login_findings(top: dict, brief: dict | None) -> tuple[dict, list[str], list
         import _codex
         login = _codex.probe()
         # Even merge-cap: 0 requires the independent Opus pre-ship review.
-        if login["state"] == "ok":
+        if login["state"] == "ok" and _brief.support_backend(brief) == "claude":
             review_login = _login.probe()
             if review_login["state"] not in {"ok", "skipped"}:
                 return login, ["review login: independent Opus pre-ship review requires a verified Claude login"], []
+            expiry = _login.expires(review_login)
+            deadline = _brief._iso((top.get("review-at") or {}).get("value", ""))
+            if expiry and deadline and expiry < deadline:
+                return login, ["review login: Claude login expires before review-at"], []
     else:
         login = _login.probe()
     errors, warnings = [], []
@@ -3130,12 +3139,30 @@ def revert_attention(mind: Path, text: str) -> str:
     return text
 
 
+def _provider_fields(a):
+    return {key: {"value": getattr(a, key.replace("-", "_"))}
+            for key in ("worker-backend", "support-backend", "codex-model", "codex-effort")
+            if getattr(a, key.replace("-", "_"), None) is not None}
+
+
+def _with_providers(text, a):
+    fields = "".join(f"  - {k}: {v['value']}\n" for k, v in _provider_fields(a).items())
+    return text.replace("- brief:\n", "- brief:\n" + fields, 1)
+
+
 def _main_brief(mind: Path, a) -> int:
     """`batch brief --check <file>` — exit 0 valid, 1 refused; read-only but
     for one write: a Heart RED or YELLOW that ruling R1 lets launch without a
     `heart-ack:` has its reason set written into the record (`heart_launch`).
     `batch brief --new <slot> --review-at <ISO>` — print (or `--out`) a
     skeleton brief whose goals come from goals.md."""
+    fields = _provider_fields(a)
+    errors = _brief.backend_errors(fields)
+    if fields and not a.new:
+        errors.append("provider options require --new, --check reads the saved brief")
+    if errors:
+        print("; ".join(errors), file=sys.stderr)
+        return RC_USAGE
     if a.check is True:
         print("batch brief --check: name the brief FILE to check", file=sys.stderr)
         return RC_USAGE
@@ -3202,6 +3229,7 @@ def _main_brief(mind: Path, a) -> int:
         text = revert_attention(mind, new_brief(mind, a.new, a.review_at, heart=heart,
                                                 issue=issue, fates=fates,
                                                 records=records, lanes=lanes))
+        text = _with_providers(text, a)
         if a.out:
             try:
                 Path(a.out).write_text(text, encoding="utf-8")
@@ -3254,6 +3282,11 @@ def _main_brief(mind: Path, a) -> int:
         # gets "add lane X" on its fate line below (phase 1c).
         res["lanes"] = _brief.lanes_of(rec["brief"])
         res["notes"].append("lanes: " + (" ".join(res["lanes"]) or "none"))
+        b = rec["brief"]
+        budget = b.get("token-budget", {}).get("value") or "unset"
+        res["notes"].append(f"Workers {_brief.backend_of(b)}, independent review and support "
+                            f"{_brief.support_backend(b)}, token budget {budget} "
+                            "(dispatch limit, not remaining account quota)")
         # Several process blocks: each one's share of the budgets, and how
         # many glance tasks it may merge unattended (ruling 3, p6c).
         res["notes"] += process_split_lines(rec["brief"])
@@ -3942,6 +3975,7 @@ def _main_maintenance_brief(mind: Path, a) -> int:
         print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
     text = revert_attention(mind, new_maintenance_brief(a.new, a.review_at, res,
                                                         live=a.live, issue=issue))
+    text = _with_providers(text, a)
     if not a.out:
         sys.stdout.write(text)
         return RC_OK
@@ -4164,6 +4198,7 @@ def _main_process_brief(mind: Path, a) -> int:
     maint = new_maintenance_brief(a.new, a.review_at, res, live=True, issue=issue)
     text = revert_attention(mind, new_process_brief(growth, maint, shares,
                                                     shadow=a.shadow))
+    text = _with_providers(text, a)
     if not read_goals(mind):
         print("batch brief --new: goals.md has no goals — Growth's block has only "
               "the maintenance goal beside it", file=sys.stderr)

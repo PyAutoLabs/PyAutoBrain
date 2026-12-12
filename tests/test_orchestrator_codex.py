@@ -354,7 +354,7 @@ def test_smoke_invokes_production_launcher_with_selected_mode(tmp_path, monkeypa
     spec = importlib.util.spec_from_file_location("codex_check_mode_test", path)
     check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(check)
-    monkeypatch.setattr(check, "check", lambda: {"ok": True})
+    monkeypatch.setattr(check, "check", lambda support: {"ok": support == "claude"})
     monkeypatch.setattr(sys, "argv", ["check", "--smoke", "--model", "selected", *options])
 
     def launch(prompt, *, cwd, mode, model, **kwargs):
@@ -479,3 +479,93 @@ def test_malformed_usage_still_counts_as_unreadable(tmp_path, events, state):
     assert c["usage"][sid]["unmeasured"] is True
     assert c["usage"][sid]["unreadable"] == orch.UNREADABLE_READS
     assert c["usage"][sid]["total"] is None and c["tokens"] == 0
+
+
+def test_codex_only_brief_roundtrip_and_login(monkeypatch):
+    import _batch
+    args = SimpleNamespace(worker_backend="codex", support_backend="codex",
+                           codex_model="selected", codex_effort="medium")
+    text = _batch._with_providers("- brief:\n  - merge-cap: 0\n", args)
+    brief = _brief.parse(text)["brief"]
+    assert not _brief.backend_errors(brief)
+    monkeypatch.setattr(_codex, "probe", lambda: dict(state="ok", expires_at=""))
+    monkeypatch.setattr(_batch._login, "probe", lambda: pytest.fail("unexpected Claude probe"))
+    assert _batch.login_findings({}, brief)[1:] == ([], [])
+    assert _brief.backend_errors({"support-backend": {"value": "codex"}})
+    assert _brief.backend_errors({**brief, "support-backend": {"value": "typo"}})
+
+
+def test_codex_only_support_sessions(tmp_path, monkeypatch):
+    import _attention
+    brief = _brief.parse("- brief:\n  - worker-backend: codex\n  - support-backend: codex\n"
+                         "  - codex-model: selected\n")["brief"]
+    slot = tmp_path / "slot"
+    leases = slot / "leases"
+    leases.mkdir(parents=True)
+    launches = []
+    monkeypatch.setattr(_codex, "launch", lambda prompt, **kw: launches.append((prompt, kw)))
+    monkeypatch.setattr(_codex, "probe", lambda: dict(state="ok"))
+    s = orch.CodexSpawner(tmp_path / "brief.md", brief, cwd=tmp_path, public_names=lambda _: "")
+    assert s.login_probe()["state"] == "ok"
+    s.spawn("t1", "draft/t1.md", leases)
+    assert launches[0][1]["env"]["PYAUTO_REVIEW_BACKEND"] == "codex"
+    assert "fresh Codex reviewer" in launches[0][0]
+    for update in (None, ["https://github.com/a/b/pull/1"]):
+        s.spawn_closeout("t1", "https://github.com/a/b/pull/2", "draft/t1.md",
+                         leases, update_after=update)
+    assert launches[1][0] != launches[2][0]
+    s.public_names = lambda _: "unverified names"
+    s.spawn_closeout("t1", "https://github.com/a/b/pull/2", "draft/t1.md", leases)
+    assert json.loads((leases / "t1.closeout").read_text())["result"] == "refused"
+    assert len(launches) == 3
+    s.spawn_attention(1, {}, slot, leases)
+    _, kw = launches[-1]
+    assert kw["restricted"] == _attention.session_dir(slot, 1)
+    assert not set(orch.ATTENTION_BLANK_ENV).intersection(kw["env"])
+    assert all(k["home"] == tmp_path for _, k in launches)
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_fresh_codex_review_requires_usage_and_evidence(tmp_path, monkeypatch, valid):
+    import _codex_review
+    sid = "codex:" + "7" * 32
+    _session(tmp_path, sid, "working", [_TURN])
+    directory = _codex.session_dir(sid, tmp_path)
+    monkeypatch.setenv("PYAUTO_CODEX_SESSION_DIR", str(directory))
+    monkeypatch.setenv("PYAUTO_SHIFT_WORKER", "1")
+    monkeypatch.setenv("PYAUTO_REVIEW_BACKEND", "codex")
+    monkeypatch.setenv("PYAUTO_REVIEW_MODEL", "selected")
+
+    def reviewer(argv, **kwargs):
+        assert argv[:2] == ["codex", "exec"] and "--ephemeral" in argv
+        assert argv[argv.index("--sandbox") + 1] == "read-only"
+        assert "--add-dir" not in argv and "--approve-for-me" not in argv
+        output = Path(argv[argv.index("--output-last-message") + 1])
+        output.write_text(json.dumps(dict(verdict="CLEAN", report="verified")))
+        event = dict(type="turn.completed", usage=dict(input_tokens=30, cached_input_tokens=10,
+                                                       output_tokens=5)) if valid else {}
+        return SimpleNamespace(returncode=0, stdout=json.dumps(event))
+
+    result = _codex_review.review("task", [tmp_path], run=reviewer)
+    assert result["verdict"] == ("CLEAN" if valid else "BLOCKED")
+    if valid:
+        assert _codex.usage(sid, tmp_path)["subagents"] == 25
+    else:
+        assert _codex.usage(sid, tmp_path) == _codex.PENDING
+
+
+def test_late_attention_usage_updates_both_budgets_without_holding_workers():
+    sid = "codex:" + "b" * 32
+    c = _counters()
+    rec = {"agent_id": sid, "state": "ended", "tokens": 0}
+    c["attention"] = {"sessions": {"1": rec}}
+    import _attention
+    c["usage"]["attention-1"] = dict(kind="attention", codex_session=sid, final=True,
+                                    total=None, reserve=100)
+    assert _attention.spent(c)["tokens"] == orch._committed_tokens(c) == 100
+    orch._reread_final(c, lambda _: None, set())
+    assert not c["usage_unavailable"]
+    orch._reread_final(c, lambda _: {"total": 77}, set())
+    assert c["tokens"] == c["attention"]["tokens"] == rec["tokens"] == 77
+    assert _attention.spent(c)["tokens"] == orch._committed_tokens(c) == 77
+    assert "claude" not in orch._stop_failure(sid, "not found")
