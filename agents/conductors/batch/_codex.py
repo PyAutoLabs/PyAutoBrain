@@ -200,15 +200,34 @@ def command(model: str, effort: str, mode: str, cwd: Path, write_root: Path) -> 
     return argv + ["-"]
 
 
+def isolated_command(model: str, effort: str, cwd: Path, *, readonly: bool) -> list[str]:
+    """No approvals, user MCP servers, web search or additional writable roots."""
+    return ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config",
+            "--model", model, "--cd", str(cwd), "--skip-git-repo-check",
+            "--sandbox", "read-only" if readonly else "workspace-write",
+            "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+            "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"',
+            "-c", f"model_reasoning_effort={json.dumps(effort)}",
+            "-c", "features.multi_agent=false", "-c", "features.goals=false",
+            "-c", "sandbox_workspace_write.network_access=false",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-"]
+
+
 def launch(prompt: str, *, home: Path, cwd: Path, write_root: Path, model: str,
-           effort: str, mode: str, env: dict, scope=None, lease_path: Path | None = None) -> dict:
+           effort: str, mode: str, env: dict, scope=None, lease_path: Path | None = None,
+           restricted: Path | None = None) -> dict:
     if not Path("/proc/self/stat").exists():
         raise ValueError("Codex shift workers currently require Linux/WSL process identity")
     agent_id = PREFIX + uuid.uuid4().hex
     directory = session_dir(agent_id, home)
     directory.mkdir(parents=True, mode=0o700)
-    argv = command(model, effort, mode, cwd, write_root)
-    argv[-1:-1] = ["--add-dir", str(home)]
+    if restricted is not None:
+        cwd = restricted
+        argv = isolated_command(model, effort, cwd, readonly=False)
+    else:
+        argv = command(model, effort, mode, cwd, write_root)
+        argv[-1:-1] = ["--add-dir", str(home)]
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     write_json(directory / "request.json", {"argv": argv, "cwd": str(cwd)})
     write_json(directory / "state.json", {"agent_id": agent_id, "state": "starting"})

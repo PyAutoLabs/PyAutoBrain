@@ -860,6 +860,8 @@ class RealSpawner:
         # that starts the daemon.
         env = worker_env(lease_dir, brief_path=self.brief_path)
         _ensure_kick_dir(env)
+        if getattr(self, "support", "claude") == "codex":
+            return self._launch(argv[-1], task, lease_dir, env)
         res = run_scoped(self.run, argv, task, cwd=self.cwd, capture_output=True, text=True,
                          timeout=120, env=env)
         if res.returncode != 0:
@@ -891,18 +893,19 @@ class RealSpawner:
 
 
 class CodexSpawner(RealSpawner):
-    """Codex execution workers; independent close-outs still use Claude Opus."""
+    """Codex workers with fresh Claude or Codex support sessions."""
 
     backend = "codex"
 
     def __init__(self, brief_path: Path, brief: dict, cwd: Path | None = None, **kw):
         super().__init__(brief_path, _brief.worker_mode_of(brief), cwd=cwd, **kw)
+        self.support = _brief.support_backend(brief)
         self.model = brief["codex-model"]["value"]
         self.effort = brief.get("codex-effort", {}).get("value", "medium")
 
     def login_probe(self):
         result = _codex.probe()
-        if result["state"] == "ok":
+        if self.support == "claude" and result["state"] == "ok":
             review_login = _login.probe()
             if review_login["state"] not in {"ok", "skipped"}:
                 return {"state": "expired", "backend": "codex", "expires_at": "",
@@ -920,19 +923,36 @@ class CodexSpawner(RealSpawner):
         prompt = worker_prompt(task, prompt_path, self.brief_path, lease_dir,
                                redispatch, resume, siblings)
         reviewer = Path(__file__).with_name("_codex_review.py")
+        provider = "Codex" if self.support == "codex" else "Opus"
         prompt += ("\nCodex execution worker: use repository skills directly; slash "
                    "commands name their canonical instruction files. For the required "
                    "independent pre-ship review (leg 3), run: python3 "
                    f"{reviewer} --task {task} --repo <each affected task checkout> "
                    "(repeat --repo for multiple repositories). This starts a fresh "
-                   "Opus reviewer and accounts its usage to this worker. Require "
+                   f"{provider} reviewer and accounts its usage to this worker. Require "
                    "CLEAN on the final diff; findings require fixes and a fresh review. "
                    "Do not use other model calls or subagents; the watcher owns "
-                   "parallelism and the later independent Opus close-out. "
+                   f"parallelism and the later independent {provider} close-out. "
                    "If permissions or review block completion, queue the question "
                    "and write the documented question sidecar and .done marker, then stop.\n")
         env = worker_env(lease_dir, brief_path=self.brief_path)
         _ensure_kick_dir(env)
+        env.update(PYAUTO_REVIEW_BACKEND=self.support, PYAUTO_REVIEW_MODEL=self.model,
+                   PYAUTO_REVIEW_EFFORT=self.effort)
+        return self._launch(prompt, task, lease_dir, env, lease_path=Path(lease_dir) / f"{task}.json")
+
+    def spawn_attention(self, n, anomaly, slot, lease_dir, *, tokens=_attention.SESSION_TOKENS):
+        if self.support == "claude":
+            return super().spawn_attention(n, anomaly, slot, lease_dir, tokens=tokens)
+        directory = _attention.session_dir(slot, n)
+        directory.mkdir(parents=True, exist_ok=True)
+        prompt = attention_prompt(n, anomaly, self.brief_path, slot, tokens=tokens)
+        return self._launch(prompt, f"autonomic-{n}", lease_dir,
+                            attention_env(lease_dir, self.brief_path), restricted=directory)
+
+    def _launch(self, prompt, task, lease_dir, env, *, lease_path=None, restricted=None):
+        if self.cwd is None:
+            raise OrchestratorError("Codex requires a resolved workspace root")
         home = Path(lease_dir).parent.parent
         # The existing worktree root is writable alongside the workspace root.
         from _pyauto_root import pyauto_wt_root
@@ -940,7 +960,7 @@ class CodexSpawner(RealSpawner):
                              write_root=pyauto_wt_root(), model=self.model,
                              effort=self.effort, mode=self.mode, env=env,
                              scope=lambda argv: scope_command(argv, task, env),
-                             lease_path=Path(lease_dir) / f"{task}.json")
+                             lease_path=lease_path, restricted=restricted)
 
 
 class FakeWorkersLiveAttention(FakeSpawner):
@@ -1214,7 +1234,7 @@ def _measure(counters: dict, key: str, sid: str | None, tokens, *, kind: str,
         entry["unreadable"] = int(entry.get("unreadable") or 0) + 1
         if entry["unreadable"] >= UNREADABLE_READS:
             entry["unmeasured"] = True
-        elif key not in counters["usage_unavailable"]:
+        elif kind != "attention" and key not in counters["usage_unavailable"]:
             counters["usage_unavailable"].append(key)
     else:
         entry.update(usage)
@@ -1231,11 +1251,17 @@ def _reread_final(counters: dict, tokens, skip) -> None:
     `turn.completed`) or unmeasured — so the shift's tokens count it once it
     can be read. Claude sessions are left as they were."""
     for key, entry in list(counters["usage"].items()):
-        if (key in skip or not key.startswith(_codex.PREFIX) or not entry.get("final")
+        sid = entry.get("codex_session") or key
+        if (key in skip or not sid.startswith(_codex.PREFIX) or not entry.get("final")
                 or (entry.get("total") is not None and not entry.get("unmeasured"))):
             continue
-        _measure(counters, key, key, tokens, kind=entry.get("kind") or "worker",
+        _measure(counters, key, sid, tokens, kind=entry.get("kind") or "worker",
                  task=entry.get("task") or "", final=True)
+        if entry.get("kind") == "attention" and entry.get("total") is not None:
+            rec = attention_sessions(counters).get(key.removeprefix("attention-"))
+            if rec and rec.get("agent_id") == sid:
+                rec["tokens"] = entry["total"]
+                _attention_tokens(counters)
 
 
 def _sum_tokens(counters: dict) -> None:
@@ -4173,6 +4199,13 @@ def claude_stop(agent_id: str, run=None) -> tuple[bool, str]:
     return True, ""
 
 
+def _stop_failure(agent: str, error: str, tries: int = 0) -> str:
+    count = f" {tries} times" if tries else ""
+    if agent.startswith(_codex.PREFIX):
+        return f"Codex stop failed{count}: {error[:100]} — inspect supervisor record {agent}"
+    return f"claude stop failed{count}: {error[:100]} — stop it by hand: claude stop {agent}"
+
+
 def _stop_session(slot: Path, agent: str, run=None) -> tuple[bool, str]:
     """`/kill`'s stop of one worker session: the Codex supervisor's STOP file
     for a Codex session, else `claude stop <id>`: (stopped?, why not)."""
@@ -4944,6 +4977,9 @@ def attend(slot: Path, brief: dict, now: _dt.datetime, spawner, events: list[dic
         if rec["agent_id"]:
             counters["usage"][f"attention-{n}"] = {"kind": "attention", "task": want["key"],
                                                    "total": None}
+            if rec["agent_id"].startswith(_codex.PREFIX):
+                counters["usage"][f"attention-{n}"].update(
+                    reserve=want["session_tokens"], codex_session=rec["agent_id"])
         _attention.log(slot, now, f"start #{n} {anomaly['reflex']} on {anomaly['subject']} "
                                   f"({want['why']}): {anomaly.get('line') or ''}")
         _write_counters(slot, counters)
@@ -4998,7 +5034,7 @@ def attention_tick(slot: Path, counters: dict, brief: dict, mind: Path, now: _dt
         if not end:
             continue
         if alive and rec.get("agent_id"):
-            ok, why = claude_stop(rec["agent_id"], run=run)
+            ok, why = _stop_session(slot, rec["agent_id"], run=run)
             if not ok:
                 rec["stop_tries"] = int(rec.get("stop_tries") or 0) + 1
                 if rec["stop_tries"] < ATTENTION_STOP_TRIES:
@@ -5007,8 +5043,7 @@ def attention_tick(slot: Path, counters: dict, brief: dict, mind: Path, now: _dt
                                               f"({rec['stop_tries']}): {why[:120]}")
                     out["stop_failed"].append({"n": rec["n"], "why": why[:160]})
                     continue
-                end += (f" (claude stop failed {rec['stop_tries']} times: {why[:100]} — "
-                        f"stop it by hand: claude stop {rec['agent_id']})")
+                end += f" ({_stop_failure(rec['agent_id'], why, rec['stop_tries'])})"
         _end_attention(slot, counters, rec, now, end, report)
         out["ended"].append({"n": rec["n"], "key": rec.get("key"), "end": end,
                              "row": rec.get("row")})
@@ -5035,6 +5070,8 @@ def _attention_liveness(counters: dict, rec: dict, now: _dt.datetime, agents,
     if tokens is not None:
         sid = agents.session_of(agent) if known_for else None
         _measure(counters, ukey, sid, tokens, kind="attention", task=rec.get("key") or "")
+        if agent.startswith(_codex.PREFIX):
+            counters["usage"][ukey]["codex_session"] = agent
         # An attention session's unreadable usage never holds a worker's
         # spawn: its own caps bound it, and the time cap needs no read.
         if ukey in counters["usage_unavailable"]:
@@ -5073,9 +5110,8 @@ def end_all_attention(slot: Path, counters: dict, now: _dt.datetime, why: str, *
         alive, _why = _attention_liveness(counters, rec, now, agents, tokens)
         end = why
         if rec.get("agent_id") and (alive or rec.get("state") == "stop_failed"):
-            ok, err = claude_stop(rec["agent_id"], run=run)
-            end += "; stopped" if ok else (f"; claude stop failed: {err[:100]} — stop it by "
-                                           f"hand: claude stop {rec['agent_id']}")
+            ok, err = _stop_session(slot, rec["agent_id"], run=run)
+            end += "; stopped" if ok else "; " + _stop_failure(rec["agent_id"], err)
         report = _attention.read_report(
             _attention.session_dir(slot, int(rec["n"])) / _attention.REPORT_FILE)
         _end_attention(slot, counters, rec, now, end, report)
@@ -5891,8 +5927,8 @@ def reap_closeouts(slot: Path, counters: dict, now: _dt.datetime, agents, pr_sta
             continue
         if co.get("agent_id"):
             # A close-out session spends tokens too: read every tick.
-            if known is None:
-                known = _liveness_known(agents)
+            known_for = getattr(agents, "known_for", None)
+            known = known_for(co["agent_id"]) if known_for else _liveness_known(agents)
             sid = (agents.session_of(co["agent_id"]) if known else None) or co.get("session_id")
             if sid:
                 co["session_id"] = sid
@@ -5974,7 +6010,7 @@ def reap_closeouts(slot: Path, counters: dict, now: _dt.datetime, agents, pr_sta
                         + (f" at {gh['mergedAt']}" if gh.get("mergedAt") else "")
                         + (f" by {gh['mergedBy']}" if gh.get("mergedBy") else "")
                         + " (no .closeout)")
-                model = CLOSEOUT_MODEL
+                model = co.get("model") or CLOSEOUT_MODEL
             co.update(state="merged", gate=gate, model=model)
             co.pop("why", None)
             # What became of the task's worktree and local branch: the

@@ -17,14 +17,17 @@ import _codex  # noqa: E402
 import _login  # noqa: E402
 
 
-def check() -> dict:
+def check(support="claude") -> dict:
     errors = []
     if not Path('/proc/self/stat').exists():
         errors.append('Linux/WSL with /proc process identity is required')
     try:
         help_result = subprocess.run(['codex', 'exec', '--help'], capture_output=True,
                                      text=True, timeout=30)
-        for flag in ('--json', '--sandbox', '--add-dir', '--approve-for-me'):
+        flags = ["--json", "--sandbox", "--add-dir", "--approve-for-me"]
+        if support == "codex":
+            flags += ["--ephemeral", "--ignore-user-config", "--output-schema", "--output-last-message"]
+        for flag in flags:
             if help_result.returncode or flag not in help_result.stdout:
                 errors.append(f'installed codex exec does not advertise {flag}')
     except (OSError, subprocess.SubprocessError):
@@ -32,8 +35,7 @@ def check() -> dict:
     login = _codex.probe()
     if login['state'] != 'ok':
         errors.append(login['detail'])
-    reviewer = _login.probe()
-    if reviewer['state'] != 'ok':
+    if support == 'claude' and _login.probe()['state'] != 'ok':
         errors.append('Claude login must be verified for independent Opus reviews')
     return {'ok': not errors, 'errors': errors,
             'manual_check': 'Review and trust the current project hook hash with /hooks; '
@@ -81,6 +83,7 @@ def smoke(model: str, mode: str = 'auto') -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--support-backend', choices=('claude', 'codex'), default='claude')
     parser.add_argument('--smoke', action='store_true', help='explicitly run one no-op model session')
     parser.add_argument('--model', help='installed Codex model id; required with --smoke')
     parser.add_argument('--worker-mode', choices=('auto', 'dontAsk'), default='auto',
@@ -88,7 +91,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.smoke and not args.model:
         parser.error('--smoke requires --model')
-    result = check()
+    result = check(args.support_backend)
     if args.smoke and result['ok']:
         result = smoke(args.model, args.worker_mode)
     print(json.dumps(result, indent=2))

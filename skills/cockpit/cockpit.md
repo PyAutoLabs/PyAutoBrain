@@ -1,15 +1,12 @@
 # /cockpit — watch a shift and steer it from chat
 
-The shift watcher (a timer, not a session) writes each event to the shift's
-`events.jsonl`; `pyauto-brain batch watch --stream` prints them (#644). This
-chat reads that stream and steers only by comments on the shift issue, which
-the watcher reads each tick (about 1 min); closing the chat changes nothing.
-The watch is the one carve-out from "sessions end at their deliverable"
-(PyAutoMind `policy/shift_cockpit_watch.md`); the hook lets through only the
-canonical command below, inside the window. If it refuses a Monitor, relay
-its reason in one line and stop. Never retry it in another form.
+The watcher writes events to `events.jsonl` and reads steering comments on the shift issue
+each minute. Closing chat leaves it running. Read both providers from the saved brief.
+Keep them fixed and use recorded session IDs to diagnose stops or usage gaps.
 
-Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
+PyAutoMind `policy/shift_cockpit_watch.md` permits only the canonical stream command
+below within the shift window. If the hook refuses a Monitor, relay its reason in one
+line and stop. Never retry in another form. See `PyAutoBrain/skills/COMMANDS.md`.
 
 ## Attach only when asked
 

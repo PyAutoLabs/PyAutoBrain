@@ -12,6 +12,13 @@ the check, the heart-ack and the push. Constraints and why: `agents/conductors/b
 
 Shared routing context: `PyAutoBrain/skills/COMMANDS.md`.
 
+Choose providers when composing the brief. Both default to Claude. For mixed
+shifts add `--worker-backend codex --codex-model MODEL` to `batch brief --new`.
+For Codex-only shifts also add `--support-backend codex`. Use the operator's
+model selection. Show both providers and the dispatch budget before Go.
+[Run the matching prerequisite check](../../docs/codex_orchestrator.md).
+The chat client does not change an existing brief.
+
 ## 1. Ask for what only the human decides
 
 - **The shares.** `growth=N,homeostasis=M`, whole percents that sum to at most

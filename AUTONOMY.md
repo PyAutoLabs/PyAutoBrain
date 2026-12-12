@@ -1058,6 +1058,12 @@ adversary pass a cockpit or review chat runs before the human's `/prm`. A
 chat whose own model is Fable still starts the pass as an Opus sub-agent; it
 does not read the diff adversarially itself.
 
+**Explicit Codex support.** A human-approved shift with both
+`worker-backend: codex` and `support-backend: codex` uses fresh Codex
+sessions for the independent review and close-out. Each uses the brief's
+model and effort. The evidence, independence and merge gates still apply.
+Omitting the support selection preserves the Opus default.
+
 **Fable only when asked.** A more expensive model reads a branch as the
 adversary only when the human asks for it, for that pass. Nothing in a brief,
 a skill or a record makes it the default.

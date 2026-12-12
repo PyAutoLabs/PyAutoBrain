@@ -277,11 +277,19 @@ def backend_of(brief: dict) -> str:
     return brief.get("worker-backend", {}).get("value", "claude")
 
 
+def support_backend(brief: dict) -> str:
+    """Fresh review, close-out, update and attention sessions."""
+    return brief.get("support-backend", {}).get("value", "claude")
+
+
 def backend_errors(brief: dict) -> list[str]:
     backend = backend_of(brief)
     if backend not in {"claude", "codex"}:
         return ["brief.worker-backend: must be claude or codex"]
     errors = []
+    support = support_backend(brief)
+    if support not in {"claude", "codex"} or (support == "codex" and backend != "codex"):
+        errors.append("brief.support-backend: choose claude, or codex with Codex workers")
     if backend == "codex":
         model = brief.get("codex-model", {}).get("value", "")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", model):

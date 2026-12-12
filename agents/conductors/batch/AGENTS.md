@@ -1803,9 +1803,9 @@ watcher, `systemctl --user disable --now pyauto-orchestrator.timer`.
 
 A brief may explicitly select `worker-backend: codex`; omitted means Claude.
 The adapter changes execution, observations, stop and accounting only, retaining
-this conductor's scheduling and autonomy contracts. Codex workers use an
-accounted fresh Opus session for the required pre-ship review; close-outs remain
-Opus. The canonical keys live in Mind `batches/AGENTS.md`. Read
+this conductor's scheduling and autonomy contracts. Codex workers default to fresh Opus reviews, close-outs, updates and attention.
+With explicit `support-backend: codex` each role runs in a separate Codex session.
+Review usage counts toward the worker. Attention has only its own writable directory. The canonical keys live in Mind `batches/AGENTS.md`. Read
 [Codex setup and first-run checks](../../../docs/codex_orchestrator.md) before
 the first Codex shift. No live shift is authorized by selecting a backend.
 

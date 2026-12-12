@@ -419,3 +419,13 @@ def test_brief_check_accepts_a_two_block_brief_and_the_tick_runs_it(tmp_path):
     assert r["action"] == "ticked", r
     assert {s["task"] for s in r["spawned"]} == {"t1", "g1"}
     assert not hasattr(_brief, "MULTI_PROCESS_REASON")
+
+
+def test_process_merges_use_same_github_window_as_shift():
+    counters = _counters()
+    counters["outcomes"]["g2"]["prs"] = ["p2"]
+    counters["github"] = {"https://github.com/o/r/pull/1": {"in_window": False},
+                          "p2": {"in_window": True}}
+    totals = _digest.process_totals(counters, MULTI)
+    assert totals["growth"]["merges"] == 0
+    assert totals["homeostasis"]["merges"] == len(_digest.merged_prs(counters)) == 1
