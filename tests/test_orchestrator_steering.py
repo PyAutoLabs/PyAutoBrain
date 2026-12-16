@@ -135,7 +135,7 @@ def test_the_status_comment_is_created_once_and_then_only_edited(tmp_path, monke
     assert len(gh.status()) == 1
     body = gh.status()[0]["body"]
     assert body == (slot / orch.STATUS_FILE).read_text()
-    assert "**Shift `shift` — LIVE · 2h 30m left**" in body and "- tokens: 0 of 100000" in body
+    assert "**Shift `shift` — LIVE · 2h 30m left**" in body and "- tokens: unknown of 100000 (0 measured)" in body
     assert "- **Still running** — t1\n  <sub>`t1` · glance · small · pyautobrain · running? (agent 00000001" \
         in body and "@" not in body
 
@@ -389,7 +389,7 @@ def test_the_live_line_is_rewritten_only_when_the_shift_changes(tmp_path, monkey
     _tick(brief, mind, home, 20, claude, gh, {"t1": "working"})   # tokens / clock only
     lines = [op["value"] for op in queued if op["op"] == "record-key"]
     assert len(lines) == 1 and queued[0]["path"] == "batches/shift.md"
-    assert lines[0].startswith("LIVE · 1 running · tokens 0 of 100000")
+    assert lines[0].startswith("LIVE · 1 running · tokens unknown of 100000 (0 measured)")
     assert lines[0].endswith("— status: " + gh.status()[0]["html_url"])
     (slot / "leases" / "t1.done").write_text("https://github.com/o/r/pull/9\n")
     _tick(brief, mind, home, 23, claude, gh, {"t1": "done"})

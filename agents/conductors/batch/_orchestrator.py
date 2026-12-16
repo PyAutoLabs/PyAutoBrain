@@ -324,8 +324,8 @@ class FakeSpawner:
 #: Prepended to a re-dispatched worker's prompt: the crashed worker may
 #: already have claimed the task through the ledger.
 REDISPATCH_NOTE = """\
-This is a RE-DISPATCH: an earlier worker on this task crashed. Its claim may
-already be on PyAutoMind main — the `{task_path}` → `active/` move and the
+This is a RE-DISPATCH: an earlier worker on this task crashed. Check the
+current prompt `{task_path}` on PyAutoMind origin/main. The move to `active/` and the
 `## {task}` section in `active.md` — and its issue, branch, worktree or PR may
 exist. Look before you create: `git -C <PyAutoMind> fetch -q origin main` and
 `git -C <PyAutoMind> show origin/main:active.md` (the canonical checkout is not
@@ -1662,6 +1662,12 @@ def _reap(slot: Path, counters: dict, now: _dt.datetime, grace_s: float,
         by_kill = bool(killed) and killed.get("key") == rec.get("key")
         if not by_kill:
             counters["crashes"] += 1
+            if real and lease["agent_id"].startswith(_codex.PREFIX):
+                # Keep only the exit code. CLI output and prompts stay private.
+                rec["missing_done"] = True
+                record = _codex.read_record(lease["agent_id"], slot.parent)
+                if record and type(record.get("returncode")) is int:
+                    rec["returncode"] = record["returncode"]
         mark("killed" if by_kill else "crashed")
         again = counters["redispatched"].get(task, 0) < REDISPATCH_LIMIT
         if again and task not in counters["pending_redispatch"]:
@@ -2570,7 +2576,7 @@ def released_picks(counters: dict, live: set[str] | None = None,
 def on_origin(records: list[dict], mind: Path, own: set[str],
               fetch=None, resumes: dict | None = None, released: set[str] | None = None,
               slot_name: str = "", parked: dict[str, str] | None = None,
-              holders: dict | None = None) -> tuple[list[dict], dict]:
+              holders: dict | None = None, retries=()) -> tuple[list[dict], dict]:
     """`records` without the drafts Mind origin/main no longer holds as
     unclaimed: a path not under its `draft/` (moved to `active/`, retired, or
     never pushed — the writer's claim move would fail) or a task with a
@@ -2637,6 +2643,35 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
         holds = list(holds)
         return next((h for h in holds if h[1] not in waits), holds[0] if holds else None)
     kept, out = [], {}
+    # A retry may have disappeared from survey() after its own claim
+    # moved the draft. Regrade only our active prompt, never a takeover.
+    # Keep it in the normal planner and budget gates, not an answer resume.
+    retrying = own.intersection(retries)
+    if retrying:
+        import _batch
+        own = own - retrying
+        for task in sorted(retrying):
+            claim = claim_of(claims.get("sections") or {}, task)
+            if not claim:
+                continue  # still a draft, or the normal claim gate refuses it
+            records = [r for r in records if task_id(r["path"]) != task]
+            slug, section = claim
+            path = f"active/{task}.md"
+            if (not slot_name or shift_worker_slot(section.get("session")) != slot_name
+                    or section.get("prompt") != path):
+                out[path] = "retry held: active prompt is not owned by this shift"
+                continue
+            body = _brief.origin_text(mind, path)
+            if not body or not body.strip():
+                out[path] = "retry held: active prompt unreadable on Mind origin/main"
+                continue
+            record = _batch.grade_text(body, path, mind)
+            repos = record.get("declared_repos") or record.get("repos") or []
+            if held := first_hold(_holds_for(claims["sections"], task, repos,
+                                             ignore={slug} | spent)):
+                out[path] = hold(path, *held)
+            else:
+                kept.append(record)
     for r in records:
         task = task_id(r.get("path") or "")
         claim = claim_of(claims.get("sections") or {}, task) if task in resumes \
@@ -2984,7 +3019,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             recs, claimed = on_origin(recs, mind, set(counters["picks"]) - carried,
                                       fetch=lambda: _fetch_once(mind, counters, now),
                                       resumes=resumes, released=freed, slot_name=slot.name,
-                                      parked=why, holders=planned["holders"])
+                                      parked=why, holders=planned["holders"],
+                                      retries=counters["pending_redispatch"])
             planned["claimed"] = claimed
             # The generated (maintenance) drafts among them, so the digest
             # counts them apart from the backlog's (M8, PyAutoBrain#772).
@@ -5631,9 +5667,9 @@ def _after_early_close(brief_path: Path, mind: Path, slot: Path, now: _dt.dateti
     return {"action": "idle", "reason": f"closed early at {at}; the digest is posted"}
 
 
-def _github_merges(counters: dict, review_at, pr_state) -> None:
+def _github_merges(counters: dict, review_at, pr_state, *, start=None) -> None:
     """GitHub's merge state for every PR the shift's workers named, read once
-    at `review-at:` — `in_window` when merged at or before it. A PR GitHub
+    at `review-at:` — `in_window` when merged during the grant. A PR GitHub
     cannot say about is left to what the watcher recorded."""
     for o in counters["outcomes"].values():
         for url in o.get("prs") or []:
@@ -5644,8 +5680,9 @@ def _github_merges(counters: dict, review_at, pr_state) -> None:
                 continue
             merged = gh.get("state") == "MERGED"
             try:
-                inside = not gh.get("mergedAt") or review_at is None \
-                    or _parse_iso(gh["mergedAt"]) <= review_at
+                at = _parse_iso(gh["mergedAt"]) if gh.get("mergedAt") else None
+                inside = at is None or ((start is None or start <= at)
+                                        and (review_at is None or at <= review_at))
             except ValueError:
                 inside = True
             counters["github"][url] = {**gh, "in_window": merged and inside}
@@ -5687,7 +5724,8 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     counters["pending_redispatch"] = []      # the grant has ended: never re-dispatched
     if not _brief.is_shadow(brief):
         _github_merges(counters, closed_at or _brief._iso(
-            (top.get("review-at") or {}).get("value", "")), pr_state)
+            (top.get("review-at") or {}).get("value", "")), pr_state,
+            start=_brief._iso((top.get("dispatched") or {}).get("value", "")))
         # The one sweep dispatch, after the last merge and before the digest;
         # then this tick's one read of the sweep, if not made yet.
         _sweep_dispatch(slot, counters, now,
