@@ -280,7 +280,7 @@ def _task_state(task: str, counters: dict, health, *, live: bool = False,
         # Closing the grant clears pending_redispatch. The last attempt
         # still outranks a planner skip after the prompt moved to active/.
         last_worker = next((w for w in reversed(counters.get("workers") or [])
-                            if w.get("task") == task), None)
+                            if w.get("task") == task and w.get("exits") != ["launch-failed"]), None)
         if last_worker and (last_worker.get("exits") or [])[-1:] == ["crashed"]:
             return f"{NOT_REDISPATCHED}: {redispatch_why(task, counters)}", False
         skipped = gate_why(task, counters)
@@ -549,8 +549,10 @@ def gate_why(task: str, counters: dict) -> str:
 
 
 def redispatch_why(task: str, counters: dict) -> str:
-    """Why a crashed task's re-dispatch never started: the last refusal the
-    watcher recorded for it, else `review-at:` came first."""
+    """Prefer the current active claim gate, then the last dispatch refusal."""
+    origin = (counters.get("backlog_gates") or {}).get("origin") or {}
+    if held := origin.get(f"active/{task}.md"):
+        return held
     last = max((r for r in counters.get("refusals", []) if r.get("task") == task),
                key=lambda r: r.get("last") or r.get("at") or "", default=None)
     if last:

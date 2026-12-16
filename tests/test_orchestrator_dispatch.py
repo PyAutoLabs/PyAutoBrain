@@ -486,7 +486,9 @@ def test_a_redispatched_worker_never_strands_the_mind_writer(tmp_path, monkeypat
     def claim():
         mw.queue_op(ledger, {"op": "move", "path": draft, "to": "active/t1.md"})
         mw.queue_op(ledger, {"op": "append", "path": "active.md",
-                             "text": "\n## t1\n- status: in progress\n"})
+                             "text": "\n## t1\n- status: in progress\n"
+                                     "- session: shift worker 2026-11-04-am (00000001)\n"
+                                     "- prompt: active/t1.md\n"})
 
     _tick(brief, canon, home, NOW, claude)                  # worker 1 spawned
     claim()

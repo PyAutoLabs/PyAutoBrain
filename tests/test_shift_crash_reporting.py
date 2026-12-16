@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from _shift_fixtures import NOW, orch
+from _shift_fixtures import NOW, PROMPT, orch
 import _codex
 import _digest
 
@@ -77,21 +77,21 @@ def test_only_previously_settled_pr_is_excluded():
 def test_retry_after_claim_move(tmp_path, monkeypatch, case):
     session = {"human": "desktop", "other": "shift worker yesterday (a)"}.get(
         case, "shift worker pilot (a)")
-    sections = {"sed": dict(session=session, prompt="active/sed.md", repos=["PyAutoFit"])}
+    sections = {"sed": dict(session=session, prompt="active/sed.md", repos=["PyAutoBrain"])}
     if case == "held":
-        sections["other"] = dict(repos=["PyAutoFit"], session="desktop")
+        sections["other"] = dict(repos=["PyAutoBrain"], session="desktop")
     if case == "retired":
         sections.clear()
     claims = dict(sections=sections, drafts=set(), active=set(sections))
     monkeypatch.setattr(orch, "origin_claims", lambda *a, **kw: claims)
-    body = "# Check SED\n\nType: bug\nTarget: autofit\nLane: any\n@PyAutoFit\n"
+    body = PROMPT.format(name="sed")
     monkeypatch.setattr(orch._brief, "origin_text", lambda *a: None if case == "missing" else body)
-    records = [] if case == "ours" else [{"path": "draft/bug/autofit/sed.md"}]
+    records = [] if case == "ours" else [{"path": "draft/feature/pyautobrain/sed.md"}]
     kept, rejected = orch.on_origin(records, tmp_path, {"sed"}, slot_name="pilot", retries=["sed"])
     if case in {"ours", "stale"}:
         assert [r["path"] for r in kept] == ["active/sed.md"]
         assert "resume" not in kept[0] and not rejected
-        brief = {"tasks": {"children": [{"text": "draft/bug/autofit/sed.md"}]}}
+        brief = {"tasks": {"children": [{"text": "draft/feature/pyautobrain/sed.md"}]}}
         admitted, refused, _ = orch._brief.scope(kept, brief)
         assert admitted == kept, refused
     else:
@@ -110,3 +110,17 @@ def test_merge_window_starts_at_dispatch():
 
     orch._github_merges(c, NOW + timedelta(seconds=1), state, start=NOW)
     assert [m["url"] for m in _digest.merged_prs(c)] == urls[1:3]
+
+
+def test_closed_retry_launch_failure_preserves_crash_and_current_hold():
+    counters = dict(
+        workers=[dict(task="sed", exits=["spawned", "crashed"]),
+                 dict(task="sed", exits=["launch-failed"])],
+        refusals=[dict(task="sed", why="spawn failed", at="17:42")],
+        backlog_gates={"named": {"draft/sed.md": "no draft"}},
+    )
+    state, _ = _digest.task_state("sed", counters, None)
+    assert state.startswith(_digest.NOT_REDISPATCHED) and "spawn failed" in state
+    hold = "retry held: active prompt is not owned by this shift"
+    counters["backlog_gates"]["origin"] = {"active/sed.md": hold}
+    assert _digest.task_state("sed", counters, None)[0].endswith(hold)
