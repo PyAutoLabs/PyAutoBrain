@@ -277,6 +277,12 @@ def _task_state(task: str, counters: dict, health, *, live: bool = False,
                 word = "killed by /kill" if task in (counters.get("killed") or {}) else "crashed"
                 return f"{word} — awaiting re-dispatch", True
             return f"{NOT_REDISPATCHED}: {redispatch_why(task, counters)}", False
+        # Closing the grant clears pending_redispatch. The last attempt
+        # still outranks a planner skip after the prompt moved to active/.
+        last_worker = next((w for w in reversed(counters.get("workers") or [])
+                            if w.get("task") == task), None)
+        if last_worker and (last_worker.get("exits") or [])[-1:] == ["crashed"]:
+            return f"{NOT_REDISPATCHED}: {redispatch_why(task, counters)}", False
         skipped = gate_why(task, counters)
         if skipped:
             return "not started — skipped: " + skipped, False
@@ -1618,6 +1624,9 @@ def worker_lines(counters: dict, links: MindLinks | None = None) -> list[str]:
         url = work_link(w["task"], counters, links)
         line = f"- {label(w['task'], picks.get(w['task']), url)} ({w.get('key') or '?'}): " \
                + "/".join(w.get("exits") or ["spawned"])
+        if w.get("missing_done"):
+            code = w.get("returncode")
+            line += " — no .done marker" + (f" (CLI exit {code})" if type(code) is int else "")
         if w.get("stalled_s"):
             line += f" — blocked {round(w['stalled_s'] / 60)} min"
         out.append(line)
@@ -1756,9 +1765,12 @@ def merged_prs(counters: dict) -> list[dict]:
     about falls back to what the watcher recorded (`.done` / close-out)."""
     gh_all = counters.get("github", {})
     closeouts = counters.get("closeouts", {})
+    settled = settled_prs(counters)
     out = []
     for task, o in counters.get("outcomes", {}).items():
         for url in o.get("prs") or o.get("merged") or []:
+            if url in settled:  # already merged when first seen, reported under carry-over
+                continue
             gh = gh_all.get(url)
             recorded = url in (o.get("merged") or [])
             if not (gh.get("in_window") if gh is not None else recorded):
@@ -1798,7 +1810,8 @@ def counter_values(brief: dict, counters: dict) -> dict:
     """Every digest counter's value, from the brief and `counters.json`."""
     budget = brief.get("token-budget", {}).get("value", "?")
     parts = token_parts(counters)
-    tokens = f"{parts['measured']} of {budget}"
+    tokens = (f"unknown of {budget} ({parts['measured']} measured)"
+              if parts["total"] is None else f"{parts['measured']} of {budget}")
     # Close-outs may pass the budget but count against it (AUTONOMY.md):
     # their share is named, and so is an overrun.
     over = str(budget).isdigit() and parts["measured"] > int(budget)
