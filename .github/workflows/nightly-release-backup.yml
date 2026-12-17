@@ -1,0 +1,37 @@
+name: Nightly Release Backup
+
+# GitHub delivers scheduled workflows hours late (6-19 h in December 2026), so
+# the nightly is started by an external timer (nightly_timer/). This schedule is
+# the backup: it starts nightly-release.yml only when no automatic run reached
+# an outcome for the latest 02:00 UTC slot. The decision is in
+# agents/conductors/release/nightly_backup.py.
+#
+# It is a separate workflow so that a late "nothing to do" run never becomes the
+# latest nightly run, which the status pages read.
+
+on:
+  schedule:
+    # After the timer's slot, so an on-time delivery does not race it.
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # read nightly runs, start nightly-release.yml
+
+concurrency:
+  group: nightly-release-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the nightly if the timer did not
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_RELEASES: ${{ vars.NIGHTLY_RELEASES }}
+          PYAUTO_RELEASE_WEBHOOK_URL: ${{ secrets.PYAUTO_RELEASE_WEBHOOK_URL }}
+        run: python3 agents/conductors/release/nightly_backup.py

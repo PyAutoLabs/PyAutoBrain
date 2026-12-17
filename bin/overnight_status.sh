@@ -24,6 +24,7 @@ have_gh || { echo "overnight_status: cannot fetch run status" >&2; require_gh ov
 # `board: overnight_jobs` with it) when activity review moved to Scientist.
 JOBS=(
   "PyAutoBrain:nightly-release.yml"
+  "PyAutoBrain:nightly-release-backup.yml"
   "PyAutoHeart:heart-health.yml"
   "PyAutoHeart:workspace-smoke.yml"
   "PyAutoHands:python_matrix.yml"
