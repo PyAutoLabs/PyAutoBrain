@@ -142,6 +142,10 @@ exception to the release cap above — not a weakening of it.
   skip, loudly), Heart-GREEN-gated (STALE/YELLOW/RED stop the run — on this
   path YELLOW is never acknowledged by anyone; there is no force input), and
   kill-switchable (the `NIGHTLY_RELEASES` repo var).
+- Its only automatic starters are the 02:00 UTC timer (`nightly_timer/`) and
+  GitHub's schedule as its backup (`nightly-release-backup.yml`), because GitHub
+  delivers schedules hours late (human decision 2026-12-17, PyAutoBrain#860).
+  The kill switch applies to both.
 - **Manual and agent-initiated releases remain `human-required`, unchanged.**
   No agent may dispatch or invoke the nightly path to route a release around
   a human — a release wanted *now* is a manual release and takes the human

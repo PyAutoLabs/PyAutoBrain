@@ -9,7 +9,7 @@
 # This driver is deterministic shell — no LLM in the release gate. It COMPOSES
 # the existing conductors rather than re-implementing them:
 #
-#   step 0  kill switch      vars.NIGHTLY_RELEASES (scheduled runs only)
+#   step 0  kill switch      vars.NIGHTLY_RELEASES (automatic runs only)
 #   step 1  same-day guard   a YYYY.M.D.* release tag already on PyAutoLens
 #   step 2  activity gate    activity_gate.py over the release-relevant repos
 #   step 3  known-red        open `release-blocker`-labelled issues
@@ -45,10 +45,11 @@
 #                             contents + issues read, variables write; locally any
 #                             authed gh with the same reach)
 #   PYAUTO_RELEASE_WEBHOOK_URL  Slack webhook (missing → loud stderr warning)
-#   NIGHTLY_RELEASES          kill switch; scheduled runs exit unless "true"
+#   NIGHTLY_RELEASES          kill switch; automatic runs exit unless "true"
 #   DRY_RUN                   "true" (default) → step 6 logs instead of shipping
-#   GITHUB_EVENT_NAME         "schedule" engages the kill switch; anything else
-#                             (manual dispatch, local) proceeds
+#   NIGHTLY_TRIGGER           "timer" or "backup" (the automatic starters) engage
+#                             the kill switch; "manual" (default) proceeds
+#   GITHUB_EVENT_NAME         "schedule" also counts as automatic
 #   APP_CLIENT_ID, APP_PRIVATE_KEY  App credentials to re-mint GH_TOKEN (CI);
 #                             unset locally, where no refresh happens
 #
@@ -166,10 +167,17 @@ advance_anchor() {
 }
 
 # ---------------------------------------------------------------------------
-# Step 0 — kill switch (scheduled runs only; manual/local runs proceed).
+# Step 0 — kill switch (automatic runs only; manual/local runs proceed).
 # Pausing is a human act, so the pause itself was the notification: exit silently.
 # ---------------------------------------------------------------------------
-if [[ "${GITHUB_EVENT_NAME:-}" == "schedule" && "${NIGHTLY_RELEASES:-}" != "true" ]]; then
+automatic=0
+case "${NIGHTLY_TRIGGER:-manual}" in
+  timer|backup) automatic=1 ;;
+  manual) ;;
+  *) echo "nightly: unknown NIGHTLY_TRIGGER '$NIGHTLY_TRIGGER'" >&2; exit 1 ;;
+esac
+[[ "${GITHUB_EVENT_NAME:-}" == "schedule" ]] && automatic=1
+if [[ "$automatic" -eq 1 && "${NIGHTLY_RELEASES:-}" != "true" ]]; then
   log "kill switch: NIGHTLY_RELEASES != 'true' — paused, exiting silently"
   exit 0
 fi

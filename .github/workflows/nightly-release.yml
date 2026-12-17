@@ -4,11 +4,17 @@ name: Nightly Release
 # §3) — the ONLY path authorised to ship a live PyPI release without a
 # per-release human, under PyAutoBrain/AUTONOMY.md's standing grant (2026-07-09).
 #
-# This workflow is a scheduler, nothing more: all sequencing, gating and
+# This workflow is an entry point, nothing more: all sequencing, gating and
 # notification logic lives in agents/conductors/release/nightly.sh (testable
 # locally via `pyauto-brain release nightly`). Scheduling authority moved HERE
 # from PyAutoHands's release.yml (whose cron was removed in the same change) —
 # Build executes releases, it does not decide when.
+#
+# STARTED BY `workflow_dispatch` ONLY. GitHub delivers schedules hours late, so
+# an external timer (nightly_timer/) starts this at 02:00 UTC with
+# `trigger=timer`; nightly-release-backup.yml starts it with `trigger=backup`
+# when the timer did not. Both are automatic, so the NIGHTLY_RELEASES pause
+# applies to both. A human's own dispatch keeps the default, `manual`.
 #
 # Arming (design §9, all human acts, in order):
 #   1. the next manual live release succeeds end-to-end;
@@ -42,12 +48,13 @@ name: Nightly Release
 # distinctly in the morning glance — keep the step name in sync if it changes.
 
 on:
-  schedule:
-    # Every night: quiet nights exit at the activity gate in seconds, so
-    # weekend scheduling costs nothing and weekend merges release on time.
-    - cron: "0 2 * * *"
   workflow_dispatch:
     inputs:
+      trigger:
+        description: "who started this: leave as manual (timer and backup are the automatic starters)"
+        type: choice
+        options: ["manual", "timer", "backup"]
+        default: "manual"
       dry_run:
         description: "true = run every gate but log instead of dispatching the live release"
         type: choice
@@ -70,6 +77,14 @@ jobs:
     # — far past the App token's 60-minute life, so the driver re-mints it.
     timeout-minutes: 350
     steps:
+      # First, and named: nightly_backup.py recognises an automatic run by this
+      # step. Not a `run-name`, which would replace the name Heart matches on.
+      - name: Started automatically
+        if: inputs.trigger != 'manual'
+        env:
+          TRIGGER: ${{ inputs.trigger }}
+        run: echo "started by $TRIGGER"
+
       - name: Checkout PyAutoBrain
         uses: actions/checkout@v4
 
@@ -122,7 +137,9 @@ jobs:
           APP_OWNER: PyAutoLabs   # the same installation the mint step's `owner:` names
           PYAUTO_RELEASE_WEBHOOK_URL: ${{ secrets.PYAUTO_RELEASE_WEBHOOK_URL }}
           NIGHTLY_RELEASES: ${{ vars.NIGHTLY_RELEASES }}
-          # Scheduled runs have no inputs: default 'false' — ARMED 2026-07-09
+          # The pause applies to automatic runs only, so the driver must know.
+          NIGHTLY_TRIGGER: ${{ inputs.trigger }}
+          # Default 'false' — ARMED 2026-07-09
           # (design §9; the kill switch is the NIGHTLY_RELEASES repo var).
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
           PYAUTO_ROOT: ${{ github.workspace }}
