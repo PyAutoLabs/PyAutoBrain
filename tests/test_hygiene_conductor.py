@@ -1636,6 +1636,101 @@ def test_artifacts_helper_keys_each_file_and_counts_exactly_what_the_bash_count_
     assert json_row["count"] == 5 and json_row["findings"] == row["findings"]
 
 
+#: A pyproject.toml declaring package data the way a library ships runtime
+#: lookup tables (the certified solver tables case), plus a package-dir mapping, a
+#: multi-line array, a trailing comment and a wildcard key the scan ignores.
+_PACKAGE_DATA_PYPROJECT = """\
+[project]
+name = "lib"
+
+[tool.setuptools.package-dir]
+"lib.mapped" = "src/mapped"
+
+[tool.setuptools.package-data]
+"lib.config" = ["*"]
+"lib.point.solver.certified" = ["data/*"]  # runtime tables
+"lib.mapped" = [
+    "tables/**/*.npy",
+]
+"*" = ["*.pkl"]
+
+[tool.pytest.ini_options]
+testpaths = ["test_lib"]
+"""
+
+
+def _package_data_fixture(root):
+    _, libraries = _derived("library", root)
+    repo = root / libraries[0]
+    _init_git_repo(repo)
+    files = {
+        "pyproject.toml": _PACKAGE_DATA_PYPROJECT,
+        "lib/point/solver/certified/data/tables.npz": "shipped",   # declared -> skip
+        "lib/point/solver/certified/data/deep/x.npz": "nested",   # `*` is one folder -> flag
+        "lib/point/solver/certified/stray.npz": "leak",           # outside data/ -> flag
+        "lib/config/grid.npy": "shipped",                         # "*" in lib.config -> skip
+        "src/mapped/tables/a/b.npy": "shipped",                   # package-dir + ** -> skip
+        "lib/mapped/tables/a/b.npy": "leak",                      # unmapped twin -> flag
+        "lib/other/model.pkl": "leak",                            # "*" key not read -> flag
+        "src/mapped/tables/top.npy": "shipped",                   # ** is zero folders -> skip
+        "src/mapped/tables/.cache/c.npy": "hidden",               # ** skips dot-folders -> flag
+        "lib/point/solver/certified/data/.tmp.npz": "hidden",     # * skips dot-names -> flag
+    }
+    for rel, body in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+    _git_commit_all(repo)
+    return repo
+
+
+_PACKAGE_DATA_FLAGGED = [
+    "lib/mapped/tables/a/b.npy", "lib/other/model.pkl",
+    "lib/point/solver/certified/data/.tmp.npz",
+    "lib/point/solver/certified/data/deep/x.npz", "lib/point/solver/certified/stray.npz",
+    "src/mapped/tables/.cache/c.npy"]
+
+
+def test_artifacts_skip_files_the_repo_declares_as_package_data(tmp_path):
+    repo = _package_data_fixture(tmp_path)
+    row = _helper_row("_hygiene_artifacts.py", tmp_path)
+    assert sorted(f["file"] for f in row["findings"]) == _PACKAGE_DATA_FLAGGED
+    assert {f["repo"] for f in row["findings"]} == {repo.name}
+
+
+def test_artifacts_package_data_fallback_reader_matches_the_toml_parser(tmp_path, monkeypatch):
+    """Without tomllib/tomli (Python 3.10) the stdlib reader gives the same answer."""
+    repo = _package_data_fixture(tmp_path)
+    module = load_module("_hygiene_artifacts", "agents/conductors/hygiene/_hygiene_artifacts.py")
+    if module.tomllib is not None:
+        parsed = module._setuptools_tables(repo)
+        monkeypatch.setattr(module, "tomllib", None)
+        assert module._setuptools_tables(repo) == parsed
+    monkeypatch.setattr(module, "tomllib", None)
+    assert module.leaked_files(repo) == _PACKAGE_DATA_FLAGGED
+
+
+def test_artifacts_unreadable_pyproject_declares_no_package_data(tmp_path):
+    repo = _package_data_fixture(tmp_path)
+    (repo / "pyproject.toml").write_text("[tool.setuptools.package-data\nbroken = [")
+    row = _helper_row("_hygiene_artifacts.py", tmp_path)
+    assert row["status"] == "debris" and row["count"] == 10
+
+
+@pytest.mark.parametrize("path, pattern, shipped", [
+    ("d/x.npz", "d/*", True),
+    ("d/a/x.npz", "d/*", False),             # * stays in one folder
+    ("d/.x.npz", "d/*", False),              # glob skips dot-names
+    ("d/x.npz", "d/**/*.npz", True),         # ** is zero folders too
+    ("d/a/b/x.npz", "d/**/*.npz", True),
+    ("d/a/xb/c.npz", "d/**/x*.npz", False),  # * after ** does not cross folders
+    ("d/.git/x.npz", "d/**/*.npz", False),
+])
+def test_artifacts_package_data_glob_follows_setuptools(path, pattern, shipped):
+    module = load_module("_hygiene_artifacts", "agents/conductors/hygiene/_hygiene_artifacts.py")
+    assert module._glob_match(path, pattern) is shipped
+
+
 #: A token_load stand-in with the real script's shape for the parts hygiene
 #: reads: per-file entries (the workspace-root AGENTS.md included, reported
 #: missing when absent) and an AGENTS total that only exists when all three
