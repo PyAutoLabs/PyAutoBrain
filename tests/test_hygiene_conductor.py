@@ -1672,6 +1672,9 @@ def _package_data_fixture(root):
         "src/mapped/tables/a/b.npy": "shipped",                   # package-dir + ** -> skip
         "lib/mapped/tables/a/b.npy": "leak",                      # unmapped twin -> flag
         "lib/other/model.pkl": "leak",                            # "*" key not read -> flag
+        "src/mapped/tables/top.npy": "shipped",                   # ** is zero folders -> skip
+        "src/mapped/tables/.cache/c.npy": "hidden",               # ** skips dot-folders -> flag
+        "lib/point/solver/certified/data/.tmp.npz": "hidden",     # * skips dot-names -> flag
     }
     for rel, body in files.items():
         p = repo / rel
@@ -1683,7 +1686,9 @@ def _package_data_fixture(root):
 
 _PACKAGE_DATA_FLAGGED = [
     "lib/mapped/tables/a/b.npy", "lib/other/model.pkl",
-    "lib/point/solver/certified/data/deep/x.npz", "lib/point/solver/certified/stray.npz"]
+    "lib/point/solver/certified/data/.tmp.npz",
+    "lib/point/solver/certified/data/deep/x.npz", "lib/point/solver/certified/stray.npz",
+    "src/mapped/tables/.cache/c.npy"]
 
 
 def test_artifacts_skip_files_the_repo_declares_as_package_data(tmp_path):
@@ -1709,7 +1714,21 @@ def test_artifacts_unreadable_pyproject_declares_no_package_data(tmp_path):
     repo = _package_data_fixture(tmp_path)
     (repo / "pyproject.toml").write_text("[tool.setuptools.package-data\nbroken = [")
     row = _helper_row("_hygiene_artifacts.py", tmp_path)
-    assert row["status"] == "debris" and row["count"] == 7
+    assert row["status"] == "debris" and row["count"] == 10
+
+
+@pytest.mark.parametrize("path, pattern, shipped", [
+    ("d/x.npz", "d/*", True),
+    ("d/a/x.npz", "d/*", False),             # * stays in one folder
+    ("d/.x.npz", "d/*", False),              # glob skips dot-names
+    ("d/x.npz", "d/**/*.npz", True),         # ** is zero folders too
+    ("d/a/b/x.npz", "d/**/*.npz", True),
+    ("d/a/xb/c.npz", "d/**/x*.npz", False),  # * after ** does not cross folders
+    ("d/.git/x.npz", "d/**/*.npz", False),
+])
+def test_artifacts_package_data_glob_follows_setuptools(path, pattern, shipped):
+    module = load_module("_hygiene_artifacts", "agents/conductors/hygiene/_hygiene_artifacts.py")
+    assert module._glob_match(path, pattern) is shipped
 
 
 #: A token_load stand-in with the real script's shape for the parts hygiene

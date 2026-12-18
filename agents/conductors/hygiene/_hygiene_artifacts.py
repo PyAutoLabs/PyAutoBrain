@@ -71,7 +71,7 @@ def _ls_files(repo: Path, *pathspec: str) -> list[str]:
     return [p for p in proc.stdout.decode(errors="surrogateescape").split("\0") if p]
 
 
-_TABLE_HEADER = re.compile(r"^\s*\[\s*([^\]]+?)\s*\]\s*(#.*)?$")
+_TABLE_HEADER = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
 
 
 def _literal(value: str):
@@ -90,6 +90,8 @@ def _toml_table(text: str, name: str) -> dict:
     The fallback for interpreters with neither tomllib nor tomli: setuptools'
     package-data and package-dir tables hold only quoted keys and string
     (or string-array) values, which Python's literal syntax reads as they are.
+    Inline tables, quoted header segments and non-string values are not read:
+    each only leaves a file flagged, never wrongly exempts one.
     """
     table: dict = {}
     inside, pending = False, ""
@@ -135,16 +137,27 @@ def _package_path(package: str, package_dir: dict) -> str:
     for cut in range(len(parts), -1, -1):
         prefix = ".".join(parts[:cut])
         if prefix in package_dir:
-            base = str(package_dir[prefix]).strip("/")
+            base = str(package_dir[prefix]).strip("/").removeprefix("./")
             return "/".join(p for p in (base, *parts[cut:]) if p)
     return "/".join(parts)
 
 
-def _glob_match(rel: str, pattern: str) -> bool:
-    """setuptools package-data glob: `*` stays within one folder, `**` crosses folders."""
-    if "**" not in pattern and rel.count("/") != pattern.count("/"):
+def _segments_match(parts: list[str], pattern: list[str]) -> bool:
+    if not pattern:
+        return not parts
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":          # zero or more folders, never hidden ones
+        return _segments_match(parts, rest) or bool(
+            parts and not parts[0].startswith(".") and _segments_match(parts[1:], pattern))
+    if not parts or (parts[0].startswith(".") and not head.startswith(".")):
         return False
-    return fnmatch.fnmatchcase(rel, pattern)
+    return fnmatch.fnmatchcase(parts[0], head) and _segments_match(parts[1:], rest)
+
+
+def _glob_match(rel: str, pattern: str) -> bool:
+    """setuptools package-data glob (`glob.glob`, recursive): `*` stays within one
+    folder name, `**` is zero or more folders, and neither matches a dot-name."""
+    return _segments_match(rel.split("/"), pattern.split("/"))
 
 
 def package_data_globs(repo: Path) -> list[str]:
