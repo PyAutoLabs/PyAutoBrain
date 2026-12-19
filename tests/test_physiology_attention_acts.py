@@ -550,39 +550,62 @@ class QuestionWorker(Acting):
         return {"pid": 0, "agent_id": None}
 
 
-def test_an_early_close_with_tasks_held_waits_for_one_attention_session(tmp_path):
+def _stuck_park(tmp_path, script):
+    """A worker blocked on a person, ticked to just before its park. Its lease
+    carries no shift issue, so its question is never filed (`inbox_unfiled`):
+    a park with no open question, a hold that could be stuck. The next tick
+    (`_at(17)`) parks it and is the closing tick. Session 1 is the
+    worker-blocked look at its stall."""
     mind, brief, home = d._shift(tmp_path, budget=BUDGET)
     slot = orch.slot_dir(brief, home)
-    spawner = QuestionWorker(brief, d.FakeClaude(),
-                             {"early-close-held": {"report": None}})
-    _tick(brief, mind, home, NOW, spawner)
-    r = _tick(brief, mind, home, _at(1), spawner)
-    assert r["early_close_holds"] == ["t1"] and "closed_early" not in r
-    assert r["early_close_waits"] and r["attention"]["started"][0]["holds_close"]
-    r = _tick(brief, mind, home, _at(2), spawner)
-    assert "closed_early" not in r and r.get("early_close_waits") is None
-    assert orch.attention_running(orch.read_counters(slot)) == ["1"]
-    # The session reports: it ends, and the next closing tick closes at once.
-    (att.session_dir(slot, 1) / att.REPORT_FILE).write_text(
-        json.dumps({"outcome": "nothing to do: the park is the human's", "note": "n"}))
-    r = _tick(brief, mind, home, _at(3), spawner)
-    assert r["closed_early"] == "2026-11-04T09:03:00Z"
-    assert [s[1] for s in spawner.started] == ["early-close-held"]
-    (row,) = att.read_interventions(slot)
-    assert row["reflex"] == "early-close-held" and row["action"] == ["none"]
+    spawner = Acting(brief, d.FakeClaude(), script)
+    def blocked():
+        return d._agents({"t1": "blocked"}, slot)
+
+    for m in (0, 1, 6, 7):
+        _tick(brief, mind, home, _at(m), spawner, agents=blocked())
+    return mind, brief, home, slot, spawner, blocked
 
 
-def test_an_early_close_session_is_released_at_its_time_cap(tmp_path):
+def test_an_early_close_on_a_question_park_needs_no_look(tmp_path):
+    # The park waits on the human's answer: held on purpose, nothing to look at.
     mind, brief, home = d._shift(tmp_path, budget=BUDGET)
     slot = orch.slot_dir(brief, home)
     spawner = QuestionWorker(brief, d.FakeClaude(), {"early-close-held": {"report": None}})
     _tick(brief, mind, home, NOW, spawner)
-    _tick(brief, mind, home, _at(1), spawner)
-    r = _tick(brief, mind, home, _at(20), spawner)
+    r = _tick(brief, mind, home, _at(1), spawner)
+    assert r["closed_early"] == "2026-11-04T09:01:00Z" and r["early_close_holds"] == []
+    assert spawner.started == [] and att.read_interventions(slot) == []
+
+
+def test_an_early_close_with_tasks_held_waits_for_one_attention_session(tmp_path):
+    mind, brief, home, slot, spawner, blocked = _stuck_park(
+        tmp_path, {"early-close-held": {"report": None}})
+    r = _tick(brief, mind, home, _at(17), spawner, agents=blocked())
+    assert r["early_close_holds"] == ["t1"] and "closed_early" not in r
+    assert r["early_close_waits"] and r["attention"]["started"][0]["holds_close"]
+    r = _tick(brief, mind, home, _at(18), spawner, agents=blocked())
+    assert "closed_early" not in r and r.get("early_close_waits") is None
+    assert orch.attention_running(orch.read_counters(slot)) == ["2"]
+    # The session reports: it ends, and the next closing tick closes at once.
+    (att.session_dir(slot, 2) / att.REPORT_FILE).write_text(
+        json.dumps({"outcome": "nothing to do: the park is the human's", "note": "n"}))
+    r = _tick(brief, mind, home, _at(19), spawner, agents=blocked())
+    assert r["closed_early"] == "2026-11-04T09:19:00Z"
+    assert [s[1] for s in spawner.started] == ["worker-blocked", "early-close-held"]
+    (row,) = [w for w in att.read_interventions(slot) if w["reflex"] == "early-close-held"]
+    assert row["action"] == ["none"]
+
+
+def test_an_early_close_session_is_released_at_its_time_cap(tmp_path):
+    mind, brief, home, slot, spawner, blocked = _stuck_park(
+        tmp_path, {"early-close-held": {"report": None}})
+    _tick(brief, mind, home, _at(17), spawner, agents=blocked())
+    r = _tick(brief, mind, home, _at(36), spawner, agents=blocked())
     assert "closed_early" not in r
-    r = _tick(brief, mind, home, _at(21), spawner)
-    assert r["closed_early"] == "2026-11-04T09:21:00Z"
-    (row,) = att.read_interventions(slot)
+    r = _tick(brief, mind, home, _at(37), spawner, agents=blocked())
+    assert r["closed_early"] == "2026-11-04T09:37:00Z"
+    (row,) = [w for w in att.read_interventions(slot) if w["reflex"] == "early-close-held"]
     assert row["outcome"] == "stopped at the 20-minute cap"
 
 
@@ -913,21 +936,21 @@ def test_the_shift_end_ends_every_live_session_before_the_digest(tmp_path):
 
 
 def test_after_an_early_close_a_live_session_is_ended(tmp_path):
-    mind, brief, home = d._shift(tmp_path, budget=BUDGET)
-    slot = orch.slot_dir(brief, home)
-    spawner = QuestionWorker(brief, d.FakeClaude(), {"early-close-held": {}})
-    for m in (0, 1, 2, 3):
-        r = _tick(brief, mind, home, _at(m), spawner)
+    mind, brief, home, slot, spawner, blocked = _stuck_park(tmp_path, {"early-close-held": {}})
+    for m in (17, 18):
+        r = _tick(brief, mind, home, _at(m), spawner, agents=blocked())
     assert orch.closed_early(slot)
+    for f in orch.lease_files(slot):
+        f.unlink()                                 # the parked worker's lease is gone
     # A session left live (as by a crash between its start and the close).
     c = orch.read_counters(slot)
-    c["attention"]["sessions"]["2"] = {**c["attention"]["sessions"]["1"], "n": 2,
-                                       "state": "running", "started": "2026-11-04T09:03:00Z"}
+    c["attention"]["sessions"]["3"] = {**c["attention"]["sessions"]["2"], "n": 3,
+                                       "state": "running", "started": "2026-11-04T09:18:00Z"}
     orch._write_counters(slot, c)
     for f in _mind_writer.pending_ops(slot):
         f.unlink()                                 # the late sweep owes nothing else
-    r = _tick(brief, mind, home, _at(5), spawner)
-    assert r["attention"]["ended"][0]["n"] == 2
+    r = _tick(brief, mind, home, _at(20), spawner, agents=blocked())
+    assert r["attention"]["ended"][0]["n"] == 3
     assert att.read_interventions(slot)[-1]["outcome"] == "the shift closed early"
 
 
