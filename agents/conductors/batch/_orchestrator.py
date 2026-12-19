@@ -2291,6 +2291,27 @@ def _park_holds(counters: dict) -> set[str]:
         - set(counters.get("pending_redispatch") or [])
 
 
+def _stuck_holds(counters: dict, refused: list) -> set[str]:
+    """The holds of a closing shift that could be stuck (`early_close_holds`):
+    the closing tick's refusals; a park whose question never reached the
+    human's inbox (a lease park with no `counters["inbox"]` entry and no open
+    question in its outcome, or a finished task whose open question could not
+    be filed, `inbox_unfiled`); an answered park not yet restarted
+    (`inshift_pending`). A lease park the watcher filed a `blocked` entry for
+    is in the inbox, so it is the human's. Mirrored by
+    `_reflexes.recorded_holds` (physiology imports nothing from here): change
+    both."""
+    outcomes = counters.get("outcomes") or {}
+    asked = {q.get("task") for q in counters.get("inbox") or [] if isinstance(q, dict)}
+    unfiled = {u.get("task") for u in counters.get("inbox_unfiled") or [] if isinstance(u, dict)}
+    parks = {t for t in counters.get("parked") or []
+             if not _open_question(outcomes.get(t)) and t not in asked}
+    parks |= {t for t in unfiled if _open_question(outcomes.get(t)) and t not in asked}
+    parks |= set(counters.get("inshift_pending") or {})
+    parks -= set(counters.get("pending_redispatch") or [])
+    return parks | {r.get("task") for r in refused if isinstance(r, dict) and r.get("task")}
+
+
 def park_hold_until(counters: dict, task: str) -> _dt.datetime | None:
     """When `task`'s park stops holding its library (park + `PARK_HOLD_GRACE`),
     or None when its park time is unknown (the hold stays)."""
@@ -5602,16 +5623,19 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
 
 
 def early_close_holds(counters: dict, result: dict) -> list[str]:
-    """The tasks still held when the shift closes early: a park
-    (`_park_holds`), a refusal on the closing tick, a pick the plan kept out
-    for a park or an answer that waits for its own shift. A fact for the
+    """The tasks still held when the shift closes early that could be stuck:
+    a refusal on the closing tick, a park whose question never reached the
+    human's inbox (its filing failed: no prompt, or a lease with no shift
+    issue), and an answered park whose in-shift restart never happened
+    (`inshift_pending`). A pending re-dispatch is not a hold (`_stuck_holds`).
+
+    Holds the human keeps on purpose are not counted: a park waiting on a
+    question in the inbox (a worker's question, or the `blocked` entry the
+    watcher files for a stalled worker), a task the human shelved (the plan's
+    `parked` gate) and an answer deferred to its own shift
+    (`answered_deferred`). The digest still names them. A fact for the
     early-close-held reflex (physiology-life p4); it decides nothing."""
-    gates = counters.get("backlog_gates") or {}
-    held = set(_park_holds(counters))
-    held |= {r.get("task") for r in result.get("refused") or [] if r.get("task")}
-    for group in (gates.get("parked"), gates.get("answered_deferred")):
-        held |= {task_id(str(p)) for p in (group or {})}
-    return sorted(held)
+    return sorted(_stuck_holds(counters, result.get("refused") or []))
 
 
 def close_early(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, shift: dict, *,

@@ -278,12 +278,111 @@ def test_an_early_close_with_holds_fires():
     assert a["reflex"] == "early-close-held" and "2 tasks still held (t2, t3)" in a["line"]
 
 
-def test_early_close_holds_reads_parks_refusals_and_the_plans_gates():
-    counters = {"parked": ["t1"], "done": ["t4"], "outcomes": {"t4": {"questions": ["q"]}},
-                "backlog_gates": {"answered_deferred": {"draft/x/t5.md": "next shift"}}}
+def test_early_close_holds_count_only_what_could_be_stuck():
+    # t1: a lease park with no question; t2: a refusal on the closing tick;
+    # t3: an answered park never restarted. t4 waits on its open question,
+    # t5 on an answer deferred to its own shift, t6 was shelved by the human.
+    counters = {"parked": ["t1"], "inshift_pending": {"t3": {}}, "done": ["t4"],
+                "outcomes": {"t4": {"questions": ["q"]}},
+                "backlog_gates": {"answered_deferred": {"draft/x/t5.md": "next shift"},
+                                  "parked": {"draft/x/t6.md": "question Q2 dropped by the "
+                                             "human: task shelved"}}}
     result = {"refused": [{"task": "t2", "why": "max-sessions 2 reached"}]}
-    assert orch.early_close_holds(counters, result) == ["t1", "t2", "t4", "t5"]
-    assert _reflexes.recorded_holds(counters, result) == ["t1", "t2", "t4", "t5"]
+    assert orch.early_close_holds(counters, result) == ["t1", "t2", "t3"]
+    assert _reflexes.recorded_holds(counters, result) == ["t1", "t2", "t3"]
+
+
+def test_a_park_whose_question_landed_is_the_humans():
+    # t1: a stalled worker's lease park, for which the watcher filed a
+    # `blocked` entry; t2: a lease park whose outcome names its question.
+    counters = {"parked": ["t1", "t2"], "outcomes": {"t2": {"questions": ["q"]}},
+                "inbox": [{"task": "t1", "issue": "https://x/1", "kind": "blocked"}],
+                "pending_redispatch": []}
+    assert orch.early_close_holds(counters, {}) == []
+    assert _reflexes.recorded_holds(counters, {}) == []
+    counters["pending_redispatch"] = ["t3"]
+    counters["parked"].append("t3")            # a re-dispatch pending is not a hold
+    assert orch.early_close_holds(counters, {}) == []
+
+
+def test_a_park_whose_question_could_not_be_filed_could_be_stuck():
+    # Filing failed (no shift issue on the lease): the human's inbox never got
+    # it, for a lease park (t1) or a finished task's open question (t2); t3's
+    # question was filed after all.
+    unfiled = [{"task": t, "kind": "question", "why": "no shift issue on its lease"}
+               for t in ("t1", "t2", "t3")]
+    counters = {"parked": ["t1"], "done": ["t2", "t3"], "inbox_unfiled": unfiled,
+                "outcomes": {"t2": {"questions": ["q"]}, "t3": {"questions": ["q"]}},
+                "inbox": [{"task": "t3", "issue": "https://x/3", "kind": "question"}]}
+    assert orch.early_close_holds(counters, {}) == ["t1", "t2"]
+    assert _reflexes.recorded_holds(counters, {}) == ["t1", "t2"]
+
+
+#: The hold shapes of the two shifts of 2026-12-18 that closed early, from
+#: their slots' final counters: every held task was the human's (two parks on
+#: open questions in the am, one in the pm, one task shelved in both).
+SHELVED = {"draft/docs/workspace-a/markdown_regeneration_sigma_min.md":
+           "question Q2 dropped by the human: task shelved (reopen it, name it in a "
+           "brief, or /add it)"}
+SHIFT_2026_12_18_AM = {
+    "parked": [], "inshift_pending": {}, "pending_redispatch": [], "abandoned": [],
+    "done": ["sparse_inversion_ignores_profile_subtracted_image",
+             "ep_moments_uniform_scale_outer_window",
+             "jax_enable_x64_env_ignored_and_fp32_leg_runs_fp64"],
+    "outcomes": {
+        "sparse_inversion_ignores_profile_subtracted_image":
+            {"issues": [], "merged": ["https://github.com/example-org/lib-a/pull/1"],
+             "prs": ["https://github.com/example-org/lib-a/pull/1"]},
+        "ep_moments_uniform_scale_outer_window":
+            {"issues": ["https://github.com/example-org/lib-b/issues/1878#issuecomment-7836719609"],
+             "merged": [], "prs": [],
+             "questions": ["https://github.com/example-org/lib-b/issues/1878#issuecomment-7836719609"]},
+        "jax_enable_x64_env_ignored_and_fp32_leg_runs_fp64":
+            {"issues": ["https://github.com/example-org/lib-b/issues/1879"], "merged": [],
+             "prs": [], "questions": ["https://github.com/example-org/lib-b/issues/1879"]}},
+    "backlog_gates": {"answered_deferred": {}, "parked": SHELVED}}
+SHIFT_2026_12_18_PM = {
+    "parked": [], "inshift_pending": {}, "pending_redispatch": [], "abandoned": [],
+    "done": ["ep_moments_uniform_scale_outer_window",
+             "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table"],
+    "outcomes": {
+        "ep_moments_uniform_scale_outer_window":
+            {"issues": [], "merged": [], "prs": ["https://github.com/example-org/lib-b/pull/1882"]},
+        "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table":
+            {"issues": ["https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690"],
+             "merged": [], "prs": [],
+             "questions": ["https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690"]}},
+    "inbox": [{"asked": "2026-12-18T14:39Z", "kind": "question",
+               "issue": "https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690",
+               "task": "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table"}],
+    "backlog_gates": {"answered_deferred": {}, "parked": SHELVED}}
+
+
+@pytest.mark.parametrize("counters", [SHIFT_2026_12_18_AM, SHIFT_2026_12_18_PM],
+                         ids=["2026-12-18-am", "2026-12-18-pm"])
+def test_the_2026_12_18_early_closes_held_only_the_humans_tasks(counters):
+    closing = {"action": "ticked", "live": [], "refused": []}
+    held = orch.early_close_holds(counters, closing)
+    assert held == [] and _reflexes.recorded_holds(counters, closing) == []
+    assert _fire({**closing, "early_close_holds": held}, counters) == []
+
+
+@pytest.mark.parametrize("counters", [SHIFT_2026_12_18_AM, SHIFT_2026_12_18_PM],
+                         ids=["2026-12-18-am", "2026-12-18-pm"])
+def test_a_stuck_hold_beside_the_humans_still_fires(counters):
+    # A lease park whose question could not be filed, and a refusal on the
+    # closing tick: either could be stuck, so the look before the close runs.
+    counters = {**counters, "parked": ["lease_park_no_question"],
+                "inbox_unfiled": [{"task": "lease_park_no_question", "kind": "blocked",
+                                   "why": "no shift issue on its lease"}]}
+    closing = {"action": "ticked", "live": [],
+               "refused": [{"task": "refused_on_close", "why": "max-sessions 2 reached"}]}
+    held = orch.early_close_holds(counters, closing)
+    assert held == ["lease_park_no_question", "refused_on_close"]
+    assert _reflexes.recorded_holds(counters, closing) == held
+    (a,) = _fire({**closing, "early_close_holds": held}, counters)
+    assert a["reflex"] == "early-close-held"
+    assert "2 tasks still held (lease_park_no_question, refused_on_close)" in a["line"]
 
 
 # --- reflex 8: token burn --------------------------------------------------------

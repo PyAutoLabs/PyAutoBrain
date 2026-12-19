@@ -467,21 +467,30 @@ def watcher_silence(slot: Path, now: _dt.datetime, review_at: _dt.datetime | Non
 # --- replay ------------------------------------------------------------------------
 
 def recorded_holds(counters: dict, tick: dict) -> list[str]:
-    """The holds a recorded closing tick had, from the shift's final counters
-    (the watcher's `early_close_holds`, for slots recorded before it): parks,
-    answered parks waiting to restart, finished tasks with an open question,
-    the tick's refusals and the picks the plan kept out for a park or an
-    answer. An approximation: the counters are the shift's last."""
-    gates = counters.get("backlog_gates") or {}
+    """The holds a recorded closing tick had that could be stuck, from the
+    shift's final counters (the watcher's `early_close_holds`, for slots
+    recorded before it; it mirrors the watcher's `_stuck_holds`: change
+    both): a park whose question never reached the human's inbox, an answered
+    park waiting to restart, and the tick's refusals. A park waiting on a
+    question in the inbox, a task the human shelved and an answer deferred to
+    its own shift are the human's and do not count. An approximation: the
+    counters are the shift's last."""
     outcomes = counters.get("outcomes") or {}
-    held = {*(counters.get("parked") or []), *(counters.get("inshift_pending") or {})}
-    held |= {t for t in (counters.get("done") or []) + (counters.get("abandoned") or [])
-             if isinstance(outcomes.get(t), dict) and outcomes[t].get("questions")
-             and not outcomes[t].get("merged") and "obsolete" not in outcomes[t]}
-    held |= {r.get("task") for r in tick.get("refused") or [] if r.get("task")}
-    for group in (gates.get("parked"), gates.get("answered_deferred")):
-        held |= {Path(str(p)).stem for p in (group or {})}
-    return sorted(held - set(counters.get("pending_redispatch") or []))
+    asked = {q.get("task") for q in counters.get("inbox") or [] if isinstance(q, dict)}
+    unfiled = {u.get("task") for u in counters.get("inbox_unfiled") or [] if isinstance(u, dict)}
+
+    def open_question(o) -> bool:   # the watcher's `_open_question`
+        return isinstance(o, dict) and bool(o.get("questions")) and "obsolete" not in o \
+            and not o.get("merged")
+
+    parks = {t for t in counters.get("parked") or []
+             if not open_question(outcomes.get(t)) and t not in asked}
+    parks |= {t for t in unfiled if open_question(outcomes.get(t)) and t not in asked}
+    parks |= set(counters.get("inshift_pending") or {})
+    parks -= set(counters.get("pending_redispatch") or [])
+    parks |= {r.get("task") for r in tick.get("refused") or []
+              if isinstance(r, dict) and r.get("task")}
+    return sorted(parks)
 
 
 def replay(slot: Path, *, review_at: str = "", token_budget=None,
