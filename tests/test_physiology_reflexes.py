@@ -321,7 +321,7 @@ def test_a_park_whose_question_could_not_be_filed_could_be_stuck():
 #: The hold shapes of the two shifts of 2026-12-18 that closed early, from
 #: their slots' final counters: every held task was the human's (two parks on
 #: open questions in the am, one in the pm, one task shelved in both).
-SHELVED = {"draft/docs/autolens_workspace/markdown_regeneration_sigma_min.md":
+SHELVED = {"draft/docs/workspace-a/markdown_regeneration_sigma_min.md":
            "question Q2 dropped by the human: task shelved (reopen it, name it in a "
            "brief, or /add it)"}
 SHIFT_2026_12_18_AM = {
@@ -331,15 +331,15 @@ SHIFT_2026_12_18_AM = {
              "jax_enable_x64_env_ignored_and_fp32_leg_runs_fp64"],
     "outcomes": {
         "sparse_inversion_ignores_profile_subtracted_image":
-            {"issues": [], "merged": ["https://github.com/PyAutoLabs/PyAutoArray/pull/1"],
-             "prs": ["https://github.com/PyAutoLabs/PyAutoArray/pull/1"]},
+            {"issues": [], "merged": ["https://github.com/example-org/lib-a/pull/1"],
+             "prs": ["https://github.com/example-org/lib-a/pull/1"]},
         "ep_moments_uniform_scale_outer_window":
-            {"issues": ["https://github.com/PyAutoLabs/PyAutoFit/issues/1878#issuecomment-7836719609"],
+            {"issues": ["https://github.com/example-org/lib-b/issues/1878#issuecomment-7836719609"],
              "merged": [], "prs": [],
-             "questions": ["https://github.com/PyAutoLabs/PyAutoFit/issues/1878#issuecomment-7836719609"]},
+             "questions": ["https://github.com/example-org/lib-b/issues/1878#issuecomment-7836719609"]},
         "jax_enable_x64_env_ignored_and_fp32_leg_runs_fp64":
-            {"issues": ["https://github.com/PyAutoLabs/PyAutoFit/issues/1879"], "merged": [],
-             "prs": [], "questions": ["https://github.com/PyAutoLabs/PyAutoFit/issues/1879"]}},
+            {"issues": ["https://github.com/example-org/lib-b/issues/1879"], "merged": [],
+             "prs": [], "questions": ["https://github.com/example-org/lib-b/issues/1879"]}},
     "backlog_gates": {"answered_deferred": {}, "parked": SHELVED}}
 SHIFT_2026_12_18_PM = {
     "parked": [], "inshift_pending": {}, "pending_redispatch": [], "abandoned": [],
@@ -347,13 +347,13 @@ SHIFT_2026_12_18_PM = {
              "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table"],
     "outcomes": {
         "ep_moments_uniform_scale_outer_window":
-            {"issues": [], "merged": [], "prs": ["https://github.com/PyAutoLabs/PyAutoFit/pull/1882"]},
+            {"issues": [], "merged": [], "prs": ["https://github.com/example-org/lib-b/pull/1882"]},
         "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table":
-            {"issues": ["https://github.com/PyAutoLabs/PyAutoArray/issues/725#issuecomment-7843623690"],
+            {"issues": ["https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690"],
              "merged": [], "prs": [],
-             "questions": ["https://github.com/PyAutoLabs/PyAutoArray/issues/725#issuecomment-7843623690"]}},
+             "questions": ["https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690"]}},
     "inbox": [{"asked": "2026-12-18T14:39Z", "kind": "question",
-               "issue": "https://github.com/PyAutoLabs/PyAutoArray/issues/725#issuecomment-7843623690",
+               "issue": "https://github.com/example-org/lib-a/issues/725#issuecomment-7843623690",
                "task": "adaptive_rectangular_meshes_repeat_the_adapt_ima_s3_rectangular_vs_delaunay_comparison_table"}],
     "backlog_gates": {"answered_deferred": {}, "parked": SHELVED}}
 
