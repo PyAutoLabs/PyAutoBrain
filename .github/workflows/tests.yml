@@ -29,7 +29,9 @@ name: Brain Tests
 # tests render the board against that repo's `tests/fixtures/skeleton`, the
 # fixture that IS the schema's witness — a copied fixture here would drift
 # from the schema it claims to test (the tests skip cleanly when the checkout
-# is absent, so a local run without it still passes). All three repos are
+# is absent, so a local run without it still passes). PyAutoPulse and
+# PyAutoInsight join them for the phase 15e verdict witnesses, which run each
+# board's own validator. All five repos are
 # public, so the default GITHUB_TOKEN suffices — no PAT. No other sibling repo
 # is needed (verified by running the suite against exactly this layout).
 
@@ -86,6 +88,20 @@ jobs:
           else
             echo "PyAutoCortex @ main (no branch named $BR)"
           fi
+      # The two boards Adaptation proposes verdicts on (phase 15e): the
+      # verdict witnesses in `test_adaptation_verdict.py` run each organ's own
+      # `decisions.py` validator on a temporary board copy, and skip without
+      # these checkouts. Pinned to main, like PyAutoMind.
+      - name: Checkout PyAutoPulse (verdict validator, phase 15e)
+        uses: actions/checkout@v4
+        with:
+          repository: PyAutoLabs/PyAutoPulse
+          path: PyAutoPulse
+      - name: Checkout PyAutoInsight (verdict validator, phase 15e)
+        uses: actions/checkout@v4
+        with:
+          repository: PyAutoLabs/PyAutoInsight
+          path: PyAutoInsight
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
