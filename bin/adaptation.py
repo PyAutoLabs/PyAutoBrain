@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """pyauto-brain adaptation resume <step> [--dry-run] [--json] [--mind <path>] [--body-dir <dir>]
 pyauto-brain adaptation status [--json] [--mind <path>]
+pyauto-brain adaptation propose <step> --worktree <board checkout> --title "..."
+    --evidence <url|repo path> [--evidence ...] --reasoning-file <f> [--slug <row slug>]
+    [--session "..."] [--json] [--mind <path>]
+pyauto-brain adaptation rule <step> --ruling "<the human's words>"
+    --source <comment url | "chat YYYY-MM-DD"> --worktree <board checkout>
+    [--other-worktree <other board checkout>] [--cortex "<the human's words>"]
+    [--status active] [--title "..."] [--ops-out <file>] [--json] [--mind <path>]
 
 Adaptation (experiment orchestrator)'s campaign steps at the human's /prm
 (phase 15d). A shift's campaign step worker ends at a results PR and a Mind
@@ -17,6 +24,23 @@ again. `--dry-run` dispatches and writes nothing. `<step>` is the step id
 (`<organ>-<campaign>-<task>`) or the row slug.
 
 `status` lists the open step rows. Read-only.
+
+`propose` (phase 15e, the campaign step worker, when merged results meet the
+card's `stop:`) writes the unindexed `proposals/<id>.md` in the board
+worktree, sets the campaign to `awaiting-ruling`, checks both with the board
+organ's own validator, opens the proposal PR and queues the Mind step row
+parked at `awaiting-ruling`. It never writes a decision. Merging the
+proposal PR at /prm means the human read it, not ruled (`resume` refuses).
+
+`rule` records the human's ruling in their own words (a session with the
+human, never a worker): `decisions/<id>.md` (`Kind: verdict`, `## Ruling`),
+indexed on the ruling day, the campaign status set from `--status`
+(default `active`), a cross-link on the other board when the card routes to
+both, the verdict PR(s), and the row moved to `awaiting-merge`. It refuses an
+empty ruling, a missing source and `--cortex` without a live Cortex row.
+Outside a shift the Mind op is printed (or written to `--ops-out`) for a
+Mind worktree. /prm's close-out then runs `resume` on the verdict PR.
+Under `PYAUTO_ORCHESTRATOR_FAKE` git and gh commands are recorded, not run.
 
 Exit: 0 done (or listed); 1 refused (the reason is printed); 2 usage.
 """
@@ -55,8 +79,60 @@ def main(argv=None) -> int:
     s = sub.add_parser("status", help="list the open step rows")
     s.add_argument("--json", action="store_true")
     s.add_argument("--mind", type=Path, default=None)
+    p = sub.add_parser("propose", help="draft a verdict proposal when the card's stop is met")
+    p.add_argument("step")
+    p.add_argument("--worktree", type=Path, required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--evidence", action="append", default=[])
+    p.add_argument("--reasoning-file", type=Path, required=True)
+    p.add_argument("--slug", default=None)
+    p.add_argument("--session", default="")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--mind", type=Path, default=None)
+    u = sub.add_parser("rule", help="record the human's ruling on a proposal")
+    u.add_argument("step")
+    u.add_argument("--ruling", default="")
+    u.add_argument("--source", default="")
+    u.add_argument("--worktree", type=Path, required=True)
+    u.add_argument("--other-worktree", type=Path, default=None)
+    u.add_argument("--cortex", default=None)
+    u.add_argument("--status", default=pa.ACTIVE)
+    u.add_argument("--title", default=None)
+    u.add_argument("--ops-out", type=Path, default=None)
+    u.add_argument("--json", action="store_true")
+    u.add_argument("--mind", type=Path, default=None)
     args = ap.parse_args(argv)
     mind = _mind(args.mind)
+    if args.verb in ("propose", "rule"):
+        if args.verb == "propose":
+            try:
+                reasoning = args.reasoning_file.read_text(encoding="utf-8")
+            except OSError as e:
+                print(f"adaptation propose: refused — cannot read --reasoning-file: {e}")
+                return 1
+            res = pa.propose(args.step, mind, worktree=args.worktree, title=args.title,
+                             evidence=args.evidence, reasoning=reasoning, slug=args.slug,
+                             session=args.session)
+        else:
+            res = pa.rule(args.step, args.ruling, args.source, mind=mind,
+                          worktree=args.worktree, other_worktree=args.other_worktree,
+                          cortex=args.cortex, status=args.status, title=args.title)
+        if res["ok"] and res["ops"] and not res["queued"] and getattr(args, "ops_out", None):
+            args.ops_out.write_text(json.dumps(res["ops"], indent=2), encoding="utf-8")
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0 if res["ok"] else 1
+        print(f"adaptation {args.verb} {res['step']}: " + ("ok" if res["ok"] else "refused")
+              + (f" — {res['why']}" if res["why"] else ""))
+        for pr in ([res["pr"]] if res.get("pr") else res.get("prs") or []):
+            print(f"  PR: {pr}")
+        if res["ok"] and not res["queued"]:
+            print("  Mind ops (not in a shift — apply through a Mind worktree):")
+            print(json.dumps(res["ops"], indent=2))
+        if res.get("cortex"):
+            print(f"  Cortex line for {res['cortex']['project']} (the human's words): "
+                  f"{res['cortex']['line']}")
+        return 0 if res["ok"] else 1
     if args.verb == "status":
         rows = pa.status(mind)
         if args.json:
