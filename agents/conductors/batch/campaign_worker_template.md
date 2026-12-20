@@ -34,12 +34,17 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    or repo path> [--evidence ...] --reasoning-file <f> --slug {slug}
    --session "shift worker <slot> (<your session id>)"`.
    It writes the unindexed `proposals/<id>.md`, sets the campaign to
-   `awaiting-ruling`, checks both with the board's own validator, opens the
-   proposal PR and queues the step prompt and the row parked at
-   `awaiting-ruling` (no `- repos:` block). If it refuses, fix what it names
-   or park with a question; never write the files yourself. Never write a
-   decision, never run `adaptation rule` (the human rules, in their own
-   words), never merge. Then write {lease_dir}/{task}.proof.md headed
+   `awaiting-ruling`, runs the board's own code over the tree (its
+   `campaigns.py` loads `campaigns.yaml`; its `decisions.py` checks the
+   proposal and the index), opens the proposal PR and queues the step prompt
+   and the row parked at `awaiting-ruling` (no `- repos:` block). If the PR
+   step fails, re-run the same command: it reuses the files and finds an
+   open PR by its branch. If it refuses, fix what it names or park with a
+   question; never write the files yourself. No reasoning line may open
+   with `Campaign:`, `Proposer:`, `Evidence:` or `Verdict:`. Never write a
+   decision, never run `adaptation rule` or `adaptation withdraw` (the human
+   rules, in their own words, from their own session; both refuse here),
+   never merge. Then write {lease_dir}/{task}.proof.md headed
    `#### {task} — <proposal PR url>` (the stop, the evidence, your reading
    by the proposer's criteria) and {lease_dir}/{task}.done containing the
    proposal PR URL, and wake the watcher (step 8).

@@ -51,7 +51,13 @@ Executable tooling for the PyAuto organism.
   the human's `/prm` (phase 15d). `resume` checks the step's results PR is
   merged (merge state, never checks), dispatches `pulse-refresh` or
   `insight-refresh`, writes the completion body and prints the
-  `lifecycle.py close` line. Never run by the watcher. Exit 0 done · 1 refused.
+  `lifecycle.py close` line. Never run by the watcher. Phase 15e adds
+  `propose` (the worker's verdict proposal), `rule` (the human's ruling, in
+  their own words, from their own session: refused in a shift session and by
+  the shift worker guard; `--status` required; a comment-URL source is fetched
+  and must hold the ruling verbatim) and `withdraw` (after the human closes a
+  proposal or verdict PR unmerged). `rule` and `withdraw` print the Mind op the
+  human's session applies. Exit 0 done · 1 refused.
 - **`lane_backfill.py`** — proposes a `Lane:` for every lane-less draft in
   the planner pool, from intake's own lane signals, as a table for a human to
   skim; `--apply [--from <table>]` writes the headers (commits nothing).
