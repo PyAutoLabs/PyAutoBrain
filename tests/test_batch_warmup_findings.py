@@ -228,8 +228,8 @@ def test_a_merged_closeout_queues_the_queue_md_retirement(tmp_path):
     ops = [json.loads(f.read_text()) for f in mw.pending_ops(orch.slot_dir(brief, home))]
     retire = [o for o in ops if o["op"] == "queue-retire"]
     assert retire == [{"op": "queue-retire", "path": "queue.md", "prompt": "named.md",
-                       "shipped_as": f"{co.PR1} (merged by the unattended close-out, "
-                                     "2026-11-04)"}]
+                       "shipped_as": f"{co.PR1} — no complete record written (merged by "
+                                     "the unattended close-out, 2026-11-04)"}]
     assert "queue-retire queue.md <prompt file name>" in orch.closeout_prompt(
         "named", co.PR1, "draft/x/named.md", brief, tmp_path)
 
@@ -322,3 +322,65 @@ def test_retired_by_anchors_on_the_heading_not_header_prose():
     out = mw._retired_by(text, 1)
     assert "- note: retired by `lifecycle.py close` once" in out
     assert out.endswith("- note: " + mw.QUEUE_RETIRED_BY + "\n")
+
+
+# --- close-out follow-ups (PyAutoMind draft/bug/pyautobrain/closeout_cleanup_followups.md) ---
+
+def test_newer_systemds_user_scope_bus_failure_falls_back_to_a_plain_launch(
+        tmp_path, monkeypatch):
+    """Newer systemd says "Failed to connect to user scope bus via local
+    transport" when there is no user bus; the spawn runs plain, as for the
+    older "Failed to connect to bus"."""
+    monkeypatch.setenv("INVOCATION_ID", "abc")
+    monkeypatch.setattr(orch.shutil, "which", lambda name: "/usr/bin/" + name)
+    run = Run(fail_first="Failed to connect to user scope bus via local transport: "
+                         "$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined")
+    orch.RealSpawner(tmp_path / "b.md", "auto", run=run).spawn("t1", "draft/x/t1.md", tmp_path)
+    assert run.calls[0][0] == "systemd-run" and run.calls[1][0] == "claude" and len(run.calls) == 2
+
+
+def test_a_prompt_that_only_lived_on_a_merged_side_branch_links_to_its_last_version(tmp_path):
+    """A prompt added and removed on a side branch that was then merged into
+    main is in main's history; it links to its last version, not to nothing."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    _, mind = sf.bare_mind(tmp_path)
+    (mind / "active.md").write_text("# Active\n")
+    _commit(mind, "seed")
+    git(mind, "checkout", "-q", "-b", "side")
+    (mind / "draft" / "bug" / "x").mkdir(parents=True)
+    (mind / "draft" / "bug" / "x" / "s1.md").write_text("# s1\n")
+    _commit(mind, "add s1")
+    last = git(mind, "rev-parse", "HEAD")
+    git(mind, "rm", "-q", "draft/bug/x/s1.md")
+    _commit(mind, "drop s1")
+    git(mind, "checkout", "-q", "main")
+    (mind / "active.md").write_text("# Active\n\nmain moved\n")
+    _commit(mind, "main moves")
+    git(mind, "-c", "user.name=T", "-c", "user.email=t@example.invalid",
+        "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    git(mind, "push", "-q", "origin", "HEAD:main")
+    links = _digest.MindLinks(mind, MIND_ISSUE)
+    assert links.prompt_url("draft/bug/x/s1.md") == (
+        f"https://github.com/example-org/example-mind/blob/{last}/draft/bug/x/s1.md")
+    assert links.prompt_url("draft/bug/x/never.md") == ""
+
+
+def test_the_safety_net_retirement_names_the_complete_record_or_says_it_is_missing(tmp_path):
+    """The watcher's queue.md retirement after an unattended merge names the
+    close-out's complete record when one was queued, and says there is none
+    when the close-out merged without writing it — never the PR alone."""
+    mind, brief, home, sp = co._shift(tmp_path, cap=2)
+    co._tick(brief, mind, home, sp, 1)
+    slot = orch.slot_dir(brief, home)
+    mw.queue_op(slot / mw.LEDGER_DIR, {"op": "write", "path": "complete/2026/11/named.md",
+                                       "text": "# named\n", "task": "named"})
+    co._verdict(home, brief, "named", result="merged", pr=co.PR1, gate="g", model="m")
+    co._verdict(home, brief, "picked", result="merged", pr=co.PR2, gate="g", model="m")
+    co._tick(brief, mind, home, sp, 2)
+    ops = [json.loads(f.read_text()) for f in mw.pending_ops(slot)]
+    shipped = {o["prompt"]: o["shipped_as"] for o in ops if o["op"] == "queue-retire"}
+    assert shipped["named.md"] == (f"{co.PR1} → complete/2026/11/named.md "
+                                   "(merged by the unattended close-out, 2026-11-04)")
+    assert shipped["picked.md"] == (f"{co.PR2} — no complete record written "
+                                    "(merged by the unattended close-out, 2026-11-04)")

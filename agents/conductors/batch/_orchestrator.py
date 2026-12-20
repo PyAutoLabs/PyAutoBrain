@@ -725,8 +725,10 @@ _BG_ID_RE = re.compile(r"backgrounded\W+([0-9a-f]{8})\b")
 
 #: systemd-run's own failures: the scope was never made, so `claude` never
 #: ran and a plain launch cannot double-spawn.
-_SCOPE_FAILED_RE = re.compile(r"Failed to (start transient scope unit|connect to bus"
-                              r"|create bus connection)", re.I)
+#: systemd-run's "could not make the scope" lines: older systemd says
+#: "connect to bus", newer "connect to user scope bus via local transport".
+_SCOPE_FAILED_RE = re.compile(r"Failed to (start transient scope unit"
+                              r"|connect to (?:\w+ scope )?bus|create bus connection)", re.I)
 
 
 def scope_command(argv: list[str], task: str, env: dict | None = None,
@@ -5951,16 +5953,32 @@ def _closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.dateti
                             review_at, pr_state=pr_state, pr_files=pr_files)
 
 
+def complete_record(slot: Path, task: str) -> str:
+    """The `complete/` record this shift's ledger holds for `task` (queued or
+    already committed), else ""."""
+    ops = [_mind_writer._op_of(f) for f in _mind_writer.pending_ops(slot)]
+    for op in ops + _mind_writer.committed_ops(slot):
+        path = str(op.get("path") or "")
+        if op.get("op") == "write" and op.get("task") == task and path.startswith("complete/"):
+            return path
+    return ""
+
+
 def queue_retire_op(counters: dict, task: str, pr: str, now: _dt.datetime,
-                    by: str = "the unattended close-out") -> dict | None:
+                    by: str = "the unattended close-out",
+                    record: str | None = None) -> dict | None:
     """The ledger op that retires a merged task's live `queue.md` entry —
     what `lifecycle.py close` does, and neither an unattended close-out nor
-    an in-turn merge runs. None when the pick recorded no prompt."""
+    an in-turn merge runs. None when the pick recorded no prompt. `record`,
+    when given, is the task's `complete/` record ("" when it wrote none):
+    `shipped-as` names it, or says it is missing."""
     prompt = (counters.get("picks", {}).get(task) or {}).get("prompt") or ""
     if not prompt:
         return None
+    shipped = pr if record is None else (
+        f"{pr} → {record}" if record else f"{pr} — no complete record written")
     return {"op": "queue-retire", "path": "queue.md", "prompt": Path(prompt).name,
-            "shipped_as": f"{pr} (merged by {by}, {now.strftime('%Y-%m-%d')})"}
+            "shipped_as": f"{shipped} (merged by {by}, {now.strftime('%Y-%m-%d')})"}
 
 
 def question_retire_op(counters: dict, task: str, now: _dt.datetime,
@@ -6094,7 +6112,8 @@ def reap_closeouts(slot: Path, counters: dict, now: _dt.datetime, agents, pr_sta
                     "unique": f"| {co['task']} ({pr}) | {slot.name} |",
                     "row": stage2_row(now, co["task"], pr, slot.name, co["gate"], co["model"],
                                       merged_by=(gh or {}).get("mergedBy") or "")})
-            retire = queue_retire_op(counters, co["task"], pr, now)
+            retire = queue_retire_op(counters, co["task"], pr, now,
+                                     record=complete_record(slot, co["task"]))
             if retire:
                 # The close-out queues this with its complete record; this is
                 # the safety net when it did not. A second retire of the same
