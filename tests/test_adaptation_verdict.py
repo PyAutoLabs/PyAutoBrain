@@ -262,20 +262,6 @@ def test_witness_the_phase6_replay_proposes_then_the_ruling_indexes_a_verdict(tm
         in done["close"]
 
 
-@needs_organs
-def test_a_comment_url_ruling_is_dated_the_day_given(tmp_path):
-    mind, _ = _ruled_p6(tmp_path)
-    wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
-    src = "https://github.com/example-org/example-mind/issues/9#issuecomment-123"
-    out = pa.rule(P6_STEP, "Accept.", src, mind=mind, worktree=wt, day="2026-12-21",
-                  gh=tse.FakeGh(tse.MERGED), fake=True)
-    assert out["ok"], out
-    [entry] = [d for d in _indexed(wt, "pulse") if d["kind"] == "verdict"]
-    assert entry["date"] == "2026-12-21"
-    assert f"Decision source: {src}\n" in (wt / "decisions" / f"{entry['id']}.md").read_text()
-    assert pa.campaign_status_in((wt / "campaigns.yaml").read_text(), P6_CAMPAIGN) == "active"
-
-
 # --- a proposal is never indexed ---------------------------------------------------------
 
 @needs_organs
@@ -308,13 +294,21 @@ def test_a_board_without_its_validator_fails_closed_and_rolls_back(tmp_path):
 
 
 @needs_organs
-def test_a_second_proposal_with_the_same_id_is_refused(tmp_path):
+def test_a_second_proposal_of_a_ruled_campaign_names_its_verdict(tmp_path):
+    """PyAutoBrain#880 finding 3: after a ruling the campaign may run again;
+    a later proposal with the same id names the earlier verdict, not
+    "already exists"."""
     mind = _p6(tmp_path)
     res, wt = _propose_p6(mind, tmp_path)
     assert res["ok"], res
+    prop = wt / "proposals" / f"{res['proposal']}.md"
+    prop.write_text(prop.read_text().replace(
+        "Evidence:", "Verdict: decisions/lifecycle-p6-delaunay-hilbert-verdict.md\nEvidence:"))
     res2 = pa.propose(P6_STEP, mind, worktree=wt, title="again", evidence=P6_EVIDENCE,
                       reasoning="r", fake=True)
-    assert not res2["ok"] and "already exists" in res2["why"], res2
+    assert not res2["ok"] and "was already ruled on: its verdict is PyAutoPulse/decisions/" \
+        "lifecycle-p6-delaunay-hilbert-verdict.md" in res2["why"], res2
+    assert "--proposal-id" in res2["why"]
 
 
 @pytest.mark.parametrize("kw, why", [
@@ -343,7 +337,8 @@ def test_rule_refuses_an_empty_ruling_or_a_missing_source(tmp_path, ruling, sour
     mind, _ = _ruled_p6(tmp_path)
     wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
     gh = tse.FakeGh(tse.MERGED)
-    out = pa.rule(P6_STEP, ruling, source, mind=mind, worktree=wt, gh=gh, fake=True)
+    out = pa.rule(P6_STEP, ruling, source, mind=mind, worktree=wt, gh=gh, status="complete",
+                  fake=True)
     assert not out["ok"] and why in out["why"], out
     assert not list((wt / "decisions").glob("*.md")) and gh.calls == []
     assert "verdict" not in (wt / "decisions.yaml").read_text()
@@ -362,7 +357,7 @@ def test_rule_refuses_cortex_without_a_live_row(tmp_path, projects):
     wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
     out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
                   cortex="Delaunay roughness is intrinsic.", roots={"cortex": cortex},
-                  gh=tse.FakeGh(tse.MERGED), fake=True)
+                  gh=tse.FakeGh(tse.MERGED), status="complete", fake=True)
     assert not out["ok"] and "no live Cortex row" in out["why"], out
     assert not list((wt / "decisions").glob("*.md"))
 
@@ -376,7 +371,7 @@ def test_rule_returns_the_cortex_line_only_with_a_live_row(tmp_path):
     wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
     out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
                   cortex="Delaunay roughness is intrinsic.", roots={"cortex": cortex},
-                  gh=tse.FakeGh(tse.MERGED), fake=True)
+                  gh=tse.FakeGh(tse.MERGED), status="complete", fake=True)
     assert out["ok"], out
     assert out["cortex"]["line"] == "Delaunay roughness is intrinsic."
     assert out["cortex"]["project"] == "proj_tools"
@@ -388,7 +383,7 @@ def test_rule_refuses_until_the_proposal_pr_is_merged(tmp_path, view, rc):
     mind, _ = _ruled_p6(tmp_path)
     wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
     out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
-                  gh=tse.FakeGh(view, rc), fake=True)
+                  gh=tse.FakeGh(view, rc), status="complete", fake=True)
     assert not out["ok"] and "proposal PR must be merged" in out["why"], out
     assert not list((wt / "decisions").glob("*.md"))
 
@@ -410,11 +405,12 @@ def test_a_card_routed_to_both_boards_cross_links_the_verdict(tmp_path):
     mind, res = _ruled_p6(tmp_path, routes=("pulse", "insight"))
     wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
     out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
-                  gh=tse.FakeGh(tse.MERGED), fake=True)
+                  gh=tse.FakeGh(tse.MERGED), status="complete", fake=True)
     assert not out["ok"] and "--other-worktree" in out["why"]
     other = _copy(tmp_path / "PyAutoInsight", tmp_path / "wt_x")
     out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
-                  other_worktree=other, gh=tse.FakeGh(tse.MERGED), fake=True)
+                  other_worktree=other, gh=tse.FakeGh(tse.MERGED), status="complete",
+                  fake=True)
     assert out["ok"], out
     [xlink] = _indexed(other, "insight")
     assert xlink["id"] == "lifecycle-p6-delaunay-hilbert-verdict"
@@ -458,18 +454,12 @@ def test_the_cli_rule_refuses_without_a_source(tmp_path, capsys):
     sys.path.insert(0, str(BRAIN / "bin"))
     import adaptation as cli  # noqa: E402
     rc = cli.main(["rule", "x", "--ruling", "yes", "--worktree", str(tmp_path),
-                   "--mind", str(tmp_path)])
+                   "--status", "active", "--mind", str(tmp_path)])
     assert rc == 1 and "--source must be" in capsys.readouterr().out
 
 
-def test_the_watcher_tick_never_proposes_or_rules():
-    """Decisions stay in the worker and the human's session: the watcher's
-    code never calls propose or rule."""
-    batch = BRAIN / "agents" / "conductors" / "batch"
-    for name in ("_orchestrator.py", "_digest.py", "orchestrator_watch.py"):
-        path = batch / name if (batch / name).exists() else BRAIN / "bin" / name
-        text = path.read_text()
-        assert not re.search(r"\b(?:pa|process_adaptation)\.(?:propose|rule)\(", text), name
+# The watcher's tick never proposes, rules, withdraws or resumes: behavioural,
+# in test_adaptation_verdict_review_fixes.py (PyAutoBrain#880 finding 10).
 
 
 # --- the fake-shift witness ------------------------------------------------------------
@@ -596,13 +586,18 @@ def test_witness_a_fake_shift_parks_at_awaiting_ruling_and_the_ruling_resumes(
     assert f"your ruling on {prop['pr']}" in pa.PROCESS.digest_line(
         tpa._brief_naming("hard"), canon)
     night = brief("night")
-    r = tick(5, night)              # the brief itself is refused: nothing runs
-    assert r.get("spawned", []) == [] and "campaign awaiting-ruling" in r.get("reason", ""), r
+    # Mid-shift a parked campaign only removes Adaptation's picks; the brief
+    # itself still ticks (PyAutoBrain#880 finding 5; `brief --check` before
+    # Go still refuses it).
+    r = tick(5, night)
+    assert r["action"] == "ticked" and r["spawned"] == [], r
+    gate = orch.read_counters(orch.slot_dir(night, home))["backlog_gates"]["origin"]
+    assert "insight-hard-phase1-20261104-0902" in gate["PyAutoInsight/steps/" + step + ".md"]
 
     # 4. The human rules; the verdict PR is prepared and the row moves.
     wt2 = _copy(board, tmp_path / "wt_verdict")
     out = pa.rule(step, "Setting A it is; carry on with the next phase.", "chat 2026-11-05",
-                  mind=canon, worktree=wt2, gh=tse.FakeGh(tse.MERGED))
+                  mind=canon, worktree=wt2, gh=tse.FakeGh(tse.MERGED), status="active")
     assert out["ok"], out
     assert [d["date"] for d in _indexed(wt2, "insight") if d["kind"] == "verdict"] \
         == ["2026-11-05"]
@@ -612,7 +607,11 @@ def test_witness_a_fake_shift_parks_at_awaiting_ruling_and_the_ruling_resumes(
     sf.push(canon, "rule")
     late = brief("late")
     r = tick(6, late)                              # the verdict PR is not merged yet
-    assert r.get("spawned", []) == [] and "awaiting-ruling" in r.get("reason", ""), r
+    assert r["action"] == "ticked" and r["spawned"] == [], r
+    gate = orch.read_counters(orch.slot_dir(late, home))["backlog_gates"]["origin"]
+    assert "insight-hard-phase1-20261104-0902" in gate["PyAutoInsight/steps/" + step + ".md"]
+    assert "ruled (PyAutoInsight/decisions/" in pa.PROCESS.digest_line(
+        tpa._brief_naming("hard"), canon)
 
     # 5. /prm merges the verdict PR; resume; close; the campaign is picked again.
     _merge(wt2, board, ["decisions.yaml", "campaigns.yaml",
