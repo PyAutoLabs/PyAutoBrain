@@ -15,7 +15,7 @@ key (`anomaly:<reflex>:<subject>:<since>`) dedups the rest of it.
 
 Two entry points:
 
-- `tick_anomalies` — reflexes 2 to 8, called by the event deriver
+- `tick_anomalies` — reflexes 2 to 9, called by the event deriver
   (`_events.record_tick`) inside the tick lock. It reads the tick's result,
   `counters.json`, what the record says about the shift and its own streak
   state, and only reads files in the slot: no subprocess, no network (the
@@ -46,6 +46,7 @@ REFLEXES = {
     "ledger-stuck": "a Mind ledger op set aside or left pending",
     "early-close-held": "an early close with tasks still held",
     "token-burn": "a worker's token spend far past its forecast",
+    "ral-breach": "a RAL job failed or stuck, a CPU array on gpu, or burn past its packet",
 }
 
 #: Each reflex's set point: the threshold it fires at.
@@ -72,6 +73,11 @@ SET_POINTS = {
     # A worker's measured spend at `ratio` times its reservation, and at
     # least `min_tokens` (a small reservation is no forecast).
     "token-burn": {"ratio": 2.0, "min_tokens": 200_000},
+    # RAL packets (phase 5): a job pending this many hours since its charge
+    # is stuck; burn at `ratio` times a packet's estimate (cpu-hours, or
+    # gpu-hours for a gres job) is past it. Reads only the slot's
+    # `ral_jobs.json` (the watcher's filtered scheduler read) and ledger.
+    "ral-breach": {"pending_hours": 12, "ratio": 1.5},
 }
 
 #: Refusal classes the repeat reflex never counts: a cap doing its job (a
@@ -171,6 +177,7 @@ def tick_anomalies(result: dict, counters: dict, info: dict, state: dict,
     out += _ledger_stuck(result, now, slot)
     out += _early_close_held(result, now)
     out += _token_burn(counters)
+    out += _ral_breach(slot)
     return out
 
 
@@ -398,6 +405,94 @@ def _token_burn(counters) -> list[dict]:
                            f"{task}'s worker has spent {total} tokens, "
                            f"{total / reserve:.1f}× its {reserve} reservation.",
                            task=task, total=total, reserve=reserve, set_point=sp))
+    return out
+
+
+#: sacct states that end a job badly.
+_RAL_FAILED = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "CANCELLED", "PREEMPTED",
+               "BOOT_FAIL", "DEADLINE"}
+RAL_JOBS_FILE = "ral_jobs.json"
+RAL_LEDGER_FILE = "ral_ledger.json"
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _ral_breach(slot) -> list[dict]:
+    """The RAL reflex, report only and never attended: the detector behind
+    the "RAL breach" push class. Reads `ral_jobs.json` and `ral_ledger.json`
+    in the slot, nothing else. Fires for a job that failed, one pending past
+    the set point since its packet was charged, a CPU array (no gres) on a
+    partition naming gpu, and burn past a packet's estimate or the
+    allowance."""
+    if slot is None:
+        return []
+    jobs = _read_json(Path(slot) / RAL_JOBS_FILE)
+    rows = [j for j in jobs.get("jobs") or [] if isinstance(j, dict)]
+    if not rows:
+        return []
+    sp = SET_POINTS["ral-breach"]
+    ledger = _read_json(Path(slot) / RAL_LEDGER_FILE)
+    charged = [c for c in ledger.get("charged") or [] if isinstance(c, dict)]
+    by_job = {str(j).split("_")[0]: c for c in charged for j in c.get("jobs") or []}
+    read_at = _parse(jobs.get("read_at"))
+    out = []
+    burn: dict[str, dict] = {}
+    for j in rows:
+        job = str(j.get("job") or "?")
+        base = job.split("_")[0]
+        packet = by_job.get(base) or {}
+        state = str(j.get("state") or "").upper()
+        part = str(j.get("partition") or "")
+        tres = str(j.get("tres") or "")
+        if state in _RAL_FAILED:
+            out.append(anomaly("ral-breach", f"failed:{job}", state,
+                               f"RAL job {job} ({packet.get('packet') or 'no packet'}) "
+                               f"ended {state}.", job=job, packet=packet.get("packet"),
+                               partition=part))
+        charged_at = _parse(packet.get("at"))
+        if state == "PENDING" and charged_at and read_at \
+                and (read_at - charged_at).total_seconds() >= sp["pending_hours"] * 3600:
+            out.append(anomaly("ral-breach", f"stuck:{job}", "pending",
+                               f"RAL job {job} has been pending since {_hhmm(packet['at'])} "
+                               f"({_span((read_at - charged_at).total_seconds())}).",
+                               job=job, packet=packet.get("packet"), set_point=sp))
+        if "gpu" in part and "gres/gpu" not in tres:
+            out.append(anomaly("ral-breach", f"cpu-on-gpu:{job}", "cpu-on-gpu",
+                               f"RAL job {job} is CPU work (no gres) on partition `{part}`: "
+                               "CPU arrays never go on gpu, ral,gpu or gpu,ral.",
+                               job=job, packet=packet.get("packet"), partition=part,
+                               tres=tres))
+        if packet:
+            b = burn.setdefault(packet["packet"], {"cpu": 0.0, "gpu": 0.0, "row": packet})
+            hours = float(j.get("hours") or 0)
+            b["cpu"] += hours * float(j.get("cpus") or 0)
+            b["gpu"] += hours * float(j.get("gpus") or 0)
+    total = {"cpu": 0.0, "gpu": 0.0}
+    for pid, b in sorted(burn.items()):
+        total["cpu"] += b["cpu"]
+        total["gpu"] += b["gpu"]
+        # A gres packet is judged on gpu-hours, a CPU packet on cpu-hours.
+        kind, field = ("gpu", "gpu_hours") if b["row"].get("gres") else ("cpu", "cpu_hours")
+        est = float(b["row"].get(field) or 0)
+        if b[kind] > est and b[kind] >= sp["ratio"] * est:
+            out.append(anomaly("ral-breach", f"burn:{pid}:{kind}", "over",
+                               f"RAL packet {pid} has burned {b[kind]:.1f} {kind}-hours "
+                               f"against an estimate of {est:g}.", packet=pid,
+                               used=round(b[kind], 2), estimate=est, set_point=sp))
+    allow = ledger.get("allowance") if isinstance(ledger.get("allowance"), dict) else {}
+    for kind in ("cpu", "gpu"):
+        cap = allow.get(f"{kind}-hours")
+        if isinstance(cap, (int, float)) and total[kind] > cap:
+            out.append(anomaly("ral-breach", f"allowance:{kind}", "over",
+                               f"RAL burn of {total[kind]:.1f} {kind}-hours is past the "
+                               f"shift's allowance of {cap:g}.", used=round(total[kind], 2),
+                               allowance=cap))
     return out
 
 

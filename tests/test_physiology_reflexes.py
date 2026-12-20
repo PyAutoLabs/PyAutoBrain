@@ -57,7 +57,7 @@ def test_a_clean_tick_fires_nothing():
 
 def test_every_reflex_is_named_with_a_set_point():
     assert list(_reflexes.REFLEXES) == list(_reflexes.SET_POINTS)
-    assert len(_reflexes.REFLEXES) == 8
+    assert len(_reflexes.REFLEXES) == 9   # ral-breach joined in phase 5
 
 
 # --- reflex 2: no live worker while budget and time remain ----------------------------
@@ -516,7 +516,7 @@ def test_the_replay_command(tmp_path, capsys):
     assert "3 reflexes fired" in out and "Reflex early-close-held" in out
     assert physiology.main(["reflexes", "--replay", str(tmp_path)]) == 1
     assert physiology.main(["reflexes", "--json"]) == 0
-    assert len(json.loads(capsys.readouterr().out)) == 8
+    assert len(json.loads(capsys.readouterr().out)) == 9
 
 
 def test_evidence_stays_valid_json_and_short(tmp_path):
