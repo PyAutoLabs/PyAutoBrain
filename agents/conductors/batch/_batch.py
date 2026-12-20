@@ -2058,8 +2058,11 @@ NEW_BRIEF_DEFAULTS = {"review-minutes": str(DEFAULT_REVIEW_BUDGET),
                       "lanes": "any local-dev ral", "merge-cap": "0",
                       "token-budget": "5000000"}
 #: The `ral-allowance:` `brief --new` writes beside `ral` in `lanes:` — the
-#: block `brief --check` requires then. Edit it per shift.
-NEW_BRIEF_RAL_ALLOWANCE = {"packets": "2", "partition": "ral", "cpu-hours": "64"}
+#: block `brief --check` requires then. Edit it per shift. `gpu-hours` is 0:
+#: a GPU packet (`gres`, on `gpu`) is refused until the human grants hours,
+#: because the eight A100s are the cluster's scarcest resource (phase 5).
+NEW_BRIEF_RAL_ALLOWANCE = {"packets": "2", "partition": "ral", "cpu-hours": "64",
+                           "gpu-hours": "0"}
 
 #: `off` skips the host probes: `brief --new` then writes `NEW_BRIEF_DEFAULTS`
 #: lanes as before. The test suite sets it (`tests/conftest.py`), like the

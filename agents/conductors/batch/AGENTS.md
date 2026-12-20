@@ -212,7 +212,9 @@ a skeleton brief whose `goals:` are `PyAutoMind/goals.md`'s, in order, with
 `backlog: scoped` to their `epics:`/`tags:` (else `scoped` by `tiers: notify,
 glance`, M3.6b), plus the epics of `queue.md`'s queued ledgers, `merge-cap: 0`,
 and `lanes:` with a `ral-allowance:` of 2 packets, partition `ral`, 64
-cpu-hours (PyAutoBrain#696; edit either per shift). It prints to stdout (`--out FILE` writes it) and never writes a
+cpu-hours and 0 gpu-hours (PyAutoBrain#696; edit either per shift; `gpu-hours`
+is optional, absent means 0, and the shared packet ledger counts all three —
+`agents/physiology/_ral_packet.py`, phase 5). It prints to stdout (`--out FILE` writes it) and never writes a
 record into `batches/` — saving it there is the human's dispatch.
 `goals.md` is written by the human alone (by hand or in chat), so every goal
 is copied as their word; `--new` also prints on stderr how the goals changed
