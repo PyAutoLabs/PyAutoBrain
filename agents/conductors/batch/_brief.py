@@ -745,7 +745,7 @@ def _adaptation_block_errors(blocks: dict[str, dict]) -> list[str]:
     return errors
 
 
-def campaign_refusal(camps: dict[str, dict], name: str) -> str:
+def campaign_refusal(camps: dict[str, dict], name: str, eligibility: bool = True) -> str:
     """Why campaign `name` cannot be named in an Adaptation block, read from
     `process_adaptation.board`'s `camps`, starting with the name: an id both
     boards hold unqualified, one on neither board, or one with no eligible
@@ -759,22 +759,48 @@ def campaign_refusal(camps: dict[str, dict], name: str) -> str:
     camp = process_adaptation.resolve(camps, name)
     if camp is None:
         return f"{name} — on neither the Pulse nor the Insight board"
+    if not eligibility:
+        return ""
     why = process_adaptation.campaign_reason(camp)
     return f"{name} ({camp['organ']}) — not eligible: {why}" if why else ""
 
 
-def campaign_errors(brief: dict, mind: Path) -> list[str]:
+def campaign_duplicates(camps: dict[str, dict], names: list[str]) -> list[str]:
+    """A refusal for each name that resolves to a campaign an earlier name
+    already named (`tools` and `pulse:tools` are one campaign): the
+    resolved (organ, id) pairs are compared, not the spellings."""
+    import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
+    seen: dict[tuple[str, str], str] = {}
+    out = []
+    for name in names:
+        camp = process_adaptation.resolve(camps, name)
+        if camp is None:
+            continue
+        key = (camp["organ"], camp["id"])
+        if key in seen:
+            out.append(f"{name} — the same campaign as {seen[key]} ({camp['organ']}:"
+                       f"{camp['id']}); name it once")
+        else:
+            seen[key] = name
+    return out
+
+
+def campaign_errors(brief: dict, mind: Path, eligibility: bool = True) -> list[str]:
     """`check`'s refusals for the campaigns an Adaptation block names, read
     from the Pulse and Insight boards beside `mind` (`process_adaptation`):
-    a campaign on neither board, or one with no eligible task, with why
-    (`campaign_refusal`)."""
+    a campaign on neither board, one named twice under two spellings, or —
+    with `eligibility`, the Go-time check — one with no eligible task, with
+    why (`campaign_refusal`). The watcher's tick passes `eligibility=False`:
+    mid-shift a campaign Adaptation parked only removes its own picks (the
+    digest says why), never the whole brief."""
     names = campaigns_of(brief)
     if not names:
         return []
     import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
     camps = process_adaptation.board(mind)
-    return [f"brief.processes.{ADAPTATION}.campaigns: {why}"
-            for why in (campaign_refusal(camps, c) for c in names) if why]
+    whys = [campaign_refusal(camps, c, eligibility) for c in names]
+    whys += campaign_duplicates(camps, names)
+    return [f"brief.processes.{ADAPTATION}.campaigns: {why}" for why in whys if why]
 
 
 def share_warnings(brief: dict) -> list[str]:
@@ -980,11 +1006,15 @@ def revert_errors(brief: dict, mind: Path, here: Path, text: str) -> list[str]:
             "human's attention-regrant:"]
 
 
-def check(path: Path, mind: Path, record: str | None = None) -> dict:
+def check(path: Path, mind: Path, record: str | None = None,
+          campaign_eligibility: bool = True) -> dict:
     """Validate one brief. `errors` refuse it; `warnings` do not. `record` is
     the brief's path inside Mind when `path` is a copy of it (the watcher
     ticks a copy in its slot): the calibration gate then judges it as that
-    record."""
+    record. `campaign_eligibility=False` (the watcher's tick, mid-shift)
+    skips whether each named campaign still has an eligible task: that is a
+    Go-time check (`brief --check`), and a campaign Adaptation parks during
+    the shift only removes Adaptation's picks."""
     errors: list[str] = []
     warnings: list[str] = []
     try:
@@ -1032,7 +1062,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.extend(pre + e[len("brief."):] if e.startswith("brief.maintenance")
                           else e for e in maintenance_errors(view))
         if not block_errors:
-            errors.extend(campaign_errors(brief, mind))
+            errors.extend(campaign_errors(brief, mind, campaign_eligibility))
     else:
         views = {process_of(brief): brief}
         errors.extend(processes_errors(brief))   # only a top-level `campaigns:`
