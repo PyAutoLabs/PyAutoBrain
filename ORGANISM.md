@@ -135,7 +135,7 @@ The list below is generated from `config/physiology.yaml` by
 - **Growth (dev orchestrator)** runs development work: named tasks, the queue and the backlog dip. Status: live.
 - **Homeostasis (maintenance orchestrator)** keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work. Status: live.
 - **Metabolism (science orchestrator)** will run science work. Status: planned.
-- **Adaptation (experiment orchestrator)** will run experiments. Status: planned.
+- **Adaptation (experiment orchestrator)** runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. Status: live.
 <!-- physiology_sync:end -->
 
 **Life** is the processes running together: one cycle per shift.
@@ -151,8 +151,11 @@ orchestrator) run as one loop in `agents/conductors/batch/`; a brief's
 `process:` line (or, without one, a `maintenance:` block) says which, and the
 watcher tags every event, the counters and the digest with it. Each has a
 contract module in `agents/physiology/` that answers for it by delegating to
-that loop. Metabolism (science
-orchestrator) and Adaptation (experiment orchestrator) are planned.
+that loop. Adaptation (experiment orchestrator) is live as a block under a
+brief's `processes:`: its contract module (`process_adaptation.py`) reads the
+Pulse and Insight campaign boards and names the eligible campaigns the block
+names; the watcher does not run them yet. Metabolism (science orchestrator)
+is planned.
 Autonomic (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
 reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,

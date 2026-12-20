@@ -66,6 +66,7 @@ _TONE = {IN_PROGRESS: "n", AWAITING: "y", RULED: "g", NOT_DELIVERED: "r"}
 PROCESS_LABEL = {
     'growth': 'Growth (dev orchestrator)',
     'homeostasis': 'Homeostasis (maintenance orchestrator)',
+    'adaptation': 'Adaptation (experiment orchestrator)',
 }
 # physiology_sync:end
 

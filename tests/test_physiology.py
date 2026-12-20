@@ -67,7 +67,7 @@ def test_registry_holds_four_processes_and_autonomic_with_their_paired_names():
     assert [n for n, k in kinds.items() if k == "supervisor"] == ["autonomic"]
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
-                      "adaptation": "planned", "autonomic": "building"}
+                      "adaptation": "live", "autonomic": "building"}
 
 
 def test_no_entry_merges_judge_unattended_and_only_live_processes_merge():
@@ -141,8 +141,8 @@ def test_a_missing_marker_pair_is_named(tmp_path):
      "`judge` never merges unattended"),
     (("executor: campaign", "executor: cron"), "executor must be one of"),
     (("    code: \"\"\n", ""), "missing code"),
-    (("    role: \"Will run experiments.\"\n",
-      "    role: \"Will run experiments.\"\n    colour: red\n"), "unknown key colour"),
+    (("    role: \"Will run science work.\"\n",
+      "    role: \"Will run science work.\"\n    colour: red\n"), "unknown key colour"),
 ])
 def test_an_invalid_registry_is_refused(tmp_path, edit, fault):
     brain = _copy_brain(tmp_path)

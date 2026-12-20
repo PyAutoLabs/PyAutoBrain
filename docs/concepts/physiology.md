@@ -27,7 +27,7 @@ together, as in "Growth (dev orchestrator)".
 | **Growth (dev orchestrator)** | Runs development work: named tasks, the queue and the backlog dip. | live |
 | **Homeostasis (maintenance orchestrator)** | Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work. | live |
 | **Metabolism (science orchestrator)** | Will run science work. | planned |
-| **Adaptation (experiment orchestrator)** | Will run experiments. | planned |
+| **Adaptation (experiment orchestrator)** | Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. | live |
 <!-- physiology_sync:end -->
 
 A **shift** is one unattended working session: you write a short plan for it

@@ -169,14 +169,14 @@ declare -A PHYSIOLOGY_STATUS=(
   [growth]="live"
   [homeostasis]="live"
   [metabolism]="planned"
-  [adaptation]="planned"
+  [adaptation]="live"
   [autonomic]="building"
 )
 declare -A PHYSIOLOGY_ROLE=(
   [growth]="Runs development work: named tasks, the queue and the backlog dip."
   [homeostasis]="Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work."
   [metabolism]="Will run science work."
-  [adaptation]="Will run experiments."
+  [adaptation]="Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them."
   [autonomic]="Supervises Life, the processes running together, within one shift, through reflexes and attention."
 )
 # physiology_sync:end
