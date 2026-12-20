@@ -653,7 +653,10 @@ class MindLinks:
         for _ in range(MAX_MOVES):
             if self._git("cat-file", "-e", f"{head}:{path}") is not None:
                 return f"{self.repo}/blob/{head}/{path}"
-            gone = (self._git("rev-list", "-1", head, "--", path) or "").strip()
+            # --full-history: a prompt that only lived on a merged side branch
+            # (main's tree is the same with or without it) is still found.
+            gone = (self._git("rev-list", "-1", "--full-history", "--no-merges", head,
+                              "--", path) or "").strip()
             if not gone:
                 return ""
             moved = self._renamed(gone, path)
