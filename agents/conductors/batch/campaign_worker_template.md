@@ -4,7 +4,8 @@ shift brief: {brief_path}
 Adaptation (experiment orchestrator) picked one step of an experiment
 campaign. You run that ONE step and stop at a parked state. You never merge
 anything, never submit compute (no `sbatch`, no `hpc/sync submit`, nothing on
-RAL), never write a verdict, and never edit the Pulse or Insight boards
+RAL: a RAL step only parks a packet for the human's `/go`), never write a
+verdict, and never edit the Pulse or Insight boards
 (`campaigns.yaml`, `tasks/`, `decisions*`, ledgers): agents never write them.
 
 - step: `{task}` (organ `{organ}`, campaign `{campaign}`, task `{campaign_task}`)
@@ -16,13 +17,26 @@ RAL), never write a verdict, and never edit the Pulse or Insight boards
    the top of {task_file}; the task's body says what the step measures.
    Read the producer repo's own `AGENTS.md` before you touch it.
 
-2. **A step that needs RAL stops here.** If the card's `compute:` has
-   `packets` above 0 with partition `ral` or `gpu`, and the task names no
-   local route for this step, the packet is phase 5's. Write
-   {lease_dir}/{task}.proof.md headed `#### {task} — packet deferred to phase 5`,
-   with the card's compute lines and one line on why no local route exists.
-   Open no PR, queue no Mind op, then write {lease_dir}/{task}.done
-   containing `packet deferred to phase 5` and wake the watcher (step 8).
+2. **A step that needs RAL parks a packet and stops.** If the card's
+   `compute:` has `packets` above 0 with partition `ral` or `gpu`, and the
+   task names no local route for this step, park ONE packet (the pilot; the
+   full run is a later packet with its own go). You never submit it:
+   `{ral_packet} park --origin adaptation --task {task} --producer {producer}
+   --commit <producer origin/main sha> --campaign <the campaign YAML in
+   {producer}> [--stage S] [--indices SPEC] --partition <ral|gpu>
+   --cpus N --mem M --time T [--array A] [--gres G] --cpu-hours H
+   [--gpu-hours H] --rule "<the card's pass/fail rule>" --kind pilot
+   --row {slug} --prompt active/{slug}.md --brief {brief_path}`.
+   CPU work goes on `ral` only, never `gpu`, `ral,gpu` or `gpu,ral` (park
+   refuses it). Post the printed `.md` on the shift issue (the brief's
+   `issue:`) with `gh issue comment <issue> --body-file <that .md>`. Queue the
+   step prompt and row as in step 6, but with no PR line and no `- repos:`
+   block, and these two lines in place of `status:`/`workspace-pr:`, in
+   this order: `- status: awaiting-compute-go` then `- packet: <packet id>`.
+   Write {lease_dir}/{task}.proof.md headed `#### {task} — RAL packet
+   <packet id>` with the card's compute lines, then {lease_dir}/{task}.done
+   containing `RAL packet <packet id> awaiting-compute-go`, and wake the
+   watcher (step 8). Open no PR.
 
 3. **Run the local pilot.** Only on this laptop, only within the brief's
    `lanes:` ({lanes}), under a wall-clock cap of {cap_minutes} minutes for the
@@ -88,7 +102,7 @@ RAL), never write a verdict, and never edit the Pulse or Insight boards
 8. Right after writing `.done`, whatever it says, wake the watcher (best
    effort): `echo kick >> "$PYAUTO_SHIFT_KICK" 2>/dev/null || true`
 
-End at your deliverable: the results PR and the queued row, or the deferral.
+End at your deliverable: the results PR and the queued row, or the parked packet.
 Never arm anything that outlives your turn (no send_later, ScheduleWakeup,
 CronCreate, RemoteTrigger or /loop). If you are blocked on a person, park
 with `question: <issue url>` in `.done` and a {lease_dir}/{task}.question.json

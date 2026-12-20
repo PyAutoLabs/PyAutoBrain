@@ -299,7 +299,8 @@ def test_the_campaign_worker_prompt_is_the_campaign_template(tmp_path):
     assert "campaign step worker" in text and "start-dev" not in text
     assert ("A worker may commit results on a branch and open a PR; the human's merge of "
             "that PR at `/prm` counts as the human reading and committing them.") in text
-    assert "packet deferred to phase 5" in text
+    assert "parks a packet and stops" in text and "ral_packet.py park" in text
+    assert "- status: awaiting-compute-go" in text and "packet deferred" not in text
     assert f"{orch.CAMPAIGN_PILOT_CAP_MINUTES} minutes" in text
     assert "- adaptation-step: insight/hard/phase1" in text
     assert "- workspace-pr: <the results PR url>" in text

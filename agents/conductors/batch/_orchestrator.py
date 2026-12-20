@@ -58,6 +58,7 @@ import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
 import _mind_writer  # noqa: E402
 import _questions  # noqa: E402
+import _ral_steer  # noqa: E402 — RAL packets: /go, submit sessions, the scheduler read (phase 5)
 import _ssh_agent  # noqa: E402 — keychain's agent socket for workers (#798)
 import _sweep  # noqa: E402 — the shift-end cloud sweep
 
@@ -317,6 +318,11 @@ class FakeSpawner:
              "note": "a dry shift starts no model session"}))
         return {"pid": 0, "agent_id": None}
 
+    def spawn_packet(self, packet_id: str, slot: Path) -> dict:
+        """A dry submit session: `bin/ral_packet.py submit` with the fake
+        runner, which only appends a fake `actions.log` line in the slot."""
+        return _ral_steer.fake_submit(packet_id, slot)
+
     def pr_state(self, url: str) -> dict:
         """A dry shift merges nothing, so GitHub is never asked."""
         return {"state": "OPEN", "mergedAt": "", "mergedBy": "", "labels": []}
@@ -403,7 +409,8 @@ def campaign_worker_prompt(task: str, campaign: dict, brief_path: Path,
         lanes=campaign.get("lanes") or "the brief's", cap_minutes=CAMPAIGN_PILOT_CAP_MINUTES,
         brief_path=brief_path, lease_dir=lease_dir,
         ledger_dir=Path(lease_dir).parent / _mind_writer.LEDGER_DIR,
-        shift_ledger=SHIFT_LEDGER, brain_cli=BRAIN_CLI)
+        shift_ledger=SHIFT_LEDGER, brain_cli=BRAIN_CLI,
+        ral_packet=f"python3 {_ral_steer.RAL_PACKET_CLI}")
 
 
 def campaign_spec(member: dict, brief: dict, mind: Path, now: _dt.datetime) -> dict:
@@ -913,6 +920,32 @@ class RealSpawner:
         m = _BG_ID_RE.search(res.stdout)
         if not m:
             raise OrchestratorError(f"claude --bg printed no session id for {task}'s close-out")
+        return {"pid": 0, "agent_id": m.group(1)}
+
+    def spawn_packet(self, packet_id: str, slot: Path) -> dict:
+        """One RAL packet submit session after the human's `/go` (phase 5),
+        by the same scoped route as a close-out. It runs `ral_packet.py
+        submit`: the allowance is charged first, then `hpc/sync act submit`."""
+        lease_dir = Path(slot) / "leases"
+        if self.mode not in _brief.WORKER_MODES:
+            raise OrchestratorError(f"worker mode {self.mode!r} is not one of "
+                                    + ", ".join(_brief.WORKER_MODES))
+        prompt = _ral_steer.submit_prompt(packet_id, Path(slot), self.brief_path)
+        env = worker_env(lease_dir, brief_path=self.brief_path)
+        _ensure_kick_dir(env)
+        if getattr(self, "support", "claude") == "codex":
+            return self._launch(prompt, f"ral-packet-{packet_id}", lease_dir, env)
+        argv = ["claude", "--bg", "--name", f"ral-packet:{packet_id}"[:120], "--model",
+                WORKER_MODEL, "--effort", WORKER_EFFORT, "--permission-mode", self.mode,
+                *settings_args(lease_dir, self.brief_path), prompt]
+        res = run_scoped(self.run, argv, f"ral-packet-{packet_id}", cwd=self.cwd,
+                         capture_output=True, text=True, timeout=120, env=env)
+        if res.returncode != 0:
+            raise OrchestratorError(f"claude --bg failed for packet {packet_id}: "
+                                    + (res.stderr or res.stdout).strip()[:300])
+        m = _BG_ID_RE.search(res.stdout)
+        if not m:
+            raise OrchestratorError(f"claude --bg printed no session id for packet {packet_id}")
         return {"pid": 0, "agent_id": m.group(1)}
 
     def spawn_attention(self, n: int, anomaly: dict, slot: Path, lease_dir: Path,
@@ -3229,6 +3262,13 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     if not _brief.is_shadow(brief):
         _sweep_tick(slot, counters, now)   # the red block and its one bug draft
         _write_counters(slot, counters)
+    # RAL packets (phase 5): a submit session per packet the human released
+    # with /go, and the one filtered scheduler read while a packet is out.
+    packet_starts = [] if _brief.is_shadow(brief) else _ral_steer.packet_sessions(
+        slot, counters, spawner, now, paused=bool(counters.get("paused")))
+    if not _brief.is_shadow(brief):
+        _ral_steer.ral_jobs_read(slot, counters, now, mind)
+    _write_counters(slot, counters)
     # One Mind writer: whatever the workers queued is committed here, by the
     # orchestrator alone, from a temporary worktree — never by a worker.
     ledger = {"committed": None, "ops": 0}
@@ -3614,6 +3654,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         out["login"] = login
     if attention:
         out["attention"] = attention
+    if packet_starts:
+        out["packet_sessions"] = packet_starts
     return _steered(out, commands, paused)
 
 
@@ -3871,9 +3913,11 @@ STATUS_TAG_PREFIX = "<!-- pyauto-shift-status "
 #: rewritten through the one Mind writer when the shift's state changes.
 LIVE_KEY_FILE = "live.key"
 #: The steering commands, read from the human's comments on the shift issue.
-COMMANDS = ("pause", "resume", "drop", "stop", "add", "cap", "kill", "clear-sweep")
+#: `/go <packet>` (phase 5) releases one parked RAL packet; human-only — it is
+#: never in `_attention.ALLOWED_COMMANDS`.
+COMMANDS = ("pause", "resume", "drop", "stop", "add", "cap", "kill", "clear-sweep", "go")
 _COMMAND_RE = re.compile(
-    r"^/(pause|resume|drop|stop|add|cap|kill|clear-sweep)\b[ \t]*(\S+)?(?:[ \t]+(\S+))?[ \t]*$")
+    r"^/(pause|resume|drop|stop|add|cap|kill|clear-sweep|go)\b[ \t]*(\S+)?(?:[ \t]+(\S+))?[ \t]*$")
 #: The verbs that take two arguments: `/cap <what> <n>`, and `/add <task>
 #: <process>` (its second optional, physiology-life p6c).
 _TWO_ARGS = ("cap", "add")
@@ -3994,11 +4038,11 @@ def _apply_command(slot: Path, counters: dict, cmd: str, arg: str, who: str,
     whether a task belongs to this shift (a pick, a lease, a brief or plan
     member). `ctx` is what `/add`, `/cap` and `/kill` judge against: the
     brief as written, `now`, `review_at` and the Mind checkout."""
-    if cmd in ("add", "cap", "kill", "clear-sweep"):
+    if cmd in ("add", "cap", "kill", "clear-sweep", "go"):
         ctx = ctx or {}
         try:
             return {"add": _cmd_add, "cap": _cmd_cap, "kill": _cmd_kill,
-                    "clear-sweep": _cmd_clear_sweep}[cmd](
+                    "clear-sweep": _cmd_clear_sweep, "go": _ral_steer.cmd_go}[cmd](
                 slot, counters, arg, who, at, ctx)
         except Exception as e:   # one command's failure is its ack, never the tick's
             return f"refused: /{cmd} could not be judged ({str(e)[:200]})"
@@ -5673,7 +5717,8 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
     earlier PR (a wait behind a /prm-bound PR does not hold the shift open);
     and no attention session of Autonomic (master orchestrator) is running;
     and, in a multi-process shift, the allocator has no move left for a
-    process its own share refused (`reallocatable`, physiology-life p6b)."""
+    process its own share refused (`reallocatable`, physiology-life p6b);
+    and no RAL packet waits on the human's /go or on its submit session."""
     if result.get("action") != "ticked" or result.get("paused") or counters.get("paused"):
         return False
     if result.get("spawned") or result.get("startable"):
@@ -5686,6 +5731,11 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
     # of Autonomic (master orchestrator) still running holds it; each ends at
     # its report or its time cap.
     if attention_running(counters):
+        return False
+    # A RAL packet waiting on the human's /go, or released and not yet
+    # submitted, holds the shift open: its /go is read in this shift's
+    # comments (phase 5). A submitted packet does not hold it.
+    if _ral_steer.waiting(slot):
         return False
     # An input this tick could not read is never "nothing to do" — an unread
     # `/add` or `/resume` on the shift issue, or drafts the plan dropped

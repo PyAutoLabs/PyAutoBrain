@@ -1338,7 +1338,9 @@ failed or cancelled → FAILED, any pending → RUNNING, no completed check at a
 (no CI, or only skipped) → NO-CHECKS, else HEALTHY — at least one completed
 check, all green; unreadable → UNKNOWN. `glance-auto-merges`, `reverts`, `pushes`, `drafts-filed` and
 `packets-sent` read `counters.json` and stay 0 until phases 4–5 move them
-(human, 2026-11-04). `batch digest --record <file>` prints the digest and
+(human, 2026-11-04); since phase 5, `packets-sent` also reads the slot's RAL
+packet ledger, and a `### RAL packets` section lists parked packets, refusals
+and what was charged. `batch digest --record <file>` prints the digest and
 writes nothing; `batch brief --check` refuses a digest missing a section, a
 counter, a pick's `why:` or a started task's packet.
 
@@ -1632,7 +1634,16 @@ its block, p6c) and `/kill <task>` (the watcher runs a local `claude stop`
 on that task's running worker; the reap marks the exit `killed`, not crashed,
 and it is re-dispatched once unless dropped first). M3.7e adds `/clear-sweep`, making
 eight: it clears the red sweep block for the latest red run id only
-(`<home>/sweep/cleared.json`, kept for later shifts). Each comment acts once, by id, and is acknowledged
+(`<home>/sweep/cleared.json`, kept for later shifts). Phase 5 adds `/go
+<packet>`, making nine: it releases one RAL packet parked `awaiting-compute-go`
+in this shift's slot (`agents/physiology/_ral_packet.py`). The tick only
+records it and starts one submit session (`ral_submit_template.md`), which
+charges the shared `ral_ledger.json` first and submits only through the
+producer's `hpc/sync act submit`; `/go` is human-only, never an attention
+session's. A packet awaiting `/go` holds the early close; while a packet is
+submitted, the watcher makes one filtered read-only `sacct` at most every 15
+minutes into `ral_jobs.json`, which the report-only `ral-breach` reflex reads
+(AUTONOMY.md amendment pending the human's approval). Each comment acts once, by id, and is acknowledged
 once in the status comment's `Commands` list. Without a login, nothing is read
 and the comment says steering is off. The dashboard's copy is the record's `-
 live:` line (`record-key` op, one Mind writer, on a change of state), shown in

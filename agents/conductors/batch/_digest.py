@@ -1187,6 +1187,10 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
               or (NO_PACKETS_SHADOW if _brief.is_shadow(brief) else NO_PICKS)]
 
     values = counter_values(brief, counters)
+    ral = ral_packet_lines(slot)
+    sent = _ral_sent(slot)
+    if sent:   # the shared packet ledger counts what submit sessions sent (phase 5)
+        values["packets-sent"] = max(int(values.get("packets-sent") or 0), sent)
     lines += ["", "### Counters"]
     if _brief.is_shadow(brief):
         lines.append(f"{SHADOW_COUNTERS} · review-minutes-planned: {values['review-minutes-planned']}")
@@ -1202,6 +1206,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         lines += ["", REFUSALS_HEADING] + (refusal_lines(counters) or [NO_PICKS])
         lines += sweep_lines(counters)
     lines += process_lines(brief, counters, mind=mind)
+    lines += ral
     lines += report_lines(slot)
     lines += reflex_lines(slot)
     lines += interventions_lines(slot, brief=brief, counters=counters)
@@ -1215,6 +1220,32 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
             lines += ["", f"Readiness pass failed: the digest could not read it "
                           f"({type(e).__name__}: {e})"[:240]]
     return "\n".join(lines) + "\n"
+
+
+def _ral_module():
+    phys = str(Path(__file__).resolve().parents[2] / "physiology")
+    if phys not in sys.path:
+        sys.path.append(phys)
+    import _ral_packet  # noqa: E402
+    return _ral_packet
+
+
+def ral_packet_lines(slot) -> list[str]:
+    """The RAL packets section (phase 5): parked packets awaiting the human's
+    /go, submitted ones, refusals made before any submit, and what the
+    shared ledger charged. Nothing for a shift with no packets. Not in
+    `SECTIONS`, so a digest written before it validates."""
+    try:
+        return _ral_module().digest_lines(Path(slot))
+    except Exception as e:  # noqa: BLE001 — never break the digest
+        return ["", "### RAL packets", f"- unread: {type(e).__name__}: {e}"[:200]]
+
+
+def _ral_sent(slot) -> int:
+    try:
+        return int(_ral_module().summary(Path(slot)).get("sent") or 0)
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 SWEEP_HEADING = "### Workspace sweep"
