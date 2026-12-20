@@ -170,12 +170,14 @@ def test_only_needs_you_lines_are_pushed():
 # -- steering ------------------------------------------------------------------
 
 def _watcher_verbs() -> tuple:
-    source = (BRAIN / "agents" / "conductors" / "batch" / "_orchestrator.py").read_text()
+    # The verbs live in `_steer_commands.py` (shared with the shift worker
+    # guard); `_orchestrator.COMMANDS` is that tuple.
+    source = (BRAIN / "agents" / "conductors" / "batch" / "_steer_commands.py").read_text()
     for node in ast.parse(source).body:
         if isinstance(node, ast.Assign) and any(
                 isinstance(t, ast.Name) and t.id == "COMMANDS" for t in node.targets):
             return ast.literal_eval(node.value)
-    raise AssertionError("no COMMANDS in _orchestrator.py")
+    raise AssertionError("no COMMANDS in _steer_commands.py")
 
 
 def test_the_steering_table_covers_exactly_the_watchers_verbs():

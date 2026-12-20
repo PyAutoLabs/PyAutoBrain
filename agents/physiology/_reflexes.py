@@ -423,6 +423,26 @@ def _read_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+#: A GPU request as a packet's ledger row records it (`_ral_packet.GRES_RE`).
+_GPU_GRES = re.compile(r"^gpu(:[A-Za-z0-9_]+)?:[1-9][0-9]*$")
+_TRES_GPU = re.compile(r"gres/gpu(?::[\w-]+)?=[1-9]")
+
+
+def _cpu_work(row: dict, state: str, alloc: str, packet: dict) -> bool | None:
+    """Whether a job on a gpu partition is CPU work. Judged on ReqTRES (what
+    was asked for, set while PENDING); AllocTRES is empty until a job starts,
+    so a PENDING row without ReqTRES falls back to its packet's gres, and is
+    skipped when it has no packet."""
+    req = str(row.get("req_tres") or "")
+    if req:
+        return not _TRES_GPU.search(req)
+    if state == "PENDING":
+        if not packet:
+            return False
+        return not _GPU_GRES.match(str(packet.get("gres") or "").strip())
+    return not _TRES_GPU.search(alloc)
+
+
 def _ral_breach(slot) -> list[dict]:
     """The RAL reflex, report only and never attended: the detector behind
     the "RAL breach" push class. Reads `ral_jobs.json` and `ral_ledger.json`
@@ -462,7 +482,7 @@ def _ral_breach(slot) -> list[dict]:
                                f"RAL job {job} has been pending since {_hhmm(packet['at'])} "
                                f"({_span((read_at - charged_at).total_seconds())}).",
                                job=job, packet=packet.get("packet"), set_point=sp))
-        if "gpu" in part and "gres/gpu" not in tres:
+        if "gpu" in part and _cpu_work(j, state, tres, packet):
             out.append(anomaly("ral-breach", f"cpu-on-gpu:{job}", "cpu-on-gpu",
                                f"RAL job {job} is CPU work (no gres) on partition `{part}`: "
                                "CPU arrays never go on gpu, ral,gpu or gpu,ral.",

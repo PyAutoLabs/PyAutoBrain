@@ -58,6 +58,7 @@ import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
 import _mind_writer  # noqa: E402
 import _questions  # noqa: E402
+import _steer_commands  # noqa: E402 — the steering verbs, shared with the worker guard
 import _ral_steer  # noqa: E402 — RAL packets: /go, submit sessions, the scheduler read (phase 5)
 import _ssh_agent  # noqa: E402 — keychain's agent socket for workers (#798)
 import _sweep  # noqa: E402 — the shift-end cloud sweep
@@ -932,12 +933,17 @@ class RealSpawner:
                                     + ", ".join(_brief.WORKER_MODES))
         prompt = _ral_steer.submit_prompt(packet_id, Path(slot), self.brief_path)
         env = worker_env(lease_dir, brief_path=self.brief_path)
+        # The marker only this session carries: the submit guard lets
+        # `ral-packet submit <packet>` and `hpc/sync act` through for it alone.
+        env[_ral_steer.SUBMIT_SESSION_ENV] = packet_id
         _ensure_kick_dir(env)
         if getattr(self, "support", "claude") == "codex":
             return self._launch(prompt, f"ral-packet-{packet_id}", lease_dir, env)
+        settings = {"env": {**shift_env(lease_dir, self.brief_path),
+                            _ral_steer.SUBMIT_SESSION_ENV: packet_id}}
         argv = ["claude", "--bg", "--name", f"ral-packet:{packet_id}"[:120], "--model",
                 WORKER_MODEL, "--effort", WORKER_EFFORT, "--permission-mode", self.mode,
-                *settings_args(lease_dir, self.brief_path), prompt]
+                "--settings", json.dumps(settings), prompt]
         res = run_scoped(self.run, argv, f"ral-packet-{packet_id}", cwd=self.cwd,
                          capture_output=True, text=True, timeout=120, env=env)
         if res.returncode != 0:
@@ -1141,6 +1147,19 @@ class AgentsView:
             return agent_id
         s = self._find(agent_id)
         return s.get("sessionId") if s else None
+
+
+def _packet_session_ended(agents, rec: dict) -> bool | None:
+    """Whether a RAL packet submit session has ended, as `reap_closeouts`
+    judges a close-out: by its agent's state when it has one (None while
+    liveness is unknown), else by its pid."""
+    if rec.get("agent_id"):
+        if agents is None or not _liveness_known(agents):
+            return None
+        state = agents.state(rec["agent_id"])
+        return state in (None, "done") or state in ENDED_STATES
+    pid = int(rec.get("pid") or 0)
+    return pid <= 0 or not _alive(pid)
 
 
 def _liveness_known(agents) -> bool:
@@ -3262,12 +3281,24 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     if not _brief.is_shadow(brief):
         _sweep_tick(slot, counters, now)   # the red block and its one bug draft
         _write_counters(slot, counters)
-    # RAL packets (phase 5): a submit session per packet the human released
-    # with /go, and the one filtered scheduler read while a packet is out.
-    packet_starts = [] if _brief.is_shadow(brief) else _ral_steer.packet_sessions(
-        slot, counters, spawner, now, paused=bool(counters.get("paused")))
+    # RAL packets (phase 5): the brief's allowance snapshotted once, a submit
+    # session per packet the human released with /go (dead ones reaped like
+    # close-outs), and the one filtered scheduler read while a packet is out.
+    # None of it may raise into the tick.
+    packet_starts = []
     if not _brief.is_shadow(brief):
-        _ral_steer.ral_jobs_read(slot, counters, now, mind)
+        try:
+            _ral_steer.snapshot_allowance(slot, brief, now)
+            packet_starts = _ral_steer.packet_sessions(
+                slot, counters, spawner, now, paused=bool(counters.get("paused")),
+                ended=lambda rec: _packet_session_ended(agents, rec))
+        except Exception as e:  # noqa: BLE001 — a packet error is the digest's, never the tick's
+            counters["ral_packets_error"] = f"{type(e).__name__}: {e}"[:300]
+        try:
+            _ral_steer.ral_jobs_read(slot, counters, now, mind,
+                                     persist=lambda: _write_counters(slot, counters))
+        except Exception as e:  # noqa: BLE001
+            counters["ral_jobs_read_error"] = f"{type(e).__name__}: {e}"[:300]
     _write_counters(slot, counters)
     # One Mind writer: whatever the workers queued is committed here, by the
     # orchestrator alone, from a temporary worktree — never by a worker.
@@ -3912,12 +3943,12 @@ STATUS_TAG_PREFIX = "<!-- pyauto-shift-status "
 #: The dashboard's copy of the status: one `- live:` line in the brief record,
 #: rewritten through the one Mind writer when the shift's state changes.
 LIVE_KEY_FILE = "live.key"
-#: The steering commands, read from the human's comments on the shift issue.
+#: The steering commands, read from the human's comments on the shift issue
+#: (kept in `_steer_commands`, which `bin/shift_worker_guard.py` shares).
 #: `/go <packet>` (phase 5) releases one parked RAL packet; human-only — it is
 #: never in `_attention.ALLOWED_COMMANDS`.
-COMMANDS = ("pause", "resume", "drop", "stop", "add", "cap", "kill", "clear-sweep", "go")
-_COMMAND_RE = re.compile(
-    r"^/(pause|resume|drop|stop|add|cap|kill|clear-sweep|go)\b[ \t]*(\S+)?(?:[ \t]+(\S+))?[ \t]*$")
+COMMANDS = _steer_commands.COMMANDS
+_COMMAND_RE = _steer_commands.COMMAND_RE
 #: The verbs that take two arguments: `/cap <what> <n>`, and `/add <task>
 #: <process>` (its second optional, physiology-life p6c).
 _TWO_ARGS = ("cap", "add")
