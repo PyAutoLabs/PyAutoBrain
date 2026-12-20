@@ -88,9 +88,9 @@ g() { git -C "$REPO" "$@"; }
 # rewriting the caller's clone (an unshallow is not free and not undoable)
 # would be a rude way to say no.
 . "$(dirname "${BASH_SOURCE[0]}")/_gh.sh"
-have_gh || {
+have_gh_cli || {   # `gh pr list` below is porcelain: REST-only gh is not enough
     echo "branch_sweep: cannot rule out open PRs, refusing to sweep" >&2
-    require_gh branch_sweep
+    require_gh_cli branch_sweep
     exit 1
 }
 open_prs=$(gh pr list --repo "$OWNER/$NAME" --state open --limit 500 \

@@ -196,3 +196,73 @@ def test_the_close_out_carries_its_own_mcp_calls():
     # The two traps that cost a run its turns, not just a lookup.
     assert "head_sha" in lane, "nothing warns that runs cannot be filtered by sha"
     assert "state_reason" in lane, "closing an issue without a reason mislabels it"
+
+
+# --- which surface: a REST-only `gh` (cloud sessions, measured 2026-12-20) ---
+# A cloud session can ship a proxy-backed `gh` whose `gh api` REST works while
+# `gh auth status` exits 1 and porcelain (`gh pr …`, GraphQL) is refused.
+# `have_gh` (REST is enough) must say yes there; `have_gh_cli` (porcelain) no.
+
+def _stub_gh_env(tmp_path, auth_ok, api_ok):
+    """The lean PATH plus a stub `gh`: `auth status` and `api` exit as told,
+    and every `gh api` call's arguments are appended to a log file."""
+    env = _gh_free_env(tmp_path)
+    lean = tmp_path / "nogh"
+    log = tmp_path / "gh_calls.log"
+    stub = lean / "gh"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        f'if [ "$1 $2" = "auth status" ]; then exit {0 if auth_ok else 1}; fi\n'
+        f'if [ "$1" = "api" ]; then echo "$@" >> "{log}"; exit {0 if api_ok else 1}; fi\n'
+        "exit 2\n")
+    stub.chmod(0o755)
+    env["PYAUTO_GH_PROBE_REPO"] = "example-owner/example-organ"
+    return env, log
+
+
+def _probe(env, fn):
+    r = subprocess.run(["bash", "-c", f'. "{GH_HELPER}"; {fn} && echo yes || echo no'],
+                       capture_output=True, text=True, env=env, timeout=60)
+    return r.stdout.strip()
+
+
+def test_have_gh_accepts_a_rest_only_gh(tmp_path):
+    env, log = _stub_gh_env(tmp_path, auth_ok=False, api_ok=True)
+    assert _probe(env, "have_gh") == "yes"
+    assert _probe(env, "have_gh_cli") == "no"
+    # the probe is one real repo read, not `gh api user` (which works even
+    # where every repo path 403s — measured 2026-08-27)
+    assert "repos/example-owner/example-organ" in log.read_text()
+
+
+def test_have_gh_refuses_when_neither_auth_nor_rest_works(tmp_path):
+    env, _ = _stub_gh_env(tmp_path, auth_ok=False, api_ok=False)
+    assert _probe(env, "have_gh") == "no"
+    assert _probe(env, "have_gh_cli") == "no"
+
+
+def test_an_authenticated_cli_needs_no_network_probe(tmp_path):
+    env, log = _stub_gh_env(tmp_path, auth_ok=True, api_ok=False)
+    assert _probe(env, "have_gh") == "yes"
+    assert _probe(env, "have_gh_cli") == "yes"
+    assert not log.exists()
+
+
+def test_require_gh_cli_explains_a_rest_only_gh(tmp_path):
+    env, _ = _stub_gh_env(tmp_path, auth_ok=False, api_ok=True)
+    r = subprocess.run(["bash", "-c", f'. "{GH_HELPER}"; require_gh_cli demo'],
+                       capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 127, r
+    assert "demo" in r.stderr and "REST" in r.stderr
+    assert "GITHUB_ACCESS.md" in r.stderr
+
+
+def test_branch_sweep_refuses_on_a_rest_only_gh(tmp_path):
+    """branch_sweep lists open PRs with `gh pr list` (GraphQL): REST is not enough."""
+    env, _ = _stub_gh_env(tmp_path, auth_ok=False, api_ok=True)
+    r = subprocess.run(
+        ["bash", str(BRAIN_HOME / "bin" / "branch_sweep.sh"),
+         "--repo", str(BRAIN_HOME), "--owner", "o", "--name", "n"],
+        capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode != 0
+    assert "refusing to sweep" in r.stderr
