@@ -51,7 +51,8 @@ def _board(root: Path, campaigns: list[dict], tasks: list[dict], bodies: dict) -
 
 
 def _camp(cid, status="active"):
-    return {"id": cid, "title": cid, "status": status, "updated": "2026-12-20", "next": "n"}
+    return {"id": cid, "title": cid, "status": status, "updated": "2026-12-20", "next": "n",
+            "project": f"proj_{cid}"}   # the producer repo (phase 15d)
 
 
 def _task(tid, campaign, status="ready"):

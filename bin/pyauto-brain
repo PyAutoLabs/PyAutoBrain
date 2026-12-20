@@ -68,6 +68,11 @@
 #   pyauto-brain merge-mode <prompt> [--auto] [--in-shift]
 #                                 (tool)      read-only: `effective level: <level>; merge mode:
 #                                 <mode>` for one prompt (bin/merge_mode.py; start_dev step 3)
+#   pyauto-brain adaptation resume <step> [--dry-run] [--json] | status [--json]
+#                                 (tool)      Adaptation's campaign steps at /prm: resume checks
+#                                 the results PR merged, fires the board refresh and prints the
+#                                 lifecycle.py close line; status lists open step rows — 0 done,
+#                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
 #   pyauto-brain help   [name]    list agents or show one agent's docs
 #
 # Renamed from `pyauto-agent`; the former back-compat shim has been removed now
@@ -304,6 +309,9 @@ main() {
   fi
   if [[ "$sub" == "physiology" ]]; then
     exec python3 "$BRAIN_HOME/bin/physiology.py" "$@"
+  fi
+  if [[ "$sub" == "adaptation" ]]; then
+    exec python3 "$BRAIN_HOME/bin/adaptation.py" "$@"
   fi
   local module="${AGENT_PY[$sub]:-}"
   if [[ -n "$module" && -f "$module" ]]; then

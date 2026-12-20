@@ -168,7 +168,8 @@ def claim_sections(active_text: str) -> dict[str, dict]:
                   and re.search(r"(?m)^- worktree:", text) is None)
         filed = filed_not_started(text, entries)
         repos = [] if filed else [r for r, br in entries if not _not_a_claim(br, parked)]
-        keys = dict(re.findall(r"(?m)^- (session|prompt):[ \t]*(.*?)\s*$", "\n".join(body)))
+        keys = dict(re.findall(r"(?m)^- (session|prompt|adaptation-step):[ \t]*(.*?)\s*$",
+                               "\n".join(body)))
         issued = re.search(r"(?m)^- issued:[ \t]*(\d{4}-\d{2}-\d{2})", text)
         statuses = _STATUS_LINE_RE.findall(text)
         out[slug] = {"repos": repos,
@@ -176,6 +177,8 @@ def claim_sections(active_text: str) -> dict[str, dict]:
                      "coordination": " ".join(m.group(1) for m in
                                               _COORDINATION_LINE_RE.finditer("\n".join(body))),
                      "session": keys.get("session", ""), "prompt": keys.get("prompt", ""),
+                     # A campaign step row (phase 15d): `<organ>/<campaign>/<task>`.
+                     "step": keys.get("adaptation-step", ""),
                      "prs": sorted(set(_CLAIM_PR_RE.findall(text))),
                      "merged_prs": merged_prs(text),
                      "filed_not_started": filed,

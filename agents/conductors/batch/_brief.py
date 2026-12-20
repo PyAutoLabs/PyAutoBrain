@@ -163,11 +163,17 @@ def _nonneg_int(value: str):
 def campaigns_of(brief: dict) -> list[str]:
     """The campaigns a brief's adaptation block names (phase 15c), in order,
     repeats dropped: its `campaigns:` children, or a comma-separated value.
-    Takes a whole brief (its adaptation block's) or a block view."""
+    Takes a whole brief (its adaptation block's) or a block view.
+
+    Only an Adaptation block names campaigns: a brief without `processes:`
+    that carries a top-level `campaigns:` names none (`processes_errors`
+    refuses it), and so does any block view but Adaptation's."""
     if has_blocks(brief):
         if ADAPTATION not in processes_of(brief):
             return []
         brief = block_view(brief, ADAPTATION)
+    elif ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip() != ADAPTATION:
+        return []
     node = (brief or {}).get("campaigns")
     if not node:
         return []
@@ -642,9 +648,11 @@ def processes_errors(brief: dict) -> list[str]:
     a top-level key that belongs in a block, an unknown or not-live process,
     a process named twice, an unknown block key, a share outside 1-100 or
     shares summing over 100, a task named in two blocks, and `maintenance:`
-    in the wrong process."""
+    in the wrong process. A brief without one refuses only a top-level
+    `campaigns:`: only an Adaptation block names campaigns."""
     if not has_blocks(brief):
-        return []
+        return (["brief.campaigns: only an Adaptation block under `processes:` names "
+                 "campaigns"] if "campaigns" in (brief or {}) else [])
     errors = []
     for key in _BLOCK_ONLY_KEYS:
         if key in brief:
@@ -748,7 +756,13 @@ def campaign_errors(brief: dict, mind: Path) -> list[str]:
     camps = process_adaptation.board(mind)
     errors = []
     for c in names:
-        camp = camps.get(c)
+        camp = process_adaptation.resolve(camps, c)
+        both = process_adaptation.ambiguous(camps, c)
+        if both:
+            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on both the "
+                          f"{' and '.join(both)} boards; name it "
+                          + " or ".join(f"{o}:{c}" for o in both))
+            continue
         if camp is None:
             errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on neither the "
                           "Pulse nor the Insight board")
@@ -1018,6 +1032,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.extend(campaign_errors(brief, mind))
     else:
         views = {process_of(brief): brief}
+        errors.extend(processes_errors(brief))   # only a top-level `campaigns:`
         errors.extend(_dip_errors(brief, "brief."))
         errors.extend(maintenance_errors(brief))
         errors.extend(process_errors(brief))
@@ -1453,7 +1468,11 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
     exactly as before.
     """
     if not has_blocks(brief):
-        return _scope(records, brief)
+        # A campaign record is admitted only by an Adaptation block that
+        # names its campaign: a brief without blocks has none.
+        camps = [(r["path"], CAMPAIGN_UNNAMED_REASON) for r in records if r.get("campaign")]
+        kept, rejected, named = _scope([r for r in records if not r.get("campaign")], brief)
+        return kept, camps + rejected, named
     kept, rejected = [], []
     for r in records:
         block = record_block(brief, Path(r["path"]).name, r.get("source_key"),
@@ -1485,10 +1504,16 @@ def _scope_campaign(r: dict, view: dict) -> tuple[list[dict], list[tuple[str, st
     applies: the block named it."""
     ex_paths, _ex_keyed = excluded_of(view)
     ex_names = {Path(p).name for p in ex_paths}
-    if Path(r["path"]).name in ex_names or r["campaign"] in ex_names:
+    # A planned step's path is its step path; `task_path` is the task file.
+    names = {Path(r["path"]).name, Path(r.get("task_path") or r["path"]).name}
+    if names & ex_names or r["campaign"] in ex_names:
         return [], [(r["path"], "excluded by the brief")]
     if r.get("eligible") is False:
         return [], [(r["path"], r.get("reason") or "not eligible")]
+    # A planned step declares its lane (phase 15d): the brief's `lanes:` binds.
+    lanes = set(lanes_of(view)) or {"any"}
+    if r.get("lane") and r["lane"] not in lanes:
+        return [], [(r["path"], f"lane {r['lane']} not in the brief's lanes")]
     return [r], []
 
 

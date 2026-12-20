@@ -68,20 +68,29 @@ def split(total: int | None, shares: dict[str, int | None]) -> dict[str, int | N
     return out
 
 
+def merges_nothing(process: str) -> bool:
+    """Whether the registry grants `process` no merge tier (Adaptation: its
+    results PRs wait for the human's /prm). Such a process merges nothing
+    unattended, in a single-block shift as in a multi-block one, and never
+    receives merge budget from the allocator. An unknown name keeps its
+    ceiling (it is no registry process to judge)."""
+    return not _brief().PROCESSES.get(process, {}).get("merge_tiers", ("?",))
+
+
 def ceilings(brief: dict, totals: dict) -> dict[str, dict]:
     """{process: {kind: ceiling}} for each process block, in brief order.
-    One block (or none): that process's ceilings are the totals."""
+    One block (or none): that process's ceilings are the totals. Either way
+    a process the registry grants no merge tier (`merges_nothing`) gets a 0
+    merge ceiling, whatever its share; the others keep their split."""
     blocks = _brief().processes_of(brief or {})
     if len(blocks) == 1:
-        return {next(iter(blocks)): {k: totals.get(k) for k in KINDS}}
-    shares = {p: b["share"] for p, b in blocks.items()}
-    by_kind = {k: split(totals.get(k), shares) for k in KINDS}
-    out = {p: {k: by_kind[k][p] for k in KINDS} for p in blocks}
-    # A process the registry grants no merge tier (Adaptation: its results
-    # PRs wait for the human's /prm) merges nothing unattended, whatever its
-    # share; the others keep their split unchanged.
+        out = {next(iter(blocks)): {k: totals.get(k) for k in KINDS}}
+    else:
+        shares = {p: b["share"] for p, b in blocks.items()}
+        by_kind = {k: split(totals.get(k), shares) for k in KINDS}
+        out = {p: {k: by_kind[k][p] for k in KINDS} for p in blocks}
     for p in out:
-        if not _brief().PROCESSES.get(p, {}).get("merge_tiers", ("?",)):
+        if merges_nothing(p):
             out[p]["merges"] = 0
     return out
 
@@ -103,12 +112,16 @@ def moved(moves: list[dict], process: str) -> tuple[dict, dict]:
 def effective(base: dict[str, dict], moves: list[dict]) -> dict[str, dict]:
     """The ceilings after every move so far: base, plus what moved in, less
     what moved out, never below 0. The sum over processes never passes the
-    base sum (a move takes from one what it gives another)."""
+    base sum (a move takes from one what it gives another). A process that
+    merges nothing (`merges_nothing`) keeps a 0 merge ceiling whatever a
+    recorded move says: no move can grant it unattended merges."""
     out = {}
     for p, c in base.items():
         din, dout = moved(moves, p)
         out[p] = {k: (None if c.get(k) is None else max(int(c[k]) + din[k] - dout[k], 0))
                   for k in KINDS}
+        if merges_nothing(p):
+            out[p]["merges"] = 0
     return out
 
 
@@ -126,14 +139,16 @@ def allocate(ceilings_now: dict[str, dict], used: dict[str, dict], idle,
     """The moves this tick makes, as [{from, to, kind, amount}] in a fixed
     order (kind, then donor in brief order). For each budget the receivers
     are the processes refused this tick by their own ceiling of it that are
-    not idle; the first in brief order receives. Each idle process with an
+    not idle (for merges, never one that `merges_nothing`); the first in brief order receives. Each idle process with an
     unspent remainder of that budget moves all of it there. Nothing moves
     when no process was refused, or none is idle, or nothing is left."""
     order = list(ceilings_now)
     idle = set(idle or ())
     out = []
     for kind in KINDS:
-        receivers = [p for p in order if kind in (refused.get(p) or ()) and p not in idle]
+        # A process that merges nothing never receives merge budget.
+        receivers = [p for p in order if kind in (refused.get(p) or ()) and p not in idle
+                     and not (kind == "merges" and merges_nothing(p))]
         if not receivers:
             continue
         to = receivers[0]
