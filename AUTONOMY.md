@@ -2089,10 +2089,15 @@ autonomous-orchestrators epic (PyAutoLabs/PyAutoBrain#873). It adds one way
 for a shift to put work on RAL. That way needs the human's go for every
 packet. There is no unattended submit.
 
-**A packet.** One `hpc/sync act submit` of one campaign stage. It records
-the commit, the campaign YAML, the stage and indices, the partition and
-resources, the estimated cpu-hours or gpu-hours, and the pass/fail rule.
-A pilot and the full run are separate packets, each with its own go. Every
+**A packet.** One `hpc/sync act submit` of exactly one stage (`--stage` is
+required) of a campaign YAML in the producer checkout, whose HEAD must be the
+packet's commit. `park` reads that stage and refuses a packet whose partition
+or resources differ from it. The packet records the commit, the campaign
+YAML, the stage and indices, the partition and resources, an estimate above
+0 (cpu-hours, or gpu-hours for a gres packet) and the pass/fail rule. It also
+records a sha256 digest over the YAML's bytes and those fields, and its post
+shows the digest's first 8 hex characters. A pilot and the full run are
+separate stages, so they are separate packets, each with its own go. Every
 process that needs RAL uses the same module and CLI
 (`agents/physiology/_ral_packet.py`, `pyauto-brain ral-packet`).
 
@@ -2101,43 +2106,66 @@ process that needs RAL uses the same module and CLI
 - **A worker session** (Adaptation's campaign step worker now, Metabolism's
   later, or a conductor) parks the packet in the shift's slot as
   `awaiting-compute-go` and posts it on the shift issue. It never submits.
-  `park` refuses CPU work on `gpu`, `ral,gpu` or `gpu,ral`.
+  `park` refuses CPU work on `gpu`, `ral,gpu` or `gpu,ral`. CPU work is
+  anything without a gres of the form `gpu[:type]:N` with N ≥ 1, so `none`
+  and `gpu:0` count as CPU work, as does a gpu stage whose script is not
+  under `batch_gpu/`.
+- **The worker guard.** Shift workers post under the human's login, so the
+  login alone cannot tell a worker's `/go` from the human's (human ruling
+  2026-12-20). A PreToolUse hook, `bin/shift_worker_guard.py`, active under
+  `PYAUTO_SHIFT_WORKER=1`, which fails closed, refuses a shift session's
+  comment whose first line opens with a steering command, and any
+  `hpc/sync act` or `ral-packet submit` outside that packet's own submit
+  session, which alone carries `PYAUTO_RAL_SUBMIT_SESSION=<packet>`, set by
+  the watcher.
 - **The human** releases one packet with a comment whose first line is
   `/go <packet>`, from the configured login, after the brief's
   `dispatched:`, under the same rules as the other steering commands.
   `/go` is the human's alone: Autonomic's attention sessions may never
   issue it.
-- **The watcher's tick** only records the go, in its one comments read a
-  tick, and starts one submit session for that packet. It decides nothing.
-  A packet waiting on its go keeps the shift from closing early.
+- **The watcher's tick** only records the go, with the digest it released
+  (the `/go` ack repeats it), in its one comments read a tick, and starts one
+  submit session for that packet. It decides nothing. A packet waiting on
+  its go keeps the shift from closing early. A submit session that ends
+  without submitting is relaunched, three tries in all, after which the
+  packet is `failed`. A session that ends mid-submit fails the packet at
+  once and is never retried.
 - **The submit session** runs `pyauto-brain ral-packet submit <packet>`
-  once. That charges the allowance first, then runs the producer's
-  `hpc/sync act submit`, which logs to the campaign's `actions.log` as
-  "Scheduler actions" requires. Nothing else starts a job.
-- **The result** comes back through `ral-packet finish <packet>`. It becomes
-  the task's `Witness:`, and the step row moves from `awaiting-ral-witness`
-  to its ship step, through the shift's one Mind writer. An Adaptation step
-  then resumes its campaign without a results PR.
+  once. It refuses a packet or YAML changed since park (the digest is
+  recomputed) or a moved producer HEAD. It then charges the allowance, then
+  runs the producer's `hpc/sync act submit`, which logs to the campaign's
+  `actions.log` as "Scheduler actions" requires. Nothing else starts a job.
+  The job ids it printed are kept even when the submit fails, and exit 0
+  with no job id is a failure.
+- **The result** comes back through `ral-packet finish <packet>`, but only
+  once the latest scheduler read shows every job COMPLETED, or with
+  `--force`, which is recorded on the packet. It becomes the task's
+  `Witness:`, and the step row moves from `awaiting-ral-witness` to its ship
+  step, through the shift's one Mind writer. An Adaptation step then resumes
+  its campaign without a results PR. Re-running `finish` on a finished
+  packet only redoes the resume.
 
-**One shared allowance.** Every packet is counted against the brief's
-`ral-allowance:` (`packets`, `cpu-hours` and the new `gpu-hours`, which is 0
-when absent). The count is one ledger per shift (`ral_ledger.json`), shared
+**One shared allowance.** Every packet is counted against the shift brief's
+own `ral-allowance:` (`packets`, `cpu-hours` and the new `gpu-hours`, 0 when
+absent). The watcher snapshots it into the ledger once, and no packet can
+name its own. A GPU packet needs `gpu-hours` above 0 and `gpu` in the
+allowance's `partition`. The count is one ledger per shift (`ral_ledger.json`), shared
 by every process and kept under an exclusive lock, so two processes cannot
 together pass it. A packet that would pass it is refused before anything is
 submitted. Each refusal goes in the digest, with the packets sent and what
 was charged. An unreadable ledger refuses every packet.
 
 **The watcher's scheduler read.** While at least one packet is submitted,
-the watcher makes at most one read-only `sacct` call every 15 minutes. The
+or failed with job ids, the watcher makes at most one read-only `sacct` call every 15 minutes. The
 call goes over the RAL ssh host (`PYAUTO_RAL_SSH_HOST` or the Mind's
 `policy/hpc_ral.md`), is filtered to those packets' job ids, and its rows go
 to `ral_jobs.json` in the slot. It never holds, cancels or resubmits a job,
-and with no submitted packet it makes no call. `PYAUTO_RAL_PROBE=off` turns
-it off.
+and with no such packet it makes no call. A failed read never stops the
+tick. `PYAUTO_RAL_PROBE=off` turns it off.
 
 **The RAL reflex.** `ral-breach` reads only `ral_jobs.json` and the ledger.
-It reports a failed or stuck job, a CPU array on a partition naming `gpu`,
-and burn past a packet's estimate or the allowance. It is report only and
+It reports a failed or stuck job, a CPU array on a partition naming `gpu`
+(judged on ReqTRES, so a pending GPU job is not flagged), and burn past a packet's estimate or the allowance. It is report only and
 never starts an attention session. It is the detector behind the "breach of
 the RAL rules, or runaway usage" push class. Wiring it to a push needs its
 own ruling.
