@@ -48,7 +48,10 @@ lane), Homeostasis's block (the generated prompts and `maintenance:`), the dev
 lanes, and `merge-cap: 5`. A live brief gets its shift issue. It prints one
 line per process with its share of each budget. With `adaptation=K
 --campaigns <ids>` it adds an Adaptation block (`share:` and `campaigns:` only)
-and refuses an unknown or ineligible campaign with why; relay that.
+and refuses an unknown, ineligible or twice-named campaign with why; relay that.
+The boards are read beside the main Mind checkout, so the temporary worktree
+needs none. Eligibility is checked here and at Go; mid-shift a parked campaign
+only stops Adaptation's picks.
 
 ## 3. Check and show the plan
 

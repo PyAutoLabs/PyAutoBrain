@@ -4088,7 +4088,8 @@ def campaign_refusals(mind: Path, names: list[str],
         return []
     import process_adaptation  # noqa: E402 — agents/physiology, on the path via _brief
     camps = process_adaptation.board(mind, roots)
-    return [why for why in (_brief.campaign_refusal(camps, c) for c in names) if why]
+    whys = [_brief.campaign_refusal(camps, c) for c in names]
+    return [why for why in whys + _brief.campaign_duplicates(camps, names) if why]
 
 
 def _composed_parts(text: str) -> tuple[list[str], list[tuple[str, list[str]]], str]:

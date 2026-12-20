@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse gate for shift workers: no steering comments, no RAL submits.
+"""PreToolUse gate for shift workers: no steering comments, RAL submits or rulings.
 
 Motivation (phase 5 review, finding 5): a shift's workers post GitHub
 comments under the human's own login, so the watcher's login check cannot
@@ -23,7 +23,12 @@ In a shift session it refuses:
     packet's submit session: `PYAUTO_RAL_SUBMIT_SESSION` (set by the
     watcher's `spawn_packet` for that session alone) must equal the packet
     id in the command (`hpc/sync act` only needs the marker set; the packet
-    CLI runs it itself, out of this hook's sight).
+    CLI runs it itself, out of this hook's sight);
+(c) `pyauto-brain adaptation rule|withdraw` and `bin/adaptation.py
+    rule|withdraw` (direct or through a Python interpreter): a verdict is
+    the human's ruling in their own words, and only the human withdraws a
+    proposal or verdict (PyAutoBrain#880; `process_adaptation.rule` and
+    `withdraw` refuse in a shift session too).
 
 Unlike the scheduler guard this one fails CLOSED in a shift session: an
 unreadable payload, shell it cannot parse, a body it cannot see (`-` from a
@@ -65,6 +70,14 @@ SUBMIT_REASON = (
     "after the human's `/go {packet}` ({env} must name that packet; it is {have}). "
     "A worker parks a packet (`ral-packet park`) and stops; it never submits."
 )
+ADAPTATION_REASON = (
+    "A shift worker may not run `adaptation {verb}`: a verdict is the human's "
+    "ruling in their own words, recorded from the human's own session, and only "
+    "the human withdraws a proposal or verdict. A worker ends at `adaptation "
+    "propose` and its proposal PR."
+)
+#: The `adaptation` verbs only the human's session runs.
+HUMAN_ADAPTATION_VERBS = ("rule", "withdraw")
 BLIND_REASON = (
     "A shift worker's comment must carry its body where this guard can read it "
     "(--body, or --body-file with a readable file or a heredoc): {why}."
@@ -181,6 +194,19 @@ def _submit(tokens: list[str], i: int) -> tuple[str, str | None] | None:
     return None
 
 
+def _adaptation(tokens: list[str], i: int) -> str | None:
+    """The human-only `adaptation` verb `tokens[i:]` runs, or None."""
+    base, rest = os.path.basename(tokens[i]), tokens[i + 1:]
+    if sag._PYTHON.match(base) and rest and os.path.basename(rest[0]) == "adaptation.py":
+        base, rest = "adaptation.py", rest[1:]
+    if base == "pyauto-brain" and rest[:1] == ["adaptation"]:
+        rest = rest[1:]
+    elif base != "adaptation.py":
+        return None
+    verb = next((a for a in rest if not a.startswith("-")), "")
+    return verb if verb in HUMAN_ADAPTATION_VERBS else None
+
+
 def _clause(tokens: list[str], heredocs: list[str], depth: int) -> str | None:
     i = 0
     while i < len(tokens):
@@ -207,6 +233,9 @@ def _clause(tokens: list[str], heredocs: list[str], depth: int) -> str | None:
     if os.path.basename(tokens[i]) == "gh":
         verb = _gh(tokens[i + 1:], heredocs)
         return STEER_REASON.format(verb=verb) if verb else None
+    verb = _adaptation(tokens, i)
+    if verb:
+        return ADAPTATION_REASON.format(verb=verb)
     sub = _submit(tokens, i)
     if sub:
         what, packet = sub

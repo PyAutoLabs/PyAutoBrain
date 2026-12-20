@@ -24,7 +24,9 @@ becomes the indexed `kind: verdict` decision (`rule`).
 
 Stdlib and `yaml` only. Board roots come from the Mind checkout's parent
 (`_repo_paths.repo_path`), so a test fixture puts the boards beside its Mind;
-`roots={"pulse": path, "insight": path}` overrides either.
+for a linked Mind worktree (`/shift` composes from a temporary one) the main
+checkout's parent is read too (`mind_bases`). `roots={"pulse": path,
+"insight": path}` overrides either.
 """
 
 from __future__ import annotations
@@ -159,25 +161,74 @@ def card_state(path: Path) -> tuple[str, str]:
 
 # --- the boards ------------------------------------------------------------------
 
+def main_checkout(mind: Path) -> Path | None:
+    """The main checkout of a Mind that is a LINKED git worktree (its `.git`
+    is a file): `git rev-parse --git-common-dir`'s parent. None for a plain
+    checkout, a directory that is not a worktree, or when git cannot say.
+    Local only: no fetch, no network."""
+    import subprocess
+    if not (Path(mind) / ".git").is_file():
+        return None
+    try:
+        res = subprocess.run(["git", "-C", str(mind), "rev-parse", "--path-format=absolute",
+                              "--git-common-dir"], capture_output=True, text=True,
+                             timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    common = Path(res.stdout.strip()) if res.returncode == 0 and res.stdout.strip() else None
+    if common is None or common.name != ".git":
+        return None
+    return common.parent
+
+
+def mind_bases(mind: Path) -> list[Path]:
+    """Where the organs beside a Mind may sit, in order: the Mind's own
+    parent (symlinks unresolved, so a task bundle's boards are its
+    siblings), then, for a linked Mind worktree (`/shift` composes from a
+    temporary one), its main checkout's parent."""
+    # Not `resolve()`: a task bundle's Mind may be a symlink, and its
+    # boards are the bundle's siblings, not the symlink target's.
+    out = [Path(mind).absolute().parent]
+    main = main_checkout(mind)
+    if main is not None and main.parent not in out:
+        out.append(main.parent)
+    return out
+
+
+def organ_beside(mind: Path, repo: str) -> Path:
+    """The checkout of `repo` beside the Mind (`mind_bases`, first found),
+    else where it would sit beside the Mind itself."""
+    from _repo_paths import repo_path  # noqa: E402 — agents/ is on sys.path
+    bases = mind_bases(mind)
+    first = None
+    for base in bases:
+        try:
+            path = repo_path(base, repo)
+        except ValueError:      # an ambiguous checkout: not read from this base
+            path = base / repo
+        first = first or path
+        if path.is_dir():
+            return path
+    return first
+
+
 def board_roots(mind: Path | None, roots: dict | None = None) -> dict[str, Path]:
     """{organ: checkout} of each board: `roots` when it names the organ, else
-    the organ's checkout beside the Mind checkout (`_repo_paths.repo_path`
-    of the Mind's parent, symlinks unresolved). With no Mind, the workspace root
-    (`_pyauto_root.pyauto_root`)."""
+    the organ's checkout beside the Mind checkout (`organ_beside`: the
+    Mind's parent, or a linked Mind worktree's main checkout's parent). With
+    no Mind, the workspace root (`_pyauto_root.pyauto_root`)."""
     from _repo_paths import repo_path  # noqa: E402 — agents/ is on sys.path
     roots = roots or {}
-    if mind is not None:
-        # Not `resolve()`: a task bundle's Mind may be a symlink, and its
-        # boards are the bundle's siblings, not the symlink target's.
-        base = Path(mind).absolute().parent
-    else:
-        from _pyauto_root import pyauto_root  # noqa: E402
-        base = pyauto_root()
     out = {}
     for organ, repo in BOARDS.items():
         if organ in roots:
             out[organ] = Path(roots[organ])
             continue
+        if mind is not None:
+            out[organ] = organ_beside(mind, repo)
+            continue
+        from _pyauto_root import pyauto_root  # noqa: E402
+        base = pyauto_root()
         try:
             out[organ] = repo_path(base, repo)
         except ValueError:      # an ambiguous checkout: this board is not read
@@ -307,6 +358,10 @@ def _reason(rec: dict, step_row: dict | None = None, producer: str | None = "",
     status, then an open step row (the campaign is parked on the human's
     /prm), then the task's status and card, then its producer repo."""
     status = rec["campaign_status"]
+    # A ruled row first: the board still says awaiting-ruling until the
+    # verdict PR merges, but the human has ruled.
+    if step_row and step_row.get("verdict"):
+        return step_row_reason(step_row)
     if status != ACTIVE:
         return EXCLUDED.get(status, f"campaign status {status or 'missing'}, not active")
     if step_row:
@@ -327,6 +382,8 @@ def _reason(rec: dict, step_row: dict | None = None, producer: str | None = "",
 
 def campaign_reason(camp: dict) -> str:
     """Why a campaign has no eligible task, or "" when it has one."""
+    if (camp.get("step_row") or {}).get("verdict"):
+        return step_row_reason(camp["step_row"])
     if camp["status"] != ACTIVE:
         return EXCLUDED.get(camp["status"],
                             f"campaign status {camp['status'] or 'missing'}, not active")
@@ -490,6 +547,10 @@ def step_row_reason(row: dict) -> str:
     if row.get("packet") and row.get("status") == AWAITING_RAL_WITNESS:
         return (f"step row {row['slug']} open in active.md — RAL packet {row['packet']} "
                 f"submitted; resumes on `pyauto-brain ral-packet finish {row['packet']}`")
+    if row.get("verdict"):
+        return (f"step row {row['slug']} open in active.md — the human ruled ({row['verdict']}); "
+                f"the verdict PR {_waiting_pr(row) or '?'} waits for the human's /prm merge and "
+                f"`pyauto-brain adaptation resume {row['step']}`")
     if row.get("status") == AWAITING_RULING:
         pr = f" on {row['prs'][0]}" if row.get("prs") else ""
         return (f"step row {row['slug']} open in active.md — proposal {row.get('proposal')} "
@@ -622,6 +683,15 @@ def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
     if verdict and len(row["prs"]) < 2:
         out["why"] = f"step row {row['slug']} names a verdict but no verdict PR"
         return out
+    if verdict and len(row["prs"]) < 3:
+        _, rec = _record(mind, row["step"], None)
+        card = card_of(board_roots(mind)[row["organ"]] / _board_rel(rec["path"])) \
+            if rec else None
+        if _routes_both(card or {}, row["organ"]):
+            out["why"] = (f"step row {row['slug']}'s card routes to both boards but the row "
+                          "names no cross-link PR — re-run `pyauto-brain adaptation rule "
+                          f"{row['step']} ... --other-worktree <other board>` to open it")
+            return out
     # A results row waits on its one PR; a ruled row on every PR after its
     # proposal PR (the verdict PR, then any cross-link PR on the other board).
     waits = row["prs"][1:] if verdict else row["prs"][:1]
@@ -821,12 +891,87 @@ PROPOSER_CRITERIA = {
     "protocol": "the card's frozen protocol, applied as written before the results",
 }
 #: A ruling's source: an issue or PR comment URL, or a dated chat.
-_SOURCE = re.compile(r"(?:https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+"
-                     r"#(?:issuecomment|discussion_r|pullrequestreview)-\d+"
-                     r"|chat (\d{4}-\d{2}-\d{2}))")
+_SOURCE = re.compile(r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?:issues|pull)/"
+                     r"(?P<num>\d+)#(?P<anchor>issuecomment-|discussion_r|pullrequestreview-)"
+                     r"(?P<cid>\d+)"
+                     r"|chat (?P<chat>\d{4}-\d{2}-\d{2})")
 _EVIDENCE = re.compile(r"https://[\w.-]+/\S*|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.@-]+)+"
                        r"(?:#L\d+(?:-L\d+)?)?")
 _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+#: The field lines a proposal's reader keys on (the organs' `proposals()` and
+#: `rule`): a reasoning line opening with one would be read as the field.
+PROPOSAL_FIELDS = ("Campaign", "Proposer", "Evidence", "Verdict")
+_FIELD_LINE = re.compile(r"(?m)^(" + "|".join(PROPOSAL_FIELDS) + r") *:")
+#: What a shift session carries (the watcher sets them for every worker,
+#: close-out and submit session): `rule` and `withdraw` refuse in one.
+SHIFT_ENVS = ("PYAUTO_SHIFT_WORKER", "PYAUTO_SHIFT_LEDGER_DIR")
+#: The campaign statuses a ruling may set: active or any park but the two
+#: Adaptation itself sets (a ruling never re-parks on a ruling, and only a
+#: RAL packet parks at awaiting-compute-go).
+RULING_STATUSES = frozenset({ACTIVE, *EXCLUDED} - {"awaiting-ruling", "awaiting-compute-go"})
+
+
+def shift_session(env=None) -> str:
+    """The shift variable set in this session (`SHIFT_ENVS`), or ""."""
+    import os
+    env = os.environ if env is None else env
+    return next((k for k in SHIFT_ENVS if str(env.get(k) or "").strip()), "")
+
+
+def _human_only(verb: str) -> str:
+    """Why `adaptation <verb>` refuses here: a shift session; "" otherwise."""
+    k = shift_session()
+    return (f"refused: `adaptation {verb}` runs only in the human's own session, never in a "
+            f"shift session ({k} is set) — the human rules, in their own words") if k else ""
+
+
+def _day_fault(day: str) -> str:
+    """Why `day` cannot date a ruling (not a date, or after today), or ""."""
+    import datetime as _dt
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+            raise ValueError
+        _dt.date.fromisoformat(day)
+    except ValueError:
+        return f"{day!r} is not a date (YYYY-MM-DD)"
+    if day > _today():
+        return f"{day} is in the future (today is {_today()}, UTC)"
+    return ""
+
+
+def _norm(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def read_comment(gh, url: str) -> tuple[dict, str]:
+    """({body, day}, "") of the GitHub comment a ruling's source URL names,
+    read with `gh api` (an issue comment, a PR review comment or a review;
+    `day` is the UTC date it was posted), or ({}, why): unreadable, empty,
+    or its `html_url` is not the URL given (fail closed)."""
+    m = _SOURCE.fullmatch((url or "").strip())
+    if not m or m["chat"]:
+        return {}, f"{url!r} is not a comment URL"
+    owner, repo, num, anchor, cid = m["owner"], m["repo"], m["num"], m["anchor"], m["cid"]
+    kind = anchor.rstrip("-")
+    api = {"issuecomment": f"repos/{owner}/{repo}/issues/comments/{cid}",
+           "discussion_r": f"repos/{owner}/{repo}/pulls/comments/{cid}",
+           "pullrequestreview": f"repos/{owner}/{repo}/pulls/{num}/reviews/{cid}"}[kind]
+    res = gh(["api", api], None)
+    try:
+        data = json.loads(res.stdout) if res.returncode == 0 else None
+    except ValueError:
+        data = None
+    body = data.get("body") if isinstance(data, dict) else None
+    when = (data.get("created_at") or data.get("submitted_at")) if isinstance(data, dict) else None
+    if not isinstance(body, str) or not body.strip() or not isinstance(when, str) \
+            or not re.match(r"\d{4}-\d{2}-\d{2}", when):
+        return {}, (f"cannot read the comment {url} (fail closed): "
+                    + (getattr(res, "stderr", "") or "no body or date").strip()[:200])
+    html = str(data.get("html_url") or "")
+    if not re.fullmatch(rf"https://github\.com/{re.escape(owner)}/{re.escape(repo)}/"
+                        rf"(?:issues|pull)/{num}#{anchor}{cid}", html, re.IGNORECASE):
+        return {}, f"the comment read ({html or 'no html_url'}) does not match {url}"
+    return {"body": body, "day": when[:10]}, ""
 
 
 def fake_mode(env=None) -> bool:
@@ -904,7 +1049,9 @@ from pathlib import Path
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
 mod = __import__(sys.argv[2] + ".decisions", fromlist=["decisions"])
+camps = __import__(sys.argv[2] + ".campaigns", fromlist=["campaigns"])
 try:
+    camps.load(root)
     out = {"proposals": [r["id"] for r in mod.proposals(root)],
            "decisions": [{"id": r["id"], "kind": r.get("kind"), "date": r["date"],
                           "campaign": r.get("campaign")} for r in mod.load(root)]}
@@ -916,15 +1063,18 @@ print(json.dumps(out))
 
 
 def organ_check(tree: Path, organ: str) -> tuple[dict, str]:
-    """Run the board organ's OWN validator (`<package>/decisions.py`:
-    `proposals()` and `load()`) on a board tree, in a subprocess so the
-    Brain imports neither organ. ({"proposals": [ids], "decisions": [rows]},
-    "") or ({}, why); a tree without the validator fails closed."""
+    """Run the board organ's OWN validators on a board tree, in a subprocess
+    so the Brain imports neither organ: `<package>/campaigns.py` `load()`
+    (the whole `campaigns.yaml`, its statuses and every task's card) and
+    `<package>/decisions.py` `proposals()` and `load()` (the proposals'
+    shape and the decision index). ({"proposals": [ids], "decisions":
+    [rows]}, "") or ({}, why); a tree without either module fails closed."""
     import os
     import subprocess
     pkg = PACKAGES[organ]
-    if not (Path(tree) / pkg / "decisions.py").is_file():
-        return {}, f"{tree} has no {pkg}/decisions.py — cannot validate (fail closed)"
+    for mod in ("decisions", "campaigns"):
+        if not (Path(tree) / pkg / f"{mod}.py").is_file():
+            return {}, f"{tree} has no {pkg}/{mod}.py — cannot validate (fail closed)"
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     res = subprocess.run([sys.executable, "-I", "-c", _VALIDATOR, str(tree), pkg],
                          capture_output=True, text=True, timeout=120, env=env)
@@ -963,20 +1113,43 @@ def _open_pr(tree: Path, organ: str, home: str, branch: str, title: str, body: s
                           f"a worktree on `{branch}` from origin/main first")
             return out
         out["branch"] = branch = head
+    staged = ["git", "diff", "--cached", "--quiet"]
+    commit = ["git", "commit", "-q", "-m", title]
+    lookup = ["gh", "pr", "list", "--repo", home, "--head", branch, "--state", "open",
+              "--json", "url", "--jq", ".[0].url // empty"]
+    create = ["gh", "pr", "create", "--repo", home, "--base", "main", "--head", branch,
+              "--title", title, "--body", body]
     cmds = [[f"bin/pyauto-{organ}", "board", "--offline", "--mind", str(mind)],
-            ["git", "add", "--", *files], ["git", "add", "-u"],
-            ["git", "commit", "-q", "-m", title],
-            ["git", "push", "-q", "-u", "origin", branch],
-            ["gh", "pr", "create", "--repo", home, "--base", "main", "--head", branch,
-             "--title", title, "--body", body]]
+            ["git", "add", "--", *files], ["git", "add", "-u"], staged, commit,
+            ["git", "push", "-q", "-u", "origin", branch], lookup, create]
     out["commands"] = cmds
     if fake:
         out["url"] = f"https://github.com/{home}/pull/{1000 + zlib.crc32(branch.encode()) % 9000}"
         out["ok"] = True
         return out
+    # Idempotent: a re-run after a failure commits only what is staged (an
+    # earlier run may have committed it) and reuses the branch's open PR.
     text = ""
     for argv in cmds:
+        if argv is commit:
+            continue
         rc, text = run(argv, tree)
+        if argv is staged:
+            if rc not in (0, 1):
+                out["why"] = f"`git diff --cached` failed: {text.strip()[-300:]}"
+                return out
+            if rc == 1:
+                rc, text = run(commit, tree)
+                if rc != 0:
+                    out["why"] = f"`git commit -q` failed: {text.strip()[-300:]}"
+                    return out
+            continue
+        if argv is lookup:
+            m = _PR_URL.search(text) if rc == 0 else None
+            if m:
+                out["url"], out["ok"] = m.group(0), True
+                return out
+            continue
         if rc != 0:
             out["why"] = f"`{' '.join(argv[:3])}` failed: {text.strip()[-300:]}"
             return out
@@ -1040,11 +1213,20 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
     and `Evidence:` lines, the card, the proposer's criteria and `reasoning`
     (the worker's, in the proposer's terms). Sets the campaign's status in
     the worktree's `campaigns.yaml` to `awaiting-ruling`. Runs the organ's own
-    validator: the proposal must pass `proposals()` and must not be indexed
-    in `decisions.yaml`; a refusal restores both files. Then opens the
-    proposal PR (`_open_pr`; fake mode records it) and builds the Mind step
-    prompt and row parked at `awaiting-ruling`, queued in the shift's ledger
-    when there is one. It never writes a decision and never merges.
+    validators (`organ_check`): `campaigns.yaml` must load, the proposal must
+    pass `proposals()` and must not be indexed in `decisions.yaml`; a
+    refusal restores both files. Then opens the proposal PR (`_open_pr`;
+    fake mode records it) and builds the Mind step prompt and row parked at
+    `awaiting-ruling`, queued in the shift's ledger when there is one. It
+    never writes a decision and never merges.
+
+    Refuses a `slug` that is not lowercase kebab-case (it names a branch, a
+    Mind section and a file) and a reasoning line opening with a proposal
+    field (`PROPOSAL_FIELDS`). A proposal file already in the worktree that
+    names a verdict is refused, naming it (a new proposal needs its own
+    `proposal_id`); an unruled one of the same campaign, with no Mind row, is
+    an earlier run whose PR failed: it is rewritten and the open PR found by
+    its branch. When the PR step fails the files stay for that re-run.
 
     Returns {ok, why, step, slug, organ, campaign, proposal, proposal_path,
     pr, commands, ops, queued}."""
@@ -1067,6 +1249,14 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
         return out
     if not reasoning:
         out["why"] = "a proposal needs its reasoning, in the proposer's terms"
+        return out
+    field = _FIELD_LINE.search(reasoning)
+    if field:
+        out["why"] = (f"the reasoning has a line opening `{field.group(1)}:` — the proposal's "
+                      f"readers would take it for the {field.group(1)} field; reword it")
+        return out
+    if slug is not None and not _ID.fullmatch(slug):
+        out["why"] = f"--slug {slug!r} is not a row slug (lowercase kebab-case)"
         return out
     camp, rec = _record(mind, step, roots)
     if rec is None:
@@ -1098,9 +1288,22 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
     wt = Path(worktree)
     path = wt / PROPOSALS_DIR / f"{pid}.md"
     out["proposal_path"] = f"{repo}/{PROPOSALS_DIR}/{pid}.md"
+    existing = None
     if path.exists():
-        out["why"] = f"{out['proposal_path']} already exists"
-        return out
+        existing = path.read_text(encoding="utf-8", errors="replace")
+        ruled = re.search(r"(?m)^Verdict: *(\S+)", existing)
+        if ruled:
+            out["why"] = (f"{out['proposal_path']} was already ruled on: its verdict is "
+                          f"{repo}/{ruled.group(1)} — a new proposal for campaign {cid} needs "
+                          "its own id (--proposal-id)")
+            return out
+        if not re.search(rf"(?m)^Campaign: *{re.escape(cid)} *$", existing):
+            out["why"] = (f"{out['proposal_path']} already exists for another campaign — "
+                          "choose another id (--proposal-id)")
+            return out
+        # An unruled proposal of this campaign in this worktree, with no Mind
+        # row (checked above): an earlier run whose PR failed. Re-run: the
+        # file is rewritten and the open PR found by its branch.
     camps_file = wt / CAMPAIGNS_FILE
     try:
         before = camps_file.read_text(encoding="utf-8")
@@ -1135,7 +1338,10 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
     if not why and pid in {d["id"] for d in data["decisions"]}:
         why = f"{pid} is indexed in {DECISIONS_FILE}: a proposal is never a decision"
     if why:
-        path.unlink()
+        if existing is None:
+            path.unlink()
+        else:
+            path.write_text(existing, encoding="utf-8")
         camps_file.write_text(before, encoding="utf-8")
         out["why"] = why
         return out
@@ -1148,7 +1354,9 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
                   [f"{PROPOSALS_DIR}/{pid}.md", CAMPAIGNS_FILE], mind, run, fake)
     out["commands"] = pr["commands"]
     if not pr["ok"]:
-        out["why"] = pr["why"]
+        out["why"] = (f"{pr['why']} — the proposal and campaigns.yaml stay written in {wt}: "
+                      "re-run the same `adaptation propose` command (same --slug); it reuses "
+                      "them and finds an open PR by its branch")
         return out
     out["pr"] = pr["url"]
     prompt = (f"# Adaptation step {step} — proposal\n\n"
@@ -1176,15 +1384,11 @@ def cortex_row(mind: Path, project: str, roots: dict | None = None) -> bool:
     """True when the Cortex body map (`PyAutoCortex/projects.yaml`) has a
     live (`status: active`) row for `project`."""
     import yaml
-    from _repo_paths import repo_path  # noqa: E402
     roots = roots or {}
     if "cortex" in roots:
         base = Path(roots["cortex"])
     else:
-        try:
-            base = repo_path(Path(mind).absolute().parent, "PyAutoCortex")
-        except ValueError:
-            return False
+        base = organ_beside(mind, "PyAutoCortex")
     try:
         data = yaml.safe_load((base / "projects.yaml").read_text(encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
@@ -1211,34 +1415,77 @@ def _append_index(path: Path, entry: str) -> None:
     path.write_text(text + entry, encoding="utf-8")
 
 
+def _has_entry(index_text: str, vid: str) -> bool:
+    return bool(re.search(rf"(?m)^- id: {re.escape(vid)} *$", index_text or ""))
+
+
+def _row_with(section: str, status: str, verdict: str, prs: list[str]) -> str:
+    """A step row's section with its status set and, when `verdict` is
+    given, its `- verdict:` and `- workspace-pr:` lines appended."""
+    new = re.sub(r"(?m)^- status:[ \t]*.*$", f"- status: {status}", section, count=1)
+    new = new.rstrip("\n") + "\n"
+    if verdict:
+        new += f"- verdict: {verdict}\n"
+    return new + "".join(f"- workspace-pr: {p}\n" for p in prs)
+
+
+def _routes_both(card: dict, organ: str) -> list[str]:
+    """The other board(s) a card routes to beside `organ`'s."""
+    return [o for o in BOARDS if o != organ and o in ((card or {}).get("routes") or [])]
+
+
 def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
          other_worktree: Path | None = None, cortex: str | None = None,
-         status: str = ACTIVE, title: str | None = None, verdict_id: str | None = None,
-         day: str | None = None, roots: dict | None = None, gh=None,
-         ledger_dir: Path | None = None, run=None, fake: bool | None = None) -> dict:
+         status: str | None = None, title: str | None = None, verdict_id: str | None = None,
+         day: str | None = None, roots: dict | None = None, gh=None, run=None,
+         fake: bool | None = None) -> dict:
     """Record the human's ruling on a step parked at `awaiting-ruling`.
 
-    Refuses an empty ruling, a source that is neither a GitHub comment URL
-    nor `chat YYYY-MM-DD`, `cortex` when the campaign's project has no live
-    Cortex row, a status no board knows, a row not at `awaiting-ruling`, and
-    a proposal PR that is not merged (read by `gh pr view`; fail closed).
+    Runs only in the human's own session: a shift session
+    (`PYAUTO_SHIFT_WORKER` or `PYAUTO_SHIFT_LEDGER_DIR` set) refuses before
+    anything is read, and the shift worker guard refuses the command too.
+
+    Refuses an empty ruling; a source that is neither a GitHub comment URL
+    nor `chat YYYY-MM-DD`; a chat date or `day` that is not a date or is in
+    the future; a `status` missing or not in `RULING_STATUSES`; `cortex`
+    when the campaign's project has no live Cortex row; a row not at
+    `awaiting-ruling`; a proposal PR that is not merged (read by `gh pr
+    view`; fail closed); and, for a comment URL, a comment `gh api` cannot
+    read or whose body does not hold `ruling` verbatim (whitespace runs
+    aside). The ruling is dated `day`, else the chat's date, else the
+    comment's UTC posting date (`day` may differ from it by one day, for the
+    human's timezone, no more).
+
     Otherwise, in `worktree` (the owning board on its own branch): writes
     `decisions/<id>.md` (`Kind: verdict`, `Decision source:`, `## Ruling`
-    holding `ruling` verbatim), appends its `kind: verdict` index entry dated
-    `day` (the chat's date, else today), adds `Verdict:` to the proposal
-    (kept, per the organs' README), and sets the campaign status to
-    `status`. When the card routes to both boards, `other_worktree` gets a
-    plain cross-link entry. Each tree passes its organ's validator, then the
-    verdict PR(s) open (fake mode records them) and the row moves to
-    `awaiting-merge` with `- verdict:` and the PR lines (one Mind `edit` op,
-    queued in a shift, else returned). A Cortex line is returned, never
-    written. Returns {ok, why, step, slug, verdict, verdict_path, day, prs,
-    commands, ops, queued, cortex}."""
+    holding `ruling` verbatim), appends its `kind: verdict` index entry,
+    adds `Verdict:` to the proposal (kept, per the organs' README) and sets
+    the campaign status to `status`. When the card routes to both boards,
+    `other_worktree` gets a plain cross-link entry. Each tree passes its
+    organ's validators, then the verdict PR(s) open (fake mode records
+    them) and one Mind `edit` op moves the row to `awaiting-merge` with
+    `- verdict:` and the PR lines. The op is RETURNED, never queued: the
+    human's session that ran `rule` applies it through a temporary Mind
+    worktree on origin/main. A Cortex line is returned, never written.
+
+    Re-runs are idempotent. When the worktree already holds this very
+    ruling (an earlier run whose PR failed), the files are reused and the
+    open PR found by its branch. When the verdict PR opened but the
+    cross-link PR failed, the op is still returned (`ok` false, the verdict
+    PR recorded); once it is applied, the same command again opens the
+    cross-link PR and returns the op that adds it.
+
+    Returns {ok, why, step, slug, verdict, verdict_path, day, status, prs,
+    commands, ops, queued (always False), cortex}."""
     fake = fake_mode() if fake is None else fake
     gh = gh or _gh_run
     out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "",
-           "verdict_path": "", "day": "", "prs": [], "commands": [], "ops": [],
-           "queued": False, "cortex": None}
+           "verdict_path": "", "day": "", "status": status or "", "prs": [], "commands": [],
+           "ops": [], "queued": False, "cortex": None}
+    refused = _human_only("rule")
+    if refused:
+        out["why"] = refused
+        return out
     if not (ruling or "").strip():
         out["why"] = "refused: the ruling is empty — record the human's own words"
         return out
@@ -1247,22 +1494,47 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
         out["why"] = ("refused: --source must be the ruling's comment URL or `chat YYYY-MM-DD`"
                       f" (got {source!r})")
         return out
-    allowed = {ACTIVE, *EXCLUDED} - {AWAITING_RULING}
-    if status not in allowed:
-        out["why"] = f"refused: status {status!r} is not one of {', '.join(sorted(allowed))}"
+    if status not in RULING_STATUSES:
+        out["why"] = ("refused: --status is required — the campaign status the ruling sets, "
+                      f"one of {', '.join(sorted(RULING_STATUSES))} (got {status!r})")
+        return out
+    chat = m["chat"]
+    for given in [d for d in (chat, day) if d is not None]:
+        bad = _day_fault(given)
+        if bad:
+            out["why"] = f"refused: the ruling's date {bad}"
+            return out
+    if chat and day is not None and day != chat:
+        out["why"] = f"refused: --day {day} is not the chat's date {chat}"
         return out
     row = find_step(mind, step)
     if row is None:
         out["why"] = f"no step row for {step} in {Path(mind) / 'active.md'}"
         return out
     out.update(step=row["step"], slug=row["slug"])
-    if row.get("status") != AWAITING_RULING or not row.get("proposal") or not row["prs"]:
-        out["why"] = (f"step row {row['slug']} is {row.get('status') or '?'}, not an "
-                      f"{AWAITING_RULING} proposal row")
-        return out
     camp, rec = _record(mind, row["step"], roots)
     if rec is None:
         out["why"] = f"no campaign task for step {row['step']} on the boards"
+        return out
+    organ, cid = row["organ"], row["campaign"]
+    repo = BOARDS[organ]
+    home = _home(mind, repo)
+    if not home:
+        out["why"] = f"no GitHub home for {repo} in repos.yaml"
+        return out
+    card = card_of(board_roots(mind, roots)[organ] / _board_rel(rec["path"])) or {}
+    others = _routes_both(card, organ)
+    if others and other_worktree is None:
+        out["why"] = (f"the card routes to both boards: pass the {BOARDS[others[0]]} "
+                      "worktree for the cross-link (--other-worktree)")
+        return out
+    if row.get("verdict") and row.get("status") == AWAITING_MERGE and others \
+            and len(row["prs"]) < 3:
+        return _complete_crosslink(out, row, mind, Path(worktree), Path(other_worktree),
+                                   others[0], home, run, fake)
+    if row.get("status") != AWAITING_RULING or not row.get("proposal") or not row["prs"]:
+        out["why"] = (f"step row {row['slug']} is {row.get('status') or '?'}, not an "
+                      f"{AWAITING_RULING} proposal row")
         return out
     project = (rec.get("repos") or [""])[0]
     if cortex is not None:
@@ -1277,19 +1549,23 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     if why:
         out["why"] = f"the proposal PR must be merged (read) first: {why}"
         return out
-    organ, cid = row["organ"], row["campaign"]
-    repo = BOARDS[organ]
-    home = _home(mind, repo)
-    if not home:
-        out["why"] = f"no GitHub home for {repo} in repos.yaml"
-        return out
-    card = card_of(board_roots(mind, roots)[organ] / _board_rel(rec["path"])) or {}
-    others = [o for o in BOARDS if o != organ and o in (card.get("routes") or [])]
-    if others and other_worktree is None:
-        out["why"] = (f"the card routes to both boards: pass the {BOARDS[others[0]]} "
-                      "worktree for the cross-link (--other-worktree)")
-        return out
-    day = out["day"] = day or m.group(1) or _today()
+    if not chat:
+        comment, why = read_comment(gh, source)
+        if why:
+            out["why"] = f"refused: {why}"
+            return out
+        if _norm(ruling) not in _norm(comment["body"]):
+            out["why"] = (f"refused: the ruling is not in the comment {source.strip()} verbatim "
+                          "— record the human's own words as they wrote them there")
+            return out
+        import datetime as _dt
+        if day is None:
+            day = comment["day"]
+        elif abs(_dt.date.fromisoformat(day) - _dt.date.fromisoformat(comment["day"])).days > 1:
+            out["why"] = (f"refused: --day {day} is not the day the comment was posted "
+                          f"({comment['day']}, UTC)")
+            return out
+    day = out["day"] = day or chat or _today()
     wt = Path(worktree)
     pid = Path(row["proposal"]).stem
     prop = wt / PROPOSALS_DIR / f"{pid}.md"
@@ -1299,12 +1575,6 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
         index_before = (wt / DECISIONS_FILE).read_text(encoding="utf-8")
     except OSError:
         out["why"] = f"{row['proposal']} is not in {wt} — is the proposal PR merged there?"
-        return out
-    if campaign_status_in(camps_before, cid) != AWAITING_RULING:
-        out["why"] = f"campaign {cid} is not {AWAITING_RULING} in {wt / CAMPAIGNS_FILE}"
-        return out
-    if re.search(r"(?m)^Verdict:", ptext):
-        out["why"] = f"{row['proposal']} already names a verdict"
         return out
     vid = verdict_id or kebab(f"{pid}-verdict")
     if not _ID.fullmatch(vid):
@@ -1316,9 +1586,6 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     out["verdict_path"] = f"{repo}/{rel}"
     url = f"https://github.com/{home.split('/')[0]}/{repo}/blob/main/{rel}"
     out["verdict"] = url
-    if (wt / rel).exists():
-        out["why"] = f"{out['verdict_path']} already exists"
-        return out
     record = (f"# {vtitle}\n\n"
               f"Date: {day}\n"
               "Kind: verdict\n"
@@ -1337,6 +1604,29 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
               "## Decision\n\n"
               "The ruling above, in the human's words, is the decision. Campaign status: "
               f"{status}.\n")
+    named = re.search(r"(?m)^Verdict: *(\S+)", ptext)
+    resumed = False
+    if named:
+        # An earlier run wrote a ruling here: reuse it only when it is this
+        # very ruling (its PR failed); anything else is refused.
+        try:
+            same = (named.group(1) == rel and (wt / rel).read_text(encoding="utf-8") == record
+                    and campaign_status_in(camps_before, cid) == status
+                    and _has_entry(index_before, vid))
+        except OSError:
+            same = False
+        if not same:
+            out["why"] = (f"{row['proposal']} already names a verdict ({named.group(1)}) in {wt}, "
+                          "and it is not this ruling — use a fresh worktree from origin/main")
+            return out
+        resumed = True
+    else:
+        if campaign_status_in(camps_before, cid) != AWAITING_RULING:
+            out["why"] = f"campaign {cid} is not {AWAITING_RULING} in {wt / CAMPAIGNS_FILE}"
+            return out
+        if (wt / rel).exists():
+            out["why"] = f"{out['verdict_path']} already exists"
+            return out
     index = {"id": vid, "title": vtitle, "date": day, "url": url, "kind": "verdict",
              "campaign": cid}
     touched = {wt / CAMPAIGNS_FILE: camps_before, prop: ptext, wt / DECISIONS_FILE: index_before}
@@ -1347,17 +1637,20 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     def undo(why: str) -> dict:
         for p, t in touched.items():
             p.write_text(t, encoding="utf-8")
-        (wt / rel).unlink(missing_ok=True)
+        if not resumed:
+            (wt / rel).unlink(missing_ok=True)
         out["why"] = why
         return out
 
-    (wt / rel).parent.mkdir(parents=True, exist_ok=True)
-    (wt / rel).write_text(record, encoding="utf-8")
-    _append_index(wt / DECISIONS_FILE, _index_entry(index))
-    prop.write_text(re.sub(r"(?m)^(Evidence:.*)$", lambda x: f"{x.group(1)}\nVerdict: {rel}",
-                           ptext, count=1), encoding="utf-8")
-    (wt / CAMPAIGNS_FILE).write_text(set_campaign_status(camps_before, cid, status, day),
-                                     encoding="utf-8")
+    if not resumed:
+        (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (wt / rel).write_text(record, encoding="utf-8")
+        _append_index(wt / DECISIONS_FILE, _index_entry(index))
+        prop.write_text(re.sub(r"(?m)^(Evidence:.*)$",
+                               lambda x: f"{x.group(1)}\nVerdict: {rel}", ptext, count=1),
+                        encoding="utf-8")
+        (wt / CAMPAIGNS_FILE).write_text(set_campaign_status(camps_before, cid, status, day),
+                                         encoding="utf-8")
     data, why = organ_check(wt, organ)
     mine = next((d for d in data.get("decisions") or [] if d["id"] == vid), None)
     if not why and not (mine and mine["kind"] == "verdict" and mine["date"] == day):
@@ -1368,48 +1661,222 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
         return undo(why)
     if otree is not None:
         other = others[0]
-        _append_index(otree / DECISIONS_FILE, _index_entry(
-            {"id": vid, "title": vtitle, "date": day, "url": url}))
+        if not _has_entry(touched[otree / DECISIONS_FILE], vid):
+            _append_index(otree / DECISIONS_FILE, _index_entry(
+                {"id": vid, "title": vtitle, "date": day, "url": url}))
         odata, why = organ_check(otree, other)
         if not why and vid not in {d["id"] for d in odata["decisions"]}:
             why = f"the {other} validator does not list the cross-link {vid}"
         if why:
             return undo(why)
+    quoted = "\n".join(f"> {ln}" if ln.strip() else ">" for ln in ruling.strip().split("\n"))
     pr_body = (f"The human's ruling on campaign `{cid}` (step `{row['step']}`), in their own "
-               f"words, from {source.strip()}: `{rel}` (`kind: verdict`, dated {day}), "
-               f"indexed; campaign status {status}. Proposal: {row['prs'][0]}.")
+               f"words, from {source.strip()}:\n\n{quoted}\n\n"
+               f"**Campaign status set by this ruling: `{status}`.**\n\n"
+               f"`{rel}` (`kind: verdict`, dated {day}), indexed. Proposal: {row['prs'][0]}.")
     branch = f"adaptation/{row['slug']}-verdict"
+    retry = (" — the ruling stays written in the worktree(s): re-run the same `adaptation "
+             "rule` command; it reuses the files and finds an open PR by its branch")
     pr = _open_pr(wt, organ, home, branch, f"Verdict: {vtitle}", pr_body,
                   [rel, DECISIONS_FILE, CAMPAIGNS_FILE, f"{PROPOSALS_DIR}/{pid}.md"],
                   mind, run, fake)
     out["commands"] += pr["commands"]
     if not pr["ok"]:
-        out["why"] = pr["why"]
+        out["why"] = pr["why"] + retry
         return out
     out["prs"].append(pr["url"])
+    xfail = ""
     if otree is not None:
-        ohome = _home(mind, BOARDS[others[0]])
-        xpr = _open_pr(otree, others[0], ohome, branch + "-xlink",
-                       f"Cross-link verdict: {vtitle}",
-                       f"A plain cross-link to {url} (merge after {pr['url']}).",
-                       [DECISIONS_FILE], mind, run, fake) if ohome else \
-            {"ok": False, "why": f"no GitHub home for {BOARDS[others[0]]}", "commands": []}
+        xpr = _crosslink_pr(otree, others[0], mind, branch, vtitle, url, pr["url"], run, fake)
         out["commands"] += xpr["commands"]
-        if not xpr["ok"]:
-            out["why"] = xpr["why"]
-            return out
-        out["prs"].append(xpr["url"])
-    old = row["section"]
-    new = old.replace(f"- status: {AWAITING_RULING}\n", f"- status: {AWAITING_MERGE}\n", 1)
-    new = new.rstrip("\n") + "\n" + f"- verdict: {out['verdict_path']}\n" + "".join(
-        f"- workspace-pr: {p}\n" for p in out["prs"])
+        if xpr["ok"]:
+            out["prs"].append(xpr["url"])
+        else:
+            xfail = xpr["why"]
     out["ops"] = [{"op": "edit", "path": "active.md", "task": row["step"],
-                   "old": old, "new": new}]
+                   "old": row["section"],
+                   "new": _row_with(row["section"], AWAITING_MERGE, out["verdict_path"],
+                                    out["prs"])}]
     if cortex is not None:
         out["cortex"] = {"project": project, "line": cortex.strip(), "verdict": url}
-    out["queued"], note = _queue(out["ops"], mind, ledger_dir)
+    if xfail:
+        out["why"] = (f"the verdict PR {pr['url']} is open, but the cross-link PR failed: "
+                      f"{xfail}. Apply the Mind op (it records the verdict PR), then re-run "
+                      "the same `adaptation rule` command: it opens the cross-link PR and "
+                      "returns the op that adds it")
+        return out
     out["ok"] = True
-    out["why"] = "" if out["queued"] else note
+    return out
+
+
+def _crosslink_pr(otree: Path, other: str, mind: Path, branch: str, vtitle: str, url: str,
+                  verdict_pr: str, run, fake: bool) -> dict:
+    ohome = _home(mind, BOARDS[other])
+    if not ohome:
+        return {"ok": False, "why": f"no GitHub home for {BOARDS[other]}", "commands": []}
+    return _open_pr(otree, other, ohome, branch + "-xlink", f"Cross-link verdict: {vtitle}",
+                    f"A plain cross-link to {url} (merge after {verdict_pr}).",
+                    [DECISIONS_FILE], mind, run, fake)
+
+
+def _complete_crosslink(out: dict, row: dict, mind: Path, wt: Path, otree: Path, other: str,
+                        home: str, run, fake: bool) -> dict:
+    """`rule` re-run on a ruled row (`awaiting-merge`, `- verdict:`) whose
+    card routes to both boards but whose cross-link PR never opened: append
+    the cross-link entry when absent, check it, open the PR and return the
+    op that adds it to the row."""
+    rel = _board_rel(row["verdict"])
+    vid = Path(rel).stem
+    try:
+        vtext = (wt / rel).read_text(encoding="utf-8")
+        otext = (otree / DECISIONS_FILE).read_text(encoding="utf-8")
+    except OSError:
+        out["why"] = (f"{row['verdict']} is not in {wt}, or {otree} has no {DECISIONS_FILE} — "
+                      "pass the verdict branch's worktree and the other board's")
+        return out
+    vtitle = vtext.split("\n", 1)[0][2:].strip()
+    vday = (re.search(r"(?m)^Date: *(\S+)", vtext) or [None, ""])[1]
+    url = f"https://github.com/{home.split('/')[0]}/{BOARDS[row['organ']]}/blob/main/{rel}"
+    out.update(verdict=url, verdict_path=row["verdict"], day=vday)
+    if not _has_entry(otext, vid):
+        _append_index(otree / DECISIONS_FILE, _index_entry(
+            {"id": vid, "title": vtitle, "date": vday, "url": url}))
+    odata, why = organ_check(otree, other)
+    if not why and vid not in {d["id"] for d in odata["decisions"]}:
+        why = f"the {other} validator does not list the cross-link {vid}"
+    if why:
+        (otree / DECISIONS_FILE).write_text(otext, encoding="utf-8")
+        out["why"] = why
+        return out
+    branch = f"adaptation/{row['slug']}-verdict"
+    xpr = _crosslink_pr(otree, other, mind, branch, vtitle, url, _waiting_pr(row), run, fake)
+    out["commands"] += xpr["commands"]
+    if not xpr["ok"]:
+        out["why"] = xpr["why"] + " — re-run the same `adaptation rule` command"
+        return out
+    out["prs"] = [xpr["url"]]
+    out["ops"] = [{"op": "edit", "path": "active.md", "task": row["step"],
+                   "old": row["section"],
+                   "new": row["section"].rstrip("\n") + f"\n- workspace-pr: {xpr['url']}\n"}]
+    out["ok"] = True
+    return out
+
+
+def _pr_state(gh, pr: str) -> tuple[str, str]:
+    """(OPEN | MERGED | CLOSED, "") of a PR, or ("", why) when unreadable."""
+    res = gh(["pr", "view", pr, "--json", "state,mergedAt"], None)
+    try:
+        data = json.loads(res.stdout) if res.returncode == 0 else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not data.get("state"):
+        return "", (f"cannot read {pr}'s state — refused (fail closed): "
+                    + (getattr(res, "stderr", "") or "no state").strip()[:200])
+    state = str(data["state"]).upper()
+    return ("MERGED" if state == "MERGED" or data.get("mergedAt") else state), ""
+
+
+def withdraw(step: str, mind: Path, *, gh=None, day: str | None = None,
+             body_dir: Path | None = None, roots: dict | None = None) -> dict:
+    """Withdraw a proposal or verdict whose PR the human CLOSED UNMERGED.
+
+    Human-only, like `rule` (a shift session refuses). A closed-unmerged PR
+    never reached the board's main, so the board keeps the campaign status
+    it had; only the Mind row moves:
+
+    - a proposal row (`awaiting-ruling`) whose proposal PR is closed
+      unmerged, the board's main still holding the campaign at its earlier
+      status: the row closes (the `lifecycle.py close` line and a body, as
+      `resume`), so the campaign is eligible again and a later stop drafts
+      a fresh proposal;
+    - a ruled row (`awaiting-merge`, `- verdict:`) whose verdict PR and any
+      cross-link PR are closed unmerged, the board's main still holding the
+      campaign at `awaiting-ruling`: one Mind `edit` op puts the row back at
+      `awaiting-ruling` without its verdict and PR lines, so the human can
+      rule again.
+
+    An open PR refuses (close it first), a merged one too (a merged proposal
+    is read: rule it; a merged verdict resumes at /prm). The op or close
+    line is RETURNED: the human's session applies it through a temporary
+    Mind worktree on origin/main. Returns {ok, why, step, slug, kind, prs,
+    ops, close, body}."""
+    gh = gh or _gh_run
+    out = {"ok": False, "why": "", "step": step, "slug": "", "kind": "", "prs": [],
+           "ops": [], "close": "", "body": ""}
+    refused = _human_only("withdraw")
+    if refused:
+        out["why"] = refused
+        return out
+    row = find_step(mind, step)
+    if row is None:
+        out["why"] = f"no step row for {step} in {Path(mind) / 'active.md'}"
+        return out
+    out.update(step=row["step"], slug=row["slug"])
+    if row.get("verdict") and row.get("status") == AWAITING_MERGE and len(row["prs"]) > 1:
+        out["kind"], waits, want = "verdict", row["prs"][1:], AWAITING_RULING
+    elif row.get("status") == AWAITING_RULING and row.get("proposal") and row["prs"]:
+        out["kind"], waits, want = "proposal", row["prs"][:1], None
+    else:
+        out["why"] = (f"step row {row['slug']} ({row.get('status') or '?'}) is neither a "
+                      "proposal nor a ruled verdict row — nothing to withdraw")
+        return out
+    out["prs"] = list(waits)
+    for pr in waits:
+        state, why = _pr_state(gh, pr)
+        if why:
+            out["why"] = why
+            return out
+        if state == "OPEN":
+            out["why"] = f"{pr} is open — close it unmerged first, then withdraw"
+            return out
+        if state == "MERGED":
+            out["why"] = (f"{pr} is merged — " + (
+                "a merged proposal is read, not withdrawn: rule it (`adaptation rule "
+                f"{row['step']} --ruling ... --source ... --status ...`)"
+                if out["kind"] == "proposal" else
+                "a merged verdict stands; /prm resumes it (`adaptation resume "
+                f"{row['step']}`), and a cross-link merged alone is reverted on its board"))
+            return out
+    camps = board(mind, roots)
+    camp = next((c for c in camps.values()
+                 if c["organ"] == row["organ"] and c["id"] == row["campaign"]), None)
+    have = camp["status"] if camp else ""
+    if want is not None and have != want:
+        out["why"] = (f"campaign {row['campaign']} is {have or 'missing'} on the {row['organ']} "
+                      f"board's main, not {want} — the verdict reached main; nothing to withdraw")
+        return out
+    if want is None and have == AWAITING_RULING:
+        out["why"] = (f"campaign {row['campaign']} is {AWAITING_RULING} on the {row['organ']} "
+                      "board's main — the proposal reached main; rule it instead")
+        return out
+    if out["kind"] == "verdict":
+        keep = re.sub(r"(?m)^- verdict:.*\n", "", row["section"])
+        for pr in waits:
+            keep = re.sub(rf"(?m)^- workspace-pr: {re.escape(pr)}\n", "", keep)
+        out["ops"] = [{"op": "edit", "path": "active.md", "task": row["step"],
+                       "old": row["section"],
+                       "new": _row_with(keep, AWAITING_RULING, "", [])}]
+        out["ok"] = True
+        return out
+    day = day or _today()
+    body = (Path(body_dir) / f"{row['slug']}.md") if body_dir else None
+    if body is None:
+        import tempfile
+        body = Path(tempfile.gettempdir()) / f"adaptation-{row['slug']}.md"
+    out["body"] = str(body)
+    refs = " ".join("{}#{}".format(*_PR_URL.search(p).groups()) for p in waits)
+    out["close"] = (f"python3 scripts/lifecycle.py close {row['slug']} --date {day} "
+                    f"--pr {refs} --from-file {body}")
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(
+        f"# Adaptation step {row['step']} — proposal withdrawn\n\n"
+        f"Campaign `{row['campaign']}` ({row['organ']}), task `{row['task']}`: the "
+        f"proposal `{row['proposal']}` was closed unmerged by the human, so it never "
+        "reached the board's main and the campaign keeps its status there.\n\n"
+        f"- proposal-pr: {waits[0]} (closed unmerged)\n"
+        "- next: the campaign is eligible again; a later stop drafts a fresh proposal\n",
+        encoding="utf-8")
+    out["ok"] = True
     return out
 
 
@@ -1426,9 +1893,15 @@ class Adaptation(Process):
         names, eligible or not, each with its `reason` ("" when eligible), in
         the block's order. A named campaign on no board adds nothing."""
         camps = board(mind, roots)
-        out = []
+        out, seen = [], set()
         for c in named(brief):
             camp = resolve(camps, c)
+            # One campaign under two spellings (`tools`, `pulse:tools`) is
+            # reported once, under the first (`brief --check` refuses it).
+            if camp is not None and (camp["organ"], camp["id"]) in seen:
+                continue
+            if camp is not None:
+                seen.add((camp["organ"], camp["id"]))
             # Each record carries the name the brief used, so the brief's
             # block routing (`_brief.record_block`) finds it.
             out += [dict(t, campaign=c) for t in (camp or {}).get("tasks") or []]
@@ -1465,7 +1938,14 @@ class Adaptation(Process):
                 continue
             head = f"Adaptation: {cid} ({camp['organ']}) — "
             status = camp["status"]
-            if status == "awaiting-compute-go":
+            ruled = camp.get("step_row") or {}
+            if ruled.get("verdict"):
+                # Ruled: the board keeps awaiting-ruling until the verdict PR
+                # merges, but the ruling is given — never ask for it again.
+                state = (f"ruled ({ruled['verdict']}); the verdict PR "
+                         f"{_waiting_pr(ruled) or '?'} waits for your /prm "
+                         f"(`pyauto-brain adaptation resume {ruled['step']}`)")
+            elif status == "awaiting-compute-go":
                 packet = camp["row"].get("packet") or "<packet>"
                 state = f"awaiting-compute-go; resumes on the human's /go {packet}"
             elif status == AWAITING_RULING or (camp.get("step_row") or {}).get(

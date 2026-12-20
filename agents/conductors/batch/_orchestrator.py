@@ -1840,7 +1840,10 @@ def _parse_iso(value: str) -> _dt.datetime:
 
 def brief_open(brief_path: Path, mind: Path, now: _dt.datetime) -> tuple[bool, str, dict | None]:
     """(open?, why, the parsed brief block)."""
-    res = _brief.check(brief_path, mind, record=_record_rel(brief_path, mind))
+    # Campaign eligibility is a Go-time check (`brief --check`): mid-shift a
+    # campaign Adaptation parked only removes its picks (PyAutoBrain#880).
+    res = _brief.check(brief_path, mind, record=_record_rel(brief_path, mind),
+                       campaign_eligibility=False)
     if not res["ok"]:
         return False, "brief refused: " + "; ".join(res["errors"]), None
     rec = _brief.parse(brief_path.read_text(encoding="utf-8"))
