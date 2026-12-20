@@ -756,7 +756,13 @@ def campaign_errors(brief: dict, mind: Path) -> list[str]:
     camps = process_adaptation.board(mind)
     errors = []
     for c in names:
-        camp = camps.get(c)
+        camp = process_adaptation.resolve(camps, c)
+        both = process_adaptation.ambiguous(camps, c)
+        if both:
+            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on both the "
+                          f"{' and '.join(both)} boards; name it "
+                          + " or ".join(f"{o}:{c}" for o in both))
+            continue
         if camp is None:
             errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on neither the "
                           "Pulse nor the Insight board")

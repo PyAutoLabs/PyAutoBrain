@@ -90,7 +90,7 @@ def _number(value) -> bool:
 
 def _card_fault(card) -> str:
     """Why a card mapping is malformed, or "" when its shape is complete."""
-    if not isinstance(card, dict):
+    if not isinstance(card, dict) or not all(isinstance(k, str) for k in card):
         return "card is not a mapping"
     missing = sorted(FIELDS - set(card))
     if missing:
@@ -102,21 +102,25 @@ def _card_fault(card) -> str:
         if not isinstance(card[field], str) or not card[field].strip():
             return f"card {field} is not nonempty text"
     compute = card["compute"]
-    if not isinstance(compute, dict) or set(compute) != COMPUTE_FIELDS:
+    if not isinstance(compute, dict) or not all(isinstance(k, str) for k in compute) \
+            or set(compute) != COMPUTE_FIELDS:
         return f"card compute lacks exactly {', '.join(sorted(COMPUTE_FIELDS))}"
     packets = compute["packets"]
     if not isinstance(packets, int) or isinstance(packets, bool) or packets < 0:
         return "card compute packets is not a whole number"
-    if compute["partition"] not in PARTITIONS:
+    # Each enum value is type-checked before a set lookup: a list or a
+    # mapping there is a malformed card, never a TypeError.
+    if not isinstance(compute["partition"], str) or compute["partition"] not in PARTITIONS:
         return f"card compute partition is not one of {', '.join(sorted(PARTITIONS))}"
     for field in ("cpu-hours", "gpu-hours"):
         if not _number(compute[field]):
             return f"card compute {field} is not a number >= 0"
-    if card["proposer"] not in PROPOSERS:
+    if not isinstance(card["proposer"], str) or card["proposer"] not in PROPOSERS:
         return f"card proposer is not one of {', '.join(sorted(PROPOSERS))}"
     routes = card["routes"]
     if (not isinstance(routes, list) or not routes
-            or len(set(map(str, routes))) != len(routes) or not set(routes) <= ROUTES):
+            or not all(isinstance(r, str) for r in routes)
+            or len(set(routes)) != len(routes) or not set(routes) <= ROUTES):
         return f"card routes is not a nonempty list of distinct {', '.join(sorted(ROUTES))}"
     return ""
 
@@ -139,9 +143,12 @@ def card_state(path: Path) -> tuple[str, str]:
         return "incomplete", "card block is not YAML"
     if not (isinstance(data, dict) and "card" in data):
         return "missing", "no card"
-    if set(data) != {"card"}:
+    if not all(isinstance(k, str) for k in data) or set(data) != {"card"}:
         return "incomplete", "the card block holds more than the card: key"
-    fault = _card_fault(data["card"])
+    try:
+        fault = _card_fault(data["card"])
+    except (TypeError, ValueError) as e:   # a shape no rule above foresaw
+        fault = f"card is malformed ({type(e).__name__})"
     return ("incomplete", fault) if fault else ("complete", "")
 
 
@@ -182,36 +189,101 @@ def _load(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+#: Where a board keeps its task files: a task path must resolve inside it.
+TASKS_DIR = "tasks"
+
+
+def task_file(root: Path, row: dict) -> tuple[Path | None, str]:
+    """(the task file, "") of one board task row, or (None, why) when its
+    `path` cannot be trusted: missing (never synthesised), not relative, or
+    resolving (symlinks followed) outside the board's `tasks/`; or when the
+    file's stem is not the row's `id` (the ledger identity). Nothing outside
+    the board is ever read."""
+    tid, rel = row.get("id"), row.get("path")
+    if not isinstance(tid, str) or not tid.strip():
+        return None, "task has no id"
+    if not isinstance(rel, str) or not rel.strip():
+        return None, "task has no path"
+    rp = Path(rel)
+    if rp.is_absolute() or ".." in rp.parts:
+        return None, f"task path {rel} is not inside the board's {TASKS_DIR}/"
+    tasks = (Path(root) / TASKS_DIR).resolve()
+    full = (Path(root) / rp).resolve()
+    if tasks not in full.parents:
+        return None, f"task path {rel} is not inside the board's {TASKS_DIR}/"
+    if full.stem != tid:
+        return None, f"task path {rel} does not match its id {tid}"
+    return full, ""
+
+
 def board(mind: Path | None, roots: dict | None = None) -> dict[str, dict]:
-    """{campaign id: {"organ", "status", "row", "tasks": [record, …]}} over
-    every board, Pulse first. Each task record is
+    """{campaign key: {"organ", "id", "status", "row", "tasks": [record, …]}}
+    over every board, Pulse first. The key is the campaign's id, or
+    `<organ>:<id>` for an id both boards hold (`ambiguous` names those: a
+    brief must qualify them). Each task record is
     `{path, organ, campaign, task, campaign_status, task_status, card,
     card_why, eligible, reason}`; `path` is `<organ repo>/<task path>`. A
-    board that is not on disk adds nothing."""
-    out: dict[str, dict] = {}
-    for organ, root in board_roots(mind, roots).items():
-        repo = BOARDS[organ]
-        data = _load(Path(root) / CAMPAIGNS_FILE)
+    task whose path fails `task_file` is reported ineligible, its card
+    unread. A board that is not on disk adds nothing."""
+    loaded = {organ: (Path(root), _load(Path(root) / CAMPAIGNS_FILE))
+              for organ, root in board_roots(mind, roots).items()}
+    seen: dict[str, list[str]] = {}
+    for organ, (_root, data) in loaded.items():
         for row in data.get("campaigns") or []:
-            if isinstance(row, dict) and row.get("id") and row["id"] not in out:
-                out[str(row["id"])] = {"organ": organ, "status": str(row.get("status") or ""),
-                                       "row": row, "tasks": []}
+            if isinstance(row, dict) and row.get("id"):
+                organs = seen.setdefault(str(row["id"]), [])
+                if organ not in organs:
+                    organs.append(organ)
+    out: dict[str, dict] = {}
+    for organ, (root, data) in loaded.items():
+        repo = BOARDS[organ]
+        mine: dict[str, dict] = {}
+        for row in data.get("campaigns") or []:
+            if not (isinstance(row, dict) and row.get("id")):
+                continue
+            cid = str(row["id"])
+            key = cid if len(seen[cid]) == 1 else f"{organ}:{cid}"
+            if key not in out:
+                out[key] = mine[cid] = {"organ": organ, "id": cid,
+                                        "status": str(row.get("status") or ""),
+                                        "row": row, "tasks": []}
         for t in data.get("tasks") or []:
             if not isinstance(t, dict):
                 continue
-            camp = out.get(str(t.get("campaign") or ""))
-            if camp is None or camp["organ"] != organ:
+            camp = mine.get(str(t.get("campaign") or ""))
+            if camp is None:
                 continue
-            rel = str(t.get("path") or f"tasks/{t.get('id')}.md")
-            card, why = card_state(Path(root) / rel)
-            rec = {"path": f"{repo}/{rel}", "organ": organ, "campaign": str(t["campaign"]),
+            full, bad = task_file(root, t)
+            rel = str(t.get("path") or "")
+            card, why = card_state(full) if full is not None else ("missing", bad)
+            rec = {"path": f"{repo}/{rel}", "organ": organ,
+                   "campaign": next(k for k, v in out.items() if v is camp),
                    "task": str(t.get("id") or Path(rel).stem),
                    "campaign_status": camp["status"],
                    "task_status": str(t.get("status") or ""), "card": card, "card_why": why}
-            rec["reason"] = _reason(rec)
+            rec["reason"] = bad or _reason(rec)
             rec["eligible"] = not rec["reason"]
             camp["tasks"].append(rec)
     return out
+
+
+def ambiguous(camps: dict[str, dict], name: str) -> list[str]:
+    """The organs whose boards both hold campaign id `name` (unqualified),
+    in board order; [] when the id is unique or unknown."""
+    return [c["organ"] for k, c in camps.items() if k == f"{c['organ']}:{name}"]
+
+
+def resolve(camps: dict[str, dict], name: str) -> dict | None:
+    """The campaign a brief's name means: `<organ>:<id>` names one board's,
+    a bare id the one board that holds it. None when no board holds it, or
+    a bare id both boards hold (`ambiguous`)."""
+    if name in camps:
+        return camps[name]
+    organ, sep, cid = name.partition(":")
+    if sep and organ in BOARDS:
+        camp = camps.get(cid)
+        return camp if camp is not None and camp["organ"] == organ else None
+    return None
 
 
 def _reason(rec: dict) -> str:
@@ -256,7 +328,13 @@ class Adaptation(Process):
         names, eligible or not, each with its `reason` ("" when eligible), in
         the block's order. A named campaign on no board adds nothing."""
         camps = board(mind, roots)
-        return [t for c in named(brief) if c in camps for t in camps[c]["tasks"]]
+        out = []
+        for c in named(brief):
+            camp = resolve(camps, c)
+            # Each record carries the name the brief used, so the brief's
+            # block routing (`_brief.record_block`) finds it.
+            out += [dict(t, campaign=c) for t in (camp or {}).get("tasks") or []]
+        return out
 
     def candidates(self, mind: Path, brief: dict, *, roots: dict | None = None) -> list[dict]:
         """The eligible records of `report`: an `active` campaign the block
@@ -279,9 +357,13 @@ class Adaptation(Process):
         camps = board(mind, roots)
         lines = []
         for cid in ids:
-            camp = camps.get(cid)
+            camp = resolve(camps, cid)
             if camp is None:
-                lines.append(f"Adaptation: {cid} — not on the Pulse or Insight board")
+                both = ambiguous(camps, cid)
+                lines.append(f"Adaptation: {cid} — " + (
+                    f"on both the {' and '.join(both)} boards; name it "
+                    + " or ".join(f"{o}:{cid}" for o in both) if both
+                    else "not on the Pulse or Insight board"))
                 continue
             head = f"Adaptation: {cid} ({camp['organ']}) — "
             status = camp["status"]

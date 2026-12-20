@@ -140,3 +140,107 @@ def test_an_adaptation_block_view_still_names_its_campaigns():
 def test_a_brief_without_campaigns_has_no_new_error():
     plain = _parse("- brief:\n  - goals:\n    - 1. x\n  - backlog: none\n")
     assert _brief.processes_errors(plain) == []
+
+
+# --- 5. a task path must stay inside the board's tasks/ -------------------------------
+
+import test_physiology_adaptation as tpa  # noqa: E402 — the 15c board fixtures
+
+
+def _set_task(tmp_path, **row):
+    path = tmp_path / "PyAutoInsight" / "campaigns.yaml"
+    data = yaml.safe_load(path.read_text())
+    task = data["tasks"][0]
+    for k, v in row.items():
+        if v is None:
+            task.pop(k, None)
+        else:
+            task[k] = v
+    path.write_text(yaml.safe_dump(data))
+
+
+@pytest.mark.parametrize("row, why", [
+    ({"path": None}, "task has no path"),
+    ({"path": "/etc/passwd"}, "is not inside the board's tasks/"),
+    ({"path": "tasks/../campaigns.yaml"}, "is not inside the board's tasks/"),
+    ({"path": "elsewhere/phase1.md"}, "is not inside the board's tasks/"),
+    ({"path": "tasks/nocard.md"}, "does not match its id phase1"),
+])
+def test_an_untrusted_task_path_is_ineligible_and_its_card_unread(tmp_path, row, why):
+    mind = tpa.boards(tmp_path)
+    _set_task(tmp_path, **row)
+    [rec] = pa.PROCESS.report(mind, tpa._brief_naming("hard"))
+    assert not rec["eligible"] and why in rec["reason"], rec
+
+
+def test_a_symlink_escaping_tasks_is_refused(tmp_path):
+    mind = tpa.boards(tmp_path)
+    outside = tmp_path / "outside.md"
+    outside.write_text(tpa._card_text())
+    link = tmp_path / "PyAutoInsight" / "tasks" / "phase1.md"
+    link.unlink()
+    link.symlink_to(outside)
+    [rec] = pa.PROCESS.report(mind, tpa._brief_naming("hard"))
+    assert not rec["eligible"] and "not inside the board's tasks/" in rec["reason"]
+
+
+# --- 7. one campaign id on both boards -------------------------------------------------
+
+def _collide(tmp_path):
+    mind = tpa.boards(tmp_path)
+    path = tmp_path / "PyAutoInsight" / "campaigns.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["campaigns"].append(tpa._camp("tools"))
+    data["tasks"].append(tpa._task("measure", "tools"))
+    path.write_text(yaml.safe_dump(data))
+    (tmp_path / "PyAutoInsight" / "tasks" / "measure.md").write_text(tpa._card_text())
+    return mind
+
+
+def test_an_id_on_both_boards_is_ambiguous_and_never_silently_pulse(tmp_path):
+    mind = _collide(tmp_path)
+    camps = pa.board(mind)
+    assert "tools" not in camps and {"pulse:tools", "insight:tools"} <= set(camps)
+    assert pa.ambiguous(camps, "tools") == ["pulse", "insight"]
+    assert pa.PROCESS.candidates(mind, tpa._brief_naming("tools")) == []
+    line = pa.PROCESS.digest_line(tpa._brief_naming("tools"), mind)
+    assert "on both the pulse and insight boards; name it pulse:tools or insight:tools" in line
+    errors = _brief.campaign_errors(tpa._brief_naming("tools"), mind)
+    assert errors and "on both the pulse and insight boards" in errors[0]
+
+
+def test_an_organ_qualified_id_picks_one_board(tmp_path):
+    mind = _collide(tmp_path)
+    brief = tpa._brief_naming("insight:tools")
+    [rec] = pa.PROCESS.candidates(mind, brief)
+    assert rec["organ"] == "insight" and rec["campaign"] == "insight:tools"
+    assert _brief.record_block(brief, "", None, rec["campaign"]) == "adaptation"
+    assert _brief.campaign_errors(brief, mind) == []
+    # A qualified name for a unique id works too.
+    [rec] = pa.PROCESS.candidates(mind, tpa._brief_naming("insight:hard"))
+    assert rec["task"] == "phase1"
+
+
+# --- 8. a wrongly typed card is incomplete, never a TypeError --------------------------
+
+@pytest.mark.parametrize("mutate", [
+    lambda c: c["compute"].update(partition=["gpu"]),
+    lambda c: c.update(proposer={}),
+    lambda c: c.update(routes=[{"a": 1}]),
+    lambda c: c.update(compute=["packets"]),
+])
+def test_a_wrongly_typed_card_is_incomplete(tmp_path, mutate):
+    card = yaml.safe_load(yaml.safe_dump(tpa.CARD))
+    mutate(card)
+    p = tmp_path / "t.md"
+    p.write_text(tpa._card_text(card))
+    state, why = pa.card_state(p)
+    assert state == "incomplete" and why
+
+
+def test_one_bad_card_does_not_break_an_unrelated_campaign(tmp_path):
+    card = yaml.safe_load(yaml.safe_dump(tpa.CARD))
+    card["proposer"] = {}
+    mind = tpa.boards(tmp_path, insight_body=tpa._card_text(card))
+    assert [r["task"] for r in pa.PROCESS.candidates(mind, tpa._brief_naming("tools", "hard"))] \
+        == ["measure"]
