@@ -223,8 +223,10 @@ What was refused, and why it matters:
   calls and pushes work.
 
 Still do not install `gh` where none is present; the 2026-08 finding stands.
-`bin/_gh.sh`'s `have_gh` still uses `gh auth status`, so a script that calls
-`require_gh` refuses on this surface. Changing that is a separate fix.
+`bin/_gh.sh` answers the same way: `have_gh` / `require_gh` mean "REST works"
+(an authenticated CLI, or a REST read of the checkout's own origin repo), and
+`have_gh_cli` / `require_gh_cli` mean "porcelain works" (for `gh pr list` and
+other GraphQL-backed calls; `branch_sweep.sh` needs it).
 
 ## What the MCP surface cannot do
 
@@ -251,7 +253,8 @@ Still do not install `gh` where none is present; the 2026-08 finding stands.
 ## For script authors
 
 Shell scripts in this repo must not assume `gh`. Source `bin/_gh.sh` and call
-`require_gh` — it exits with the pointer to this page instead of letting
+`require_gh` (REST is enough), or `require_gh_cli` (the script uses `gh pr`,
+`gh run` or other porcelain) — it exits with the pointer to this page instead of letting
 `command not found` surface as a confusing failure two steps later.
 
 ## Discussions (local `gh` only)
