@@ -244,3 +244,51 @@ def test_one_bad_card_does_not_break_an_unrelated_campaign(tmp_path):
     mind = tpa.boards(tmp_path, insight_body=tpa._card_text(card))
     assert [r["task"] for r in pa.PROCESS.candidates(mind, tpa._brief_naming("tools", "hard"))] \
         == ["measure"]
+
+
+# --- 6. campaign identity through planning and accounting -------------------------------
+
+MIXED_PLAN = """\
+- brief:
+  - goals:
+    - 1. x
+  - review-minutes: 60
+  - lanes: any local-dev
+  - processes:
+    - growth:
+      - share: 70
+      - tasks:
+        - draft/feature/proj/t1.md
+      - backlog: none
+    - adaptation:
+      - share: 30
+      - campaigns:
+        - c1
+"""
+
+
+def _survey(path: str, **kw) -> dict:
+    return {"path": path, "repos": ["proj_lib"], "lane": "any", "consequence": "judge",
+            "review_minutes": 3, "unattended": "ready", "autonomy": "supervised",
+            "epic": None, "phase": float("inf"), "phase_declared": False, "themes": [],
+            "witness": "", "priority": "normal", "blocked": False, "target": "proj_lib",
+            "difficulty": "small", **kw}
+
+
+def test_a_mixed_brief_plans_a_campaign_record_as_adaptations_named_pick():
+    import _batch  # noqa: E402
+    brief = _parse(MIXED_PLAN)
+    camp = _survey("PyAutoInsight/steps/insight-c1-t.md", campaign="c1", eligible=True,
+                   reason="", repos=["proj_out"])
+    d = _batch.plan([_survey("draft/feature/proj/t1.md"), camp], session_lane="local-dev",
+                    brief=brief, queue=[], contention={"growth": 0.0, "adaptation": 0.0})
+    # An empty queue.md stops the backlog dip, never a named campaign; no
+    # Witness is asked of it either.
+    assert [m["path"] for m in d["members"]] == ["draft/feature/proj/t1.md",
+                                                  "PyAutoInsight/steps/insight-c1-t.md"]
+    pick = orch.pick_record(camp, brief)
+    assert pick["process"] == "adaptation" and pick["campaign"] == "c1"
+    assert orch.task_process(brief, {"picks": {"insight-c1-t": pick}}, "insight-c1-t") \
+        == "adaptation"
+    # Without the campaign the same file name would be Growth's.
+    assert _brief.record_block(brief, "insight-c1-t.md") == "growth"

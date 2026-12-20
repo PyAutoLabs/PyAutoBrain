@@ -2079,7 +2079,7 @@ def released_here(slot: Path, counters: dict, inbox: dict | None, now: _dt.datet
         waits = None
         sk = (pick or {}).get("source_key")
         view = None if brief is None else _brief.block_view(
-            brief, _brief.record_block(brief, f"{task}.md", sk))
+            brief, _brief.record_block(brief, f"{task}.md", sk, (pick or {}).get("campaign")))
         if view is not None and not _brief.takes_answered_restart(
                 view, f"{task}.md", {"own": own}, sk):
             waits = "ordinary"
@@ -2445,7 +2445,8 @@ def task_process(brief: dict, counters: dict, task: str, known: dict | None = No
         return pick["process"]
     if known and task in known:
         return known[task]
-    return _brief.record_block(brief, f"{task}.md", pick.get("source_key"))
+    return _brief.record_block(brief, f"{task}.md", pick.get("source_key"),
+                               pick.get("campaign"))
 
 
 def process_ceilings(brief: dict, counters: dict) -> tuple[dict, dict]:
@@ -3235,7 +3236,8 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # are its totals, so none of this runs for it.
     multi = _brief.is_multi(brief)
     member_proc = {task_id(m["path"]): _brief.record_block(brief, Path(m["path"]).name,
-                                                           m.get("source_key"))
+                                                           m.get("source_key"),
+                                                           m.get("campaign"))
                    for m in d["members"]} if multi else {}
     base, eff = process_ceilings(brief, counters) if multi else ({}, {})
 
@@ -6741,7 +6743,11 @@ def pick_record(member: dict, brief: dict, *, proposed: bool = False) -> dict:
         # shift's picks are all its one process's (`counters["process"]`),
         # so their record is unchanged.
         rec["process"] = _brief.record_block(brief, Path(member["path"]).name,
-                                             member.get("source_key"))
+                                             member.get("source_key"), member.get("campaign"))
+    if member.get("campaign"):
+        # A campaign record: its process block (`task_process`) is read by
+        # its campaign, never its file name.
+        rec["campaign"] = member["campaign"]
     if member.get("source_key"):
         # A generated prompt: a dev shift's own park of one it does not
         # name waits for a maintenance shift (`released_here`, #762).

@@ -551,8 +551,10 @@ def contention_order(pool: list[dict], brief: dict, named_names: set[str],
 
     def key(r, i):
         name = Path(r["path"]).name
-        p = _brief.record_block(brief, name, r.get("source_key"))
-        return (name not in named_names, contention.get(p, float("inf")), i)
+        p = _brief.record_block(brief, name, r.get("source_key"), r.get("campaign"))
+        # A campaign step is named by the brief (its campaign is).
+        return (name not in named_names and not r.get("campaign"),
+                contention.get(p, float("inf")), i)
 
     rest, out = list(pool), []
     while rest:
@@ -670,7 +672,10 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
         # A brief's named task is the human's own pick, not a backlog dip:
         # neither dip gate below applies to it (the brief's `lanes:` still does).
         # A task an answer released is the human's word too: no dip gate.
-        backlog = Path(r["path"]).name not in named_names and not r.get("resume")
+        # A campaign step is the human's pick too: its Adaptation block names
+        # its campaign (`_brief.scope` admitted it only through that block).
+        backlog = (Path(r["path"]).name not in named_names and not r.get("resume")
+                   and not r.get("campaign"))
         why = pool_gate(r, next_phase)
         if why:
             rejected.append((r["path"], why))
