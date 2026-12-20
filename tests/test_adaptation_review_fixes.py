@@ -99,3 +99,44 @@ def test_effective_holds_adaptation_merges_at_zero_whatever_a_move_says():
     forged = [{"from": "growth", "to": "adaptation", "kind": "merges", "amount": 3}]
     eff = _allocate.effective(base, forged)
     assert eff["adaptation"]["merges"] == 0
+
+
+# --- 3. campaigns only through an Adaptation block --------------------------------------
+
+GROWTH_ONLY = ("- brief:\n  - goals:\n    - 1. x\n  - backlog: fill-idle\n"
+               "  - campaigns:\n    - c1\n")
+HOMEOSTASIS_ONLY = ("- brief:\n  - goals:\n    - 1. maintenance: x\n  - process: homeostasis\n"
+                    "  - maintenance:\n    - census\n  - backlog: fill-idle\n"
+                    "  - campaigns:\n    - c1\n")
+CAMPAIGN_REC = {"path": "PyAutoInsight/tasks/t.md", "campaign": "c1", "task": "t",
+                "organ": "insight", "eligible": True, "reason": "", "themes": [],
+                "lane": "any"}
+
+
+@pytest.mark.parametrize("text", [GROWTH_ONLY, HOMEOSTASIS_ONLY])
+def test_a_top_level_campaigns_key_names_no_campaign(text):
+    brief = _parse(text)
+    assert _brief.campaigns_of(brief) == []
+    assert _brief.record_block(brief, "", None, "c1") != "adaptation"
+    assert any(e.startswith("brief.campaigns: only an Adaptation block")
+               for e in _brief.processes_errors(brief))
+
+
+@pytest.mark.parametrize("text", [GROWTH_ONLY, HOMEOSTASIS_ONLY])
+def test_fill_idle_never_admits_a_campaign_record_without_an_adaptation_block(text):
+    brief = _parse(text)
+    kept, rejected, _ = _brief.scope([dict(CAMPAIGN_REC)], brief)
+    assert kept == []
+    assert rejected == [("PyAutoInsight/tasks/t.md", _brief.CAMPAIGN_UNNAMED_REASON)]
+
+
+def test_an_adaptation_block_view_still_names_its_campaigns():
+    brief = _parse(MIXED)
+    assert _brief.campaigns_of(brief) == ["c1"]
+    assert _brief.campaigns_of(_brief.block_view(brief, "adaptation")) == ["c1"]
+    assert _brief.campaigns_of(_brief.block_view(brief, "growth")) == []
+
+
+def test_a_brief_without_campaigns_has_no_new_error():
+    plain = _parse("- brief:\n  - goals:\n    - 1. x\n  - backlog: none\n")
+    assert _brief.processes_errors(plain) == []

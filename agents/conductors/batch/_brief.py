@@ -163,11 +163,17 @@ def _nonneg_int(value: str):
 def campaigns_of(brief: dict) -> list[str]:
     """The campaigns a brief's adaptation block names (phase 15c), in order,
     repeats dropped: its `campaigns:` children, or a comma-separated value.
-    Takes a whole brief (its adaptation block's) or a block view."""
+    Takes a whole brief (its adaptation block's) or a block view.
+
+    Only an Adaptation block names campaigns: a brief without `processes:`
+    that carries a top-level `campaigns:` names none (`processes_errors`
+    refuses it), and so does any block view but Adaptation's."""
     if has_blocks(brief):
         if ADAPTATION not in processes_of(brief):
             return []
         brief = block_view(brief, ADAPTATION)
+    elif ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip() != ADAPTATION:
+        return []
     node = (brief or {}).get("campaigns")
     if not node:
         return []
@@ -642,9 +648,11 @@ def processes_errors(brief: dict) -> list[str]:
     a top-level key that belongs in a block, an unknown or not-live process,
     a process named twice, an unknown block key, a share outside 1-100 or
     shares summing over 100, a task named in two blocks, and `maintenance:`
-    in the wrong process."""
+    in the wrong process. A brief without one refuses only a top-level
+    `campaigns:`: only an Adaptation block names campaigns."""
     if not has_blocks(brief):
-        return []
+        return (["brief.campaigns: only an Adaptation block under `processes:` names "
+                 "campaigns"] if "campaigns" in (brief or {}) else [])
     errors = []
     for key in _BLOCK_ONLY_KEYS:
         if key in brief:
@@ -1018,6 +1026,7 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
             errors.extend(campaign_errors(brief, mind))
     else:
         views = {process_of(brief): brief}
+        errors.extend(processes_errors(brief))   # only a top-level `campaigns:`
         errors.extend(_dip_errors(brief, "brief."))
         errors.extend(maintenance_errors(brief))
         errors.extend(process_errors(brief))
@@ -1453,7 +1462,11 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
     exactly as before.
     """
     if not has_blocks(brief):
-        return _scope(records, brief)
+        # A campaign record is admitted only by an Adaptation block that
+        # names its campaign: a brief without blocks has none.
+        camps = [(r["path"], CAMPAIGN_UNNAMED_REASON) for r in records if r.get("campaign")]
+        kept, rejected, named = _scope([r for r in records if not r.get("campaign")], brief)
+        return kept, camps + rejected, named
     kept, rejected = [], []
     for r in records:
         block = record_block(brief, Path(r["path"]).name, r.get("source_key"),
