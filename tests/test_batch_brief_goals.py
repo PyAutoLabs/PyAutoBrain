@@ -206,7 +206,7 @@ def test_an_unedited_new_brief_allows_ral_and_passes_check(tmp_path, capsys):
     assert "ral" in _brief.lanes_of(brief)
     allow = _brief._keyed(brief["ral-allowance"]["children"])
     assert {k: v["value"] for k, v in allow.items()} == {
-        "packets": "2", "partition": "ral", "cpu-hours": "64"}
+        "packets": "2", "partition": "ral", "cpu-hours": "64", "gpu-hours": "0"}
     assert _brief.check(out, mind)["ok"]
     capsys.readouterr()
     assert _batch.main(["brief", "--check", str(out), "--mind", str(mind),

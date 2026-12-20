@@ -45,7 +45,7 @@ def test_attended_and_never_attended_reflexes_split_every_reflex():
     assert set(att.ATTENTION_REFLEXES) == {"worker-blocked", "mind-checkout",
                                            "early-close-held", "idle-with-room",
                                            "ledger-stuck", "refusal-repeats"}
-    assert set(att.NEVER_ATTENDED) == {"watcher-silent", "token-burn"}
+    assert set(att.NEVER_ATTENDED) == {"watcher-silent", "token-burn", "ral-breach"}
     assert set(att.ATTENTION_REFLEXES) | set(att.NEVER_ATTENDED) == set(_reflexes.REFLEXES)
     assert not set(att.ATTENTION_REFLEXES) & set(att.NEVER_ATTENDED)
 
@@ -54,6 +54,8 @@ def test_allowed_commands_are_the_ruled_subset_never_add():
     assert att.ALLOWED_COMMANDS == ("pause", "resume", "drop", "cap", "kill", "stop",
                                     "clear-sweep")
     assert "add" not in att.ALLOWED_COMMANDS
+    # `/go <packet>` releases RAL compute: the human's alone (phase 5).
+    assert "go" not in att.ALLOWED_COMMANDS
 
 
 @pytest.mark.parametrize("cmd", ["pause", "/resume", "Drop", " cap ", "kill", "stop",

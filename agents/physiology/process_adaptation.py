@@ -379,6 +379,10 @@ STEP_LANE = "local-dev"
 STEP_KEY = "adaptation-step"
 #: The status a step row waits in.
 AWAITING_MERGE = "awaiting-merge"
+#: A RAL step's row (phase 5): parked on its packet's /go, then on its result
+#: (`agents/physiology/_ral_packet.py`).
+AWAITING_COMPUTE_GO = "awaiting-compute-go"
+AWAITING_RAL_WITNESS = "awaiting-ral-witness"
 NO_PRODUCER = "no producer repo (task file has no Target: and the campaign no project:)"
 _STEP_LINE = re.compile(r"(?m)^- " + re.escape(STEP_KEY) + r":[ \t]*(\S+)/(\S+)/(\S+)\s*$")
 _PR_URL = re.compile(r"https://github\.com/[\w.-]+/([\w.-]+)/pull/(\d+)")
@@ -456,15 +460,23 @@ def open_steps(active_text: str) -> dict[tuple[str, str], dict]:
             continue
         organ, cid, task = m.groups()
         status = re.findall(r"(?m)^- status:[ \t]*(.*?)\s*$", body)
+        packet = re.findall(r"(?m)^- packet:[ \t]*(\S+)\s*$", body)
         out.setdefault((organ, cid), {
             "slug": slug.strip(), "organ": organ, "campaign": cid, "task": task,
             "step": step_id(organ, cid, task), "status": status[-1] if status else "",
+            "packet": packet[-1] if packet else "",
             "prs": list(dict.fromkeys(m.group(0) for m in _PR_URL.finditer(body)))})
     return out
 
 
 def step_row_reason(row: dict) -> str:
     """Why a campaign with an open step row is not eligible."""
+    if row.get("packet") and row.get("status") == AWAITING_COMPUTE_GO:
+        return (f"step row {row['slug']} open in active.md — RAL packet {row['packet']} "
+                f"waits for the human's /go {row['packet']}")
+    if row.get("packet") and row.get("status") == AWAITING_RAL_WITNESS:
+        return (f"step row {row['slug']} open in active.md — RAL packet {row['packet']} "
+                f"submitted; resumes on `pyauto-brain ral-packet finish {row['packet']}`")
     pr = f" ({row['prs'][0]})" if row.get("prs") else ""
     return (f"step row {row['slug']} open in active.md{pr} — waits for the human's /prm "
             f"merge and `pyauto-brain adaptation resume {row['step']}`")
@@ -613,6 +625,79 @@ def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
     return out
 
 
+def resume_packet(step: str, mind: Path, packet: dict, *, gh=None, dry_run: bool = False,
+                  body_dir: Path | None = None) -> dict:
+    """Resume a campaign step whose RAL packet finished (phase 5): the no-PR
+    path beside `resume`. The step row must name this packet and no results
+    PR, and the packet must be `finished` with a result; nothing is read from
+    GitHub. Dispatches the board's refresh (`source_commit` = the packet's
+    commit, `packet` instead of `pr`), writes the completion body and returns
+    the `lifecycle.py close` line (no `--pr`). Same keys as `resume`."""
+    gh = gh or _gh_run
+    out = {"ok": False, "why": "", "step": step, "slug": "", "pr": "", "merged_at": "",
+           "merged_by": "", "merge_sha": "", "dispatch": None, "body": "", "close": "",
+           "packet": packet.get("id", "")}
+    row = find_step(mind, step)
+    if row is None:
+        out["why"] = f"no step row for {step} in {Path(mind) / 'active.md'}"
+        return out
+    out.update(step=row["step"], slug=row["slug"])
+    if row["prs"]:
+        out["why"] = (f"step row {row['slug']} names a results PR — resume it at /prm "
+                      f"(`pyauto-brain adaptation resume {row['step']}`)")
+        return out
+    if row.get("packet") != packet.get("id"):
+        out["why"] = (f"step row {row['slug']} names packet {row.get('packet') or 'none'}, "
+                      f"not {packet.get('id')}")
+        return out
+    if packet.get("status") != "finished" or not str(packet.get("result") or "").strip():
+        out["why"] = f"packet {packet.get('id')} has not finished with a result"
+        return out
+    out["merge_sha"] = str(packet.get("commit") or "")
+    day = str((packet.get("history") or [{}])[-1].get("at") or "")[:10] or "?"
+    board_repo = BOARDS.get(row["organ"], "")
+    home = _home(mind, board_repo) if board_repo else ""
+    event = f"{row['organ']}-refresh"
+    payload = {"event_type": event, "client_payload": {
+        "project": packet.get("producer", ""), "source_commit": out["merge_sha"],
+        "step": row["step"], "packet": packet["id"]}}
+    out["dispatch"] = {"repo": home, "event": event, "payload": payload, "sent": False}
+    body = (Path(body_dir) / f"{row['slug']}.md") if body_dir else None
+    if body is None:
+        import tempfile
+        body = Path(tempfile.gettempdir()) / f"adaptation-{row['slug']}.md"
+    out["body"] = str(body)
+    out["close"] = (f"python3 scripts/lifecycle.py close {row['slug']} --date {day} "
+                    f"--from-file {body}")
+    if not home:
+        out["why"] = f"no GitHub home for {board_repo or row['organ']} in repos.yaml"
+        return out
+    if dry_run:
+        out["ok"], out["why"] = True, "dry run — nothing dispatched or written"
+        return out
+    sent = gh(["api", "--method", "POST", f"repos/{home}/dispatches", "--input", "-"],
+              json.dumps(payload))
+    if sent.returncode != 0:
+        out["why"] = (f"{event} dispatch to {home} failed — re-run, or run its "
+                      "dashboard_refresh.yml by hand: " + (sent.stderr or "").strip()[:200])
+        return out
+    out["dispatch"]["sent"] = True
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(
+        f"# Adaptation step {row['step']}\n\n"
+        f"Campaign `{row['campaign']}` ({row['organ']}), task `{row['task']}`: one RAL "
+        f"step, released by the human's `/go {packet['id']}` and submitted through "
+        "`hpc/sync act submit`.\n\n"
+        f"- packet: {packet['id']} ({packet.get('kind', '?')}, jobs "
+        f"{', '.join(packet.get('jobs') or []) or '?'}, commit {out['merge_sha'][:12] or '?'})\n"
+        f"- result: {packet['result']}\n"
+        f"- refresh: `{event}` dispatched to {home}\n"
+        "- next: the campaign is eligible again; its board's task status is the "
+        "human's to move\n", encoding="utf-8")
+    out["ok"] = True
+    return out
+
+
 def status(mind: Path) -> list[dict]:
     """Every open step row of the Mind's `active.md` (`open_steps`), read only."""
     return list(open_steps(_active_text(mind)).values())
@@ -670,6 +755,13 @@ class Adaptation(Process):
                 state = f"awaiting-compute-go; resumes on the human's /go {packet}"
             elif status == "awaiting-ruling":
                 state = "awaiting-ruling; resumes on the human's ruling"
+            elif status == ACTIVE and (camp.get("step_row") or {}).get("packet"):
+                row = camp["step_row"]
+                state = (f"step {row['step']} {row['status'] or '?'}; "
+                         + (f"resumes on the human's /go {row['packet']}"
+                            if row["status"] == AWAITING_COMPUTE_GO else
+                            f"resumes when RAL packet {row['packet']} finishes "
+                            f"(`pyauto-brain ral-packet finish {row['packet']}`)"))
             elif status == ACTIVE and camp.get("step_row"):
                 row = camp["step_row"]
                 pr = f" {row['prs'][0]}" if row.get("prs") else ""

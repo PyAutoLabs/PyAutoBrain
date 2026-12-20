@@ -1079,7 +1079,8 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
         for key in ("packets", "partition", "cpu-hours"):
             if allow and key not in allow:
                 errors.append(f"brief.ral-allowance.{key}: missing")
-        for key in ("packets", "cpu-hours"):
+        # `gpu-hours` is optional (phase 5): a brief without it grants none.
+        for key in ("packets", "cpu-hours", "gpu-hours"):
             if key in allow and _nonneg_int(allow[key]["value"]) is None:
                 errors.append(f"brief.ral-allowance.{key}: not a whole number")
 

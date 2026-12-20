@@ -73,6 +73,11 @@
 #                                 the results PR merged, fires the board refresh and prints the
 #                                 lifecycle.py close line; status lists open step rows — 0 done,
 #                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
+#   pyauto-brain ral-packet park|submit|finish|status [<packet>]
+#                                 (tool)      the one RAL packet path (phase 5): park awaiting
+#                                 the human's /go, submit through `hpc/sync act submit` after
+#                                 the shared allowance is charged, finish returns the result —
+#                                 0 done, 1 refused (bin/ral_packet.py; no `go` verb)
 #   pyauto-brain help   [name]    list agents or show one agent's docs
 #
 # Renamed from `pyauto-agent`; the former back-compat shim has been removed now
@@ -243,6 +248,7 @@ EOF
   echo "  docs-scope <owner/repo>#<n> --prompt <p> — a docs: hygiene task merges unattended only while its PR is docs/ only"
   echo "  merge-slot take|release|status <pr-url> --task <slug> — inside a shift, a merge slot before a bare gh pr merge"
   echo "  merge-mode <prompt> [--auto] [--in-shift] — the effective level and merge mode, one line"
+  echo "  ral-packet park|submit|finish|status — a RAL packet: parked for the human's /go, charged, then hpc/sync act submit"
   echo "  navigator-regen check|refresh|merge-main <workspace> | pr-update <pr-url> — regenerate the navigator catalogue and run the local staleness check"
   echo
   echo "Run 'pyauto-brain help <agent>' for that agent's full docs."
@@ -312,6 +318,9 @@ main() {
   fi
   if [[ "$sub" == "adaptation" ]]; then
     exec python3 "$BRAIN_HOME/bin/adaptation.py" "$@"
+  fi
+  if [[ "$sub" == "ral-packet" ]]; then
+    exec python3 "$BRAIN_HOME/bin/ral_packet.py" "$@"
   fi
   local module="${AGENT_PY[$sub]:-}"
   if [[ -n "$module" && -f "$module" ]]; then

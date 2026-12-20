@@ -1487,7 +1487,10 @@ the exemption it runs under is `PyAutoMind/policy/shift_watcher.md`).
   in-shift (human-approved 2026-11-17, M3.6c, PyAutoBrain#669), or while a
   named task waits on the human's `/prm` of such a claim's green PR, so the
   claim's release can start it in-shift (same cadence and cut-off;
-  human-approved 2026-12-01, PyAutoBrain#790).
+  human-approved 2026-12-01, PyAutoBrain#790); and, only while a RAL packet
+  of the shift is submitted, one read-only `sacct` over the RAL ssh host at
+  most every 15 minutes, filtered to those packets' job ids ("RAL packets,
+  `/go` and the shared allowance — 2026-12-20").
   It starts worker sessions (`claude --bg`, phase 3b) — that is dispatch, ruled
   by "Shift briefs and unattended `glance`", not a network read. Workers and
   close-outs start as Opus at medium effort (`WORKER_MODEL`/`WORKER_EFFORT`,
@@ -1577,7 +1580,10 @@ gains, and only:
   and a merge that lands anyway is recorded as merged outside the close-out,
   never counted and with no stage-2 row) and `/stop` (writes the `STOP`
   kill-switch file, with exactly its effect: that tick commits nothing to
-  Mind, and its one status edit is the acknowledgement). A command
+  Mind, and its one status edit is the acknowledgement). `/go <packet>`
+  (added 2026-12-20) releases one parked RAL packet: the tick records it and
+  starts its submit session (see "RAL packets, `/go` and the shared
+  allowance — 2026-12-20"). A command
   counts only when it is the first line of a comment by the login in
   `PYAUTO_SHIFT_MENTION` or `config/policy.yaml` `shift_watcher:
   mention_login:`, made after the brief's `dispatched:`. The status comment
@@ -1706,7 +1712,7 @@ run id beyond its tries retires the watcher to fake mode.
 
 **Login probe — 2026-11-17.** The watcher runs `claude auth status --json` (local, no model call) on a shift's first tick and when a worker shows as blocked. `loggedIn: false`, or a `loginExpiresAt` already passed, is a `login-expired` event, never "blocked on a person", and no worker starts until it passes.
 
-**RAL probe — 2026-11-22.** `batch brief --check`, for a brief whose `lanes:` include `ral`, runs one `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> true` in the launch chat (`agents/conductors/batch/_ral.py`). It never prompts, sends nothing but `true`, and a failure is a warning, never a refusal. The watcher never runs it. The host comes from `PYAUTO_RAL_SSH_HOST` or the Mind's `policy/hpc_ral.md`; `PYAUTO_RAL_PROBE=off` skips it. Asked for by the human 2026-11-22 after shift 2026-11-20-am granted a lane its worker could not reach.
+**RAL probe — 2026-11-22.** `batch brief --check`, for a brief whose `lanes:` include `ral`, runs one `ssh -o BatchMode=yes -o ConnectTimeout=10 <host> true` in the launch chat (`agents/conductors/batch/_ral.py`). It never prompts, sends nothing but `true`, and a failure is a warning, never a refusal. The watcher never runs it; its only RAL call is the scheduler read of the 2026-12-20 section ("RAL packets, `/go` and the shared allowance"). The host comes from `PYAUTO_RAL_SSH_HOST` or the Mind's `policy/hpc_ral.md`; `PYAUTO_RAL_PROBE=off` skips it. Asked for by the human 2026-11-22 after shift 2026-11-20-am granted a lane its worker could not reach.
 
 **Amendment — 2026-12-08 (A2, physiology-life phase 5, PyAutoBrain#833), ruled
 by the human.** For the attention sessions of Autonomic (master orchestrator)
@@ -1817,7 +1823,8 @@ watcher.
 - acknowledge Heart YELLOW or RED, or invoke the Heart RED override;
 - set a force flag (`PYAUTO_WT_FORCE` or any other);
 - raise any total the brief sets (`token-budget:`, or the
-  `ral-allowance:` totals `packets:` and `cpu-hours:`);
+  `ral-allowance:` totals `packets:`, `cpu-hours:` and `gpu-hours:`), or
+  issue `/go`;
 - edit dotfiles or SSH config;
 - reorder, hold or cancel another campaign's RAL jobs;
 - merge a fix to an organ mid-shift. Organ fixes are **propose-only**: the
@@ -2031,7 +2038,7 @@ change.**
 
 | Verb | Effect | Who may run it |
 |------|--------|----------------|
-| `hpc/sync act submit <campaign.yaml> [--stage S] [--indices SPEC] [--dry-run]` | starts a campaign's jobs — a pilot is `--indices` with the pilot's slice — logged | an agent, only when the human asked for that run (a pilot, then the full campaign, each on its own go) |
+| `hpc/sync act submit <campaign.yaml> [--stage S] [--indices SPEC] [--dry-run]` | starts a campaign's jobs — a pilot is `--indices` with the pilot's slice — logged | an agent, only when the human asked for that run (a pilot, then the full campaign, each on its own go), or a shift's submit session after the human's `/go <packet>` |
 | `hpc/sync act <resubmit \| hold \| release \| throttle \| update-pending \| cancel> <campaign> <arg …>` | changes a campaign's queued or running jobs, logged | an agent, only on the human's ask; never another campaign's jobs without their OK |
 | `hpc/sync cancel <job>` | the older spelling of `act cancel`, logged the same way | as `act` |
 | `hpc/sync submit \| push-submit [gpu\|cpu] <script> [sbatch arg …]` | sbatches one hand-written script, outside any campaign | an agent, only when the human asked for that run in the session |
@@ -2074,6 +2081,100 @@ of the command it excuses — a mention elsewhere excuses nothing. Registration
 (human-approved 2026-10-31) follows this source's merge: the workspace-root
 `.claude/settings.json` Bash hooks and `PyAutoMind/scripts/repos_sync.py`'s
 Codex hook list.
+
+## RAL packets, `/go` and the shared allowance — 2026-12-20
+
+Approved by the human on 2026-12-20, in chat, with the phase 5 plan of the
+autonomous-orchestrators epic (PyAutoLabs/PyAutoBrain#873). It adds one way
+for a shift to put work on RAL. That way needs the human's go for every
+packet. There is no unattended submit.
+
+**A packet.** One `hpc/sync act submit` of exactly one stage (`--stage` is
+required) of a campaign YAML in the producer checkout, whose HEAD must be the
+packet's commit. `park` reads that stage and refuses a packet whose partition
+or resources differ from it. The packet records the commit, the campaign
+YAML, the stage and indices, the partition and resources, an estimate above
+0 (cpu-hours, or gpu-hours for a gres packet) and the pass/fail rule. It also
+records a sha256 digest over the YAML's bytes and those fields, and its post
+shows the digest's first 8 hex characters. A pilot and the full run are
+separate stages, so they are separate packets, each with its own go. Every
+process that needs RAL uses the same module and CLI
+(`agents/physiology/_ral_packet.py`, `pyauto-brain ral-packet`).
+
+**Who does what.**
+
+- **A worker session** (Adaptation's campaign step worker now, Metabolism's
+  later, or a conductor) parks the packet in the shift's slot as
+  `awaiting-compute-go` and posts it on the shift issue. It never submits.
+  `park` refuses CPU work on `gpu`, `ral,gpu` or `gpu,ral`. CPU work is
+  anything without a gres of the form `gpu[:type]:N` with N ≥ 1, so `none`
+  and `gpu:0` count as CPU work, as does a gpu stage whose script is not
+  under `batch_gpu/`.
+- **The worker guard.** Shift workers post under the human's login, so the
+  login alone cannot tell a worker's `/go` from the human's (human ruling
+  2026-12-20). A PreToolUse hook, `bin/shift_worker_guard.py`, active under
+  `PYAUTO_SHIFT_WORKER=1`, which fails closed, refuses a shift session's
+  comment whose first line opens with a steering command, and any
+  `hpc/sync act` or `ral-packet submit` outside that packet's own submit
+  session, which alone carries `PYAUTO_RAL_SUBMIT_SESSION=<packet>`, set by
+  the watcher.
+- **The human** releases one packet with a comment whose first line is
+  `/go <packet>`, from the configured login, after the brief's
+  `dispatched:`, under the same rules as the other steering commands.
+  `/go` is the human's alone: Autonomic's attention sessions may never
+  issue it.
+- **The watcher's tick** only records the go, with the digest it released
+  (the `/go` ack repeats it), in its one comments read a tick, and starts one
+  submit session for that packet. It decides nothing. A packet waiting on
+  its go keeps the shift from closing early. A submit session that ends
+  without submitting is relaunched, three tries in all, after which the
+  packet is `failed`. A session that ends mid-submit fails the packet at
+  once and is never retried.
+- **The submit session** runs `pyauto-brain ral-packet submit <packet>`
+  once. It refuses a packet or YAML changed since park (the digest is
+  recomputed) or a moved producer HEAD. It then charges the allowance, then
+  runs the producer's `hpc/sync act submit`, which logs to the campaign's
+  `actions.log` as "Scheduler actions" requires. Nothing else starts a job.
+  The job ids it printed are kept even when the submit fails, and exit 0
+  with no job id is a failure.
+- **The result** comes back through `ral-packet finish <packet>`, but only
+  once the latest scheduler read shows every job COMPLETED, or with
+  `--force`, which is recorded on the packet. It becomes the task's
+  `Witness:`, and the step row moves from `awaiting-ral-witness` to its ship
+  step, through the shift's one Mind writer. An Adaptation step then resumes
+  its campaign without a results PR. Re-running `finish` on a finished
+  packet only redoes the resume.
+
+**One shared allowance.** Every packet is counted against the shift brief's
+own `ral-allowance:` (`packets`, `cpu-hours` and the new `gpu-hours`, 0 when
+absent). The watcher snapshots it into the ledger once, and no packet can
+name its own. A GPU packet needs `gpu-hours` above 0 and `gpu` in the
+allowance's `partition`. The count is one ledger per shift (`ral_ledger.json`), shared
+by every process and kept under an exclusive lock, so two processes cannot
+together pass it. A packet that would pass it is refused before anything is
+submitted. Each refusal goes in the digest, with the packets sent and what
+was charged. An unreadable ledger refuses every packet.
+
+**The watcher's scheduler read.** While at least one packet is submitted,
+or failed with job ids, the watcher makes at most one read-only `sacct` call every 15 minutes. The
+call goes over the RAL ssh host (`PYAUTO_RAL_SSH_HOST` or the Mind's
+`policy/hpc_ral.md`), is filtered to those packets' job ids, and its rows go
+to `ral_jobs.json` in the slot. It never holds, cancels or resubmits a job,
+and with no such packet it makes no call. A failed read never stops the
+tick. `PYAUTO_RAL_PROBE=off` turns it off.
+
+**The RAL reflex.** `ral-breach` reads only `ral_jobs.json` and the ledger.
+It reports a failed or stuck job, a CPU array on a partition naming `gpu`
+(judged on ReqTRES, so a pending GPU job is not flagged), and burn past a packet's estimate or the allowance. It is report only and
+never starts an attention session. It is the detector behind the "breach of
+the RAL rules, or runaway usage" push class. Wiring it to a push needs its
+own ruling.
+
+*Revert condition:* a job started any other way than a released packet's
+`act submit`, a packet submitted without the human's `/go`, a charge past
+the allowance, or more than one scheduler read in a 15-minute window
+retires packets to fake mode until the cause is found and this section is
+re-approved.
 
 ## Hard invariants (every level, no exceptions)
 

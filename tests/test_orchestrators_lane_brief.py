@@ -189,6 +189,18 @@ def test_ral_lane_needs_an_allowance(tmp_path):
     assert any(e.startswith("brief.ral-allowance: missing") for e in res["errors"])
 
 
+def test_gpu_hours_is_optional_and_a_whole_number(tmp_path):
+    """Phase 5: `gpu-hours:` joins the allowance. Absent (every older brief)
+    it validates and grants none; present it must be a whole number."""
+    mind = _mind(tmp_path)
+    assert _brief.check(_write(tmp_path, EXAMPLE), mind)["ok"]
+    granted = EXAMPLE.replace("    - cpu-hours: 64\n", "    - cpu-hours: 64\n    - gpu-hours: 8\n")
+    assert _brief.check(_write(tmp_path, granted), mind)["ok"]
+    bad = EXAMPLE.replace("    - cpu-hours: 64\n", "    - cpu-hours: 64\n    - gpu-hours: lots\n")
+    res = _brief.check(_write(tmp_path, bad), mind)
+    assert "brief.ral-allowance.gpu-hours: not a whole number" in res["errors"]
+
+
 def test_calibration_refuses_a_brief_after_an_unmeasured_record(tmp_path):
     mind = _mind(tmp_path)
     (mind / "batches" / "2026-11-03-pm.md").write_text(

@@ -52,9 +52,10 @@ from _reflexes import key_of  # noqa: E402
 #: The reflexes that may earn an attention session.
 ATTENTION_REFLEXES = ("worker-blocked", "mind-checkout", "early-close-held",
                       "idle-with-room", "ledger-stuck", "refusal-repeats")
-#: The reflexes that never do: a silent watcher cannot start one, and token
-#: burn is the human's to judge.
-NEVER_ATTENDED = ("watcher-silent", "token-burn")
+#: The reflexes that never do: a silent watcher cannot start one, token
+#: burn is the human's to judge, and so is anything on RAL (phase 5: the RAL
+#: reflex reports; no session ever holds, cancels or resubmits a job).
+NEVER_ATTENDED = ("watcher-silent", "token-burn", "ral-breach")
 
 #: The steering commands a session may issue, as the watcher's command set
 #: names them. `add` is never one: a session never widens the shift's work.
