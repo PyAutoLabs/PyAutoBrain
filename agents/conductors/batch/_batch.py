@@ -1758,7 +1758,15 @@ def main(argv=None) -> int:
                          "in Growth's, the maintenance writer's prompts and "
                          "`maintenance:` in Homeostasis's (it files as --maintenance "
                          "does: --mind a linked worktree, --home). Live unless "
-                         "--shadow; `merge-cap: 5`, split by share")
+                         "--shadow; `merge-cap: 5`, split by share. An optional "
+                         "`adaptation=K` adds an Adaptation block naming --campaigns "
+                         "(homeostasis then optional); it merges nothing")
+    ap.add_argument("--campaigns", default="", metavar="IDS",
+                    help="brief --new --processes …,adaptation=K: the Pulse or "
+                         "Insight campaigns the Adaptation block names, "
+                         "`<id>[,<id>]` (`pulse:<id>`/`insight:<id>` when both "
+                         "boards hold it); required with adaptation=, refused "
+                         "without it; each must be eligible on its board")
     ap.add_argument("--shadow", action="store_true",
                     help="brief --new --processes: the whole shift proposes only "
                          "(`shadow: yes`)")
@@ -3195,6 +3203,11 @@ def _main_brief(mind: Path, a) -> int:
             print(f"batch brief --new: --issue {a.issue!r} is not a GitHub issue URL",
                   file=sys.stderr)
             return RC_USAGE
+        if getattr(a, "campaigns", "").strip() and not a.processes:
+            print("batch brief --new: --campaigns belongs to `--processes "
+                  "growth=N,…,adaptation=K`: only an Adaptation block names campaigns",
+                  file=sys.stderr)
+            return RC_USAGE
         if a.processes or a.shadow:
             return _main_process_brief(mind, a)
         if a.maintenance or a.live:   # --gate-open: retired, a no-op
@@ -4001,22 +4014,28 @@ def _main_maintenance_brief(mind: Path, a) -> int:
 # --- the two-process brief (physiology-life p6c, PyAutoBrain#843) -----------------
 
 #: The processes `--processes` composes, in the order their blocks are written.
-PROCESS_BRIEF_ORDER = ("growth", "homeostasis")
+#: Adaptation (PyAutoBrain#877) is optional; growth is always named (the
+#: shared keys come from the dev composer).
+PROCESS_BRIEF_ORDER = ("growth", "homeostasis", "adaptation")
 #: The `merge-cap:` a two-process brief writes (ruling 3, 2026-12-09): one cap,
 #: split by share like every budget; the human sets the shares or the cap
 #: before Go, and `/shift` states the split in plain words.
 PROCESS_BRIEF_MERGE_CAP = 5
 #: The brief keys a process block takes from each composer's brief.
+#: Adaptation's block takes no composer's keys: only `share:` and `campaigns:`.
 _PROCESS_BLOCK_FROM = {"growth": ("tasks", "backlog", "scoped"),
-                       "homeostasis": ("tasks", "backlog", "scoped", "maintenance")}
+                       "homeostasis": ("tasks", "backlog", "scoped", "maintenance"),
+                       "adaptation": ()}
 #: Growth composer keys that are neither a block's nor shared: dropped.
 _PROCESS_DROPPED = ("process", "goals", "merge-cap")
 _CHUNK_KEY_RE = re.compile(r"^  - ([A-Za-z0-9_-]+):")
 
 
 def parse_process_shares(text: str) -> tuple[dict | None, str]:
-    """({growth: n, homeostasis: m}, "") from `growth=N,homeostasis=M`, or
-    (None, why). Both processes, each a whole percent 1-100, summing to at
+    """({growth: n, homeostasis: m[, adaptation: k]}, "") from
+    `growth=N,homeostasis=M`, `growth=N,homeostasis=M,adaptation=K` or
+    `growth=N,adaptation=K`, or (None, why). Growth always; homeostasis
+    unless adaptation is named; each a whole percent 1-100, summing to at
     most 100 (ruling 1: carved out of the totals, never added)."""
     out: dict[str, int] = {}
     for part in (text or "").replace(" ", "").split(","):
@@ -4027,15 +4046,49 @@ def parse_process_shares(text: str) -> tuple[dict | None, str]:
         if not eq or name not in PROCESS_BRIEF_ORDER or name in out \
                 or n is None or not 1 <= n <= 100:
             return None, (f"--processes {text!r}: `growth=N,homeostasis=M`, each named "
-                          "once with a whole percent 1-100")
+                          "once with a whole percent 1-100 (`adaptation=K` optional)")
         out[name] = n
-    if set(out) != set(PROCESS_BRIEF_ORDER):
+    if "adaptation" not in out and set(out) != {"growth", "homeostasis"}:
         return None, (f"--processes {text!r}: name both growth and homeostasis — a "
                       "one-process brief is plain `brief --new` or `--maintenance`")
+    if "adaptation" in out and "growth" not in out:
+        return None, (f"--processes {text!r}: name growth beside adaptation — the "
+                      "shared keys (goals, lanes, budgets) come from the dev composer")
     if sum(out.values()) > 100:
         return None, (f"--processes {text!r}: the shares sum to {sum(out.values())} — "
                       "at most 100, carved out of the totals")
-    return {p: out[p] for p in PROCESS_BRIEF_ORDER}, ""
+    return {p: out[p] for p in PROCESS_BRIEF_ORDER if p in out}, ""
+
+
+def parse_campaigns(text: str, shares: dict[str, int]) -> tuple[list[str] | None, str]:
+    """(the campaign ids, "") from `--campaigns <id>[,<id>]`, or (None, why):
+    required with an Adaptation share, refused without one, each id once.
+    ([], "") when there is neither. Eligibility is `campaign_refusals`'."""
+    names = _brief._csv(text or "")
+    if "adaptation" not in shares:
+        if names or (text or "").strip():
+            return None, ("--campaigns belongs to `--processes …,adaptation=K`: only an "
+                          "Adaptation block names campaigns")
+        return [], ""
+    if not names:
+        return None, ("--processes names adaptation: --campaigns <id>[,<id>] is required "
+                      "— the Pulse or Insight campaigns Adaptation may run")
+    twice = sorted({c for c in names if names.count(c) > 1})
+    if twice:
+        return None, f"--campaigns {text!r}: {', '.join(twice)} named twice"
+    return names, ""
+
+
+def campaign_refusals(mind: Path, names: list[str],
+                      roots: dict | None = None) -> list[str]:
+    """Why each of `names` cannot go in an Adaptation block, read from the
+    Pulse and Insight boards beside `mind` (or `roots`), as `brief --check`
+    says it (`_brief.campaign_refusal`): [] when every one is eligible."""
+    if not names:
+        return []
+    import process_adaptation  # noqa: E402 — agents/physiology, on the path via _brief
+    camps = process_adaptation.board(mind, roots)
+    return [why for why in (_brief.campaign_refusal(camps, c) for c in names) if why]
 
 
 def _composed_parts(text: str) -> tuple[list[str], list[tuple[str, list[str]]], str]:
@@ -4061,12 +4114,16 @@ def merge_split(shares: dict[str, int], cap: int | None) -> dict[str, int | None
     """{process: its merge ceiling} — `cap` split by share as the watcher
     splits it (`_allocate.split`, largest remainder, ties by brief order)."""
     import _allocate  # noqa: E402 — agents/physiology, on the path via _brief
-    return _allocate.split(cap, shares)
+    split = _allocate.split(cap, shares)
+    # As `_allocate.ceilings`: a process granted no merge tier (Adaptation)
+    # merges nothing, whatever its share.
+    return {p: (0 if _allocate.merges_nothing(p) else n) for p, n in split.items()}
 
 
-def new_process_brief(growth: str, maintenance: str, shares: dict[str, int], *,
+def new_process_brief(growth: str, maintenance: str | None, shares: dict[str, int], *,
                       shadow: bool = False,
-                      merge_cap: int = PROCESS_BRIEF_MERGE_CAP) -> str:
+                      merge_cap: int = PROCESS_BRIEF_MERGE_CAP,
+                      campaigns: list[str] | tuple = ()) -> str:
     """One brief with a Growth and a Homeostasis block (physiology-life p6c)
     from the two composers' output: `growth` is `new_brief`'s text, and
     `maintenance` `new_maintenance_brief`'s (live). Shared keys stay at the
@@ -4077,23 +4134,38 @@ def new_process_brief(growth: str, maintenance: str, shares: dict[str, int], *,
     composer's `tasks:`, `backlog:` and `scoped:`; Homeostasis's the
     maintenance composer's `tasks:`, `backlog:` and `maintenance:`. With
     `shadow`, `shadow: yes` holds the whole shift. The `## Heart` and
-    `## Maintenance` sections follow, in that order."""
+    `## Maintenance` sections follow, in that order.
+
+    With an `adaptation` share (PyAutoBrain#877) an Adaptation block follows,
+    holding only its `share:` and `campaigns:` (one child per id). Without a
+    `homeostasis` share `maintenance` is None: no Homeostasis block, no
+    maintenance goal and no `## Maintenance` section."""
     g_head, g_chunks, g_sections = _composed_parts(growth)
-    _m_head, m_chunks, m_sections = _composed_parts(maintenance)
+    if maintenance is not None:
+        _m_head, m_chunks, m_sections = _composed_parts(maintenance)
+    else:
+        m_chunks, m_sections = [], ""
     g, m = dict(g_chunks), dict(m_chunks)
     goals = [ln for ln in (g.get("goals") or [])[1:]]
     m_goals = [re.sub(r"^(\s*- )\d+\.", rf"\g<1>{len(goals) + i + 1}.", ln)
                for i, ln in enumerate((m.get("goals") or [])[1:])]
     L = list(g_head) + ["- brief:",
                         "  - goals:                          # goals.md's, then the "
-                        "maintenance goal"] + goals + m_goals
+                        "maintenance goal" if maintenance is not None else
+                        "  - goals:                          # goals.md's"] + goals + m_goals
     L.append("  - processes:                      # each block's share of every "
              "budget (ruling 1)")
     blocks = {"growth": g, "homeostasis": m}
     for name in PROCESS_BRIEF_ORDER:
+        if name not in shares:
+            continue
         L += [f"    - {name}:", f"      - share: {shares[name]}"]
         for key in _PROCESS_BLOCK_FROM[name]:
             L += ["    " + ln for ln in blocks[name].get(key) or []]
+        if name == "adaptation":
+            L.append("      - campaigns:                  # the Pulse/Insight campaigns "
+                     "it may run; it merges nothing")
+            L += [f"        - {c}" for c in campaigns]
     if shadow:
         L.append("  - shadow: yes                     # the whole shift proposes only")
     split = merge_split(shares, merge_cap)
@@ -4140,15 +4212,20 @@ def process_split_lines(brief: dict) -> list[str]:
 
 
 def _main_process_brief(mind: Path, a) -> int:
-    """`batch brief --new <slot> --processes growth=N,homeostasis=M
-    --review-at <ISO> [--out F --mind M --home H] [--shadow]` —
-    physiology-life p6c, rulings of 2026-12-09: one brief with a Growth and a
-    Homeostasis block. Live unless `--shadow`; the dev composer's lanes,
-    goals and keep-Heart-green lane; the maintenance writer files and closes
-    drafts exactly as for `--maintenance` (with `--out`: `--mind` a linked
-    worktree, `maintain.json` in `--home`); `merge-cap: 5`, split by share.
-    A live brief with `--out` makes its shift issue, as `brief --new` does.
-    The caller has checked the slot, `--review-at` and `--issue`."""
+    """`batch brief --new <slot> --processes growth=N,homeostasis=M[,adaptation=K]
+    [--campaigns <id>[,<id>]] --review-at <ISO> [--out F --mind M --home H]
+    [--shadow]` — physiology-life p6c, rulings of 2026-12-09: one brief with a
+    Growth and a Homeostasis block. Live unless `--shadow`; the dev composer's
+    lanes, goals and keep-Heart-green lane; the maintenance writer files and
+    closes drafts exactly as for `--maintenance` (with `--out`: `--mind` a
+    linked worktree, `maintain.json` in `--home`); `merge-cap: 5`, split by
+    share. A live brief with `--out` makes its shift issue, as `brief --new`
+    does. The caller has checked the slot, `--review-at` and `--issue`.
+
+    `adaptation=K` (PyAutoBrain#877) adds an Adaptation block naming
+    `--campaigns`, each eligible on the Pulse or Insight board, or nothing is
+    written; `homeostasis=M` may then be left out, and with it the
+    maintenance writer and everything it files."""
     if not a.processes:
         print("batch brief --new: --shadow belongs to --processes (a maintenance "
               "brief is shadow unless --live)", file=sys.stderr)
@@ -4162,13 +4239,25 @@ def _main_process_brief(mind: Path, a) -> int:
     if shares is None:
         print(f"batch brief --new: {why}", file=sys.stderr)
         return RC_USAGE
-    args = _maintenance_args(a)
-    if args is None:
+    campaigns, why = parse_campaigns(getattr(a, "campaigns", ""), shares)
+    if campaigns is None:
+        print(f"batch brief --new: {why}", file=sys.stderr)
         return RC_USAGE
+    refusals = campaign_refusals(mind, campaigns)
+    if refusals:   # before any read or write: nothing is filed or written
+        for why in refusals:
+            print(f"batch brief --new: --campaigns {why}", file=sys.stderr)
+        return RC_USAGE
+    homeostasis = "homeostasis" in shares
+    if homeostasis:
+        args = _maintenance_args(a)
+        if args is None:
+            return RC_USAGE
     lanes, lanes_from = brief_lanes(a)
-    rc = _maintenance_hold(mind, a)
-    if rc is not None:
-        return rc
+    if homeostasis:
+        rc = _maintenance_hold(mind, a)
+        if rc is not None:
+            return rc
     heart = green_lane(mind, a, os.environ.get(_green.MODE_ENV) or _green.DEFAULT_MODE,
                        preview=not a.out, lanes=lanes)
     if heart["filed"]:
@@ -4181,12 +4270,13 @@ def _main_process_brief(mind: Path, a) -> int:
               "(uncommitted — commit them with the record): "
               + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
               file=sys.stderr)
-    res = _maintenance_run(mind, a, *args)
+    res = _maintenance_run(mind, a, *args) if homeostasis else None
     for line in goals_report(mind):
         print(line, file=sys.stderr)
     # As `brief --new`: the shift issue is made last, before the write; a
     # file that already names one keeps it. A shadow shift makes none.
     issue = a.issue.strip() or (_issue_in(Path(a.out)) if a.out else "")
+    made = False
     if a.out and not issue and not a.shadow and \
             os.environ.get(BRIEF_ISSUE_ENV, "").strip().lower() != "off":
         issue, why = create_shift_issue(mind, a.new, a.review_at)
@@ -4194,6 +4284,7 @@ def _main_process_brief(mind: Path, a) -> int:
             print(f"batch brief --new: no shift issue, so no brief written — {why}. "
                   "Pass --issue <url> to name one by hand.", file=sys.stderr)
             return RC_FINDINGS
+        made = True
         print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
     records = survey(mind)
     print(f"batch brief --new: lanes: {' '.join(lanes)} "
@@ -4205,26 +4296,41 @@ def _main_process_brief(mind: Path, a) -> int:
         print(f"batch brief --new: {fate_line(f)}", file=sys.stderr)
     growth = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
                        fates=fates, records=records, lanes=lanes)
-    maint = new_maintenance_brief(a.new, a.review_at, res, live=True, issue=issue)
+    maint = (new_maintenance_brief(a.new, a.review_at, res, live=True, issue=issue)
+             if homeostasis else None)
     text = revert_attention(mind, new_process_brief(growth, maint, shares,
-                                                    shadow=a.shadow))
+                                                    shadow=a.shadow,
+                                                    campaigns=campaigns))
     text = _with_providers(text, a)
     if not read_goals(mind):
         print("batch brief --new: goals.md has no goals — Growth's block has only "
-              "the maintenance goal beside it", file=sys.stderr)
+              "the maintenance goal beside it" if homeostasis else
+              "batch brief --new: goals.md has no goals — `brief --check` refuses "
+              "a brief without one", file=sys.stderr)
     if not a.out:
         sys.stdout.write(text)
         return RC_OK
-    rc = _maintenance_save(a, res, text)
+    if homeostasis:
+        rc = _maintenance_save(a, res, text)
+    else:
+        try:
+            Path(a.out).write_text(text, encoding="utf-8")
+            rc = RC_OK
+        except OSError as e:
+            print(f"batch brief --new: could not write {a.out} ({e})", file=sys.stderr)
+            rc = RC_FINDINGS
     if rc:
-        if issue and not a.issue.strip():
+        if issue and not a.issue.strip() and (made or homeostasis):
             print(f"batch brief --new: the shift issue {issue} exists: re-run with "
                   f"`--issue {issue}` so no second one is made.", file=sys.stderr)
         return rc
+    named = [f"{p} {n}%" for p, n in shares.items()]
+    tail = (f"{len(read_goals(mind))} goal(s) from goals.md"
+            + (f", {len(res['named'])} generated task(s)" if homeostasis else "")
+            + (f", campaign(s) {', '.join(campaigns)}" if campaigns else ""))
     print(f"batch brief --new: wrote {a.out} — a {'shadow' if a.shadow else 'live'} "
-          f"brief with process blocks growth {shares['growth']}% and homeostasis "
-          f"{shares['homeostasis']}% ({len(read_goals(mind))} goal(s) from goals.md, "
-          f"{len(res['named'])} generated task(s))")
+          f"brief with process blocks {', '.join(named[:-1])} and {named[-1]} "
+          f"({tail})")
     brief = _brief.parse(text)["brief"]
     for line in process_split_lines(brief):
         print(f"batch brief --new: {line}")
