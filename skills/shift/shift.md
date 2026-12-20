@@ -23,6 +23,10 @@ The chat client does not change an existing brief.
 
 - **The shares.** `growth=N,homeostasis=M`, whole percents that sum to at most
   100. If they did not say, offer 70/30 and ask.
+- **An Adaptation share, only if they want a campaign run.** Add `adaptation=K`
+  (homeostasis then optional) and ask which campaign(s): `--campaigns <id>[,<id>]`,
+  eligible on the Pulse or Insight board (`pulse:<id>`/`insight:<id>` if both
+  hold it). Never pick one for them; Adaptation merges nothing.
 - **`review-at:`**, when they expect to be back. Never infer it.
 - **Live or shadow.** Live by default; `--shadow` makes the whole shift
   propose only.
@@ -42,7 +46,9 @@ It writes one brief: goals.md's goals then the maintenance goal, Growth's block
 (the dev composer's named tasks, `backlog: scoped` and the keep-Heart-green
 lane), Homeostasis's block (the generated prompts and `maintenance:`), the dev
 lanes, and `merge-cap: 5`. A live brief gets its shift issue. It prints one
-line per process with its share of each budget.
+line per process with its share of each budget. With `adaptation=K
+--campaigns <ids>` it adds an Adaptation block (`share:` and `campaigns:` only)
+and refuses an unknown or ineligible campaign with why; relay that.
 
 ## 3. Check and show the plan
 

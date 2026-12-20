@@ -745,33 +745,36 @@ def _adaptation_block_errors(blocks: dict[str, dict]) -> list[str]:
     return errors
 
 
+def campaign_refusal(camps: dict[str, dict], name: str) -> str:
+    """Why campaign `name` cannot be named in an Adaptation block, read from
+    `process_adaptation.board`'s `camps`, starting with the name: an id both
+    boards hold unqualified, one on neither board, or one with no eligible
+    task, with why. "" when it is eligible. `campaign_errors` and the brief
+    composer's `--campaigns` (PyAutoBrain#877) both say this."""
+    import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
+    both = process_adaptation.ambiguous(camps, name)
+    if both:
+        return (f"{name} — on both the {' and '.join(both)} boards; name it "
+                + " or ".join(f"{o}:{name}" for o in both))
+    camp = process_adaptation.resolve(camps, name)
+    if camp is None:
+        return f"{name} — on neither the Pulse nor the Insight board"
+    why = process_adaptation.campaign_reason(camp)
+    return f"{name} ({camp['organ']}) — not eligible: {why}" if why else ""
+
+
 def campaign_errors(brief: dict, mind: Path) -> list[str]:
     """`check`'s refusals for the campaigns an Adaptation block names, read
     from the Pulse and Insight boards beside `mind` (`process_adaptation`):
-    a campaign on neither board, or one with no eligible task, with why."""
+    a campaign on neither board, or one with no eligible task, with why
+    (`campaign_refusal`)."""
     names = campaigns_of(brief)
     if not names:
         return []
     import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
     camps = process_adaptation.board(mind)
-    errors = []
-    for c in names:
-        camp = process_adaptation.resolve(camps, c)
-        both = process_adaptation.ambiguous(camps, c)
-        if both:
-            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on both the "
-                          f"{' and '.join(both)} boards; name it "
-                          + " or ".join(f"{o}:{c}" for o in both))
-            continue
-        if camp is None:
-            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on neither the "
-                          "Pulse nor the Insight board")
-            continue
-        why = process_adaptation.campaign_reason(camp)
-        if why:
-            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} ({camp['organ']}) "
-                          f"— not eligible: {why}")
-    return errors
+    return [f"brief.processes.{ADAPTATION}.campaigns: {why}"
+            for why in (campaign_refusal(camps, c) for c in names) if why]
 
 
 def share_warnings(brief: dict) -> list[str]:
