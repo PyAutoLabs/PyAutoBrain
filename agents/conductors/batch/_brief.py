@@ -160,6 +160,24 @@ def _nonneg_int(value: str):
     return int(value) if re.fullmatch(r"\d+", value.strip()) else None
 
 
+def campaigns_of(brief: dict) -> list[str]:
+    """The campaigns a brief's adaptation block names (phase 15c), in order,
+    repeats dropped: its `campaigns:` children, or a comma-separated value.
+    Takes a whole brief (its adaptation block's) or a block view."""
+    if has_blocks(brief):
+        if ADAPTATION not in processes_of(brief):
+            return []
+        brief = block_view(brief, ADAPTATION)
+    node = (brief or {}).get("campaigns")
+    if not node:
+        return []
+    out: list[str] = []
+    for v in _csv(node["value"]) + [c["text"] for c in node["children"]]:
+        if v not in out:
+            out.append(v)
+    return out
+
+
 def tasks_of(brief: dict) -> list[str]:
     """The brief's named tasks. A brief with process blocks (`processes:`)
     names the tasks of every block, in block order (`block_view`)."""
@@ -397,7 +415,8 @@ def process_of(brief: dict) -> str:
         live = [n for n in processes_of(brief) if n in LIVE_PROCESSES]
         return live[0] if live else "growth"
     value = ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip().lower()
-    return value if value in LIVE_PROCESSES else derived_process(brief or {})
+    return value if value in LIVE_PROCESSES and value not in CAMPAIGN_PROCESSES \
+        else derived_process(brief or {})
 
 
 def process_label(brief: dict) -> str:
@@ -418,6 +437,9 @@ def process_errors(brief: dict) -> list[str]:
     if node is None or has_blocks(brief):
         return []   # beside `processes:`, `processes_errors` refuses it
     value = node["value"].strip().lower()
+    if value in CAMPAIGN_PROCESSES:
+        return [f"brief.{PROCESS_KEY}: {value} — {PROCESSES[value]['label']} runs only "
+                "as a block under processes:"]
     if value not in LIVE_PROCESSES:
         known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
         why = ("not live yet" if value in known else "not a process")
@@ -440,12 +462,21 @@ def process_errors(brief: dict) -> list[str]:
 #: are keys under ONE `processes:` block instead. A brief without it is one
 #: block, share 100, in today's `process:` / `maintenance:` shape.
 PROCESSES_KEY = "processes"
-#: The keys a process block may carry. `maintenance:` only in Homeostasis's.
-BLOCK_KEYS = ("share", "tasks", "backlog", "scoped", "exclude", "maintenance")
+#: The keys a process block may carry. `maintenance:` only in Homeostasis's,
+#: `campaigns:` only in Adaptation's.
+BLOCK_KEYS = ("share", "tasks", "backlog", "scoped", "exclude", "maintenance", "campaigns")
 #: The block keys that stand in for the brief's own in a `block_view`.
-_BLOCK_VIEW_KEYS = ("tasks", "backlog", "scoped", "exclude", "maintenance")
+_BLOCK_VIEW_KEYS = ("tasks", "backlog", "scoped", "exclude", "maintenance", "campaigns")
 #: Keys a `processes:` brief carries only inside its blocks.
-_BLOCK_ONLY_KEYS = ("process", "maintenance", "tasks", "backlog", "scoped")
+_BLOCK_ONLY_KEYS = ("process", "maintenance", "tasks", "backlog", "scoped", "campaigns")
+#: Adaptation (experiment orchestrator), phase 15c: its block names campaigns
+#: on the Pulse and Insight boards, never Mind tasks, and it runs only as a
+#: block under `processes:`.
+ADAPTATION = "adaptation"
+#: The processes whose work is campaigns, not Mind tasks.
+CAMPAIGN_PROCESSES = (ADAPTATION,)
+#: The keys an Adaptation block refuses: they name or dip Mind tasks.
+_MIND_TASK_KEYS = ("tasks", "backlog", "scoped", "maintenance")
 #: The whole-brief share of a brief without process blocks.
 WHOLE_SHARE = 100
 def has_blocks(brief: dict | None) -> bool:
@@ -481,6 +512,22 @@ def processes_of(brief: dict) -> dict[str, dict]:
     return out
 
 
+def takes_mind_tasks(name: str) -> bool:
+    """Whether process `name` takes Mind tasks: every process but Adaptation
+    (experiment orchestrator), which takes campaigns."""
+    return name not in CAMPAIGN_PROCESSES
+
+
+def _task_fallback(names: list[str], source_key: str | None = None) -> str:
+    """The block an unnamed Mind task joins: Homeostasis's for a generated
+    prompt (`source_key`) and Growth's for any other, else the first block
+    that takes Mind tasks; "" when none does (an Adaptation-only brief)."""
+    want = "homeostasis" if source_key else "growth"
+    if want in names:
+        return want
+    return next((n for n in names if takes_mind_tasks(n)), "")
+
+
 def is_multi(brief: dict | None) -> bool:
     """Whether the brief has more than one process block."""
     return has_blocks(brief) and len(processes_of(brief)) > 1
@@ -495,14 +542,14 @@ def _added_block(brief: dict, name: str = "") -> str:
     """The block a task `/add`ed to a `processes:` brief joins (`effective`
     lists it under the brief's own `tasks:`): the block its `/add` named
     (`ADDED_PROCESS_KEY`, p6c) when the brief has it, else Growth's, else the
-    first."""
+    first that takes Mind tasks — never Adaptation's; "" when none does."""
     names = list(processes_of(brief))
     if name:
         for pair in (brief.get(ADDED_PROCESS_KEY) or {}).get("value", "").split():
             task, _, p = pair.rpartition("=")
-            if task == name and p in names:
+            if task == name and p in names and takes_mind_tasks(p):
                 return p
-    return "growth" if "growth" in names else names[0]
+    return "growth" if "growth" in names else _task_fallback(names)
 
 
 def block_view(brief: dict, name: str) -> dict:
@@ -538,21 +585,27 @@ def block_view(brief: dict, name: str) -> dict:
     return out
 
 
-def record_block(brief: dict, name: str, source_key: str | None = None) -> str:
+def record_block(brief: dict, name: str, source_key: str | None = None,
+                 campaign: str | None = None) -> str:
     """The process block a task (prompt file name `name`) belongs to: the
     block that names it; else, unnamed, Homeostasis's for a generated prompt
     (`source_key`) and Growth's for any other — generated drafts are
     admissible only in the Homeostasis block (PyAutoBrain#741, #762, per
-    block) — or the first block when the brief has not that one. A brief
-    without `processes:` has one block: `process_of(brief)`."""
+    block) — or the first block that takes Mind tasks when the brief has not
+    that one. A brief without `processes:` has one block: `process_of(brief)`.
+
+    A campaign task (`campaign`, phase 15c) belongs to Adaptation's block
+    when that block names its campaign, else to none (""). A Mind task never
+    belongs to Adaptation's; in an Adaptation-only brief it belongs to none."""
     if not has_blocks(brief):
         return process_of(brief)
     blocks = processes_of(brief)
+    if campaign:
+        return ADAPTATION if campaign in campaigns_of(brief) else ""
     for b in blocks:
-        if name in {Path(t).name for t in tasks_of(block_view(brief, b))}:
+        if takes_mind_tasks(b) and name in {Path(t).name for t in tasks_of(block_view(brief, b))}:
             return b
-    want = "homeostasis" if source_key else "growth"
-    return want if want in blocks else next(iter(blocks))
+    return _task_fallback(list(blocks), source_key)
 
 
 def record_view(brief: dict, record: dict) -> dict:
@@ -560,7 +613,7 @@ def record_view(brief: dict, record: dict) -> dict:
     if not has_blocks(brief):
         return brief
     return block_view(brief, record_block(brief, Path(record["path"]).name,
-                                          record.get("source_key")))
+                                          record.get("source_key"), record.get("campaign")))
 
 
 def maintenance_view(brief: dict | None) -> dict | None:
@@ -642,6 +695,7 @@ def processes_errors(brief: dict) -> list[str]:
             if first != name:
                 errors.append(f"brief.processes: {t} is named in both {first} and {name} "
                               "— a task belongs to one process")
+    errors.extend(_adaptation_block_errors(blocks))
     for name, b in blocks.items():
         has = "maintenance" in (b["block"] or {})
         if name == "homeostasis" and not has:
@@ -650,6 +704,59 @@ def processes_errors(brief: dict) -> list[str]:
         elif name == "growth" and has:
             errors.append("brief.processes.growth.maintenance: a Growth block has none — "
                           "maintenance is Homeostasis's")
+    return errors
+
+
+def _adaptation_block_errors(blocks: dict[str, dict]) -> list[str]:
+    """`processes_errors`' refusals for campaigns (phase 15c): an Adaptation
+    block names at least one campaign, once each, and no Mind tasks; no other
+    block names campaigns. Whether a named campaign exists and is eligible
+    needs the boards: `check` asks `campaign_errors`."""
+    errors = []
+    for name, b in blocks.items():
+        kv = b["block"] or {}
+        if name != ADAPTATION:
+            if "campaigns" in kv:
+                errors.append(f"brief.processes.{name}.campaigns: only an Adaptation block "
+                              "names campaigns")
+            continue
+        for key in _MIND_TASK_KEYS:
+            if key in kv:
+                errors.append(f"brief.processes.{name}.{key}: Adaptation takes campaigns, "
+                              "not Mind tasks")
+        node = kv.get("campaigns")
+        named = (_csv(node["value"]) + [c["text"] for c in node["children"]]) if node else []
+        if not named:
+            errors.append(f"brief.processes.{name}.campaigns: missing or empty — name the "
+                          "campaigns Adaptation may run")
+        seen: set[str] = set()
+        for c in named:
+            if c in seen:
+                errors.append(f"brief.processes.{name}.campaigns: {c} named twice")
+            seen.add(c)
+    return errors
+
+
+def campaign_errors(brief: dict, mind: Path) -> list[str]:
+    """`check`'s refusals for the campaigns an Adaptation block names, read
+    from the Pulse and Insight boards beside `mind` (`process_adaptation`):
+    a campaign on neither board, or one with no eligible task, with why."""
+    names = campaigns_of(brief)
+    if not names:
+        return []
+    import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
+    camps = process_adaptation.board(mind)
+    errors = []
+    for c in names:
+        camp = camps.get(c)
+        if camp is None:
+            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} — on neither the "
+                          "Pulse nor the Insight board")
+            continue
+        why = process_adaptation.campaign_reason(camp)
+        if why:
+            errors.append(f"brief.processes.{ADAPTATION}.campaigns: {c} ({camp['organ']}) "
+                          f"— not eligible: {why}")
     return errors
 
 
@@ -901,12 +1008,14 @@ def check(path: Path, mind: Path, record: str | None = None) -> dict:
         if not block_errors:
             warnings.extend(share_warnings(brief))
         views = {n: block_view(brief, n) for n in processes_of(brief)
-                 if n in LIVE_PROCESSES}
+                 if n in LIVE_PROCESSES and takes_mind_tasks(n)}
         for name, view in views.items():
             pre = f"brief.{PROCESSES_KEY}.{name}."
             errors.extend(_dip_errors(view, pre))
             errors.extend(pre + e[len("brief."):] if e.startswith("brief.maintenance")
                           else e for e in maintenance_errors(view))
+        if not block_errors:
+            errors.extend(campaign_errors(brief, mind))
     else:
         views = {process_of(brief): brief}
         errors.extend(_dip_errors(brief, "brief."))
@@ -1347,10 +1456,40 @@ def scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str,
         return _scope(records, brief)
     kept, rejected = [], []
     for r in records:
-        k, rej, _named = _scope([r], record_view(brief, r))
+        block = record_block(brief, Path(r["path"]).name, r.get("source_key"),
+                             r.get("campaign"))
+        if not block:
+            rejected.append((r["path"], CAMPAIGN_UNNAMED_REASON if r.get("campaign")
+                             else NO_BLOCK_REASON))
+            continue
+        if r.get("campaign"):
+            k, rej = _scope_campaign(r, block_view(brief, block))
+        else:
+            k, rej, _named = _scope([r], block_view(brief, block))
         kept += k
         rejected += rej
     return kept, rejected, tasks_of(brief)
+
+
+#: `scope`'s reason for a Mind task no block of a `processes:` brief takes
+#: (an Adaptation-only brief), and for a campaign task whose campaign the
+#: Adaptation block does not name (phase 15c).
+NO_BLOCK_REASON = "no process block of this brief takes it"
+CAMPAIGN_UNNAMED_REASON = "campaign not named by the brief's adaptation block"
+
+
+def _scope_campaign(r: dict, view: dict) -> tuple[list[dict], list[tuple[str, str]]]:
+    """`scope` for a campaign task in the Adaptation block that names its
+    campaign: kept unless `exclude:` names its task file or campaign, or
+    `process_adaptation` found it ineligible (its `reason`). No dip policy
+    applies: the block named it."""
+    ex_paths, _ex_keyed = excluded_of(view)
+    ex_names = {Path(p).name for p in ex_paths}
+    if Path(r["path"]).name in ex_names or r["campaign"] in ex_names:
+        return [], [(r["path"], "excluded by the brief")]
+    if r.get("eligible") is False:
+        return [], [(r["path"], r.get("reason") or "not eligible")]
+    return [r], []
 
 
 def _scope(records: list[dict], brief: dict) -> tuple[list[dict], list[tuple[str, str]], list[str]]:
@@ -1448,6 +1587,9 @@ def pick_reason(record: dict, brief: dict) -> str:
     prompt may have moved to `complete/` and its headers with it. Read from
     the record's own process block (`record_view`).
     """
+    if record.get("campaign") and has_blocks(brief):
+        return ("named campaign" if record_block(brief, "", None, record["campaign"])
+                else "NOT RECORDED")
     brief = record_view(brief, record)
     if Path(record["path"]).name in {Path(t).name for t in tasks_of(brief)}:
         return "named task"

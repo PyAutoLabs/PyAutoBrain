@@ -4151,8 +4151,12 @@ def _in_shift(task: str, slot: Path, counters: dict, brief: dict) -> str:
 def _add_process(brief: dict, name: str) -> tuple[str, str]:
     """(the process block an `/add` names, "") or ("", the refusal): `name`
     must be a process of this brief — a block under `processes:`, or the one
-    process of a brief without them."""
+    process of a brief without them. Adaptation (experiment orchestrator)
+    takes campaigns, never a Mind task: `/add … adaptation` is refused."""
     p = name.lower()
+    if p in _brief.PROCESSES and not _brief.takes_mind_tasks(p):
+        return "", (f"refused: /add: {_brief.PROCESSES[p]['label']} takes campaigns, "
+                    "not Mind tasks")
     blocks = list(_brief.processes_of(brief))
     if p in blocks:
         return p, ""
