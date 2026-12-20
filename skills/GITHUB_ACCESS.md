@@ -33,7 +33,8 @@ fallbacks.
 Most of the workflow was written on a developer box, where `gh` is installed and
 authenticated, so the skills spell their GitHub steps as `gh` commands — 19 skill
 bodies and 15 scripts in this repo do. **A Claude Code remote session has no
-`gh` at all.** Its GitHub access is the GitHub MCP server: a set of
+`gh` at all** (measured 2026-08; since 2026-12 some cloud sessions ship one —
+see "Measured 2026-12-20"). Its GitHub access is the GitHub MCP server: a set of
 `mcp__github__*` tools the harness provides, with the session's own repository
 scope already applied.
 
@@ -51,14 +52,23 @@ through that lens.
 
 ## Resolve the GitHub-control surface once
 
-When a shell is available, the established probe remains:
+When a shell is available, probe with one real REST read, not `gh auth status`.
+`gh auth status` exits 1 in a cloud session whose `gh api` REST works (measured
+2026-12-20, below), so it routes such a session to tools it does not have:
 
 ```bash
-command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 \
-    && echo "gh" || echo "native-tools"
+if command -v gh >/dev/null 2>&1 && gh api repos/PyAutoLabs/PyAutoBrain --silent 2>/dev/null; then
+    gh auth status >/dev/null 2>&1 && echo "gh" || echo "gh-rest"
+else
+    echo "native-tools"
+fi
 ```
 
 - **`gh`** — follow the skill's commands as written.
+- **`gh-rest`** (a cloud session with a preinstalled, proxy-backed `gh`) — run
+  each operation as a `gh api` REST call ("Measured 2026-12-20" below has the
+  paths). `gh pr …`, `gh issue …` and GraphQL are refused. Scripts that call
+  `pyauto-brain ci-verdict` and `bin/pr_body_check.py` work as written.
 - **native GitHub actions/tools** — treat each `gh` line as the operation to
   perform and translate it to the equivalent authenticated action. The mapping
   below records the currently measured MCP names; use equivalent operations on
@@ -109,7 +119,8 @@ admin connected the GitHub App. The MCP surface is not a workaround for a
 missing `gh` — on this surface it is *the* GitHub client. Use the table above.
 
 And installing it does not just waste the effort — **it breaks the probe
-above**. `gh auth status` exits 0 in a remote session even as it prints "The
+above** (the 2026-08 probe; the current probe reads a repo over REST instead).
+`gh auth status` exited 0 in a remote session even as it printed "The
 token in GH_TOKEN is invalid": the `proxy-injected` placeholder in `GH_TOKEN`
 is enough to satisfy it. So a session that installed `gh` answers its own
 decide-once probe with `gh`, reads this page's commands as commands, and walks
@@ -181,6 +192,39 @@ GitHub 404 — the REST Discussions API is read-only). So a conductor written
 against `gh api repos/...` REST paths runs in a remote session by pointing
 `COMMUNITY_GH` at a two-line `curl` shim; one written against GraphQL or
 `search/` does not. The rule stands: do not install `gh`.
+
+## Measured 2026-12-20: a preinstalled `gh` whose REST works
+
+A Claude Code cloud session (the phone Growth mini-shift, PyAutoMind#644) had
+**no `mcp__github__*` tools**, and it had a preinstalled `/usr/local/bin/gh`.
+Every `gh api` REST call against an attached repo worked, so it was the
+session's GitHub client:
+
+| Operation | REST call that worked |
+|---|---|
+| Read a PR | `gh api repos/<o>/<r>/pulls/<n>` |
+| Open a PR | `gh api repos/<o>/<r>/pulls -f title=… -f head=<branch> -f base=main -F body=@<file>` |
+| Edit a PR body | `gh api -X PATCH repos/<o>/<r>/pulls/<n> -F body=@<file>` |
+| Add a label | `gh api repos/<o>/<r>/issues/<n>/labels -f 'labels[]=<name>'` |
+| Comment | `gh api repos/<o>/<r>/issues/<n>/comments -F body=@<file>` |
+| Open an issue | `gh api repos/<o>/<r>/issues -f title=… -F body=@<file>` |
+| Merge | `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge` |
+| Update a PR from its base | `gh api -X PUT repos/<o>/<r>/pulls/<n>/update-branch -f expected_head_sha=<sha>` |
+| Check runs, failing job log | `gh api repos/<o>/<r>/commits/<sha>/check-runs`, `…/actions/jobs/<id>/logs` |
+
+What was refused, and why it matters:
+
+- `gh pr view` (GraphQL) returns HTTP 403, and the message names the REST
+  path and the session's `…/pulls/<n>/ccr/` routes for review threads, auto-merge
+  and draft state.
+- `gh auth status` exits 1 ("The token in GH_TOKEN is invalid") even though
+  REST works. That is why the probe above reads a repo instead.
+- A repo outside the session needs `add_repo` first. Once attached, its REST
+  calls and pushes work.
+
+Still do not install `gh` where none is present; the 2026-08 finding stands.
+`bin/_gh.sh`'s `have_gh` still uses `gh auth status`, so a script that calls
+`require_gh` refuses on this surface. Changing that is a separate fix.
 
 ## What the MCP surface cannot do
 
