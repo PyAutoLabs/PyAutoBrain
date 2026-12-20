@@ -2058,9 +2058,11 @@ NEW_BRIEF_DEFAULTS = {"review-minutes": str(DEFAULT_REVIEW_BUDGET),
                       "lanes": "any local-dev ral", "merge-cap": "0",
                       "token-budget": "5000000"}
 #: The `ral-allowance:` `brief --new` writes beside `ral` in `lanes:` — the
-#: block `brief --check` requires then. Edit it per shift. `gpu-hours` is 0:
-#: a GPU packet (`gres`, on `gpu`) is refused until the human grants hours,
-#: because the eight A100s are the cluster's scarcest resource (phase 5).
+#: block `brief --check` requires then. Edit it per shift. `gpu-hours` is 0
+#: and `partition` is `ral`: a GPU packet (`gres`, on `gpu`) is refused until
+#: the human grants gpu-hours AND adds `gpu` to `partition` (the allowance's
+#: partition list binds GPU packets too), because the eight A100s are the
+#: cluster's scarcest resource (phase 5).
 NEW_BRIEF_RAL_ALLOWANCE = {"packets": "2", "partition": "ral", "cpu-hours": "64",
                            "gpu-hours": "0"}
 

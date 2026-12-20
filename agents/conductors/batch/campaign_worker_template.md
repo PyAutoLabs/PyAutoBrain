@@ -22,13 +22,18 @@ verdict, and never edit the Pulse or Insight boards
    task names no local route for this step, park ONE packet (the pilot; the
    full run is a later packet with its own go). You never submit it:
    `{ral_packet} park --origin adaptation --task {task} --producer {producer}
-   --commit <producer origin/main sha> --campaign <the campaign YAML in
-   {producer}> [--stage S] [--indices SPEC] --partition <ral|gpu>
-   --cpus N --mem M --time T [--array A] [--gres G] --cpu-hours H
-   [--gpu-hours H] --rule "<the card's pass/fail rule>" --kind pilot
-   --row {slug} --prompt active/{slug}.md --brief {brief_path}`.
-   CPU work goes on `ral` only, never `gpu`, `ral,gpu` or `gpu,ral` (park
-   refuses it). Post the printed `.md` on the shift issue (the brief's
+   --commit <the producer checkout's HEAD sha> --campaign <the campaign YAML
+   in {producer}> --stage S [--indices SPEC] --partition <ral|gpu>
+   <the stage's own resources: --cpus N --mem M --time T [--array A]
+   [--throttle N] [--gres G]> --cpu-hours H (or --gpu-hours H for a gres
+   stage) --rule "<the card's pass/fail rule>" --kind pilot
+   --row {slug} --prompt active/{slug}.md`.
+   One `--stage` per packet; the partition and resources must equal that
+   stage's in the YAML, and the estimate must be above 0. CPU work goes on
+   `ral` only, never `gpu`, `ral,gpu` or `gpu,ral` (park refuses it). Never
+   edit the packet or the YAML after park: the submit refuses either.
+   Never post a comment whose first line is a steering command (`/go`,
+   `/pause`, ...): a hook refuses it, as it refuses any submit here. Post the printed `.md` on the shift issue (the brief's
    `issue:`) with `gh issue comment <issue> --body-file <that .md>`. Queue the
    step prompt and row as in step 6, but with no PR line and no `- repos:`
    block, and these two lines in place of `status:`/`workspace-pr:`, in
