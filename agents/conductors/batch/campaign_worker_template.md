@@ -5,8 +5,9 @@ Adaptation (experiment orchestrator) picked one step of an experiment
 campaign. You run that ONE step and stop at a parked state. You never merge
 anything, never submit compute (no `sbatch`, no `hpc/sync submit`, nothing on
 RAL: a RAL step only parks a packet for the human's `/go`), never write a
-verdict, and never edit the Pulse or Insight boards
-(`campaigns.yaml`, `tasks/`, `decisions*`, ledgers): agents never write them.
+verdict or a decision, and never edit the Pulse or Insight boards by hand
+(`campaigns.yaml`, `tasks/`, `decisions*`, ledgers). The one board change a
+worker makes is a proposal, and only through `adaptation propose` (step 1b).
 
 - step: `{task}` (organ `{organ}`, campaign `{campaign}`, task `{campaign_task}`)
 - task file: {task_file}
@@ -16,6 +17,32 @@ verdict, and never edit the Pulse or Insight boards
 1. **Read the card and the task file.** The card is the fenced YAML block at
    the top of {task_file}; the task's body says what the step measures.
    Read the producer repo's own `AGENTS.md` before you touch it.
+
+1b. **Stop met → draft a proposal, and stop.** If results already merged
+   for this campaign (its earlier steps' PRs, rows on the producer's `main`)
+   meet the card's `stop:`, run no pilot. Read the criteria of the card's
+   `proposer:` (`profiling-conductor`: the Brain's
+   `agents/conductors/profiling/AGENTS.md`; `samplers-faculty`:
+   `agents/faculties/samplers/AGENTS.md`; `protocol`: the card's frozen
+   protocol as written) and judge the merged results by them only. Create a
+   worktree of `{organ}`'s board repo (PyAutoPulse for `pulse`, PyAutoInsight
+   for `insight`) on branch `adaptation/{slug}` from its `origin/main`
+   (never EnterWorktree, never under `.claude/worktrees/`), write your
+   reasoning to a file, and run
+   `{brain_cli} adaptation propose {task} --worktree <that worktree>
+   --title "<the proposed verdict, one line>" --evidence <merged results URL
+   or repo path> [--evidence ...] --reasoning-file <f> --slug {slug}
+   --session "shift worker <slot> (<your session id>)"`.
+   It writes the unindexed `proposals/<id>.md`, sets the campaign to
+   `awaiting-ruling`, checks both with the board's own validator, opens the
+   proposal PR and queues the step prompt and the row parked at
+   `awaiting-ruling` (no `- repos:` block). If it refuses, fix what it names
+   or park with a question; never write the files yourself. Never write a
+   decision, never run `adaptation rule` (the human rules, in their own
+   words), never merge. Then write {lease_dir}/{task}.proof.md headed
+   `#### {task} — <proposal PR url>` (the stop, the evidence, your reading
+   by the proposer's criteria) and {lease_dir}/{task}.done containing the
+   proposal PR URL, and wake the watcher (step 8).
 
 2. **A step that needs RAL parks a packet and stops.** If the card's
    `compute:` has `packets` above 0 with partition `ral` or `gpu`, and the
@@ -107,7 +134,8 @@ verdict, and never edit the Pulse or Insight boards
 8. Right after writing `.done`, whatever it says, wake the watcher (best
    effort): `echo kick >> "$PYAUTO_SHIFT_KICK" 2>/dev/null || true`
 
-End at your deliverable: the results PR and the queued row, or the parked packet.
+End at your deliverable: the results PR and the queued row, the parked packet,
+or the proposal PR and its row parked at `awaiting-ruling`.
 Never arm anything that outlives your turn (no send_later, ScheduleWakeup,
 CronCreate, RemoteTrigger or /loop). If you are blocked on a person, park
 with `question: <issue url>` in `.done` and a {lease_dir}/{task}.question.json

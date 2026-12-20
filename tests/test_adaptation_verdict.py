@@ -631,3 +631,20 @@ def test_witness_a_fake_shift_parks_at_awaiting_ruling_and_the_ruling_resumes(
     words = [w for c in sp.commands + [a for a, _ in gh.calls] for w in c]
     assert not {"sbatch", "submit", "merge"} & set(words)
     assert sp.closeouts == []
+
+
+def test_the_campaign_template_drafts_a_proposal_when_the_stop_is_met(tmp_path):
+    """The worker's "stop met → draft a proposal" branch: the proposer's
+    criteria, `adaptation propose` with the row slug, and never a decision,
+    a ruling or a merge."""
+    text = orch.campaign_worker_prompt(
+        "insight-hard-phase1", {"slug": "insight-hard-phase1-20261104-0900",
+                                "organ": "insight", "campaign_id": "hard", "task": "phase1",
+                                "task_file": "/x/tasks/phase1.md", "producer": "proj_hard"},
+        tmp_path / "shift.md", tmp_path / "leases")
+    branch = text.split("1b. **Stop met", 1)[1].split("\n2. ", 1)[0]
+    assert f"{orch.BRAIN_CLI} adaptation propose insight-hard-phase1 --worktree" in branch
+    assert "--slug insight-hard-phase1-20261104-0900" in branch
+    assert "agents/faculties/samplers/AGENTS.md" in branch
+    assert "never run `adaptation rule`" in branch and "never merge" in branch
+    assert "Never write a\n   decision" in branch
