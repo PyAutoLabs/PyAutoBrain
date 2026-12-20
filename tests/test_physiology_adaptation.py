@@ -275,3 +275,15 @@ def test_a_mixed_brief_routes_candidates_to_adaptation_and_mind_tasks_to_growth(
     assert ("draft/feature/pyautobrain/t9.md", "outside the brief (backlog: none)") in rejected
     assert _brief.record_block(brief, "t9.md") == "growth"
     assert _brief.pick_reason(cands[0], brief) == "named campaign"
+
+
+def test_adaptation_block_gets_no_unattended_merges_and_growth_keeps_its_split():
+    """Adaptation's registry grants no merge tier: its share of `merge-cap:`
+    is 0, and Growth's split is what it would be beside any other block."""
+    import _allocate
+    text = ("- brief:\n  - merge-cap: 5\n  - processes:\n    - growth:\n      - share: 70\n"
+            "    - adaptation:\n      - share: 30\n      - campaigns:\n        - c1\n")
+    brief = _brief.parse(text)["brief"]
+    ceil = _allocate.ceilings(brief, _allocate.totals_of(brief))
+    assert ceil["adaptation"]["merges"] == 0
+    assert ceil["growth"]["merges"] == _allocate.split(5, {"growth": 70, "adaptation": 30})["growth"]
