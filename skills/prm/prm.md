@@ -27,12 +27,19 @@ page. Routing: `PyAutoBrain/skills/COMMANDS.md`.
 Probe once and remember the answer:
 
 ```bash
-command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 \
-    && echo "gh" || echo "mcp"
+if command -v gh >/dev/null 2>&1 && gh api repos/PyAutoLabs/PyAutoBrain --silent 2>/dev/null; then
+    gh auth status >/dev/null 2>&1 && echo "gh" || echo "gh-rest"
+else echo "mcp"; fi
 ```
 
 - **`gh`** (local CLI) — `$PYAUTO_ROOT` (`bin/_pyauto_root.sh`) holds the
   sibling repos; branch detection and worktree cleanup are available.
+- **`gh-rest`** (a cloud session with a preinstalled `gh`) — `ci-verdict`
+  and `pr_body_check.py` run as written. Every `gh pr`/`gh issue` step becomes
+  its `gh api` REST call: see
+  [`../GITHUB_ACCESS.md`](../GITHUB_ACCESS.md) → "Measured 2026-12-20". Merge
+  with `gh api -X PUT …/pulls/<n>/merge -f merge_method=merge`. The Mind
+  close-out runs from the session's Mind checkout.
 - **`mcp`** — GitHub is the `mcp__github__*` surface, mapped in
   [`../GITHUB_ACCESS.md`](../GITHUB_ACCESS.md): read [mcp.md](mcp.md) for the
   exact calls (not the local recipes), skip the local-only cleanup with a
