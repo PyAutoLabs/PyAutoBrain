@@ -1504,10 +1504,16 @@ def _scope_campaign(r: dict, view: dict) -> tuple[list[dict], list[tuple[str, st
     applies: the block named it."""
     ex_paths, _ex_keyed = excluded_of(view)
     ex_names = {Path(p).name for p in ex_paths}
-    if Path(r["path"]).name in ex_names or r["campaign"] in ex_names:
+    # A planned step's path is its step path; `task_path` is the task file.
+    names = {Path(r["path"]).name, Path(r.get("task_path") or r["path"]).name}
+    if names & ex_names or r["campaign"] in ex_names:
         return [], [(r["path"], "excluded by the brief")]
     if r.get("eligible") is False:
         return [], [(r["path"], r.get("reason") or "not eligible")]
+    # A planned step declares its lane (phase 15d): the brief's `lanes:` binds.
+    lanes = set(lanes_of(view)) or {"any"}
+    if r.get("lane") and r["lane"] not in lanes:
+        return [], [(r["path"], f"lane {r['lane']} not in the brief's lanes")]
     return [r], []
 
 

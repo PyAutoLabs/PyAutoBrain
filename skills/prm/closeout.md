@@ -34,6 +34,10 @@ in step 6. Order is forced by the tooling, so do not reorder:
    python3 scripts/lifecycle.py close … --apply  # then does them
    ```
 
+   **Campaign step row** (an `- adaptation-step:` line, phase 15d): first run
+   `pyauto-brain adaptation resume <slug>`. It refuses an unmerged results PR,
+   fires the board refresh and prints the `close` line to use here.
+
    Read the dry run before `--apply`: it names the record path, the file it
    removes, the entry it drops and every cross-reference you must repoint
    (`draft/`, `active/`, `epics.md`, the registries — it never rewrites those

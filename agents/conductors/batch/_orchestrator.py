@@ -108,6 +108,11 @@ PARK_STOP_END_S = 600
 ENDED_STATES = _digest.ENDED_STATES
 #: The worker prompt every real worker starts from (never a bare session).
 WORKER_TEMPLATE = Path(__file__).with_name("worker_template.md")
+#: The campaign step worker's session template (Adaptation, executor
+#: `campaign`, phase 15d): one local step to a results PR, then a parked row.
+CAMPAIGN_WORKER_TEMPLATE = Path(__file__).with_name("campaign_worker_template.md")
+#: The wall-clock cap a campaign step's local pilot runs under.
+CAMPAIGN_PILOT_CAP_MINUTES = 30
 CLOSEOUT_TEMPLATE = Path(__file__).with_name("closeout_template.md")
 #: The attention session of Autonomic (master orchestrator) (physiology-life p5b).
 ATTENTION_TEMPLATE = Path(__file__).with_name("attention_template.md")
@@ -283,7 +288,7 @@ class FakeSpawner:
 
     def spawn(self, task: str, prompt_path: str, lease_dir: Path,
               redispatch: bool = False, resume: dict | None = None,
-              siblings: list[str] | None = None) -> dict:
+              siblings: list[str] | None = None, campaign: dict | None = None) -> dict:
         mode = "crash" if task in self.crash else "ok"
         proc = subprocess.Popen(
             [sys.executable, "-c", _FAKE_WORKER, str(lease_dir), task, mode,
@@ -386,13 +391,48 @@ def resume_note(resume: dict) -> str:
         answers="\n".join(f"> {a}" for a in resume.get("answers") or []) or "> (see the prompt)")
 
 
+def campaign_worker_prompt(task: str, campaign: dict, brief_path: Path,
+                           lease_dir: Path) -> str:
+    """`CAMPAIGN_WORKER_TEMPLATE` filled in for one campaign step (`campaign`,
+    `campaign_spec` of the pick): the step, its task file, producer repo and
+    Mind row slug, the brief's lanes and the pilot's cap."""
+    return CAMPAIGN_WORKER_TEMPLATE.read_text(encoding="utf-8").format(
+        task=task, slug=campaign["slug"], organ=campaign["organ"],
+        campaign=campaign["campaign_id"], campaign_task=campaign["task"],
+        task_file=campaign["task_file"], producer=campaign["producer"],
+        lanes=campaign.get("lanes") or "the brief's", cap_minutes=CAMPAIGN_PILOT_CAP_MINUTES,
+        brief_path=brief_path, lease_dir=lease_dir,
+        ledger_dir=Path(lease_dir).parent / _mind_writer.LEDGER_DIR,
+        shift_ledger=SHIFT_LEDGER, brain_cli=BRAIN_CLI)
+
+
+def campaign_spec(member: dict, brief: dict, mind: Path, now: _dt.datetime) -> dict:
+    """What a campaign step worker is told (`campaign_worker_prompt`), from
+    its planned record (`process_adaptation.plan_record`): the Mind row slug
+    carries when the step starts (UTC, to the minute)."""
+    import process_adaptation  # noqa: E402 — `_brief` put the physiology directory on the path
+    organ = member["organ"]
+    root = process_adaptation.board_roots(mind).get(organ)
+    rel = Path(member["task_path"]).relative_to(process_adaptation.BOARDS[organ])
+    return {"step": member["step"], "slug": process_adaptation.row_slug(
+                member["step"], now.astimezone(_dt.timezone.utc).strftime("%Y%m%d-%H%M")),
+            "organ": organ, "campaign": member["campaign"],
+            "campaign_id": member["campaign_id"], "task": member["task"],
+            "task_file": str(Path(root) / rel) if root else member["task_path"],
+            "producer": (member.get("repos") or [""])[0],
+            "lanes": " ".join(_brief.lanes_of(brief))}
+
+
 def worker_prompt(task: str, prompt_path: str, brief_path: Path, lease_dir: Path,
                   redispatch: bool = False, resume: dict | None = None,
-                  siblings: list[str] | None = None) -> str:
+                  siblings: list[str] | None = None, campaign: dict | None = None) -> str:
     """The session template filled in for one task; a re-dispatch is told
     that its predecessor's claim may already exist, a resumed task that the
     human answered its question, and a task whose library has open PRs from
-    this shift that they merge first."""
+    this shift that they merge first. A campaign step (`campaign`) gets the
+    campaign step worker's template instead."""
+    if campaign:
+        return campaign_worker_prompt(task, campaign, brief_path, lease_dir)
     head = REDISPATCH_NOTE.format(task=task, task_path=prompt_path) if redispatch else ""
     head += resume_note(resume) if resume else ""
     head += sibling_note(siblings) if siblings else ""
@@ -704,7 +744,8 @@ def worker_env(lease_dir: Path, base: dict | None = None,
 def session_command(task: str, prompt_path: str, brief_path: Path, lease_dir: Path,
                     mode: str, redispatch: bool = False,
                     resume: dict | None = None,
-                    siblings: list[str] | None = None) -> list[str]:
+                    siblings: list[str] | None = None,
+                    campaign: dict | None = None) -> list[str]:
     """The exact argv that starts one worker — named, on `WORKER_MODEL` at
     `WORKER_EFFORT`, moded, templated; the prompt is the last element.
 
@@ -717,7 +758,7 @@ def session_command(task: str, prompt_path: str, brief_path: Path, lease_dir: Pa
             "--effort", WORKER_EFFORT, "--permission-mode", mode,
             *settings_args(lease_dir, brief_path),
             worker_prompt(task, prompt_path, brief_path, lease_dir, redispatch, resume,
-                          siblings)]
+                          siblings, campaign=campaign)]
 
 
 #: `claude --bg` prints `backgrounded · <8-hex id> · <name>` on its first line.
@@ -824,9 +865,9 @@ class RealSpawner:
 
     def spawn(self, task: str, prompt_path: str, lease_dir: Path,
               redispatch: bool = False, resume: dict | None = None,
-              siblings: list[str] | None = None) -> dict:
+              siblings: list[str] | None = None, campaign: dict | None = None) -> dict:
         argv = session_command(task, prompt_path, self.brief_path, lease_dir, self.mode,
-                               redispatch, resume, siblings)
+                               redispatch, resume, siblings, campaign=campaign)
         env = worker_env(lease_dir, brief_path=self.brief_path)
         _ensure_kick_dir(env)
         res = run_scoped(self.run, argv, task, cwd=self.cwd, capture_output=True, text=True,
@@ -916,14 +957,14 @@ class CodexSpawner(RealSpawner):
 
     def spawn(self, task: str, prompt_path: str, lease_dir: Path,
               redispatch: bool = False, resume: dict | None = None,
-              siblings: list[str] | None = None) -> dict:
+              siblings: list[str] | None = None, campaign: dict | None = None) -> dict:
         if self.cwd is None:
             raise OrchestratorError("Codex requires a resolved workspace root")
         login = self.login_probe()
         if login["state"] != "ok":
             raise OrchestratorError(login["detail"])
         prompt = worker_prompt(task, prompt_path, self.brief_path, lease_dir,
-                               redispatch, resume, siblings)
+                               redispatch, resume, siblings, campaign=campaign)
         reviewer = Path(__file__).with_name("_codex_review.py")
         provider = "Codex" if self.support == "codex" else "Opus"
         prompt += ("\nCodex execution worker: use repository skills directly; slash "
@@ -1414,7 +1455,32 @@ def _drop_lock(slot: Path) -> None:
 
 
 def task_id(prompt_path: str) -> str:
+    """A task's id: its prompt's stem. A campaign step's planned path is its
+    step path (`process_adaptation.step_path`), so its id is the step id
+    `<organ>-<campaign>-<task>`, unique across the Pulse and Insight boards."""
     return Path(prompt_path).stem
+
+
+def executor_of(brief: dict, member: dict) -> str:
+    """The registry executor of a planned member's process block
+    (`_brief.PROCESSES[...]["executor"]`): `campaign` for Adaptation's steps,
+    `pr-worker` for Growth's and Homeostasis's tasks."""
+    p = _brief.record_block(brief, Path(member["path"]).name, member.get("source_key"),
+                            member.get("campaign"))
+    return (_brief.PROCESSES.get(p) or {}).get("executor", "")
+
+
+def campaign_steps(mind: Path, brief: dict) -> list[dict]:
+    """The planned records (`process_adaptation.plan_record`) of the ready
+    tasks of every campaign the brief's Adaptation block names, eligible or
+    not (`scope` turns an ineligible one down with its reason). [] for a
+    brief without an Adaptation block: its tick is unchanged."""
+    if not _brief.campaigns_of(brief):
+        return []
+    import process_adaptation  # noqa: E402 — `_brief` put the physiology directory on the path
+    return [process_adaptation.plan_record(r)
+            for r in process_adaptation.PROCESS.report(mind, brief)
+            if r["task_status"] == process_adaptation.READY]
 
 
 def lease_files(slot: Path) -> list[Path]:
@@ -2704,6 +2770,20 @@ def on_origin(records: list[dict], mind: Path, own: set[str],
             kept.append(r)
         elif "error" in claims:
             out[r["path"]] = f"Mind {claims['error']} — {FAIL_CLOSED}"
+        elif r.get("campaign"):
+            # A campaign step has no draft: its gates are its campaign's open
+            # step row and every claim on its producer repo (phase 15d).
+            row = next((slug for slug, sec in (claims.get("sections") or {}).items()
+                        if sec.get("step") and sec["step"].split("/")[:2]
+                        == [r.get("organ"), r.get("campaign_id")]), None)
+            if row:
+                out[r["path"]] = (f"campaign step row `{row}` open in active.md on Mind "
+                                  "origin/main — waits for the human's /prm")
+            elif held := _held_for(claims.get("sections") or {}, task,
+                                   r.get("repos") or [], ignore=spent):
+                out[r["path"]] = hold(r["path"], *held)
+            else:
+                kept.append(r)
         elif claim is not None:
             slug, sec = claim
             ids = ", ".join(resumes[task].get("ids") or [])
@@ -3030,6 +3110,10 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             carried = {t for t, o in (counters.get("outcomes") or {}).items()
                        if isinstance(o, dict) and o.get("carried_from")}
             recs = [r for r in recs if task_id(r["path"]) not in carried]
+            # Adaptation's campaign steps (phase 15d), only when the brief has
+            # an Adaptation block: the claim gate below reads their step rows.
+            have = {r["path"] for r in recs}
+            recs += [r for r in campaign_steps(mind, brief) if r["path"] not in have]
             # A pick whose worker has ended frees its library for a start;
             # its PR's merge waits in order at the close-out.
             freed = released_picks(counters, live=set(active_leases(slot)), now=now) - carried
@@ -3405,6 +3489,10 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                 siblings = sibling_prs(counters, member.get("repos") or [])
                 if siblings:
                     again["siblings"] = siblings         # open on its library
+                if executor_of(brief, member) == "campaign":
+                    # Adaptation's step worker (phase 15d): its own template.
+                    again["campaign"] = campaign_spec(member, brief, mind, now)
+                    lease["step_row"] = again["campaign"]["slug"]
                 lease.update(spawner.spawn(task, member["path"], slot / "leases", **again))
             except Exception as e:
                 # One task's failed launch is that task's refusal, not the tick's:
@@ -6745,9 +6833,10 @@ def pick_record(member: dict, brief: dict, *, proposed: bool = False) -> dict:
         rec["process"] = _brief.record_block(brief, Path(member["path"]).name,
                                              member.get("source_key"), member.get("campaign"))
     if member.get("campaign"):
-        # A campaign record: its process block (`task_process`) is read by
-        # its campaign, never its file name.
-        rec["campaign"] = member["campaign"]
+        # A campaign step (phase 15d): the digest's Adaptation lines and
+        # `task_process` read these; its tier is always `judge`.
+        rec.update(campaign=member["campaign"], step=member.get("step") or "",
+                   organ=member.get("organ") or "", task_path=member.get("task_path") or "")
     if member.get("source_key"):
         # A generated prompt: a dev shift's own park of one it does not
         # name waits for a maintenance shift (`released_here`, #762).

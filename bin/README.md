@@ -46,6 +46,12 @@ Executable tooling for the PyAuto organism.
 - **`merge_mode.py`** — `pyauto-brain merge-mode <prompt> [--auto]
   [--in-shift]`: prints `effective level: <level>; merge mode: <mode>`, the
   line `start_dev` step 3 puts in the plan. Read-only.
+- **`adaptation.py`** — `pyauto-brain adaptation resume <step> [--dry-run]
+  [--json]` and `adaptation status [--json]`: Adaptation's campaign steps at
+  the human's `/prm` (phase 15d). `resume` checks the step's results PR is
+  merged (merge state, never checks), dispatches `pulse-refresh` or
+  `insight-refresh`, writes the completion body and prints the
+  `lifecycle.py close` line. Never run by the watcher. Exit 0 done · 1 refused.
 - **`lane_backfill.py`** — proposes a `Lane:` for every lane-less draft in
   the planner pool, from intake's own lane signals, as a table for a human to
   skim; `--apply [--from <table>]` writes the headers (commits nothing).

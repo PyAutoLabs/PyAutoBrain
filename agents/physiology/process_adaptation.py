@@ -15,8 +15,9 @@ A campaign without a card is reported, never picked.
 
 `report` lists every task of the campaigns the brief names, eligible or not,
 each with its reason; `candidates` keeps the eligible ones. `digest_line`
-gives one line per named campaign and says who resumes a parked one. The
-watcher's tick does not call this module yet (phase 15d): it is the seam.
+gives one line per named campaign and says who resumes a parked one. Since
+phase 15d the watcher's tick plans eligible campaign tasks as steps
+(`plan_record`), and `/prm` resumes a parked step (`resume`).
 
 Stdlib and `yaml` only. Board roots come from the Mind checkout's parent
 (`_repo_paths.repo_path`), so a test fixture puts the boards beside its Mind;
@@ -25,6 +26,7 @@ Stdlib and `yaml` only. Board roots come from the Mind checkout's parent
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -227,6 +229,8 @@ def board(mind: Path | None, roots: dict | None = None) -> dict[str, dict]:
     unread. A board that is not on disk adds nothing."""
     loaded = {organ: (Path(root), _load(Path(root) / CAMPAIGNS_FILE))
               for organ, root in board_roots(mind, roots).items()}
+    rows = open_steps(_active_text(mind))
+    known = _known_repos(mind)
     seen: dict[str, list[str]] = {}
     for organ, (_root, data) in loaded.items():
         for row in data.get("campaigns") or []:
@@ -246,7 +250,8 @@ def board(mind: Path | None, roots: dict | None = None) -> dict[str, dict]:
             if key not in out:
                 out[key] = mine[cid] = {"organ": organ, "id": cid,
                                         "status": str(row.get("status") or ""),
-                                        "row": row, "tasks": []}
+                                        "row": row, "tasks": [],
+                                        "step_row": rows.get((organ, cid))}
         for t in data.get("tasks") or []:
             if not isinstance(t, dict):
                 continue
@@ -256,12 +261,19 @@ def board(mind: Path | None, roots: dict | None = None) -> dict[str, dict]:
             full, bad = task_file(root, t)
             rel = str(t.get("path") or "")
             card, why = card_state(full) if full is not None else ("missing", bad)
+            task = str(t.get("id") or Path(rel).stem)
+            producer = _producer(full, camp["row"])
             rec = {"path": f"{repo}/{rel}", "organ": organ,
                    "campaign": next(k for k, v in out.items() if v is camp),
-                   "task": str(t.get("id") or Path(rel).stem),
+                   "campaign_id": camp["id"], "task": task,
                    "campaign_status": camp["status"],
-                   "task_status": str(t.get("status") or ""), "card": card, "card_why": why}
-            rec["reason"] = bad or _reason(rec)
+                   "task_status": str(t.get("status") or ""), "card": card, "card_why": why,
+                   # Phase 15d: what the tick plans and the worker runs by.
+                   "step": step_id(organ, camp["id"], task),
+                   "title": str(t.get("title") or task),
+                   "repos": [producer] if producer else [],
+                   "consequence": STEP_CONSEQUENCE}
+            rec["reason"] = bad or _reason(rec, camp.get("step_row"), producer, known)
             rec["eligible"] = not rec["reason"]
             camp["tasks"].append(rec)
     return out
@@ -286,17 +298,27 @@ def resolve(camps: dict[str, dict], name: str) -> dict | None:
     return None
 
 
-def _reason(rec: dict) -> str:
-    """Why a campaign task is not eligible, or "" when it is."""
+def _reason(rec: dict, step_row: dict | None = None, producer: str | None = "",
+            known: set[str] | None = None) -> str:
+    """Why a campaign task is not eligible, or "" when it is: the campaign's
+    status, then an open step row (the campaign is parked on the human's
+    /prm), then the task's status and card, then its producer repo."""
     status = rec["campaign_status"]
     if status != ACTIVE:
         return EXCLUDED.get(status, f"campaign status {status or 'missing'}, not active")
+    if step_row:
+        return step_row_reason(step_row)
     if rec["task_status"] != READY:
         return f"task status {rec['task_status'] or 'missing'}, not ready"
     if rec["card"] == "missing":
         return "card missing"
     if rec["card"] == "incomplete":
         return f"card incomplete ({rec['card_why']})"
+    if producer is not None:
+        if not producer:
+            return NO_PRODUCER
+        if known and producer not in known:
+            return f"producer {producer} is not a repo in the Mind's repos.yaml"
     return ""
 
 
@@ -305,6 +327,8 @@ def campaign_reason(camp: dict) -> str:
     if camp["status"] != ACTIVE:
         return EXCLUDED.get(camp["status"],
                             f"campaign status {camp['status'] or 'missing'}, not active")
+    if camp.get("step_row"):
+        return step_row_reason(camp["step_row"])
     if any(t["eligible"] for t in camp["tasks"]):
         return ""
     if not camp["tasks"]:
@@ -318,6 +342,280 @@ def campaign_reason(camp: dict) -> str:
 def named(brief: dict) -> list[str]:
     """The campaigns the brief's adaptation block names (`_brief.campaigns_of`)."""
     return brief_module().campaigns_of(brief or {})
+
+
+# --- the campaign step (phase 15d) ----------------------------------------------------
+#
+# A shift's Adaptation pick runs ONE step of a campaign: a local pilot whose
+# results a worker commits on a branch of the producer repo and opens as a
+# results PR. The step then parks as a row in Mind's `active.md` until the
+# human's /prm merges that PR; `/prm`'s close-out runs `resume` (CLI
+# `pyauto-brain adaptation resume <step>`), which checks the merge, fires the
+# board's refresh and prints the `lifecycle.py close` line. The watcher never
+# resumes a step: its network reach stays the read-only PR view of its own
+# leases' PRs (AUTONOMY.md "The watcher's network surface — 2026-11-03").
+#
+# The step row (one naming scheme, used everywhere):
+#
+#     ## <row slug>                         <step id>-<YYYYMMDD>-<HHMM>, kebab-cased
+#     - adaptation-step: <organ>/<campaign id>/<task id>
+#     - status: awaiting-merge
+#     - workspace-pr: <results PR url>      (the ledger refuses any other PR key)
+#     - prompt: active/<row slug>.md
+#     - repos:
+#       - <producer repo>: <branch>
+#
+# The step id is `<organ>-<campaign id>-<task id>` (unique across both
+# boards); the row slug adds when the step started (UTC), so a campaign's
+# same task can run again after its earlier record is closed.
+
+#: Every campaign step is reviewed by the human at /prm: never merged unattended.
+STEP_CONSEQUENCE = "judge"
+#: The review minutes one step's results PR costs the human (the 15d prompt's).
+STEP_REVIEW_MINUTES = 30
+#: The lane a step's pilot runs in: the laptop, within the brief's `lanes:`.
+STEP_LANE = "local-dev"
+#: The `active.md` key that marks a campaign step row.
+STEP_KEY = "adaptation-step"
+#: The status a step row waits in.
+AWAITING_MERGE = "awaiting-merge"
+NO_PRODUCER = "no producer repo (task file has no Target: and the campaign no project:)"
+_STEP_LINE = re.compile(r"(?m)^- " + re.escape(STEP_KEY) + r":[ \t]*(\S+)/(\S+)/(\S+)\s*$")
+_PR_URL = re.compile(r"https://github\.com/[\w.-]+/([\w.-]+)/pull/(\d+)")
+_TARGET = re.compile(r"(?m)^Target:[ \t]*(\S+)")
+
+
+def kebab(text: str) -> str:
+    """PyAutoMind `lifecycle.py` `safe_name`: the one slug form a record keeps."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "untitled"
+
+
+def step_id(organ: str, campaign: str, task: str) -> str:
+    """`<organ>-<campaign id>-<task id>`: a step's id, the tick's task id."""
+    return f"{organ}-{campaign}-{task}"
+
+
+def row_slug(step: str, started: str) -> str:
+    """The `active.md` section (and `active/` prompt stem) of a step started
+    at `started` (`YYYYMMDD-HHMM`, UTC): unique per run, so a campaign's same
+    task can run again, even the same day, and its record is a new file."""
+    return kebab(f"{step}-{started}")
+
+
+def step_path(rec: dict) -> str:
+    """The plan path of a step: unique per step, its stem the step id. It
+    names no file; the task file is `task_path`."""
+    return f"{BOARDS[rec['organ']]}/steps/{rec['step']}.md"
+
+
+def _producer(task_file: Path | None, row: dict) -> str:
+    """The step's producer repo: the task file's `Target:` (an `@` dropped),
+    else the campaign's `project:`; "" when neither names one."""
+    if task_file is not None:
+        try:
+            m = _TARGET.search(Path(task_file).read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            m = None
+        if m:
+            return m.group(1).lstrip("@").strip()
+    project = row.get("project")
+    return str(project).strip() if isinstance(project, str) and project.strip() else ""
+
+
+def _known_repos(mind: Path | None) -> set[str]:
+    """The repo names of the Mind's `repos.yaml`; empty (nothing checked)
+    when it cannot be read."""
+    if mind is None:
+        return set()
+    try:
+        text = (Path(mind) / "repos.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    from _repo_paths import manifest_repos  # noqa: E402 — agents/ is on sys.path
+    return set(manifest_repos(text))
+
+
+def _active_text(mind: Path | None) -> str:
+    if mind is None:
+        return ""
+    try:
+        return (Path(mind) / "active.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def open_steps(active_text: str) -> dict[tuple[str, str], dict]:
+    """{(organ, campaign id): row} for each step row of an `active.md`: its
+    `slug`, `step`, `task`, `status` and `prs` (PR URLs, in order). A
+    campaign with a row is parked until the human's /prm closes it."""
+    out: dict[tuple[str, str], dict] = {}
+    for chunk in re.split(r"(?m)^## ", active_text or "")[1:]:
+        slug, _, body = chunk.partition("\n")
+        m = _STEP_LINE.search(body)
+        if not m:
+            continue
+        organ, cid, task = m.groups()
+        status = re.findall(r"(?m)^- status:[ \t]*(.*?)\s*$", body)
+        out.setdefault((organ, cid), {
+            "slug": slug.strip(), "organ": organ, "campaign": cid, "task": task,
+            "step": step_id(organ, cid, task), "status": status[-1] if status else "",
+            "prs": list(dict.fromkeys(m.group(0) for m in _PR_URL.finditer(body)))})
+    return out
+
+
+def step_row_reason(row: dict) -> str:
+    """Why a campaign with an open step row is not eligible."""
+    pr = f" ({row['prs'][0]})" if row.get("prs") else ""
+    return (f"step row {row['slug']} open in active.md{pr} — waits for the human's /prm "
+            f"merge and `pyauto-brain adaptation resume {row['step']}`")
+
+
+def plan_record(rec: dict) -> dict:
+    """A survey-shaped record of one eligible campaign task, for the planner
+    (`_batch.plan`) and the spawn loop: `path` is `step_path` (its stem the
+    step id) and `task_path` the task file. Named by the brief (its campaign
+    is), `judge`, one local-dev lane, no epic, never human-required."""
+    producer = (rec.get("repos") or [""])[0]
+    return {**rec, "path": step_path(rec), "task_path": rec["path"],
+            "autonomy": "supervised", "autonomy_cap": "", "declared_autonomy": "",
+            "work_type": "experiment", "difficulty": "small", "score": 0,
+            "consequence": STEP_CONSEQUENCE, "witness": "", "why": "",
+            "review_minutes": STEP_REVIEW_MINUTES, "unattended": "ready",
+            "ready_why": "", "epic": None, "phase": float("inf"), "phase_declared": False,
+            "lane": STEP_LANE, "lane_invalid": None, "target": producer,
+            "declared_repos": list(rec.get("repos") or []), "priority": "normal",
+            "blocked": False, "blocked_by": [], "blocked_by_resolved": [], "gate": "",
+            "unattended_unknown": "", "looks_shipped": False, "done": False,
+            "ledger": False, "themes": [], "source_key": ""}
+
+
+# --- resume, at the human's /prm --------------------------------------------------
+
+def _gh_run(argv: list[str], stdin: str | None = None):
+    import subprocess
+    return subprocess.run(["gh", *argv], input=stdin, capture_output=True, text=True,
+                          timeout=60)
+
+
+def _home(mind: Path, repo: str) -> str:
+    """A repo's GitHub home (`owner/name`) from the Mind's `repos.yaml`; ""
+    when it names none."""
+    from _repo_paths import manifest_field  # noqa: E402
+    try:
+        text = (Path(mind) / "repos.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    home = manifest_field(text, "github").get(repo, "")
+    return home if re.fullmatch(r"[\w.-]+/[\w.-]+", home) else ""
+
+
+def find_step(mind: Path, step: str) -> dict | None:
+    """The open step row a step id or row slug names, or None."""
+    for row in open_steps(_active_text(mind)).values():
+        if step in (row["step"], row["slug"]):
+            return row
+    return None
+
+
+def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
+           body_dir: Path | None = None) -> dict:
+    """Resume one parked campaign step at the human's /prm.
+
+    Reads the step row (`find_step`) for its results PR, then the PR's MERGE
+    STATE (`gh pr view --json state,mergedAt,mergedBy,mergeCommit`), never
+    its checks: OPEN refuses (not merged yet), CLOSED refuses (closed
+    unmerged), and a read that fails refuses too (fail closed). Merged:
+    dispatches the board's refresh (`<organ>-refresh` to the board repo's
+    GitHub home in the Mind's `repos.yaml`, payload `project`,
+    `source_commit` = the merge commit, `step`, `pr`), writes a completion
+    body, and returns the `lifecycle.py close` line the close-out runs.
+    `dry_run` dispatches and writes nothing. `gh(argv, stdin)` returns an
+    object with returncode/stdout/stderr (default: the `gh` CLI).
+
+    Returns {ok, why, step, slug, pr, merged_at, merged_by, merge_sha,
+    dispatch, body, close}."""
+    gh = gh or _gh_run
+    out = {"ok": False, "why": "", "step": step, "slug": "", "pr": "", "merged_at": "",
+           "merged_by": "", "merge_sha": "", "dispatch": None, "body": "", "close": ""}
+    row = find_step(mind, step)
+    if row is None:
+        out["why"] = f"no step row for {step} in {Path(mind) / 'active.md'}"
+        return out
+    out.update(step=row["step"], slug=row["slug"])
+    if not row["prs"]:
+        out["why"] = f"step row {row['slug']} names no results PR"
+        return out
+    pr = out["pr"] = row["prs"][0]
+    res = gh(["pr", "view", pr, "--json", "state,mergedAt,mergedBy,mergeCommit"], None)
+    try:
+        data = json.loads(res.stdout) if res.returncode == 0 else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not data.get("state"):
+        out["why"] = (f"cannot read {pr}'s merge state — refused (fail closed): "
+                      + (getattr(res, "stderr", "") or "no state").strip()[:200])
+        return out
+    state = str(data["state"]).upper()
+    if state == "OPEN":
+        out["why"] = f"{pr} is not merged yet — merge it at /prm first"
+        return out
+    if state != "MERGED":
+        out["why"] = (f"{pr} is {state.lower()} unmerged — nothing to resume; the human "
+                      "decides the step row")
+        return out
+    by = data.get("mergedBy") or {}
+    commit = data.get("mergeCommit") or {}
+    out["merged_at"] = str(data.get("mergedAt") or "")
+    out["merged_by"] = by.get("login", "") if isinstance(by, dict) else str(by)
+    out["merge_sha"] = str(commit.get("oid", "") if isinstance(commit, dict) else commit)
+    day = out["merged_at"][:10] or "?"
+    repo, num = _PR_URL.search(pr).groups()
+    board_repo = BOARDS.get(row["organ"], "")
+    home = _home(mind, board_repo) if board_repo else ""
+    event = f"{row['organ']}-refresh"
+    payload = {"event_type": event, "client_payload": {
+        "project": repo, "source_commit": out["merge_sha"], "step": row["step"], "pr": pr}}
+    out["dispatch"] = {"repo": home, "event": event, "payload": payload, "sent": False}
+    body_dir = Path(body_dir) if body_dir else None
+    body = (body_dir / f"{row['slug']}.md") if body_dir else None
+    if body is None:
+        import tempfile
+        body = Path(tempfile.gettempdir()) / f"adaptation-{row['slug']}.md"
+    out["body"] = str(body)
+    out["close"] = (f"python3 scripts/lifecycle.py close {row['slug']} --date {day} "
+                    f"--pr {repo}#{num} --from-file {body}")
+    if not home:
+        out["why"] = f"no GitHub home for {board_repo or row['organ']} in repos.yaml"
+        return out
+    if dry_run:
+        out["ok"], out["why"] = True, "dry run — nothing dispatched or written"
+        return out
+    sent = gh(["api", "--method", "POST", f"repos/{home}/dispatches", "--input", "-"],
+              json.dumps(payload))
+    if sent.returncode != 0:
+        out["why"] = (f"{event} dispatch to {home} failed — re-run, or run its "
+                      "dashboard_refresh.yml by hand (the nightly refresh also ingests it): "
+                      + (sent.stderr or "").strip()[:200])
+        return out
+    out["dispatch"]["sent"] = True
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(
+        f"# Adaptation step {row['step']}\n\n"
+        f"Campaign `{row['campaign']}` ({row['organ']}), task `{row['task']}`: one local "
+        "step, its results committed on a branch by a shift worker and merged by the "
+        "human at /prm (that merge is the human reading them).\n\n"
+        f"- results-pr: {pr} (merged {out['merged_at']} by {out['merged_by'] or '?'}, "
+        f"{out['merge_sha'][:12] or '?'})\n"
+        f"- refresh: `{event}` dispatched to {home}\n"
+        "- next: the campaign is eligible again; its board's task status is the "
+        "human's to move\n", encoding="utf-8")
+    out["ok"] = True
+    return out
+
+
+def status(mind: Path) -> list[dict]:
+    """Every open step row of the Mind's `active.md` (`open_steps`), read only."""
+    return list(open_steps(_active_text(mind)).values())
 
 
 class Adaptation(Process):
@@ -372,6 +670,11 @@ class Adaptation(Process):
                 state = f"awaiting-compute-go; resumes on the human's /go {packet}"
             elif status == "awaiting-ruling":
                 state = "awaiting-ruling; resumes on the human's ruling"
+            elif status == ACTIVE and camp.get("step_row"):
+                row = camp["step_row"]
+                pr = f" {row['prs'][0]}" if row.get("prs") else ""
+                state = (f"step {row['step']} {row['status'] or AWAITING_MERGE}{pr}; resumes "
+                         f"at the human's /prm (`pyauto-brain adaptation resume {row['step']}`)")
             else:
                 ready = [t for t in camp["tasks"] if t["eligible"]]
                 state = (f"{ready[0]['task']} ready; runs; the human's /prm merge of the "

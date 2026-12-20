@@ -1201,7 +1201,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
         lines += ["", WORKERS_HEADING] + (worker_lines(counters, links) or [NO_PICKS])
         lines += ["", REFUSALS_HEADING] + (refusal_lines(counters) or [NO_PICKS])
         lines += sweep_lines(counters)
-    lines += process_lines(brief, counters)
+    lines += process_lines(brief, counters, mind=mind)
     lines += report_lines(slot)
     lines += reflex_lines(slot)
     lines += interventions_lines(slot, brief=brief, counters=counters)
@@ -1908,13 +1908,62 @@ def process_forecast(counters: dict, brief: dict | None) -> dict:
 PROCESS_SECTION_PREFIX = "### Process: "
 
 
-def process_lines(brief: dict, counters: dict) -> list[str]:
+#: The heading of an Adaptation-only shift's steps section (phase 15d).
+ADAPTATION_SECTION = "### Adaptation steps"
+
+
+def step_state(url: str, counters: dict) -> str:
+    """A results PR's state in words, from the MERGE state the watcher
+    already read at review-at (`counters["github"]`, `gh pr view --json
+    state,mergedAt,mergedBy` of the PRs its workers named), never from its
+    checks: a green PR is not a merged one. Unread is said, never guessed."""
+    gh = (counters.get("github") or {}).get(url)
+    state = str((gh or {}).get("state") or "").upper()
+    if state == "MERGED":
+        return (f"merged {gh.get('mergedAt') or '?'} by {gh.get('mergedBy') or '?'} — "
+                "resume it at your /prm")
+    if state == "OPEN":
+        return "open — waits for your /prm merge"
+    if state == "CLOSED":
+        return "closed unmerged — the step row is yours to decide"
+    return "merge state unread — not counted merged"
+
+
+def adaptation_lines(brief: dict, counters: dict, mind=None) -> list[str]:
+    """Adaptation's lines (phase 15d): `digest_line` per named campaign (read
+    from the boards beside `mind`; none without one) and one line per step
+    this shift picked, with its results PR's `step_state`. No network call."""
+    if not _brief.campaigns_of(brief):
+        return []
+    out = []
+    if mind is not None:
+        import process_adaptation  # noqa: E402 — `_brief` put the physiology directory on the path
+        try:
+            line = process_adaptation.PROCESS.digest_line(brief, Path(mind))
+        except Exception as e:  # noqa: BLE001 — never break the digest
+            line = f"Adaptation: boards unread ({type(e).__name__})"
+        out += [f"- {x}" for x in line.splitlines() if x]
+    for task, pick in (counters.get("picks") or {}).items():
+        if not pick.get("step"):
+            continue
+        prs = [u for u in ((counters.get("outcomes") or {}).get(task) or {}).get("prs") or []
+               if "/pull/" in u]
+        out.append(f"- step {task}: " + ("; ".join(f"{u} — {step_state(u, counters)}"
+                                                    for u in prs)
+                                         or "no results PR"))
+    return out
+
+
+def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     """One section per process block, for a shift with more than one: its
     share, picks, sessions, tokens, merges and review-minute forecast
-    against the shift's one review-minutes budget. Nothing for a
-    single-process shift, whose digest is unchanged."""
+    against the shift's one review-minutes budget, and Adaptation's
+    `adaptation_lines` in its section. A single-process shift has no
+    sections, so its digest is unchanged — except an Adaptation-only one,
+    which gets its steps section."""
     if not _brief.is_multi(brief):
-        return []
+        steps = adaptation_lines(brief, counters, mind)
+        return ["", ADAPTATION_SECTION] + steps if steps else []
     totals = process_totals(counters, brief)
     forecast = process_forecast(counters, brief)
     budget = brief.get("review-minutes", {}).get("value", "?")
@@ -1952,6 +2001,8 @@ def process_lines(brief: dict, counters: dict) -> list[str]:
         out += [f"- reallocated #{m.get('n', '?')}: {m.get('amount', '?')} {m.get('kind', '?')} "
                 f"from {m.get('from', '?')} (idle) at {m.get('at', '?')} — no total raised"
                 for m in moves if m.get("to") == name]
+        if name == _brief.ADAPTATION:
+            out += adaptation_lines(brief, counters, mind)
     unassigned = len(merged_prs(counters)) - sum(t["merges"] for t in totals.values())
     if unassigned:
         out.extend(["", f"Unassigned merges across the shift: {unassigned}"])
