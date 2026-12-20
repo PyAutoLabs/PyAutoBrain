@@ -5942,8 +5942,15 @@ def _closeouts(slot: Path, brief: dict, counters: dict, spawner, now: _dt.dateti
             multi = {"process_caps": {p: c["merges"] for p, c in eff.items()},
                      "task_process": {t: task_process(brief, counters, t)
                                       for t in counters.get("picks") or {}}}
-        _merge_slots.publish(slot, _brief._nonneg_int(brief.get("merge-cap", {}).get("value", ""))
-                             or 0, _brief.is_shadow(brief) or bool(counters.get("paused")),
+        cap = _brief._nonneg_int(brief.get("merge-cap", {}).get("value", "")) or 0
+        if not multi:
+            # A single-block shift of a process with no merge tier
+            # (Adaptation) publishes a 0 cap: its results PRs wait for /prm.
+            only = list(_brief.processes_of(brief))
+            if len(only) == 1 and _allocate.merges_nothing(only[0]):
+                cap = 0
+        _merge_slots.publish(slot, cap,
+                             _brief.is_shadow(brief) or bool(counters.get("paused")),
                              **multi)
         # Who holds which slot, for the live view and the digest's label of
         # each in-turn merge (slot or NO slot).
