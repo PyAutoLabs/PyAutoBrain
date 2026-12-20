@@ -59,13 +59,13 @@ PROCESSES = {
         'display': 'Adaptation',
         'descriptive': 'experiment orchestrator',
         'kind': 'process',
-        'status': 'planned',
+        'status': 'live',
         'executor': 'campaign',
         'merge_tiers': (),
-        'sources': (),
+        'sources': ('pulse', 'insight'),
         'board': '',
         'goals_prefix': '',
-        'code': '',
+        'code': 'agents/physiology/process_adaptation.py',
     },
     'autonomic': {
         'label': 'Autonomic (master orchestrator)',
@@ -82,7 +82,7 @@ PROCESSES = {
     },
 }
 #: The live processes: the values a brief's `process:` line may take.
-LIVE_PROCESSES = ('growth', 'homeostasis')
+LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation')
 # physiology_sync:end
 
 

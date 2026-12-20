@@ -26,6 +26,7 @@ import _events  # noqa: E402
 BRAIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BRAIN / "agents" / "physiology"))
 import _physiology  # noqa: E402
+import process_adaptation  # noqa: E402
 import process_growth  # noqa: E402
 import process_homeostasis  # noqa: E402
 
@@ -72,6 +73,8 @@ def test_a_matching_process_line_is_read_and_accepted():
     ("  - process: growth\n  - goals:\n    - 1. maintenance: x\n" + MAINTENANCE_BLOCK,
      "growth but the brief has a `maintenance:` block"),
     ("  - process: metabolism\n  - goals:\n    - 1. x\n", "metabolism — not live yet"),
+    ("  - process: adaptation\n  - goals:\n    - 1. x\n",
+     "adaptation — Adaptation (experiment orchestrator) runs only as a block under processes:"),
     ("  - process: life\n  - goals:\n    - 1. x\n", "life — not a process"),
     ("  - process: testing\n  - goals:\n    - 1. x\n", "testing — not a process"),
 ])
@@ -85,10 +88,13 @@ def test_an_unknown_process_line_still_tags_by_the_shape():
     """A watcher ticking a brief `check` would refuse still tags it sanely."""
     assert _brief.process_of(_brief_of("  - process: testing\n  - goals:\n    - 1. x\n")) \
         == "growth"
+    # Adaptation runs only as a block: a bare line tags by the shape, as before.
+    assert _brief.process_of(_brief_of("  - process: adaptation\n  - goals:\n    - 1. x\n")) \
+        == "growth"
 
 
 def test_the_live_processes_come_from_the_registry():
-    assert _physiology.LIVE_PROCESSES == ("growth", "homeostasis")
+    assert _physiology.LIVE_PROCESSES == ("growth", "homeostasis", "adaptation")
     assert _brief.LIVE_PROCESSES is _physiology.LIVE_PROCESSES
 
 
@@ -137,21 +143,23 @@ def test_the_digest_names_its_process_first():
 
 # --- the contract ----------------------------------------------------------------
 
-@pytest.mark.parametrize("mod", [process_growth, process_homeostasis])
+@pytest.mark.parametrize("mod", [process_growth, process_homeostasis, process_adaptation])
 def test_each_contract_agrees_with_the_registry(mod):
     p = mod.PROCESS
     entry = _physiology.PROCESSES[p.NAME]
     assert p.label() == entry["label"]
     assert p.merge_tiers() == entry["merge_tiers"]
     assert set(p.merge_tiers()) <= {"notify", "glance"}   # judge never merges unattended
-    assert p.executor() == entry["executor"] == "pr-worker"
+    assert p.executor() == entry["executor"] == (
+        "campaign" if p.NAME == "adaptation" else "pr-worker")
     assert p.sources() == entry["sources"]
     assert entry["code"] == f"agents/physiology/{mod.__name__}.py"
 
 
 def test_exactly_one_contract_owns_each_brief():
     for brief, owner in ((DEV, "growth"), (MAINT, "homeostasis")):
-        owners = [m.PROCESS.NAME for m in (process_growth, process_homeostasis)
+        owners = [m.PROCESS.NAME for m in (process_growth, process_homeostasis,
+                                            process_adaptation)
                   if m.PROCESS.owns(brief)]
         assert owners == [owner]
 

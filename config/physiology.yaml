@@ -79,15 +79,15 @@ physiology:
   - name: adaptation
     display: Adaptation
     descriptive: experiment orchestrator
-    role: "Will run experiments."
+    role: "Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them."
     kind: process
-    status: planned
-    sources: []
+    status: live
+    sources: [pulse, insight]
     executor: campaign
     merge-tiers: []
     board: ""
     goals-prefix: ""
-    code: ""
+    code: agents/physiology/process_adaptation.py
 
   - name: autonomic
     display: Autonomic

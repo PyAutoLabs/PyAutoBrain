@@ -429,3 +429,170 @@ def test_process_merges_use_same_github_window_as_shift():
     totals = _digest.process_totals(counters, MULTI)
     assert totals["growth"]["merges"] == 0
     assert totals["homeostasis"]["merges"] == len(_digest.merged_prs(counters)) == 1
+
+
+# --- Adaptation (experiment orchestrator), autonomous-orchestrators phase 15c ------
+
+ADAPTATION_BLOCK = """\
+    - adaptation:
+      - share: {share}
+      - campaigns:
+        - tools
+        - hard
+"""
+
+
+def _mixed(growth=70, adaptation=30, block=ADAPTATION_BLOCK, extra="") -> str:
+    return (HEAD + "  - processes:\n" + GROWTH_BLOCK.format(share=growth)
+            + block.format(share=adaptation) + TAIL + extra)
+
+
+MIXED = _parse(_mixed())
+ADAPT_ONLY = _parse(HEAD + "  - processes:\n" + ADAPTATION_BLOCK.format(share=100) + TAIL)
+
+
+def _boards(tmp_path: Path) -> Path:
+    """`_mind` with the fixture Pulse and Insight boards beside it
+    (`test_physiology_adaptation.boards`): `tools` and `hard` eligible,
+    `old` superseded, `plain` carded nowhere."""
+    import test_physiology_adaptation as ta
+    ta.boards(tmp_path)
+    return _mind(tmp_path)
+
+
+def _camp_rec(campaign: str, task: str, eligible=True, reason="") -> dict:
+    return {"path": f"PyAutoInsight/tasks/{task}.md", "organ": "insight",
+            "campaign": campaign, "task": task, "eligible": eligible, "reason": reason}
+
+
+def test_campaigns_is_a_block_key_and_survives_block_view():
+    assert "campaigns" in _brief.BLOCK_KEYS and "campaigns" in _brief._BLOCK_VIEW_KEYS
+    view = _brief.block_view(MIXED, "adaptation")
+    assert _brief.campaigns_of(view) == ["tools", "hard"]
+    assert _brief.campaigns_of(MIXED) == ["tools", "hard"]
+    assert _brief.campaigns_of(_brief.block_view(MIXED, "growth")) == []
+    assert _brief.campaigns_of(MULTI) == [] and _brief.campaigns_of(DEV) == []
+    csv = _parse(_mixed(block="    - adaptation:\n      - share: {share}\n"
+                              "      - campaigns: tools, hard\n"))
+    assert _brief.campaigns_of(csv) == ["tools", "hard"]
+
+
+def test_mixed_brief_routes_mind_tasks_to_growth_and_named_campaigns_to_adaptation():
+    assert _brief.record_block(MIXED, "t1.md") == "growth"
+    assert _brief.record_block(MIXED, "t9.md") == "growth"
+    assert _brief.record_block(MIXED, "g9.md", "a-key") == "growth"   # no homeostasis block
+    assert _brief.record_block(MIXED, "x.md", None, "hard") == "adaptation"
+    assert _brief.record_block(MIXED, "x.md", None, "unnamed") == ""
+    records = [_rec("t1"), _rec("t2"), _camp_rec("hard", "phase1"),
+               _camp_rec("unnamed", "u1"), _camp_rec("tools", "late", False, "card missing")]
+    kept, rejected, named = _brief.scope(records, MIXED)
+    assert [Path(r["path"]).stem for r in kept] == ["t1", "phase1"]
+    assert rejected == [
+        ("draft/feature/pyautobrain/t2.md", "outside the brief (backlog: none)"),
+        ("PyAutoInsight/tasks/u1.md", _brief.CAMPAIGN_UNNAMED_REASON),
+        ("PyAutoInsight/tasks/late.md", "card missing")]
+    assert named == ["draft/feature/pyautobrain/t1.md"]
+    assert _brief.pick_reason(_camp_rec("hard", "phase1"), MIXED) == "named campaign"
+    assert _brief.pick_reason(_camp_rec("unnamed", "u1"), MIXED) == "NOT RECORDED"
+    assert _brief.pick_reason(_rec("t1"), MIXED) == "named task"
+
+
+def test_an_excluded_campaign_is_rejected():
+    text = _mixed().replace("        - hard\n", "        - hard\n      - exclude:\n"
+                            "        - hard\n")
+    kept, rejected, _ = _brief.scope([_camp_rec("hard", "phase1")], _parse(text))
+    assert kept == [] and rejected == [("PyAutoInsight/tasks/phase1.md",
+                                        "excluded by the brief")]
+
+
+def test_an_adaptation_only_brief_takes_no_mind_task():
+    assert _brief.record_block(ADAPT_ONLY, "t1.md") == ""
+    assert _brief.record_block(ADAPT_ONLY, "g1.md", "a-key") == ""
+    assert _brief._added_block(ADAPT_ONLY, "t1") == ""
+    kept, rejected, _ = _brief.scope([_rec("t1"), _rec("g1", source_key="k"),
+                                      _camp_rec("hard", "phase1")], ADAPT_ONLY)
+    assert [Path(r["path"]).stem for r in kept] == ["phase1"]
+    assert rejected == [("draft/feature/pyautobrain/t1.md", _brief.NO_BLOCK_REASON),
+                        ("draft/feature/pyautobrain/g1.md", _brief.NO_BLOCK_REASON)]
+    assert _brief.process_of(ADAPT_ONLY) == "adaptation"
+
+
+def test_an_added_task_never_joins_adaptation():
+    counters = {"added": {"t9": {"prompt": "draft/feature/pyautobrain/t9.md",
+                                 "process": "adaptation"}}}
+    eff = _brief.effective(MIXED, counters)
+    assert _brief._added_block(eff, "t9.md") == "growth"
+    assert "draft/feature/pyautobrain/t9.md" in _brief.tasks_of(
+        _brief.block_view(eff, "growth"))
+    assert _brief.campaigns_of(_brief.block_view(eff, "adaptation")) == ["tools", "hard"]
+    assert not _brief.takes_mind_tasks("adaptation") and _brief.takes_mind_tasks("growth")
+
+
+def test_add_to_adaptation_is_refused():
+    process, why = orch._add_process(MIXED, "adaptation")
+    assert process == ""
+    assert why == ("refused: /add: Adaptation (experiment orchestrator) takes campaigns, "
+                   "not Mind tasks")
+    assert orch._add_process(MIXED, "growth") == ("growth", "")
+
+
+def test_a_brief_without_an_adaptation_block_routes_exactly_as_before():
+    for brief in (MULTI, DEV):
+        for name, sk in (("t1.md", None), ("t9.md", None), ("g9.md", "k"), ("g1.md", "k")):
+            assert _brief.record_block(brief, name, sk) == _brief.record_block(
+                brief, name, sk, None)
+    assert _brief.record_block(MULTI, "t9.md") == "growth"
+    assert _brief.record_block(MULTI, "g9.md", "k") == "homeostasis"
+
+
+def test_a_mixed_brief_passes_check_with_eligible_campaigns(tmp_path):
+    res = _brief.check(_write(tmp_path, _mixed()), _boards(tmp_path))
+    assert res["ok"], res["errors"]
+
+
+@pytest.mark.parametrize("text, fault", [
+    (_mixed(block="    - adaptation:\n      - share: {share}\n"),
+     "brief.processes.adaptation.campaigns: missing or empty"),
+    (_mixed().replace("        - hard\n", "        - hard\n      - tasks:\n"
+                      "        - draft/feature/pyautobrain/t2.md\n"),
+     "brief.processes.adaptation.tasks: Adaptation takes campaigns, not Mind tasks"),
+    (_mixed().replace("        - hard\n", "        - hard\n      - backlog: fill-idle\n"),
+     "brief.processes.adaptation.backlog: Adaptation takes campaigns, not Mind tasks"),
+    (_mixed().replace("        - hard\n", "        - hard\n      - scoped:\n"
+                      "        - tags: x\n"),
+     "brief.processes.adaptation.scoped: Adaptation takes campaigns, not Mind tasks"),
+    (_mixed().replace("        - hard\n", "        - hard\n      - maintenance:\n"
+                      "        - sources: census\n"),
+     "brief.processes.adaptation.maintenance: Adaptation takes campaigns, not Mind tasks"),
+    (_mixed().replace("      - backlog: none\n", "      - backlog: none\n      - campaigns:\n"
+                      "        - tools\n", 1),
+     "brief.processes.growth.campaigns: only an Adaptation block names campaigns"),
+    (_mixed().replace("        - hard\n", "        - hard\n        - tools\n"),
+     "brief.processes.adaptation.campaigns: tools named twice"),
+    (_mixed(extra="  - campaigns:\n    - tools\n"), "brief.campaigns: not beside `processes:`"),
+    (_mixed().replace("        - hard\n", "        - nowhere\n"),
+     "brief.processes.adaptation.campaigns: nowhere — on neither the Pulse nor the Insight"),
+    (_mixed().replace("        - hard\n", "        - old\n"),
+     "brief.processes.adaptation.campaigns: old (pulse) — not eligible: campaign superseded"),
+    (_mixed().replace("        - hard\n", "        - plain\n"),
+     "brief.processes.adaptation.campaigns: plain (insight) — not eligible: nocard: "
+     "card missing"),
+])
+def test_check_refuses_a_bad_adaptation_block(tmp_path, text, fault):
+    errors = _brief.check(_write(tmp_path, text), _boards(tmp_path))["errors"]
+    assert any(e.startswith(fault) for e in errors), errors
+
+
+def test_brief_check_cli_accepts_the_mixed_brief(tmp_path):
+    mind = _boards(tmp_path)
+    brief = _write(tmp_path, _mixed())
+    heart = tmp_path / "heart.json"
+    heart.write_text(json.dumps({"verdict": "GREEN", "ts": "2026-11-04T08:00:00+00:00",
+                                 "repository_reasons": [], "red_reasons": []}))
+    argv = ["brief", "--check", str(brief), "--mind", str(mind), "--heart-json", str(heart),
+            "--no-premise", "--at", sf.NOW.isoformat(), "--json"]
+    rc, out, err = _cli(argv)
+    assert rc == 0 and json.loads(out)["ok"], (out, err)
+    _write(tmp_path, _mixed().replace("        - hard\n", "        - old\n"))
+    rc, out, _err = _cli(argv)
+    assert rc != 0 and not json.loads(out)["ok"]

@@ -76,7 +76,14 @@ def ceilings(brief: dict, totals: dict) -> dict[str, dict]:
         return {next(iter(blocks)): {k: totals.get(k) for k in KINDS}}
     shares = {p: b["share"] for p, b in blocks.items()}
     by_kind = {k: split(totals.get(k), shares) for k in KINDS}
-    return {p: {k: by_kind[k][p] for k in KINDS} for p in blocks}
+    out = {p: {k: by_kind[k][p] for k in KINDS} for p in blocks}
+    # A process the registry grants no merge tier (Adaptation: its results
+    # PRs wait for the human's /prm) merges nothing unattended, whatever its
+    # share; the others keep their split unchanged.
+    for p in out:
+        if not _brief().PROCESSES.get(p, {}).get("merge_tiers", ("?",)):
+            out[p]["merges"] = 0
+    return out
 
 
 def moved(moves: list[dict], process: str) -> tuple[dict, dict]:
