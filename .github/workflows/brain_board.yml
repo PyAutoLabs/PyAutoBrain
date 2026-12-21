@@ -118,16 +118,30 @@ jobs:
         env:
           PAGES_OWNER: ${{ github.repository_owner }}
           PAGES_REPO: ${{ github.event.repository.name }}
-          RUN_ID: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           python3 PyAutoBrain/board/_hygiene_ledger.py fetch \
             --url "https://${PAGES_OWNER}.github.io/${PAGES_REPO}/hygiene_ledger.jsonl?ts=${RUN_ID}" \
             --out hygiene_ledger.jsonl
+      # The Homeostasis history (board/_homeostasis_history.py) is a sidecar of
+      # the same kind and fails closed the same way. Only a true first publish
+      # starts from the hygiene ledger and the Mind's shift snapshots.
+      - name: fetch the published Homeostasis history
+        env:
+          PAGES_OWNER: ${{ github.repository_owner }}
+          PAGES_REPO: ${{ github.event.repository.name }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          python3 PyAutoBrain/board/_homeostasis_history.py fetch \
+            --url "https://${PAGES_OWNER}.github.io/${PAGES_REPO}/homeostasis_history.jsonl?ts=${RUN_ID}" \
+            --out homeostasis_history.jsonl \
+            --seed-hygiene hygiene_ledger.jsonl --seed-mind PyAutoMind
       - name: render the board
         env:
           PYAUTO_ROOT: ${{ github.workspace }}
           BOARD_HYGIENE_SCAN: "1"
           BOARD_HYGIENE_LEDGER: ${{ github.workspace }}/hygiene_ledger.jsonl
+          BOARD_HOMEOSTASIS_HISTORY: ${{ github.workspace }}/homeostasis_history.jsonl
           # Homeostasis (maintenance orchestrator): batch maintain's findings
           # and their status in the sibling Mind; publishes homeostasis.json.
           BOARD_HOMEOSTASIS: "1"

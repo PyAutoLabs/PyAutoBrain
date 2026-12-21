@@ -65,6 +65,10 @@ The helper-backed modes (`optdeps`, `extras`, `config`, `tokens`) are **not**
 on this list: they find their own targets under the scan root, and keep
 reporting even when the repo-array modes are `unscanned`.
 
+A change to what a scanner flags also bumps that mode's number in
+`board/_homeostasis_history.py` (`RULES`); otherwise the Homeostasis history reads
+the change as findings appearing or going away.
+
 The workspace scanners (`docstrings`, `escapes`, `refs`) read the body map's
 `workspace` + `howto` categories (`_hygiene_scan.scan_set`) — the SAME declared
 set on a laptop and on the cloud board, whose clone step takes the same

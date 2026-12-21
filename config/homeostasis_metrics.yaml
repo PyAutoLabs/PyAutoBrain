@@ -1,0 +1,184 @@
+# The Homeostasis metric dictionary (PyAutoBrain#900).
+#
+# What each maintenance number means before any page shows it. The history the
+# numbers come from is `board/_homeostasis_history.py`.
+#
+#   status       measured      `calculation` names a function in that module
+#                not-measured  `needs` says what is missing; show "not known",
+#                              never zero
+#   calculation  one of `_homeostasis_history.CALCULATIONS`
+#   sources      the `batch maintain` sources it reads
+#   missing      what to show when evidence is missing
+#
+# There is no overall health score on purpose. Bump `version` when a
+# definition changes meaning.
+version: 1
+
+shared_limits:
+  - "Counts are of findings the boards report, not of every problem that exists."
+  - "One line is kept per UTC day, so a problem that comes and goes within a day can be missed."
+  - "The hygiene ledger does not record which repositories were scanned, only the ones that were missed. A repository added to its scan can look like new findings."
+  - "The latest day can change until it ends."
+
+software_health:
+  excluded_scripts:
+    status: measured
+    calculation: listed
+    sources: [census]
+    meaning: "Scripts the smoke tests skip because they are slow or broken."
+    limits: "A skip may be deliberate."
+    missing: "Not known on a day the list was not read whole."
+  unexpected_warnings:
+    status: measured
+    calculation: listed
+    sources: [noise]
+    meaning: "Distinct warnings and log lines in test output, per repository, without the reviewed expected ones."
+    limits: "Heart shows only the top messages of each repository, so this is a minimum wherever more exist. The same message in two repositories counts twice; use outstanding_causes to count it once."
+    missing: "Not known on a day it was not read. A minimum, marked at_least, when a repository was missed or has more messages than are shown."
+  broken_workflows:
+    status: measured
+    calculation: listed
+    sources: [monitoring]
+    meaning: "Heart board alerts that maintenance would act on, mostly CI workflows that are red on main."
+    limits: "Includes a few alerts that are not workflows. The key prefix `ci:` marks those that are."
+    missing: "Not known on a day the Heart board was not read whole."
+  slow_tests_and_scripts:
+    status: measured
+    calculation: listed
+    sources: [timing]
+    meaning: "Tests, scripts, imports and CI checks over their time budget, or slower than usual."
+    limits: "Runner noise can flag one that is fine. A changed budget is a break in the series, not a trend."
+    missing: "Not known on a day it was not read. A minimum, marked at_least, for a repository whose timings were incomplete."
+  dependency_problems:
+    status: measured
+    calculation: listed
+    sources: ["hygiene:deps", "hygiene:optdeps", "hygiene:extras"]
+    meaning: "Version limits behind the latest compatible release, and optional packages without an install or a guard."
+    limits: "A new upstream release adds a finding with no change here."
+    missing: "Not known for each part that was not scanned whole."
+  configuration_inconsistencies:
+    status: measured
+    calculation: listed
+    sources: ["hygiene:config"]
+    meaning: "Settings a library ships that a workspace lacks, or the reverse."
+    limits: "One missing block can count as several settings."
+    missing: "Not known on a day it was not scanned whole."
+  release_blockers:
+    status: measured
+    calculation: listed
+    sources: [release]
+    meaning: "Reasons in Heart's release verdict that maintenance could act on."
+    limits: "Not the release verdict itself, which only Heart gives."
+    missing: "Not known when the verdict was missing or over 6 hours old."
+  ci_execution_times:
+    status: not-measured
+    meaning: "How long each CI check takes."
+    needs: "Heart already keeps this in its daily gate timings. Phase 8 should read it there, not copy it here."
+
+maintenance_effectiveness:
+  outstanding_causes:
+    status: measured
+    calculation: causes
+    sources: [census, monitoring, release, timing, noise, "hygiene:refs", "hygiene:docstrings",
+              "hygiene:escapes", "hygiene:optdeps", "hygiene:extras", "hygiene:crlf",
+              "hygiene:artifacts", "hygiene:config", "hygiene:tokens", "hygiene:docs",
+              "hygiene:deps"]
+    meaning: "Distinct problems across every source, with one noise message counted once however many repositories report it."
+    limits: "The grouping is deliberately cautious, so findings with one shared cause can still count separately."
+    missing: "Not known unless every source was read whole. `not_read` names the ones that were not."
+  newly_reported:
+    status: measured
+    calculation: compare
+    field: appeared
+    sources: any
+    meaning: "Findings a source reports on the later day and could have reported, but did not, on the earlier one."
+    limits: "New to the report, which is not always new in the code. Not every scanner change is versioned, so check the source's rules before reading much into a jump."
+    missing: "Not known when either day was not read whole or the coverage changed. Findings one day cannot speak for are listed as unknown."
+  no_longer_reported:
+    status: measured
+    calculation: compare
+    field: gone
+    sources: any
+    meaning: "Findings a source stopped reporting although it could still have reported them."
+    limits: "Not a verified fix, and it does not say who or what cleared the finding."
+    missing: "As newly_reported. A finding the board still has an unsettled row for is listed as carried instead."
+  net_change:
+    status: measured
+    calculation: compare
+    field: net
+    sources: any
+    meaning: "Newly reported minus no longer reported, for one source between two days."
+    limits: "Leaves out the unknown and carried findings, so it need not equal the difference of the two counts."
+    missing: "Not known when the two days do not compare."
+  age_of_findings:
+    status: measured
+    calculation: ages
+    sources: any
+    meaning: "Days since a finding's present run on the list began, with the oldest and those over 30 days."
+    limits: "The history begins on 27 November 2026 for hygiene and later for everything else. An age is a minimum, marked at_least, unless the day before showed the finding was not there; at_most gives the most it can be when that is known."
+    missing: "Not known when the source was not read whole that day."
+  reappeared_findings:
+    status: measured
+    calculation: reappeared
+    sources: any
+    meaning: "Findings reported again after a day that showed them gone."
+    limits: "Not a recurrence rate, which needs verified fixes to divide by."
+    missing: "A day that was not read, or did not cover the repository, never counts as gone."
+  verified_resolutions:
+    status: not-measured
+    meaning: "Problems confirmed fixed by fresh evidence after a merge."
+    needs: "Phase 7: match each fix to a later complete reading of the same source."
+  median_time_to_resolution:
+    status: not-measured
+    meaning: "The middle time from first report to verified fix."
+    needs: "Phase 7's verified fixes, and enough of them to have a middle."
+  recurrence_rate:
+    status: not-measured
+    meaning: "The share of verified fixes whose problem came back."
+    needs: "Phase 7's verified fixes. Reappeared findings are its raw evidence."
+  duplicate_investigations:
+    status: not-measured
+    meaning: "Tasks that looked into a cause another task already covered."
+    needs: "A link from each task to a cause (Phase 7)."
+  obsolete_tasks_dispatched:
+    status: not-measured
+    meaning: "Tasks started on a problem that was already gone."
+    needs: "Task records matched to the reading at dispatch (Phase 9)."
+  repeatedly_deferred_findings:
+    status: not-measured
+    meaning: "Findings a shift passed over more than once."
+    needs: "Deferrals joined across shift records (Phase 9)."
+  fixes_awaiting_verification:
+    status: not-measured
+    meaning: "Merged fixes with no later reading to confirm them."
+    needs: "Phase 7."
+
+operational_efficiency:
+  review_minutes_per_resolution:
+    status: not-measured
+    meaning: "Human review time for each verified fix."
+    needs: "Recorded review minutes, which no source keeps today, and Phase 7."
+  tokens_per_resolution:
+    status: not-measured
+    meaning: "Tokens spent for each verified fix."
+    needs: "Phase 7. Shift records already hold the tokens."
+  tasks_without_intervention:
+    status: not-measured
+    meaning: "Tasks finished without a human stepping in."
+    needs: "A reliable reading of Mind's autonomy log for Homeostasis tasks (Phase 10)."
+  prs_merged_unchanged:
+    status: not-measured
+    meaning: "Pull requests merged as the worker opened them."
+    needs: "The same reading of the autonomy log (Phase 10)."
+  useful_worker_sessions:
+    status: not-measured
+    meaning: "Worker sessions that ended in a merged change or a sound finding."
+    needs: "Session outcomes joined to Phase 7's results (Phase 10)."
+  resource_utilisation:
+    status: not-measured
+    meaning: "How much of a shift's allowance was used."
+    needs: "Phase 10. Shift records already hold spend and ceilings."
+  tasks_blocked_by_limits:
+    status: not-measured
+    meaning: "Tasks kept from running by caps or repository conflicts."
+    needs: "Skip reasons joined across shift records (Phase 9)."

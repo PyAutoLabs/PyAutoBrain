@@ -150,6 +150,26 @@ section) beside board.json; board.json keeps the counts and reads only. It is a 
 render with no state between runs, so unlike the hygiene ledger there is
 nothing to fetch or merge.
 
+**The Homeostasis history** (PyAutoBrain#900). `board/_homeostasis_history.py`
+keeps one JSONL line per UTC day of every raw finding key, per source, with what
+that read covered. It publishes as `homeostasis_history.jsonl` when
+`BOARD_HOMEOSTASIS_HISTORY` names the fetched file. Its rules, in that module's
+docstring:
+
+- a source not read whole, or a repo it cannot speak for, is unknown: never zero,
+  never fixed;
+- two days compare only with the same `basis`. **Bump the source's number in
+  `RULES`** when you change how `_maintain` builds its keys, what it files or what
+  a hygiene scanner flags, or the change will read as findings appearing and
+  going away;
+- raw keys are stored and causes are computed (`cause_of`, `CAUSE_VERSION`);
+- past days never change, and a failed fetch, a lost day or an altered one stops
+  the job before its deploy;
+- a result from `evaluate` cites its observations, and `rebuild` recomputes it.
+
+`config/homeostasis_metrics.yaml` defines each metric, including those that
+cannot be measured yet. "No longer reported" is never "fixed".
+
 `bin/pyauto-brain board` renders Markdown; `--html`, `--json`, `--badge`,
 `--state` select other formats. `--apply --out <dir>` writes the published
 artifacts. `.github/workflows/brain_board.yml` owns scheduled publication.
