@@ -458,7 +458,7 @@ def _timeout() -> float:
         return DEFAULT_TIMEOUT
 
 
-def _collect(mind, reader) -> dict:
+def _collect(mind, reader, observer=None) -> dict:
     M, _w = _batch()
     if reader is None:
         def reader():
@@ -468,10 +468,18 @@ def _collect(mind, reader) -> dict:
     if mind is None or not Path(mind).is_dir():
         why = f"no Mind checkout at {mind}" if mind is not None else "no Mind checkout"
         mind = None
-    return build(reads, raw, findings, mind, why)
+    section = build(reads, raw, findings, mind, why)
+    if observer is not None:
+        # The day's line for the history. Its failure costs the line only.
+        try:
+            section["observation"] = observer(reads, raw)
+        except Exception as exc:  # noqa: BLE001 — this section fails soft
+            section["observation_error"] = f"{exc.__class__.__name__}: {str(exc)[:160]}"
+    return section
 
 
-def collect(mind: Path | None, *, reader=None, timeout: float | None = None) -> dict:
+def collect(mind: Path | None, *, reader=None, timeout: float | None = None,
+            observer=None) -> dict:
     """The section for one board render. `reader` returns `read_sources`'s
     (reads, raw, findings) — default: `batch maintain --dry-run`'s read of
     every source, with the saved inputs `INPUT_ENV` names (`brain_board.yml`
@@ -479,12 +487,14 @@ def collect(mind: Path | None, *, reader=None, timeout: float | None = None) -> 
     raises and never hangs the board: an exception or `SystemExit`, or no answer within `timeout`
     seconds (`TIMEOUT_ENV`, default 180), is `{"title", "error"}`, rendered as
     this section UNREAD. The read runs in a daemon thread, so one past the
-    bound is abandoned, not waited for."""
+    bound is abandoned, not waited for. `observer(reads, raw)` adds the
+    history's `observation` (`_homeostasis_history.observe`), which the caller
+    takes out before rendering."""
     box: dict = {}
 
     def run():
         try:
-            box["section"] = _collect(mind, reader)
+            box["section"] = _collect(mind, reader, observer)
         except (Exception, SystemExit) as exc:  # noqa: BLE001 — this section fails soft
             box["error"] = f"{exc.__class__.__name__}: {str(exc)[:160]}"
 

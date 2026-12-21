@@ -36,6 +36,8 @@ import _hygiene_ledger as ledger  # noqa: E402
 # Mind status, opt-in per render (PyAutoBrain#747).
 import _homeostasis as homeostasis  # noqa: E402
 import _homeostasis_activity as activity  # noqa: E402
+# Its daily history of raw findings (PyAutoBrain#900).
+import _homeostasis_history as maintenance_history  # noqa: E402
 import _theme  # noqa: E402
 
 THEME_ORGAN = "brain"  # whose logo this page wears
@@ -503,6 +505,32 @@ def collect_hygiene_history(hygiene, full_rows, now, degraded):
     return hist
 
 
+def record_maintenance(section, degraded):
+    """Move the Homeostasis section's `observation` into the history file
+    `BOARD_HOMEOSTASIS_HISTORY` names, and return board.json's day count (the
+    next fetch's truncation check), or None when this render keeps none. A
+    failure leaves the fetched history as it was: today is then a gap."""
+    observation = (section or {}).pop("observation", None)
+    problem = (section or {}).pop("observation_error", "")
+    path = os.environ.get(maintenance_history.ENV)
+    if not path:
+        return None
+    try:
+        if observation is not None:
+            maintenance_history.record(Path(path), observation)
+        days = len(maintenance_history.read_history(Path(path)))
+    except (OSError, ledger.LedgerError) as error:
+        degraded.append(f"homeostasis: today's history not recorded ({error})")
+        try:
+            return {"days": len(maintenance_history.read_history(Path(path)))}
+        except (OSError, ledger.LedgerError):
+            return None  # --apply's check_publish refuses it
+    if observation is None:
+        degraded.append("homeostasis: today's history not recorded ("
+                        + (problem or "the findings were not read") + ")")
+    return {"days": days}
+
+
 # Dev-box observations (state/devbox_board.json, pushed by `board publish` —
 # via an explicit board publish) are honest only with an age: fresh under 48h,
 # shown stale up to 7d, then dropped with a re-run hint.
@@ -627,8 +655,14 @@ def collect():
     # After the ledger upsert, so the hygiene source reads today's line. The
     # Mind is the sibling checkout the body map is read from (a clone of `main`
     # in brain_board.yml). Fails soft: this section only, never the board.
-    data["homeostasis"] = (homeostasis.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"))
+    observer = ((lambda reads, raw: maintenance_history.observe(reads, raw, now, _brain_sha()))
+                if os.environ.get(maintenance_history.ENV) else None)
+    data["homeostasis"] = (homeostasis.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"),
+                                               observer=observer)
                            if homeostasis.enabled() else None)
+    kept = record_maintenance(data["homeostasis"], degraded)
+    if kept is not None:
+        data[maintenance_history.BOARD_KEY] = kept
     # The Homeostasis page (`board: homeostasis_page:`), from the same Mind's
     # shift records. Fails soft: the page then says it could not read them.
     address = board_cfg.get("homeostasis_page") or ""
@@ -1026,6 +1060,14 @@ def main():
             except (OSError, ValueError, ledger.LedgerError) as error:
                 fail(5, f"hygiene ledger not published: {error}")
             extra = f" + {ledger.LEDGER_NAME} ({days} day(s))"
+        # The Homeostasis history publishes the same way, under the same rule.
+        history_path = os.environ.get(maintenance_history.ENV)
+        if history_path:
+            try:
+                days = maintenance_history.check_publish(Path(history_path))
+            except (OSError, ValueError, ledger.LedgerError) as error:
+                fail(5, f"Homeostasis history not published: {error}")
+            extra += f" + {maintenance_history.HISTORY_NAME} ({days} day(s))"
         out.mkdir(parents=True, exist_ok=True)
         (out / "index.html").write_text(render_html(data), encoding="utf-8")
         (out / "badge.json").write_text(render_badge(data), encoding="utf-8")
@@ -1035,6 +1077,9 @@ def main():
         if ledger_path:
             (out / ledger.LEDGER_NAME).write_text(
                 Path(ledger_path).read_text(encoding="utf-8"), encoding="utf-8")
+        if history_path:
+            (out / maintenance_history.HISTORY_NAME).write_text(
+                Path(history_path).read_text(encoding="utf-8"), encoding="utf-8")
         # A pure render, no state between runs: written whenever collected.
         if data.get("homeostasis") is not None:
             (out / homeostasis.SIDECAR).write_text(
