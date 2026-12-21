@@ -26,7 +26,9 @@ The chat client does not change an existing brief.
 - **An Adaptation share, only if they want a campaign run.** Add `adaptation=K`
   (homeostasis then optional) and ask which campaign(s): `--campaigns <id>[,<id>]`,
   eligible on the Pulse or Insight board (`pulse:<id>`/`insight:<id>` if both
-  hold it). Never pick one for them; Adaptation merges nothing.
+  hold it). Never pick one for them; Adaptation merges nothing. An
+  Adaptation-only shift is `--processes adaptation=K --campaigns <ids>`
+  (growth and homeostasis then optional): no Growth block, no queue.md task.
 - **`review-at:`**, when they expect to be back. Never infer it.
 - **Live or shadow.** Live by default; `--shadow` makes the whole shift
   propose only.
