@@ -1791,3 +1791,138 @@ def test_results_site_of_reads_only_an_https_url():
     assert _cortex.results_site_of({"results_site": SITE}) == SITE
     for row in ({}, {"results_site": ""}, {"results_site": "none"}, {"results_site": None}):
         assert _cortex.results_site_of(row) == ""
+
+
+# --- the reduction handoff (Cortex schema decision 68) ----------------------
+REDUCTION = "autoreduce_workspace"
+TEMPLATE = BRAIN_HOME / "skills" / "reduction_pipeline" / "handoff_template.md"
+
+
+def _handoff_mod():
+    mod = _cortex.load_cortex(cortex_root())
+    if not hasattr(mod, "handoff_problems"):
+        pytest.skip("this PyAutoCortex checkout predates the handoff reader")
+    return mod
+
+
+def _reduction(tmp_path, handoff=None, **row):
+    """A clean Science tree holding one project that owes a handoff."""
+    mod = _handoff_mod()
+    root = _science(tmp_path, ["active/a"])
+    projects = {"a": {**_row(root / "active/a", ral="/mnt/ral/u/active/a"),
+                      "writeup": REDUCTION, **row}}
+    if handoff is not None:
+        path = mod.handoff_path(projects["a"])
+        path.parent.mkdir(parents=True)
+        path.write_text(handoff, encoding="utf-8")
+    return mod, projects
+
+
+def _finding_table(tag, routed):
+    return f"| # | Evidence tag | Routed to |\n|---|---|---|\n| B1 | {tag} | {routed} |\n"
+
+
+@pytest.mark.parametrize("handoff, said", [
+    (None, "no handoff file"),
+    ("# Handoff\n", "lists no findings"),
+    (_finding_table("STAR", "not filed"), "routed nowhere: B1"),
+    (_finding_table("", "Repo#1"), "no STAR or LENS tag: B1"),
+])
+def test_drift_warns_about_a_handoff_without_failing(tmp_path, handoff, said):
+    mod, projects = _reduction(tmp_path, handoff)
+    report = _cortex.drift_report(projects, mod=mod)
+    [f] = report["findings"]
+    assert (f["kind"], f["severity"], f["key"]) == ("handoff", "warning", "a")
+    assert said in f["message"] and f["path"].endswith("handoff_pyautoreduce.md")
+    assert (report["errors"], report["warnings"]) == (0, 1)
+    assert "1 warning(s)" in _cortex.drift_line(report)
+
+
+@pytest.mark.parametrize("handoff, row", [
+    (_finding_table("STAR", "Repo#1"), {}),
+    (_finding_table("LENS", "none: superseded"), {}),
+    (None, {"writeup": "none"}),
+])
+def test_drift_is_quiet_when_nothing_is_owed(tmp_path, handoff, row):
+    mod, projects = _reduction(tmp_path, handoff, **row)
+    assert _cortex.drift_report(projects, mod=mod)["findings"] == []
+
+
+def test_a_retired_project_owes_no_handoff(tmp_path):
+    mod, projects = _reduction(tmp_path, status="retired")
+    assert _cortex.handoff_findings(projects, mod) == []
+
+
+def test_drift_tolerates_a_cortex_without_the_handoff_reader(tmp_path):
+    _mod, projects = _reduction(tmp_path)
+    assert _cortex.drift_report(projects, mod=object())["findings"] == []
+    assert _cortex.drift_report(projects)["findings"] == []
+
+
+def test_handoff_warnings_exit_zero_and_reach_the_one_liners(tmp_skeleton, tmp_path):
+    _handoff_mod()
+    root = _science(tmp_path, ["active/example", "active/single", "active/sleeping"])
+    yml = tmp_skeleton / "projects.yaml"
+    text = yml.read_text(encoding="utf-8")
+    for key in ("example", "single", "sleeping"):
+        text = text.replace(f"local_path: /tmp/{key}\n", f"local_path: {root}/active/{key}\n")
+    text = text.replace("/mnt/ral/", "/mnt/ral/active/")
+    text = text.replace('  note: "the fixture project"\n',
+                        f'  note: "the fixture project"\n  writeup: {REDUCTION}\n')
+    yml.write_text(text, encoding="utf-8")
+    r = _run(["drift", "--cortex", str(tmp_skeleton)])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "example has no handoff file" in r.stdout
+    for verb in (["census"], ["checkin", "--dry-run"]):
+        r = _run([*verb, "--cortex", str(tmp_skeleton)])
+        assert r.returncode == 0 and "Drift: 0 error(s), 1 warning(s)" in r.stdout
+
+
+def test_the_handoff_template_parses_and_its_example_rows_are_not_findings():
+    mod = _handoff_mod()
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert mod.parse_handoff(text) == []
+    for kind in "BFLG":
+        row = f"| {kind}? | | | | | |"
+        assert text.count(row) == 1
+        text = text.replace(row, f"| {kind}1 | x | STAR | open | Repo#1 | y |")
+    found = mod.parse_handoff(text)
+    assert [f.ident for f in found] == ["B1", "F1", "L1", "G1"]
+    assert all(f.item == "x" and f.tagged and f.routed for f in found)
+
+
+def _rename(argv, old, new):
+    return [new if x == old else x for x in argv]
+
+
+def test_birth_with_a_writeup_records_it_and_prints_the_template_copy(tmp_path):
+    _handoff_mod()
+    work, root, argv, run_env = _birth_clone(tmp_path)
+    key = "reduce_probe_f001w"
+    (root / "active" / "fresh").rename(root / "active" / key)
+    r = _run([*_rename(argv, "fresh", key), "--writeup", REDUCTION], env=run_env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    shown = _git_out("show", f"claude/birth-{key}:projects.yaml", cwd=work)
+    assert shown.rstrip().endswith(f"writeup: {REDUCTION}")
+    target = root / "active" / key / "wiki/project/handoff_pyautoreduce.md"
+    assert f"  cp {TEMPLATE} {target}\n" in r.stdout
+    assert "warning: " not in r.stdout
+
+
+def test_birth_does_not_offer_to_overwrite_a_handoff(tmp_path):
+    _handoff_mod()
+    _work, root, argv, run_env = _birth_clone(tmp_path)
+    (root / "active/fresh/wiki/project/handoff_pyautoreduce.md").write_text("# mine\n")
+    r = _run([*argv, "--writeup", REDUCTION], env=run_env)
+    assert r.returncode == 0 and "  cp " not in r.stdout
+    assert "warning: fresh is not named reduce_<instrument>_<filter>" in r.stdout
+
+
+def test_birth_unflagged_prints_what_it_always_did(tmp_path):
+    work, _root, argv, run_env = _birth_clone(tmp_path)
+    r = _run(argv, env=run_env)
+    assert r.returncode == 0
+    for word in ("writeup", "handoff", "warning: ", "  cp "):
+        assert word not in r.stdout
+    row = _git_out("show", "claude/birth-fresh:projects.yaml", cwd=work).split("\nfresh:\n")[1]
+    assert "writeup" not in row
