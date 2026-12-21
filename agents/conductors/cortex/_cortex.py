@@ -2421,7 +2421,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--note", default="", help="a free-text note for the row")
     b.add_argument("--writeup", default="",
                    help="the workspace its findings are written up in "
-                        "(a reduction project: autoreduce_workspace)")
+                        "(skills/reduction_pipeline)")
     b.add_argument("--partition", default="ral", choices=("ral", "gpu", "both"))
     b.add_argument("--sync-verbs", dest="sync_verbs", default="",
                    help="comma-separated; default: read from the project's hpc/sync")
