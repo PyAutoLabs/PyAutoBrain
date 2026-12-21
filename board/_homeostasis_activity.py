@@ -786,7 +786,7 @@ def _page(theme, title: str, body: list, *, script: str = "") -> str:
         f"<title>{html.escape(title)}</title>",
         f"<style>{theme.css('brain')}{CSS}</style></head><body>",
         theme.hero("brain", "", display_name="Homeostasis", function="Maintenance",
-                   tagline="PyAutoLabs · Physiology"),
+                   tagline="Physiology"),
         *body, f"<script>{theme.JS}{script}</script>", "</body></html>"]) + "\n"
 
 
