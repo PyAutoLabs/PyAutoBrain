@@ -7,6 +7,10 @@ name: Brain Board
 on:
   schedule:
     - cron: "30 5 * * *"
+    # The Homeostasis page follows a shift through the day (PyAutoBrain#892).
+    # GitHub may start these late, so the page always shows when it was built
+    # and the browser expires a running badge by itself.
+    - cron: "20 8-22/2 * * *"
   workflow_dispatch:
   # A dev-box publish (`pyauto-brain board publish`, an explicit local
   # action) pushes state/devbox_board.json to main — republish so the

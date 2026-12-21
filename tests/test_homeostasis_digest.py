@@ -60,7 +60,7 @@ def test_auto_uses_existing_review_numbers_and_only_homeostasis_costs(tmp_path):
     assert "row 2" in block and "| 2 | Restore routine checks" in text
     assert "example runs again" in block and "skipped → passed" in block
     assert "Still to check: next scheduled run" in block and "Full Auto digest" in block
-    assert "Homeostasis board" in block and "[Shift issue]" in block
+    assert "github.io/PyAutoBrain/homeostasis/)" in block and "[Shift issue]" in block
     assert _digest.validate(text.replace(_digest.HOME_DIGEST, "### Missing"))
     assert _digest.validate(text + "\n" + _digest.HOME_DIGEST + "\n")
 

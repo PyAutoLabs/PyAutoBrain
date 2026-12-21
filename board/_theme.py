@@ -1022,22 +1022,25 @@ def orchestration_panel(key, title, description, prompt, *, work_links=(),
     )
 
 
-def hero(key, kind, lede_html="", *, navigation=(), navigation_columns=None, display_name=None):
+def hero(key, kind, lede_html="", *, navigation=(), navigation_columns=None, display_name=None,
+         function=None, tagline=None):
     """The masthead: the organ's logo re-drawn — mark, wordmark, rule, tagline.
 
     `lede_html` is accepted for compatibility but not displayed.
     `kind` remains accepted for compatibility with existing renderers.
     The grey label describes the organ's function, from the shared metadata.
-    `display_name` optionally replaces the wordmark with escaped instance text.
+    `display_name` optionally replaces the wordmark with escaped instance text;
+    `function` and `tagline` do the same for the two lines under it, for a page
+    that wears an organ's mark without being that organ (a process page).
     """
     o = organ(key)
     wordmark = f'{WORD}<b>{o["organ"]}</b>' if display_name is None else f'<b>{_esc(display_name)}</b>'
     # Legacy prose arguments remain accepted for downstream compatibility.
     return (f'<header class="hero"><span class="orb">{mark(key)}</span>'
             f'<h1>{wordmark}'
-            f'<span class="kind">{o["function"]}</span></h1>'
+            f'<span class="kind">{o["function"] if function is None else _esc(function)}</span></h1>'
             f'<div class="rule"></div>'
-            f'<p class="tag">{o["tagline"]}</p></header>'
+            f'<p class="tag">{o["tagline"] if tagline is None else _esc(tagline)}</p></header>'
             f'{navigation_cards(navigation, columns=navigation_columns)}')
 
 

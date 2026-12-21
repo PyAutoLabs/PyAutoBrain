@@ -35,6 +35,8 @@ import _hygiene_ledger as ledger  # noqa: E402
 # Homeostasis (maintenance orchestrator): `batch maintain`'s findings and their
 # Mind status, opt-in per render (PyAutoBrain#747).
 import _homeostasis as homeostasis  # noqa: E402
+import _homeostasis_activity as activity  # noqa: E402
+import _theme  # noqa: E402
 
 THEME_ORGAN = "brain"  # whose logo this page wears
 
@@ -627,6 +629,14 @@ def collect():
     # in brain_board.yml). Fails soft: this section only, never the board.
     data["homeostasis"] = (homeostasis.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"))
                            if homeostasis.enabled() else None)
+    # The Homeostasis page (`board: homeostasis_page:`), from the same Mind's
+    # shift records. Fails soft: the page then says it could not read them.
+    address = board_cfg.get("homeostasis_page") or ""
+    data["homeostasis_page"] = f"{pages_base}/{address}" if address else ""
+    data["activity"] = (dict(activity.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"),
+                                              lambda endpoint: gh_json([endpoint])),
+                             address=address)
+                        if address and homeostasis.enabled() else None)
     return data
 
 
@@ -950,7 +960,8 @@ def render_html(data):
 
     H += homeostasis.render_html(data.get("homeostasis"), esc, pills, _plain,
                                  data.get("org", ""),
-                                 (data.get("boards") or {}).get("mind", ""))
+                                 (data.get("boards") or {}).get("mind", ""),
+                                 data.get("homeostasis_page", ""))
 
     # Cross-organ navigation remains with the shared footer, without a duplicate community shortcut.
     footer = boards_footer({k: v for k, v in data["boards"].items() if k != "ears"}, THEME_ORGAN)
@@ -963,7 +974,10 @@ def render_html(data):
 def render_json(data):
     # board.json carries the Homeostasis counts and reads; the findings and
     # cleared keys are the homeostasis.json sidecar's.
+    # The activity page has its own feed, homeostasis/activity.json.
     data = dict(data, homeostasis=homeostasis.summary(data.get("homeostasis")))
+    data.pop("activity", None)
+    data.pop("homeostasis_page", None)
     data = _portable_board_data(data)
     return json.dumps(data, indent=2) + "\n"
 
@@ -1027,6 +1041,11 @@ def main():
                 json.dumps(homeostasis.sidecar(data["homeostasis"]), indent=2,
                            default=str) + "\n", encoding="utf-8")
             extra += f" + {homeostasis.SIDECAR}"
+        if data.get("activity") is not None:
+            shifts = activity.write(data["activity"], out, _theme, org=data["org"],
+                                    repo=data["repo"], boards=data["boards"],
+                                    address=data["activity"]["address"])
+            extra += f" + the Homeostasis page ({shifts} shift(s))"
         print(f"board: wrote {out}/index.html + badge.json + state.json + "
               f"board.json + board.md{extra}")
         return

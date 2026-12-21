@@ -1128,6 +1128,19 @@ HOME_DIGEST = "### Homeostasis digest"
 HOME_LINK = "[Homeostasis digest](#homeostasis-digest)"
 
 
+def _homeostasis_page() -> str:
+    """The dashboard's `<repo>/<folder>/` on the Pages base, from
+    `config/policy.yaml` `board: homeostasis_page:`; its section on the Brain
+    board when that cannot be read."""
+    try:
+        import yaml
+        policy = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
+        page = yaml.safe_load(policy.read_text(encoding="utf-8"))["board"]["homeostasis_page"]
+        return page if re.fullmatch(r"[\w.-]+/[\w-]+/", page) else "PyAutoBrain/#homeostasis"
+    except Exception:  # noqa: BLE001 — a link never breaks the digest
+        return "PyAutoBrain/#homeostasis"
+
+
 def _deferral_summary(record: str) -> str:
     """Count findings in the writer's report, never the separate task list."""
     report = record.partition("\n## Digest")[0].partition("## Maintenance\n")[2]
@@ -1245,7 +1258,7 @@ def homeostasis_lines(brief, counters, rows, states, packets, record, issue):
         links.append(f"[Shift issue]({issue})")
         owner = issue.split("/")[3].lower()
         if re.fullmatch(r"[a-z0-9-]+", owner):
-            links.append(f"[Homeostasis board](https://{owner}.github.io/PyAutoBrain/#homeostasis)")
+            links.append(f"[Homeostasis dashboard](https://{owner}.github.io/{_homeostasis_page()})")
     if mixed:
         links.append("[Full Auto digest](#digest)")
     return lines + [" · ".join(links), ""]
