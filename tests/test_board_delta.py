@@ -255,7 +255,7 @@ def test_brief_new_writes_the_snapshot_beside_maintain_json(shift):
     home = rec.parent / "brief.maintain"
     snap = json.loads((home / D.snapshot_name(SLOT)).read_text())
     assert (home / "maintain.json").is_file()
-    assert snap["slot"] == SLOT and snap["record"] == str(rec.resolve())
+    assert snap["slot"] == SLOT and snap["record"] == rec.name
     assert snap["census"]["keys"] == ["no_run:ws_a/s1.py", "no_run:ws_b/s2.py"]
     assert snap["gates"]["date"] == "2026-11-27"
     assert D.SECTION not in rec.read_text()
@@ -500,3 +500,72 @@ def test_a_failed_timings_read_leaves_pending_ci_minutes_pending(tmp_path):
     assert D.PENDING_MARK in text
     assert "CI minutes: unavailable" not in text
     assert D.needs_deltas(text)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_retry_in_another_clone_never_writes_the_original(shift, tmp_path, legacy):
+    import shutil
+
+    rec, _, a = shift
+    before = rec.read_bytes()
+    if legacy:
+        path = rec.parent / "brief.maintain" / D.snapshot_name(SLOT)
+        snap = json.loads(path.read_text())
+        snap["record"] = str(rec.resolve())
+        path.write_text(json.dumps(snap))
+        path.rename(path.with_name(D.SNAPSHOT_NAME))
+    clone = tmp_path / "clone"
+    shutil.copytree(rec.parent, clone / "rec")
+    rc, _, err = _brief_new(clone, a, slot="2026-11-28-pm", out="rec/next.md", at=LATER)
+    assert rc == 0, err
+    assert rec.read_bytes() == before
+    local = clone / "rec" / rec.name
+    assert local.read_text().count(D.SECTION) == 1
+    assert "observed at a later brief" in local.read_text()
+    saved = local.parent / "brief.maintain" / D.snapshot_name(SLOT, after=True)
+    assert json.loads(saved.read_text())["observation"] == "later brief"
+
+
+@pytest.mark.parametrize("problem", ["traversal", "link", "wrong slot", "missing"])
+def test_retry_rejects_unsafe_or_missing_records(shift, tmp_path, problem):
+    rec, _, a = shift
+    path = rec.parent / "brief.maintain" / D.snapshot_name(SLOT)
+    outside = tmp_path / "outside.md"
+    outside.write_text(rec.read_text())
+    if problem == "traversal":
+        snap = json.loads(path.read_text())
+        snap["record"] = "../outside.md"
+        path.write_text(json.dumps(snap))
+    elif problem == "wrong slot":
+        rec.write_text(rec.read_text().replace("# Batch 2026-11-28 am", "# Batch 2026-11-27 am"))
+    else:
+        rec.unlink()
+        if problem == "link":
+            rec.symlink_to(outside)
+    rc, _, err = _brief_new(tmp_path, a, slot="2026-11-28-pm", out="rec/next.md", at=LATER)
+    assert rc == 0 and "skipping" in err
+    assert D.SECTION not in outside.read_text()
+    assert not rec.exists() or D.SECTION not in rec.read_text()
+
+
+def test_close_twice_then_fill_ci_without_replacing_saved_evidence(shift):
+    rec, b, a = shift
+    saved = rec.parent / "brief.maintain" / D.snapshot_name(SLOT, after=True)
+    initial = rec.read_text()
+    cmd = ["deltas", str(rec)]
+    assert _cli(cmd + _flags(b, NOW))[0] == 0
+    first = rec.read_text()
+    evidence = saved.read_bytes()
+    assert json.loads(evidence)["ts"] == "2026-11-27T15:00:00Z"
+    assert D.PENDING_MARK in first
+    assert _cli(cmd + _flags(b, NOW))[0] == 0
+    assert rec.read_text() == first
+    # Recover from a missing Markdown write without taking a new after reading.
+    rec.write_text(initial)
+    assert _cli(cmd + _flags(a, LATER))[0] == 0
+    assert rec.read_text() == first
+    assert _cli(cmd + _flags(a, LATER))[0] == 0
+    final = rec.read_text()
+    assert final.count(D.SECTION) == 1 and D.PENDING_MARK not in final
+    assert final.split("### CI minutes")[0] == first.split("### CI minutes")[0]
+    assert saved.read_bytes() == evidence
