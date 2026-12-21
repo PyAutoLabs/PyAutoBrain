@@ -521,7 +521,7 @@ def test_a_result_rebuilds_from_its_cited_observations_alone(name, params):
 
 def test_every_metric_is_defined_and_every_calculation_exists():
     doc = yaml.safe_load(H.METRICS.read_text())
-    assert doc["version"] == 2 and doc["shared_limits"]
+    assert doc["version"] == 3 and doc["shared_limits"]
     known = {"census", "monitoring", "release", "timing", "noise"} \
         | {f"hygiene:{m}" for m in H.ledger.KEYED_MODES}
     used, measures = set(), set()
@@ -532,7 +532,11 @@ def test_every_metric_is_defined_and_every_calculation_exists():
                 assert m["needs"] and not {"calculation", "measure"} & set(m), name
                 continue
             assert m["status"] == "measured" and m["limits"] and m["missing"], name
-            assert ("calculation" in m) != ("measure" in m), name
+            assert len({"calculation", "measure", "trend"} & set(m)) == 1, name
+            if "trend" in m:
+                assert callable(getattr(load_module(
+                    "_trends_for_metrics", "board/_homeostasis_trends.py"), m["trend"])), name
+                continue
             if "measure" in m:
                 measures.add(m["measure"])
             else:
