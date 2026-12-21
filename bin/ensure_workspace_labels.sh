@@ -41,6 +41,7 @@ REPOS=(
     PyAutoLabs/PyAutoArray
     PyAutoLabs/PyAutoGalaxy
     PyAutoLabs/PyAutoLens
+    PyAutoLabs/PyAutoReduce
 )
 
 . "$(dirname "${BASH_SOURCE[0]}")/_gh.sh"
