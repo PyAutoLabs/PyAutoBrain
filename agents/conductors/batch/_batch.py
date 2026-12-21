@@ -1760,7 +1760,8 @@ def main(argv=None) -> int:
                          "does: --mind a linked worktree, --home). Live unless "
                          "--shadow; `merge-cap: 5`, split by share. An optional "
                          "`adaptation=K` adds an Adaptation block naming --campaigns "
-                         "(homeostasis then optional); it merges nothing")
+                         "(homeostasis then optional; `adaptation=K` alone is an "
+                         "Adaptation-only brief); it merges nothing")
     ap.add_argument("--campaigns", default="", metavar="IDS",
                     help="brief --new --processes …,adaptation=K: the Pulse or "
                          "Insight campaigns the Adaptation block names, "
@@ -3440,10 +3441,11 @@ def write_hold(mind: Path, a, preview: bool) -> str:
 
 
 def green_lane(mind: Path, a, default_mode: str, preview: bool = False,
-               lanes: list[str] | None = None) -> dict:
+               lanes: list[str] | None = None, hold: str = "") -> dict:
     """Run the keep-Heart-green lane for `brief --new` / `green` (`_green`).
     It reads Heart and may write NEW drafts and its state file — only when
-    `write_hold` allows; nothing else."""
+    `write_hold` allows and no `hold` (why not to write) is given; nothing
+    else."""
     mode = a.green or default_mode
     if mode not in _green.MODES:
         raise BatchUsageError(f"batch: --green {mode!r} — one of "
@@ -3460,7 +3462,7 @@ def green_lane(mind: Path, a, default_mode: str, preview: bool = False,
     lanes = lanes or brief_lanes(a)[0]
     return _green.run(mind, heart, mode=mode, cap=max(a.green_cap, 0), lanes=lanes,
                       state_path=Path(home) / _green.STATE_NAME, now=now,
-                      hold=write_hold(mind, a, preview))
+                      hold=hold or write_hold(mind, a, preview))
 
 
 def _main_green(mind: Path, a) -> int:
@@ -4029,14 +4031,20 @@ _PROCESS_BLOCK_FROM = {"growth": ("tasks", "backlog", "scoped"),
 #: Growth composer keys that are neither a block's nor shared: dropped.
 _PROCESS_DROPPED = ("process", "goals", "merge-cap")
 _CHUNK_KEY_RE = re.compile(r"^  - ([A-Za-z0-9_-]+):")
+#: Why an Adaptation-only brief's keep-Heart-green lane files nothing
+#: (PyAutoBrain#882): what it files is Growth's work, and the shift runs none.
+ADAPTATION_ONLY_HOLD = ("an Adaptation-only shift has no Growth block to run "
+                        "the drafts this lane would file")
 
 
 def parse_process_shares(text: str) -> tuple[dict | None, str]:
     """({growth: n, homeostasis: m[, adaptation: k]}, "") from
     `growth=N,homeostasis=M`, `growth=N,homeostasis=M,adaptation=K` or
-    `growth=N,adaptation=K`, or (None, why). Growth always; homeostasis
-    unless adaptation is named; each a whole percent 1-100, summing to at
-    most 100 (ruling 1: carved out of the totals, never added)."""
+    `growth=N,adaptation=K`; ({adaptation: k}, "") from `adaptation=K` alone
+    (PyAutoBrain#882: an Adaptation-only shift); or (None, why). Otherwise
+    growth always, and homeostasis unless adaptation is named; each a whole
+    percent 1-100, summing to at most 100 (ruling 1: carved out of the
+    totals, never added)."""
     out: dict[str, int] = {}
     for part in (text or "").replace(" ", "").split(","):
         if not part:
@@ -4048,6 +4056,8 @@ def parse_process_shares(text: str) -> tuple[dict | None, str]:
             return None, (f"--processes {text!r}: `growth=N,homeostasis=M`, each named "
                           "once with a whole percent 1-100 (`adaptation=K` optional)")
         out[name] = n
+    if set(out) == {"adaptation"}:
+        return out, ""
     if "adaptation" not in out and set(out) != {"growth", "homeostasis"}:
         return None, (f"--processes {text!r}: name both growth and homeostasis — a "
                       "one-process brief is plain `brief --new` or `--maintenance`")
@@ -4140,7 +4150,12 @@ def new_process_brief(growth: str, maintenance: str | None, shares: dict[str, in
     With an `adaptation` share (PyAutoBrain#877) an Adaptation block follows,
     holding only its `share:` and `campaigns:` (one child per id). Without a
     `homeostasis` share `maintenance` is None: no Homeostasis block, no
-    maintenance goal and no `## Maintenance` section."""
+    maintenance goal and no `## Maintenance` section. With the `adaptation`
+    share alone (PyAutoBrain#882) the Adaptation block is the only one:
+    Growth's `tasks:`, `backlog:` and `scoped:` belong to no block and are
+    dropped, and the `merge-cap:` comment says Adaptation merges nothing.
+    The caller composes `growth` with no queued task and a held Heart lane,
+    so its header and goals name no Growth work."""
     g_head, g_chunks, g_sections = _composed_parts(growth)
     if maintenance is not None:
         _m_head, m_chunks, m_sections = _composed_parts(maintenance)
@@ -4172,7 +4187,10 @@ def new_process_brief(growth: str, maintenance: str | None, shares: dict[str, in
     split = merge_split(shares, merge_cap)
     for key, lines in g_chunks:
         if key in _PROCESS_DROPPED or key in _PROCESS_BLOCK_FROM["growth"]:
-            if key == "merge-cap":
+            if key == "merge-cap" and set(shares) == {"adaptation"}:
+                L.append(f"  - merge-cap: {merge_cap}                     # unattended "
+                         "glance merges: adaptation 0 — Adaptation merges nothing")
+            elif key == "merge-cap":
                 L.append(f"  - merge-cap: {merge_cap}                     # unattended "
                          "glance merges, split by share: "
                          + ", ".join(f"{p} {n}" for p, n in split.items()))
@@ -4185,12 +4203,14 @@ def new_process_brief(growth: str, maintenance: str | None, shares: dict[str, in
     return text
 
 
-def process_split_lines(brief: dict) -> list[str]:
+def process_split_lines(brief: dict, *, single: bool = False) -> list[str]:
     """For a brief with several process blocks: one plain line per process —
     its share and its ceilings of each budget (`_allocate.ceilings`), then
     how many glance tasks it may merge unattended — the split `/shift` shows
-    the human before Go (ruling 3, 2026-12-09). [] for one process."""
-    if not _brief.is_multi(brief):
+    the human before Go (ruling 3, 2026-12-09). [] for one process, unless
+    `single` (the composer's line for an Adaptation-only brief, #882) and
+    the brief has a `processes:` block."""
+    if not _brief.is_multi(brief) and not (single and _brief.has_blocks(brief)):
         return []
     import _allocate  # noqa: E402
     blocks = _brief.processes_of(brief)
@@ -4226,7 +4246,11 @@ def _main_process_brief(mind: Path, a) -> int:
     `adaptation=K` (PyAutoBrain#877) adds an Adaptation block naming
     `--campaigns`, each eligible on the Pulse or Insight board, or nothing is
     written; `homeostasis=M` may then be left out, and with it the
-    maintenance writer and everything it files."""
+    maintenance writer and everything it files. `adaptation=K` alone
+    (PyAutoBrain#882) composes an Adaptation-only brief: the dev composer
+    still writes the shared keys, but takes no queue.md entry and its
+    keep-Heart-green lane files nothing (`ADAPTATION_ONLY_HOLD`) — there is
+    no Growth block to run either."""
     if not a.processes:
         print("batch brief --new: --shadow belongs to --processes (a maintenance "
               "brief is shadow unless --live)", file=sys.stderr)
@@ -4250,6 +4274,7 @@ def _main_process_brief(mind: Path, a) -> int:
             print(f"batch brief --new: --campaigns {why}", file=sys.stderr)
         return RC_USAGE
     homeostasis = "homeostasis" in shares
+    adapt_only = set(shares) == {"adaptation"}
     if homeostasis:
         args = _maintenance_args(a)
         if args is None:
@@ -4260,7 +4285,8 @@ def _main_process_brief(mind: Path, a) -> int:
         if rc is not None:
             return rc
     heart = green_lane(mind, a, os.environ.get(_green.MODE_ENV) or _green.DEFAULT_MODE,
-                       preview=not a.out, lanes=lanes)
+                       preview=not a.out, lanes=lanes,
+                       hold=ADAPTATION_ONLY_HOLD if adapt_only else "")
     if heart["filed"]:
         print(f"batch brief --new: heart-green filed {len(heart['filed'])} "
               f"draft(s) in {mind} (uncommitted — commit them with the "
@@ -4291,8 +4317,13 @@ def _main_process_brief(mind: Path, a) -> int:
     print(f"batch brief --new: lanes: {' '.join(lanes)} "
           f"({'from --lanes' if lanes_from == '--lanes' else 'what this host has'})",
           file=sys.stderr)
-    fates = queued_task_fates(mind, records, read_queue(mind), lanes=lanes,
-                              epic_ledgers=read_epic_ledgers(mind))
+    if adapt_only:   # no Growth block: queue.md's entries are not taken
+        fates = []
+        print("batch brief --new: queue.md: nothing taken — an Adaptation-only "
+              "brief has no Growth block", file=sys.stderr)
+    else:
+        fates = queued_task_fates(mind, records, read_queue(mind), lanes=lanes,
+                                  epic_ledgers=read_epic_ledgers(mind))
     for f in fates:
         print(f"batch brief --new: {fate_line(f)}", file=sys.stderr)
     growth = new_brief(mind, a.new, a.review_at, heart=heart, issue=issue,
@@ -4329,11 +4360,12 @@ def _main_process_brief(mind: Path, a) -> int:
     tail = (f"{len(read_goals(mind))} goal(s) from goals.md"
             + (f", {len(res['named'])} generated task(s)" if homeostasis else "")
             + (f", campaign(s) {', '.join(campaigns)}" if campaigns else ""))
+    blocks = (f"process block {named[0]}" if len(named) == 1 else
+              f"process blocks {', '.join(named[:-1])} and {named[-1]}")
     print(f"batch brief --new: wrote {a.out} — a {'shadow' if a.shadow else 'live'} "
-          f"brief with process blocks {', '.join(named[:-1])} and {named[-1]} "
-          f"({tail})")
+          f"brief with {blocks} ({tail})")
     brief = _brief.parse(text)["brief"]
-    for line in process_split_lines(brief):
+    for line in process_split_lines(brief, single=adapt_only):
         print(f"batch brief --new: {line}")
     return RC_OK
 
