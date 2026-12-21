@@ -337,17 +337,24 @@ def _quiet(st: dict | None, last: dict | None) -> tuple[str, str]:
     return FIXTURE[1:-1], ""
 
 
-def render_html(st: dict | None, last: dict | None = None) -> str:
+#: The link to the Homeostasis page, which holds the history of these shifts.
+MAINTENANCE_LINK = "What maintenance shifts have been doing"
+
+
+def render_html(st: dict | None, last: dict | None = None, maintenance: str = "") -> str:
     """The Shift sub-part of the dashboard's Autopilot block, in the page's
     conventions: an `<h3>` with a quiet `facets` note, `facets` lines, the
     members as a list with their state pills, and — when nothing is running
-    or awaiting review — one muted parenthesised line linking the issue."""
+    or awaiting review — one muted parenthesised line linking the issue.
+    `maintenance` is the Homeostasis page's address, linked last when given."""
     esc = _html.escape
+    more = (f'\n<p class="facets"><a href="{esc(maintenance)}">{MAINTENANCE_LINK}</a></p>'
+            if maintenance else "")
     if not active(st):
         text, url = _quiet(st, last)
         link = f' · <a href="{esc(url)}">{esc(_issue_label(url))}</a>' if url else ""
         return (f'<h3 id="{ANCHOR}">Shift</h3>\n'
-                f'<p class="muted">({esc(text)}{link})</p>')
+                f'<p class="muted">({esc(text)}{link})</p>{more}')
     H = [f'<h3 id="{ANCHOR}">Shift <span class="facets">({esc(_slot_label(st))} — '
          f"{esc(_counts(st))})</span></h3>"]
     text, url = _live_parts(st.get("live") or "")
@@ -367,15 +374,16 @@ def render_html(st: dict | None, last: dict | None = None) -> str:
             items.append(f"<li>{line}</li>")
         H.append("<ul>" + "".join(items) + "</ul>")
     H.append('<p class="muted">(nothing to review yet)</p>')
-    return "\n".join(H)
+    return "\n".join(H) + more
 
 
-def render_md(st: dict | None, last: dict | None = None) -> str:
+def render_md(st: dict | None, last: dict | None = None, maintenance: str = "") -> str:
     """The same sub-part in markdown — the same words, in the same order, so
     the two versions of a board read as one page."""
+    more = f"\n\n[{MAINTENANCE_LINK}]({maintenance})" if maintenance else ""
     if not active(st):
         text, url = _quiet(st, last)
-        return "**Shift**\n\n_(" + text + (f" · [{_issue_label(url)}]({url})" if url else "") + ")_"
+        return "**Shift**\n\n_(" + text + (f" · [{_issue_label(url)}]({url})" if url else "") + ")_" + more
     L = [f"**Shift** ({_slot_label(st)} — {_counts(st)})", ""]
     text, url = _live_parts(st.get("live") or "")
     url = url or st.get("issue", "")
@@ -392,4 +400,4 @@ def render_md(st: dict | None, last: dict | None = None) -> str:
     if st["members"]:
         L.append("")
     L.append("_(nothing to review yet)_")
-    return "\n".join(L)
+    return "\n".join(L) + more

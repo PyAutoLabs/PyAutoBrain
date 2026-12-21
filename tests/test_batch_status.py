@@ -219,3 +219,14 @@ def test_an_idle_shift_line_carries_no_label():
                             process="Growth (dev orchestrator)")
     assert "orchestrator" not in _status.render_md(st)
     assert "orchestrator" not in _status.render_html(st)
+
+
+def test_homeostasis_page_is_linked_last_whether_or_not_a_shift_runs():
+    page = "https://o.github.io/Brain/homeostasis/"
+    running = _status.dev_status("2026-09-03-pm", {"dispatched": ["2026-09-03T18:00Z"]},
+                                 [{"slug": "a", "outcome": "RUNNING"}], review_exists=False)
+    for st in (running, None):
+        html, md = _status.render_html(st, None, page), _status.render_md(st, None, page)
+        assert html == (_status.render_html(st) + f'\n<p class="facets"><a href="{page}">'
+                        f"{_status.MAINTENANCE_LINK}</a></p>")
+        assert md == _status.render_md(st) + f"\n\n[{_status.MAINTENANCE_LINK}]({page})"

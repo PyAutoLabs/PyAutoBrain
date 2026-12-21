@@ -1530,3 +1530,32 @@ def test_is_epic_companion_matches_only_the_epic_format_names():
           "draft/research/x/surveys/01.md", "draft/research/x/epic_report_fix.md"]
     assert all(_intake.is_epic_companion(Path(p)) for p in yes)
     assert not any(_intake.is_epic_companion(Path(p)) for p in no)
+
+
+# --------------------------------------------------------------------------- #
+# the Homeostasis page, linked from the Shift block (PyAutoBrain#896)
+# --------------------------------------------------------------------------- #
+def test_shift_block_links_the_homeostasis_page_the_policy_declares(tmp_path):
+    import yaml
+    page = yaml.safe_load((BRAIN_HOME / "config" / "policy.yaml").read_text())["board"]["homeostasis_page"]
+    c = dict(_intake.census(_mind(tmp_path)), home="https://github.com/SomeOrg/Mind")
+    url = f"https://someorg.github.io/{page}"
+    html, md = _intake.render_dashboard_html(c), _intake.render_dashboard(c)
+    assert html.count(f'href="{url}"') == 1 and md.count(f"]({url})") == 1
+    assert html.index('id="autopilot') < html.index(f'href="{url}"')
+    assert url not in _intake.render_state(c)  # no new state for other boards
+
+
+def test_no_homeostasis_link_without_an_owner_or_a_well_formed_address(tmp_path, monkeypatch):
+    assert _intake._homeostasis_url("") == ""
+    policy = tmp_path / "config" / "policy.yaml"
+    policy.parent.mkdir()
+    monkeypatch.setattr(_intake, "__file__", str(tmp_path / "agents/conductors/intake/_intake.py"))
+    home = "https://github.com/SomeOrg/Mind"
+    for text, want in (
+            ("board:\n  heart_board: X\n", ""),
+            ("board:\n  homeostasis_page: https://evil.test/\n", ""),
+            ("board:\n  homeostasis_page: Brain/homeostasis/\n",
+             "https://someorg.github.io/Brain/homeostasis/")):
+        policy.write_text(text)
+        assert _intake._homeostasis_url(home) == want
