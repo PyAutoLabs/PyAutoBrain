@@ -118,7 +118,7 @@ jobs:
         env:
           PAGES_OWNER: ${{ github.repository_owner }}
           PAGES_REPO: ${{ github.event.repository.name }}
-          RUN_ID: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           python3 PyAutoBrain/board/_hygiene_ledger.py fetch \
             --url "https://${PAGES_OWNER}.github.io/${PAGES_REPO}/hygiene_ledger.jsonl?ts=${RUN_ID}" \
@@ -130,7 +130,7 @@ jobs:
         env:
           PAGES_OWNER: ${{ github.repository_owner }}
           PAGES_REPO: ${{ github.event.repository.name }}
-          RUN_ID: ${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           python3 PyAutoBrain/board/_homeostasis_history.py fetch \
             --url "https://${PAGES_OWNER}.github.io/${PAGES_REPO}/homeostasis_history.jsonl?ts=${RUN_ID}" \

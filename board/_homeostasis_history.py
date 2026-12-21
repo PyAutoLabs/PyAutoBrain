@@ -17,7 +17,8 @@ An observation::
      "keys": ["<raw key>", ...],
      "basis": {...} | null,        what must be equal for two days to compare
      "scope": {"repos": [...] | null, "unknown": [{"repo", "prefixes"}]},
-     "carried": ["<key>", ...],    not listed, but the board still has its row
+     "carried": ["<mark>", ...],   unlisted keys the board still has an
+                                    unsettled row for, as short hashes (`mark`)
      "observed_at": "<UTC>", "source_at": "<UTC, the source's own time>" | null,
      "sha": "<Brain commit>" | null, "origin": "render|hygiene-ledger|shift-snapshot"}
 
@@ -43,8 +44,9 @@ Write path: a published sidecar with the hygiene ledger's safeguards, see
 `_hygiene_ledger.py`. `fetch` and `check_publish` fail closed, so a lost or
 altered history stops the job before its deploy. `fetch` seeds a true first
 publish from records that already exist: the hygiene ledger's days and the
-Mind's shift snapshots. A snapshot recorded no coverage, so it proves only that
-a key was listed that day. Standard library only, like every board helper.
+Mind's shift snapshots. A snapshot, or a ledger day from before its scanner's
+last rule change (`SEED_SINCE`), has no basis: it proves only that a key was
+listed that day. Standard library only, like every board helper.
 """
 
 from __future__ import annotations
@@ -70,10 +72,20 @@ BOARD_KEY = "maintenance_history"
 METRICS = BRAIN_HOME / "config" / "homeostasis_metrics.yaml"
 SCHEMA = 1
 #: The version of what each source lists and how it names a key. Bump a
-#: source's number when its key format or its filing rules change: earlier days
-#: then stop comparing with later ones, instead of showing a false change.
+#: source's number when its key format or its filing rules change (for a hygiene
+#: mode, what its scanner flags): earlier days then stop comparing with later
+#: ones, instead of showing a false change.
 RULES = {"census": 1, "monitoring": 1, "release": 1, "timing": 1, "noise": 1,
-         "hygiene": 1}
+         "hygiene": 1, **{f"hygiene:{mode}": 1 for mode in ledger.KEYED_MODES}}
+#: The first ledger day each mode's version 1 describes, from the scanners' git
+#: history: all were still changing until 30 November 2026, and `artifacts`
+#: stopped flagging declared package data on 18 December.
+SEED_SINCE = {"artifacts": "2026-12-19"}
+SEED_SINCE_DEFAULT = "2026-12-02"
+#: The key families `carried` keeps for each source that reads the Heart board.
+TIMING_PREFIXES = frozenset({"timing", "slow", "smoke", "ci"})
+OWN_PREFIXES = frozenset({"timing", "slow", "smoke", "noise", "no_run", *ledger.KEYED_MODES})
+OVER_DAYS = 30
 CAUSE_VERSION = 1
 READ, STALE, PARTIAL, UNREAD = "read", "stale", "partial", "unread"
 STATES = (READ, STALE, PARTIAL, UNREAD)
@@ -101,15 +113,17 @@ def _utc(when: datetime) -> str:
     return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def base(source: str) -> str:
-    return source.partition(":")[0]
+def mark(key: str) -> str:
+    """A key as `carried` stores it: hundreds of rows a day, only ever asked
+    whether one key is among them."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:10]
 
 
 # --- observe ---------------------------------------------------------------------
 
 def _basis(M, source: str, read: dict) -> dict:
     """What must be equal for two days of `source` to compare."""
-    out: dict = {"rules": RULES.get(base(source), 0)}
+    out: dict = {"rules": RULES.get(source, 0)}
     data = read.get("data") if isinstance(read.get("data"), dict) else {}
     perf = data.get("performance") if isinstance(data.get("performance"), dict) else {}
     if source in ("census", "release"):
@@ -151,6 +165,22 @@ def _scope(M, source: str, read: dict) -> dict:
     return {"repos": None, "unknown": []}
 
 
+def _carried(M, source: str, keys: set, every: set) -> list[str]:
+    """The marks of the `every` carried keys `source` could list and does not.
+    `every` includes what other sources list: a key that leaves this list for
+    another source's is still on the board."""
+    if source == "census":
+        mine = {k for k in every if k.startswith("no_run:")}
+    elif source == "timing":
+        mine = {k for k in every if k.partition(":")[0] in TIMING_PREFIXES}
+    elif source in ("monitoring", "release"):
+        skip = OWN_PREFIXES | M.TIMING_FAMILIES
+        mine = {k for k in every if k.partition(":")[0] not in skip}
+    else:
+        return []
+    return sorted(mark(k) for k in mine - keys)
+
+
 def _state(read: dict) -> str:
     if not read.get("ok"):
         return UNREAD
@@ -165,24 +195,22 @@ def _why(text) -> str:
 
 def observe(reads: dict, raw: dict, now: datetime, sha: str | None) -> dict:
     """This render's line from one `_maintain.read_sources` result. An unread
-    source keeps no keys: it listed nothing because it was not read. `carried`
-    holds every unlisted key the boards still have a row for; `record` keeps
-    only those the history has listed before."""
+    source keeps no keys: it listed nothing because it was not read."""
     M = _maintain()
-    listed = {f.key for found in raw.values() for f in found}
-    carried = sorted(M.carried_keys(raw, reads) - listed)
+    every = M.carried_keys(raw, reads)
     sources = {}
     for source, read in reads.items():
         read = read or {}
         state = _state(read)
         age = read.get("age_hours")
         usable = state != UNREAD
+        keys = {f.key for f in raw.get(source) or []} if usable else set()
         sources[source] = {
             "state": state, "why": _why(read.get("why")),
-            "keys": sorted({f.key for f in raw.get(source) or []}) if usable else [],
+            "keys": sorted(keys),
             "basis": _basis(M, source, read) if usable else None,
             "scope": _scope(M, source, read) if usable else {"repos": None, "unknown": []},
-            "carried": carried if state == READ else [],
+            "carried": _carried(M, source, keys, every) if state == READ else [],
             "observed_at": _utc(now),
             "source_at": (_utc(now - timedelta(hours=age))
                           if isinstance(age, (int, float)) and usable else None),
@@ -286,7 +314,9 @@ def merge_source(old: dict | None, new: dict) -> dict:
         was, now = (old["scope"].get("repos"), new["scope"].get("repos"))
         if set(was or []) - set(now or []) or _blind(new) - _blind(old):
             return old
-    elif not usable(new) and str(new.get("observed_at")) < str(old.get("observed_at")):
+    elif not usable(new) and (
+            (old["state"] != UNREAD and new["state"] == UNREAD)
+            or str(new.get("observed_at")) < str(old.get("observed_at"))):
         return old
     return new
 
@@ -298,9 +328,7 @@ def record(path: Path, line: dict) -> list[dict]:
     if lines and line["date"] < lines[-1]["date"]:
         raise HistoryError(f"refusing to change {line['date']}: the history already "
                            f"reaches {lines[-1]['date']}")
-    seen = {k for e in lines for o in e["sources"].values() for k in o["keys"]}
-    sources = {s: dict(o, carried=sorted(set(o.get("carried") or []) & seen))
-               for s, o in line["sources"].items()}
+    sources = dict(line["sources"])
     if lines and lines[-1]["date"] == line["date"]:
         last = lines.pop()
         sources = {s: merge_source(last["sources"].get(s), sources[s]) if s in sources
@@ -319,15 +347,18 @@ def _seeded(state, why, keys, basis, at, sha, origin) -> dict:
 
 
 def from_hygiene(days: list[dict]) -> list[dict]:
-    """The hygiene ledger's days. A day it lacks stays absent."""
+    """The hygiene ledger's days. A day it lacks stays absent, and one from
+    before `SEED_SINCE` keeps its keys without a basis."""
     M, out = _maintain(), []
     for day in days:
         sources = {}
         for mode in M.hygiene_modes(day):
             keys = (day.get("findings") or {}).get(mode)
             gap = M.mode_gaps(day, mode) or ("" if isinstance(keys, list) else "no keys kept")
+            basis = ({"rules": 1} if day["date"] >= SEED_SINCE.get(mode, SEED_SINCE_DEFAULT)
+                     else None)
             sources[M.hygiene_source(mode)] = _seeded(
-                PARTIAL if gap else READ, gap, keys or [], {"rules": RULES["hygiene"]},
+                PARTIAL if gap else READ, gap, keys or [], basis,
                 day["date"], day.get("sha"), "hygiene-ledger")
         if sources:
             out.append({"schema": SCHEMA, "date": day["date"], "sources": sources})
@@ -341,32 +372,34 @@ def from_snapshots(mind: Path) -> list[dict]:
     for path in sorted(Path(mind).glob("batches/*.maintain/board_*.json")):
         try:
             snap = json.loads(path.read_text(encoding="utf-8"))
-            at, reads = str(snap["ts"]), snap["sources"].items()
+            at = str(snap["ts"])
+            reads = [(str(s), _state(r), _why(r.get("why")), [str(k) for k in r.get("keys") or []])
+                     for s, r in snap["sources"].items()]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             print(f"::warning::{HISTORY_NAME}: skipped unreadable {path.name}", file=sys.stderr)
             continue
         if not _DATE_RX.match(at[:10]):
             continue
         day = out.setdefault(at[:10], {"schema": SCHEMA, "date": at[:10], "sources": {}})
-        for source, read in reads:
-            state = _state(read)
-            new = _seeded(state, read.get("why"),
-                          (read.get("keys") or []) if state != UNREAD else [],
-                          None, at, None, "shift-snapshot")
+        for source, state, why, keys in reads:
+            new = _seeded(state, why, keys if state != UNREAD else [], None, at, None,
+                          "shift-snapshot")
             day["sources"][source] = merge_source(day["sources"].get(source), new)
     return [out[d] for d in sorted(out)]
 
 
-def seed(hygiene: Path | None, mind: Path | None) -> list[dict]:
+def seed(hygiene: Path | None, mind: Path | None, today: str = "") -> list[dict]:
     """The first history: the ledger's days, with a snapshot filling only the
-    sources a day does not have."""
+    sources a day does not have. A day after `today` is left out: it would
+    block every real day before it."""
     days = {}
     for line in from_hygiene(ledger.read_ledger(hygiene, strict=True) if hygiene else []):
         days[line["date"]] = line
     for line in from_snapshots(mind) if mind else []:
         day = days.setdefault(line["date"], dict(line, sources={}))
         day["sources"] = {**line["sources"], **day["sources"]}
-    return [days[d] for d in sorted(days)]
+    today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return [days[d] for d in sorted(days) if d <= today]
 
 
 # --- fetch and publish -------------------------------------------------------------
@@ -423,7 +456,7 @@ def fetch(url: str, out: Path, opener=urllib.request.urlopen, reset: bool = Fals
         else:
             ledger.write_ledger(out, seed(hygiene, mind))
         lines = read_history(out)
-        if outcome == "fetched" and (not lines or len(lines) < published):
+        if len(lines) < published and outcome == "fetched":
             raise HistoryError(f"fetched {len(lines)} day(s) but the live board counted "
                                f"{published}: the history is truncated")
     except (OSError, ValueError, ledger.LedgerError):
@@ -509,9 +542,9 @@ def compare(lines: list[dict], *, source: str, start: str, end: str) -> dict:
     either day was not read whole or their bases differ. Then `appeared` and
     `gone` are null, never empty.
 
-    `gone` is keys no longer reported, not keys fixed. `carried` is keys that
-    left the list while the board still has a row for them. `unknown` is keys
-    one of the two days cannot speak for."""
+    `gone` is keys no longer reported, not keys fixed. `carried` is keys on one
+    day's list for which the board had an unsettled row on the other day.
+    `unknown` is keys one of the two days cannot speak for."""
     a, b = _obs(_day(lines, start), source), _obs(_day(lines, end), source)
     why = ""
     for date, obs in ((start, a), (end, b)):
@@ -527,63 +560,67 @@ def compare(lines: list[dict], *, source: str, start: str, end: str) -> dict:
         return {"comparable": False, "why": why, "appeared": None, "gone": None,
                 "carried": None, "unknown": None, "net": None}
     was, now = set(a["keys"]), set(b["keys"])
-    still = set(b.get("carried") or [])
-    appeared = sorted(k for k in now - was if knows(a, k))
-    left = {k for k in was - now if knows(b, k)}
-    gone = sorted(left - still)
+    appeared = sorted(k for k in now - was if _absent(a, k))
+    gone = sorted(k for k in was - now if _absent(b, k))
+    unknown = sorted(k for k in was ^ now if not knows(a if k in now else b, k))
     return {"comparable": True, "why": "", "appeared": appeared, "gone": gone,
-            "carried": sorted(left & still),
-            "unknown": sorted((was ^ now) - set(appeared) - left),
-            "net": len(appeared) - len(gone)}
+            "carried": sorted((was ^ now) - set(appeared) - set(gone) - set(unknown)),
+            "unknown": unknown, "net": len(appeared) - len(gone)}
+
+
+def _absent(obs: dict | None, key: str) -> bool:
+    """Whether `obs` proves its source did not have `key`: it could have listed
+    it, did not, and the board keeps no unsettled row for it."""
+    return bool(obs) and knows(obs, key) and key not in obs["keys"] \
+        and mark(key) not in (obs.get("carried") or [])
 
 
 def spans(lines: list[dict], *, source: str) -> dict:
-    """Each key's runs on `source`'s list: {key: [{first, last, since_start,
-    ended}]}. A run ends only on a day that could have listed the key and did
-    not. A day not read, a blind repo, a different basis or a row the board
-    still carries leaves it open. `since_start` marks a run already there when
-    the source was first able to list it, so its age is a minimum."""
+    """Each key's runs on `source`'s list: {key: [{first, last, absent_on}]}.
+    A run continues until a day that proves the key absent (`_absent`) under the
+    basis it was listed on before, or is listed on again. `absent_on` is the last
+    day that proved it absent before the run, on the run's own basis, or "" when
+    none did."""
+    days = [(e["date"], _obs(e, source)) for e in lines]
+    days = [(d, o) for d, o in days if o and o["state"] != UNREAD]
     out: dict = {}
-    able: list = []
-    for line in lines:
-        obs = _obs(line, source)
-        if not obs or obs["state"] == UNREAD:
-            continue
+    seen: dict = {}  # key: (index of its last listing, that run's basis)
+    for n, (date, obs) in enumerate(days):
         for key in obs["keys"]:
             runs = out.setdefault(key, [])
-            if runs and not runs[-1]["ended"]:
-                runs[-1]["last"] = line["date"]
+            at, basis = seen.get(key, (-1, None))
+            proofs = [(d, o["basis"]) for d, o in days[at + 1:n] if _absent(o, key)]
+            same = [d for d, b in proofs if b == obs["basis"]]
+            if runs and not same and not any(b == basis for _d, b in proofs):
+                runs[-1]["last"] = date
             else:
-                before = any(knows(o, key) and o["basis"] == obs["basis"] for o in able)
-                runs.append({"first": line["date"], "last": line["date"],
-                             "since_start": not before, "ended": "", "_basis": obs["basis"]})
-            if obs["basis"] is not None:
-                runs[-1]["_basis"] = obs["basis"]
-        listed_now, still = set(obs["keys"]), set(obs.get("carried") or [])
-        for key, runs in out.items():
-            if (key not in listed_now and key not in still and not runs[-1]["ended"]
-                    and knows(obs, key) and obs["basis"] == runs[-1]["_basis"]):
-                runs[-1]["ended"] = line["date"]
-        able.append(obs)
-    for runs in out.values():
-        for run in runs:
-            del run["_basis"]
+                runs.append({"first": date, "last": date, "absent_on": same[-1] if same else ""})
+            seen[key] = (n, obs["basis"] if obs["basis"] is not None else basis)
     return out
 
 
 def ages(lines: list[dict], *, source: str, date: str) -> dict:
-    """The age in days, on `date`, of each finding `source` listed that day:
-    since the start of its present run. `at_least` marks a minimum."""
+    """The age in days, on `date`, of each finding `source` listed that day.
+    `days` counts from the first day of its present run. `at_least` marks a
+    minimum: the day before that did not prove it absent, so it may be older, up
+    to `at_most` (null: no earlier day proved it absent). `over_30` names those
+    over `OVER_DAYS` days."""
     obs = _obs(_day(lines, date), source)
     gap = _gap(obs)
     if gap:
-        return {"value": None, "oldest": None, "why": gap}
+        return {"value": None, "oldest": None, "over_30": None, "why": gap}
     runs = spans([e for e in lines if e["date"] <= date], source=source)
-    end = datetime.strptime(date, "%Y-%m-%d")
-    value = {k: {"days": (end - datetime.strptime(runs[k][-1]["first"], "%Y-%m-%d")).days,
-                 "at_least": runs[k][-1]["since_start"]} for k in obs["keys"]}
+
+    def since(day):
+        return (datetime.strptime(date, "%Y-%m-%d") - datetime.strptime(day, "%Y-%m-%d")).days
+    value = {}
+    for key in obs["keys"]:
+        run = runs[key][-1]
+        days, absent = since(run["first"]), run["absent_on"]
+        value[key] = {"days": days, "at_least": not absent or since(absent) - days > 1,
+                      "at_most": since(absent) - 1 if absent else None}
     return {"value": value, "oldest": max((v["days"] for v in value.values()), default=None),
-            "why": ""}
+            "over_30": sorted(k for k, v in value.items() if v["days"] > OVER_DAYS), "why": ""}
 
 
 def reappeared(lines: list[dict], *, source: str) -> dict:

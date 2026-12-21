@@ -92,7 +92,7 @@ maintenance_effectiveness:
     field: appeared
     sources: any
     meaning: "Findings a source reports on the later day and could have reported, but did not, on the earlier one."
-    limits: "New to the report, which is not always new in the code."
+    limits: "New to the report, which is not always new in the code. Not every scanner change is versioned, so check the source's rules before reading much into a jump."
     missing: "Not known when either day was not read whole or the coverage changed. Findings one day cannot speak for are listed as unknown."
   no_longer_reported:
     status: measured
@@ -101,7 +101,7 @@ maintenance_effectiveness:
     sources: any
     meaning: "Findings a source stopped reporting although it could still have reported them."
     limits: "Not a verified fix, and it does not say who or what cleared the finding."
-    missing: "As newly_reported. A finding whose board row is still there is listed as carried instead."
+    missing: "As newly_reported. A finding the board still has an unsettled row for is listed as carried instead."
   net_change:
     status: measured
     calculation: compare
@@ -114,8 +114,8 @@ maintenance_effectiveness:
     status: measured
     calculation: ages
     sources: any
-    meaning: "Days since a finding's present run on the list began, including the oldest and those over 30 days."
-    limits: "The history begins on 27 November 2026 for hygiene and later for everything else. A finding already there at the start has a minimum age, marked at_least."
+    meaning: "Days since a finding's present run on the list began, with the oldest and those over 30 days."
+    limits: "The history begins on 27 November 2026 for hygiene and later for everything else. An age is a minimum, marked at_least, unless the day before showed the finding was not there; at_most gives the most it can be when that is known."
     missing: "Not known when the source was not read whole that day."
   reappeared_findings:
     status: measured

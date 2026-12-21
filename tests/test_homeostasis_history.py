@@ -32,7 +32,7 @@ def obs(keys=(), state="read", basis=BASIS, at="T09", repos=None, unknown=(), ca
     return {"state": state, "why": "", "keys": sorted(keys), "basis": basis,
             "scope": {"repos": repos, "unknown": [{"repo": r, "prefixes": ["noise:"]}
                                                   for r in unknown]},
-            "carried": sorted(carried), "observed_at": at, "source_at": None,
+            "carried": sorted(map(H.mark, carried)), "observed_at": at, "source_at": None,
             "sha": "abc", "origin": "render", **kw}
 
 
@@ -112,6 +112,22 @@ def test_an_unread_source_keeps_no_keys_and_no_path(tmp_path):
     assert "someone" not in json.dumps(line)
 
 
+def test_a_board_without_over_budget_rows_is_blind_to_slow_keys(tmp_path):
+    heart = _heart_board()
+    del heart["performance"]["over_budget"]
+    timing = H.observe(*_reads(tmp_path, heart), None)["sources"]["timing"]
+    assert timing["basis"]["over_budget"] is False
+    assert not H.knows(timing, "slow:unit:other_lib:t.py")
+    assert H.observe(*_reads(tmp_path), None)["sources"]["timing"]["basis"]["over_budget"] is True
+
+
+def test_a_saved_input_is_named_without_its_path():
+    read = {"ok": True, "stale": False, "partial": False, "source": "file /home/someone/c.json"}
+    line = H.observe({"census": read}, {}, datetime(2026, 12, 21, tzinfo=timezone.utc), None)
+    assert line["sources"]["census"]["basis"]["from"] == "file"
+    assert "someone" not in json.dumps(line)
+
+
 def test_a_changed_limit_changes_the_basis(tmp_path):
     a = H.observe(*_reads(tmp_path), None)["sources"]
     b = H.observe(*_reads(tmp_path, _heart_board(top_n=20)), None)["sources"]
@@ -134,13 +150,19 @@ def test_a_same_day_rerun_replaces_and_is_idempotent(tmp_path):
 
 @pytest.mark.parametrize("rerun", [
     obs([], state="unread", basis=None, at="T11"), obs([], state="partial", at="T11"),
-    obs([], state="stale", at="T11"), obs(["noise:a:y"], at="T08"),
+    obs([], state="stale", at="T11"), obs(["noise:a:y"], at="T08", repos=["a", "b"]),
     obs([], at="T11", unknown=["a"], repos=["a", "b"]), obs([], at="T11", repos=["b"])],
     ids=["unread", "partial", "stale", "older", "blind", "repo-lost"])
 def test_a_rerun_that_knows_less_never_replaces(tmp_path, rerun):
     first = obs(["noise:a:x"], repos=["a", "b"])
     p = write(tmp_path / "h", day(D1, noise=first))
     assert H.record(p, day(D1, noise=rerun))[0]["sources"]["noise"] == first
+
+
+def test_an_unread_rerun_keeps_what_a_partial_read_listed():
+    first = obs(["noise:a:x"], state="partial")
+    assert H.merge_source(first, obs([], state="unread", basis=None, at="T11")) == first
+    assert H.merge_source(first, obs([], at="T11")) == obs([], at="T11")
 
 
 def test_recorded_coverage_always_beats_a_snapshot_without_it(tmp_path):
@@ -164,12 +186,6 @@ def test_an_older_day_is_refused_and_nothing_is_written(tmp_path):
         with pytest.raises(H.HistoryError, match="refusing"):
             H.record(p, day(date, census=obs(["no_run:a"])))
     assert p.read_bytes() == before
-
-
-def test_carried_keeps_only_keys_the_history_has_listed(tmp_path):
-    p = write(tmp_path / "h", day(D1, monitoring=obs(["ci:a:T"])))
-    lines = H.record(p, day(D2, monitoring=obs([], carried=["ci:a:T", "ci:b:T"])))
-    assert lines[1]["sources"]["monitoring"]["carried"] == ["ci:a:T"]
 
 
 @pytest.mark.parametrize("bad", [
@@ -220,7 +236,7 @@ def test_a_fetched_history_publishes_with_todays_day_added(tmp_path):
 @pytest.mark.parametrize("history, board, match", [
     (None, {"maintenance_history": {"days": 2}}, "lost"),
     (TWO, {"maintenance_history": {"days": 3}}, "truncated"),
-    (b"", {"maintenance_history": {"days": 0}}, "truncated"),
+    (b"", {"maintenance_history": {"days": 1}}, "truncated"),
     (b"<html>oops</html>", None, "schema"),
     (None, b"<html>", "not JSON"),
     (None, {"maintenance_history": "?"}, "unreadable"),
@@ -237,6 +253,13 @@ def test_a_failed_fetch_leaves_nothing_to_publish(tmp_path, history, board, matc
     assert not p.exists()
     with pytest.raises(H.HistoryError, match="missing"):
         H.check_publish(p)
+
+
+def test_a_history_published_empty_can_be_fetched_again(tmp_path):
+    p = tmp_path / "h"
+    assert H.fetch(URL, p, _opener(b"", {"maintenance_history": {"days": 0}})) == "fetched"
+    H.record(p, day(D1, census=obs()))
+    assert H.check_publish(p) == 1
 
 
 def test_a_first_publish_is_seeded_and_only_a_reset_starts_over(tmp_path):
@@ -279,6 +302,10 @@ def test_seeding_keeps_gaps_and_the_ledgers_own_incomplete_modes(tmp_path):
             "noise": dict(flags, keys=["noise:a:x"]), "hygiene:refs": dict(flags, keys=[]),
             "timing": dict(flags, ok=False, keys=["slow:unit:a:t"])}}))
     (snap / "board_after.broken.json").write_text("{")
+    (snap / "board_after.null.json").write_text(json.dumps(
+        {"ts": D2 + "T14:00:00Z", "sources": {"noise": None}}))
+    (snap / "board_after.future.json").write_text(json.dumps(
+        {"ts": "2099-01-01T14:00:00Z", "sources": {"noise": dict(flags, keys=[])}}))
     lines = H.seed(ledger, tmp_path)
     assert [e["date"] for e in lines] == [D1, D3]          # no invented 2 December
     refs, config = (lines[1]["sources"][f"hygiene:{m}"] for m in ("refs", "config"))
@@ -287,6 +314,22 @@ def test_seeding_keeps_gaps_and_the_ledgers_own_incomplete_modes(tmp_path):
     assert lines[1]["sources"]["noise"]["basis"] is None
     assert lines[1]["sources"]["timing"]["keys"] == []
     H.read_history(write(tmp_path / "h", *lines))
+
+
+def test_ledger_days_before_a_scanners_rule_change_do_not_compare(tmp_path):
+    key = "artifacts:r:data/t.npz"
+    lines = H.from_hygiene([
+        {"date": d, "sha": "s", "rows": {}, "status": {"artifacts": "debris", "refs": "clean"},
+         "findings": {"artifacts": k, "refs": []}}
+        for d, k in (("2026-11-30", []), (D2, []), ("2026-12-18", [key]), ("2026-12-19", []),
+                     ("2026-12-20", []))])
+
+    def ok(mode, start, end):
+        return H.compare(lines, source=f"hygiene:{mode}", start=start, end=end)["comparable"]
+    assert not ok("artifacts", "2026-12-18", "2026-12-19")
+    assert ok("artifacts", "2026-12-19", "2026-12-20")
+    assert ok("refs", D2, "2026-12-19") and not ok("refs", "2026-11-30", D2)
+    assert key in lines[2]["sources"]["hygiene:artifacts"]["keys"]   # seen, all the same
 
 
 # ------------------------------------------------------------------- results --
@@ -322,6 +365,37 @@ def test_a_repo_one_day_cannot_speak_for_is_neither_new_nor_gone():
     assert got["net"] == 0
 
 
+def test_steps_add_up_when_a_row_is_unsettled_for_a_day():
+    lines = [day(D1, monitoring=obs(["ci:a:T"])),
+             day(D2, monitoring=obs([], carried=["ci:a:T"])), day(D3, monitoring=obs(["ci:a:T"]))]
+    for start, end in ((D1, D2), (D2, D3)):
+        got = H.compare(lines, source="monitoring", start=start, end=end)
+        assert (got["appeared"], got["gone"], got["carried"], got["net"]) == \
+            ([], [], ["ci:a:T"], 0)
+    assert len(H.spans(lines, source="monitoring")["ci:a:T"]) == 1
+
+
+def test_a_grey_row_is_carried_even_when_another_source_lists_its_key(tmp_path):
+    """Through the real reader: red, then grey while the timing source files it."""
+    def heart(status):
+        doc = _heart_board()
+        doc["monitoring"]["findings"] = [
+            {"family": "ci_status", "status": status, "fresh": True, "repo": "demo_lib",
+             "check": "demo_lib/workflows/Tests", "summary": "x"}]
+        doc["performance"]["gates"] = [
+            {"repo": "demo_lib", "name": "Tests", "workflow": "Tests", "state": "red",
+             "conclusion": "failure"}]
+        return doc
+    a = H.observe(*_reads(tmp_path, heart("red")), None)
+    b = dict(H.observe(*_reads(tmp_path, heart("grey")), None), date="2026-12-22")
+    key = "ci:demo_lib:Tests"
+    assert key in a["sources"]["monitoring"]["keys"]
+    assert key not in b["sources"]["monitoring"]["keys"]
+    assert key in b["sources"]["timing"]["keys"]
+    got = H.compare([a, b], source="monitoring", start="2026-12-21", end="2026-12-22")
+    assert (got["gone"], got["carried"]) == ([], [key])
+
+
 def test_a_key_the_board_still_has_a_row_for_is_carried_not_gone():
     lines = [day(D1, monitoring=obs(["ci:a:T"])),
              day(D2, monitoring=obs([], carried=["ci:a:T"]))]
@@ -337,23 +411,40 @@ def test_one_message_in_two_repos_is_one_cause_and_the_raw_keys_stay():
     assert lines[0]["sources"]["noise"]["keys"] == sorted(keys)
 
 
-def test_ages_run_through_gaps_and_mark_a_minimum():
-    lines = [day(D1, noise=obs(["noise:a:old"])), day(D2, noise=obs([], state="unread")),
-             day(D3, noise=obs(["noise:a:old", "noise:a:new"]))]
-    got = H.ages(lines, source="noise", date=D3)
-    assert got["value"] == {"noise:a:old": {"days": 2, "at_least": True},
-                            "noise:a:new": {"days": 0, "at_least": False}}
-    assert got["oldest"] == 2
+def _ages(*days):
+    return H.ages(list(days), source="noise", date=days[-1]["date"])["value"]
 
 
-@pytest.mark.parametrize("middle, back", [
-    (obs([]), ["noise:a:x"]), (obs([], unknown=["a"]), []), (obs([], state="partial"), []),
-    (obs([], basis={"rules": 2}), []), (obs([], carried=["noise:a:x"]), [])],
-    ids=["seen-gone", "blind", "partial", "basis", "carried"])
-def test_a_finding_reappears_only_after_a_day_that_proved_it_gone(middle, back):
-    lines = [day(D1, noise=obs(["noise:a:x"])), day(D2, noise=middle),
-             day(D3, noise=obs(["noise:a:x"]))]
-    assert H.reappeared(lines, source="noise")["value"] == back
+def test_an_age_is_exact_only_when_the_day_before_proved_the_finding_absent():
+    new, old, end = "noise:a:new", "noise:a:old", noise_day(D3, "noise:a:old", "noise:a:new")
+    got = _ages(noise_day(D1, old), noise_day(D2, old), end)
+    assert got == {old: {"days": 2, "at_least": True, "at_most": None},
+                   new: {"days": 0, "at_least": False, "at_most": 0}}
+    # An unread, blind, carried or missing day in between hides the true start.
+    for middle in (obs([], state="unread"), obs([old], unknown=["a"]),
+                   obs([old], carried=[new]), None):
+        days = [noise_day(D1, old), *([day(D2, noise=middle)] if middle else []), end]
+        assert _ages(*days)[new] == {"days": 0, "at_least": True, "at_most": 1}
+
+
+def noise_day(date, *keys, **kw):
+    return day(date, noise=obs(keys, **kw))
+
+
+def test_a_run_ends_under_the_basis_a_finding_comes_back_on():
+    lines = [noise_day(D1, "noise:a:x"), noise_day(D2, basis={"rules": 2}),
+             noise_day(D3, "noise:a:x", basis={"rules": 2})]
+    assert _ages(*lines)["noise:a:x"] == {"days": 0, "at_least": False, "at_most": 0}
+    assert H.reappeared(lines, source="noise")["value"] == ["noise:a:x"]
+
+
+def test_ages_name_the_findings_over_thirty_days():
+    lines = [noise_day("2026-11-01", "noise:a:x", "noise:a:y"),
+             noise_day("2026-12-01", "noise:a:x", "noise:a:y"),
+             noise_day("2026-12-02", "noise:a:x")]
+    assert H.ages(lines, source="noise", date="2026-12-01")["over_30"] == []
+    got = H.ages(lines, source="noise", date="2026-12-02")
+    assert (got["over_30"], got["oldest"]) == (["noise:a:x"], 31)
 
 
 CALLS = [("listed", {"source": "noise", "date": D3}),
@@ -397,7 +488,7 @@ def test_every_metric_is_defined_and_every_calculation_exists():
     assert used == set(H.CALCULATIONS)
     # A new hygiene mode or source must join the total, or it would undercount.
     assert set(doc["maintenance_effectiveness"]["outstanding_causes"]["sources"]) == known
-    assert set(H.RULES) == set(M.SOURCES)
+    assert set(H.RULES) == set(M.SOURCES) | {k for k in known if ":" in k}
 
 
 # --------------------------------------------------------------------- board --

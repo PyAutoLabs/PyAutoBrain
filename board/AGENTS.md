@@ -159,8 +159,9 @@ docstring:
 - a source not read whole, or a repo it cannot speak for, is unknown: never zero,
   never fixed;
 - two days compare only with the same `basis`. **Bump the source's number in
-  `RULES`** when you change how `_maintain` builds its keys or what it files, or
-  the change will read as findings appearing and going away;
+  `RULES`** when you change how `_maintain` builds its keys, what it files or what
+  a hygiene scanner flags, or the change will read as findings appearing and
+  going away;
 - raw keys are stored and causes are computed (`cause_of`, `CAUSE_VERSION`);
 - past days never change, and a failed fetch, a lost day or an altered one stops
   the job before its deploy;
