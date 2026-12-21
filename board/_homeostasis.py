@@ -691,12 +691,15 @@ def render_md(section: dict | None, org: str = "", mind_pages: str = "") -> list
 
 
 def render_html(section: dict | None, esc, pills, plain, org: str = "",
-                mind_pages: str = "") -> list:
+                mind_pages: str = "", page: str = "") -> list:
     """The section's HTML: an intro, the counts in plain words, one collapsed
     block per kind of problem (what · why · next), the keys no longer
     reported, and the sources read. Keys, witnesses and full paths are
     tooltips, never a table cell."""
     H = [f'<a id="{ANCHOR}"></a><h2>{esc(TITLE)}</h2>']
+    if page:
+        H.append(plain(f'<a href="{esc(page)}">What maintenance has been doing</a>: the last '
+                       "shift, what needs you and every past shift"))
     if section is None or section.get("error"):
         return H + [plain(esc(headline(section)) + pills(("unread", "y")))]
     links = mind_links(org, mind_pages)

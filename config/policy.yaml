@@ -152,6 +152,9 @@ release:
 # there is no scheduled overnight workflow inventory in this board.
 board:
   heart_board: PyAutoHeart
+  # The published Homeostasis page, `<repo>/<folder>/` on the Pages base. The
+  # board writes it there and the shift digest links to it (PyAutoBrain#892).
+  homeostasis_page: PyAutoBrain/homeostasis/
   # The full one-tap board family (the cross-board footer nav every board
   # carries; each renderer skips its own entry). Parsed by board/_board.py
   # (yaml) and by the Mind renderer's footer (stdlib regex on this block —
