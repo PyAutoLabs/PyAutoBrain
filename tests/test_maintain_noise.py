@@ -333,7 +333,8 @@ def test_m7d_r_a_leg_gap_an_error_or_an_unread_repo_carries_and_is_named(gap, wh
 
 def test_m7d_r_the_recheck_closes_only_a_fully_covered_repos_key():
     text = W.RECHECK["noise"]
-    assert "only when the key is gone AND its repo is fully covered" in text
+    assert ("only when every `Source-key:` of this prompt is gone AND its repo is "
+            "fully covered") in text
     assert "a leg missing, a plugin error" in text and "never close it by hand" in text
 
 

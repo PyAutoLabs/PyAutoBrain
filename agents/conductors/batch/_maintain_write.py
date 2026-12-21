@@ -54,7 +54,9 @@ repo Heart lists as missing, or over the block's top-N cut, is never closed
   is gone. While one of the repos has a prompt, the others wait for it. A
   human ties any other keys to a draft once with a `Covers-keys:` header
   (`covers_keys`): they are skipped as a known cause, take no slot, and
-  `state["causes"]` counts the shifts that met them (`count_causes`).
+  `state["causes"]` counts the shifts that met them (`count_causes`), and
+  they get the same 24 h grace once that draft is gone. A draft with the
+  header is the human's: never closed here.
 - **State.** `maintain.json` beside the old `heart_green.json` (whose rows
   are migrated once): first_seen / last_seen / filed / filed_at per key, and
   `gone_since` while a filed prompt is missing; `absent` (below) apart.
@@ -159,8 +161,8 @@ RECHECK = {
               "error before changing anything."),
     # CLI noise (M7d, PyAutoBrain#784): a `noise:` key, chosen by prefix.
     "noise": ("re-read the Heart board (`batch maintain --dry-run --sources noise`). "
-              "Close this draft as already fixed only when the key is gone AND its repo "
-              "is fully covered: in `repos_read`, not named on the read line's \"not "
+              "Close this draft as already fixed only when every `Source-key:` of this "
+              "prompt is gone AND its repo is fully covered: in `repos_read`, not named on the read line's \"not "
               "covered\" (missing, a leg missing, a plugin error) or \"over the top-N "
               "cut\" lists. If the repo is named there, the key's state is unknown: "
               "never close it by hand; check the repo's newest main `cli_noise.json` "
@@ -282,13 +284,14 @@ def source_keys_of(text: str) -> list:
 _FIELD_RX = re.compile(r"^[A-Z][A-Za-z-]*:")
 
 
-def covers_keys(text: str) -> list:
-    """The keys a prompt's `Covers-keys:` header names (PyAutoBrain#908): one
+def covers_header(text: str) -> list | None:
+    """The keys a prompt's `Covers-keys:` header names (PyAutoBrain#908), or
+    None when it has no such header ([]: a header that names nothing): one
     on the header's own line, or one per `- ` line under it. A human writes it
     once, on the draft that fixes their shared cause. Only the header block
     counts (up to the first blank line after a field), never prose. A key is
     a line of its own because keys may hold spaces and commas."""
-    out, fields, inside = [], False, False
+    out, fields, inside, found = [], False, False, False
     for line in text.splitlines():
         if not line.strip():
             if fields:
@@ -297,15 +300,20 @@ def covers_keys(text: str) -> list:
         if _FIELD_RX.match(line):
             fields = True
             name, _, value = line.partition(":")
-            inside = name == "Covers-keys"
+            inside = name.lower() == "covers-keys"
+            found = found or inside
             if inside and value.strip():
                 out.append(value)
-        elif inside and line.lstrip().startswith("- "):
+        elif inside and line.lstrip().startswith(("- ", "* ")):
             out.append(line.lstrip()[2:])
         else:
             inside = False
     keys = (_maintain._norm_ci(k.strip().strip("`").strip()) for k in out)
-    return list(dict.fromkeys(k for k in keys if k))
+    return list(dict.fromkeys(k for k in keys if k)) if found else None
+
+
+def covers_keys(text: str) -> list:
+    return covers_header(text) or []
 
 
 def covering(docs: dict) -> dict:
@@ -502,17 +510,19 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     title = f"{lead}: {(ev.get('text') or f.summary)[:90]}"
     head = [f"# {title}", "", f"Type: {WORK_TYPE}", f"Target: {target}"]
     owner = str(ev.get("path_repo") or "") if f.source == "noise" else ""
-    head += ["Repos:", f"- {f.repo}"] if f.repo else []
-    head += [f"- {owner}"] if owner and owner != f.repo else []
+    repos = ["Repos:", f"- {f.repo}"] if f.repo else []
+    repos += [f"- {owner}"] if owner and owner != f.repo else []
     listed = {f.repo, owner}
-    head += [f"- {r}" for r in dict.fromkeys(map(fix_repo, also)) if r not in listed]
+    repos += [f"- {r}" for r in dict.fromkeys(map(fix_repo, also)) if r not in listed]
+    head += [] if also else repos
     head += [f"Difficulty: {difficulty}", "Autonomy: supervised",
              f"Priority: {prompt_priority(f)}", "Status: draft", f"Filed: {today}",
              f"Consequence: {f.tier_floor}",
              f"Witness: {GROUP_WITNESS if also else f.witness}",
              f"Review-minutes: {review_minutes}", f"Lane: {lane}",
              f"Unattended: {unattended}", f"Source-key: {f.key}"]
-    head += [f"Source-key: {g.key}" for g in also]
+    if also:   # the long lists last: header readers stop after 30 lines
+        head += repos + [f"Source-key: {g.key}" for g in also]
     when = read.get("age_hours")
     read_line = (f"Filed from the `{f.source}` source ({read.get('source') or '?'}, "
                  + ("age unknown" if when is None else f"{when:.1f} h old") + ").")
@@ -629,7 +639,8 @@ def classify(f, read: dict, mind: Path, today: str, closed_as=(), also=()) -> di
                            f"{NAME_TRIES} tries — not filed"}
     text = draft_text(f, read, today, target=target, lane=lane, difficulty="medium",
                       unattended="never", review_minutes=10, also=also)
-    level, grade, minutes = size(text, mind / rel, mind, f.tier_floor)
+    level, grade, minutes = size(text, mind / rel, mind, f.tier_floor,
+                                 repos={fix_repo(g) for g in (f, *also)} if also else ())
     if _maintain.needs_ral_reason(f):
         grade = "never"  # RAL or a human: never one unattended run (M1)
     text = draft_text(f, read, today, target=target, lane=lane, difficulty=level,
@@ -655,10 +666,14 @@ def size_probe(text: str) -> str:
     return "\n\n".join(keep) + "\n"
 
 
-def size(text: str, path: Path, mind: Path, tier: str) -> tuple[str, str, int]:
+def size(text: str, path: Path, mind: Path, tier: str, repos=()) -> tuple[str, str, int]:
     """(Difficulty, Unattended, Review-minutes) sizing gives a generated
-    draft, read from its `size_probe` with no declared grade of its own."""
+    draft, read from its `size_probe` with no declared grade of its own.
+    `repos`: where a group's fix lands, so one needed in several repos is
+    never sized as one."""
     p = parse_prompt(path, mind, text=size_probe(text))
+    if repos:
+        p["repos"] = sorted(repos)
     p.update(declared_difficulty=None, declared_unattended=None,
              unknown_unattended=None, declared_review_minutes=None)
     level, _score, factors, derived = effective_difficulty(p)
@@ -781,8 +796,8 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
     for f in sorted((mind / "draft").glob("**/*.md")):
         text = f.read_text(encoding="utf-8", errors="replace")
         keys, src = sorted(generated_keys(text)), source_of(text)
-        if not keys or not src:
-            continue
+        if not keys or not src or covers_header(text) is not None:
+            continue   # a human made this draft the home of a cause: theirs to close
         rel = f.relative_to(mind).as_posix()
         on_drafts.update(keys)
         due = True
@@ -830,25 +845,44 @@ def close_stale(mind: Path, reads: dict, carried: set, state: dict, now, *,
     return out
 
 
-def count_causes(state: dict, met: dict, docs: dict, shift: str, today: str) -> list:
+def known_line(r: dict) -> str:
+    """One covering prompt as the brief and the CLI print it."""
+    line = f"{r['path']}: {len(r['keys'])} finding(s) wait for it; met in {r['shifts']} shift(s)"
+    line += f" since {r['first']}" if r["first"] else ""
+    if r["empty"]:
+        line += "; its `Covers-keys:` names no key (one `- ` line each, no blank line)"
+    elif r["unlisted"]:
+        line += "; not listed now, so fixed or mistyped: " + ", ".join(r["unlisted"])
+    return line
+
+
+def count_causes(state: dict, met: dict, docs: dict, shift: str, today: str,
+                 listed=()) -> list:
     """Record in `state["causes"]` that `shift` met each known cause, once per
     shift however often its brief is rebuilt, and return the run's rows. Rows
     are kept by the prompt's file name, which survives `draft/` → `active/`; a
-    row goes when its prompt has left both."""
+    row goes when its prompt has left both. Every prompt with the header gives
+    a row, with the keys no source lists now (`unlisted`): fixed, or mistyped."""
     causes = state.get("causes") if isinstance(state.get("causes"), dict) else {}
     open_ = {Path(p).name for p in docs}
     causes = {n: r for n, r in causes.items() if n in open_ and isinstance(r, dict)}
     out = []
-    for path, keys in sorted(met.items()):
+    causes_now = {_maintain.cause_of(k) for k in listed}
+    heads = {p: k for p, t in docs.items() if (k := covers_header(t)) is not None}
+    for path in sorted(heads):
+        keys = met.get(path, [])
         name = Path(path).name
         row = causes.get(name) or {}
         shifts = row.get("shifts") if isinstance(row.get("shifts"), list) else []
-        if shift:
+        if shift and keys:
             shifts = [*shifts, *([shift] if shift not in shifts else [])]
             causes[name] = {"path": path, "first": row.get("first") or today, "last": today,
                             "shifts": shifts, "keys": sorted(keys)}
         out.append({"path": path, "keys": sorted(keys), "shifts": len(shifts),
-                    "first": row.get("first") or (today if shift else "")})
+                    "first": row.get("first") or (today if shift and keys else ""),
+                    "unlisted": [k for k in heads[path]
+                                 if _maintain.cause_of(k) not in causes_now],
+                    "empty": not heads[path]})
     if causes:
         state["causes"] = causes
     else:
@@ -952,6 +986,11 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             row = state["keys"].setdefault(f.key, {"first_seen": stamp})
             row.update(last_seen=stamp, source=f.source, summary=f.summary[:160])
             how, path = match(f.key, (needles or {}).get(f.key) or [f.key], docs, queue)
+            if how == "" and row.get("known") and not known_cause(f.key, covers):
+                # Its draft has just gone, most likely fixed: the same `GRACE`.
+                row.setdefault("filed", row["known"])
+                row.setdefault("filed_at", today)
+                row.pop("known")
             if how == "" and row.get("filed"):
                 # Rule (a), M8: the prompt is gone. After `GRACE` the key is filed
                 # again; until then the row still holds it.
@@ -965,6 +1004,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                 row.pop("gone_since", None)
             cause = known_cause(f.key, covers)
             if cause:
+                row["known"] = cause
+                row.pop("gone_since", None)
                 met.setdefault(cause, []).append(f.key)
                 skip(f, f"known cause, waits for {cause}")
                 continue
@@ -981,7 +1022,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             else:
                 ready.append(f)
                 continue
-            held = held or f"{f.key}: {reason}"
+            if how in ("", "exact"):   # a bare mention is not the cause's task
+                held = held or f"{f.key}: {reason}"
             skip(f, reason)
         if held:   # one cause, one task: the rest wait for the one it has
             for f in ready:
@@ -1024,7 +1066,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                              "difficulty": c["difficulty"], "lane": c["lane"],
                              **({"also": [g.key for g in also]} if also else {}),
                              **({"refiled_from": closed_as[0]} if closed_as else {})})
-    res["known"] = count_causes(state, met, docs, shift, today)
+    res["known"] = count_causes(state, met, docs, shift, today,
+                                [f.key for f in findings])
     note = save_state(state, state_path)
     if note:
         res["notes"].append(note)
@@ -1121,7 +1164,7 @@ def render(res: dict) -> str:
         L += ["", f"Write refused: {res['hold']}"]
     if res.get("known"):
         L += ["", f"Known causes ({len(res['known'])}):"]
-        L += [f"  {r['path']}: covers {len(r['keys'])} finding(s)" for r in res["known"]]
+        L += ["  " + known_line(r) for r in res["known"]]
     L += ["", f"Skipped ({len(res['skipped'])}):"]
     L += [f"  {r['key']} ({r['source']}): {r['reason']}" for r in res["skipped"]] \
         or ["  none"]

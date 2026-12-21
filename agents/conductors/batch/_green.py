@@ -404,6 +404,7 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
                 guard=False, only=set(), close=False).get("closed") or []
         return res
     corpus, queue = _corpus(mind), ""
+    covers = w.covering(corpus)
     try:
         queue = (mind / "queue.md").read_text(encoding="utf-8")
     except OSError:
@@ -420,7 +421,10 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         finding = _maintain.release_finding(f)
         row = state["keys"].get(finding.key) or {}
         how, path = _match(f, corpus, queue)
-        if how == "queued":
+        cause = w.known_cause(finding.key, covers)
+        if cause and not (how == "exact" and w.covers_keys(corpus[path])):
+            f["outcome"] = f"known cause, waits for {cause}"   # PyAutoBrain#908
+        elif how == "queued":
             f["outcome"] = "already named in queue.md — not filed; the planner ranks it"
         elif how == "exact" or (how and not f["file"]):
             why = _pickable(mind, path, list(lanes))

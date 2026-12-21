@@ -3622,13 +3622,15 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             continue
         # A task for one message in several repos carries every key: it is live
         # while any of them is still listed.
-        keys = [k for k in _maintain_write.source_keys_of(text) if k in present]
+        # So is a draft a human made the home of a cause (`Covers-keys:`).
+        home = _maintain_write.covers_keys(text)
+        keys = [k for k in [*_maintain_write.source_keys_of(text), *home] if k in present]
         if not keys:
             passed.append((rel, f"the fresh {src} read no longer lists {key} — its "
                                 "re-check would close it"))
             continue
         by = {_maintain_write.known_cause(k, covers) for k in keys}
-        if by - {"", rel} and not by & {"", rel}:
+        if not home and "" not in by:
             passed.append((rel, "known cause, waits for " + ", ".join(sorted(by))))
             continue
         if f.stem in claimed:
@@ -3676,7 +3678,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         for r in ranked:
             twin = next((first[c] for c in sorted(r["causes"]) if c in first), "")
             if twin:
-                passed.append((r["path"], f"same message as {twin}"))
+                passed.append((r["path"], f"same cause as {twin}"))
             elif taken >= n:
                 passed.append((r["path"], f"over the {tier} cap ({n})"))
             else:
@@ -3811,9 +3813,7 @@ def maintenance_section(res: dict) -> str:
     # them, so a cause nobody fixes stays visible.
     if w.get("known"):
         L += ["", f"### Known causes ({len(w['known'])})", ""]
-        L += [f"- {r['path']}: {len(r['keys'])} finding(s) wait for it; met in "
-              f"{r['shifts']} shift(s)" + (f" since {r['first']}" if r["first"] else "")
-              for r in w["known"]]
+        L += ["- " + _maintain_write.known_line(r) for r in w["known"]]
     oot = res.get("out_of_tier") or []
     L += ["", f"### Out of tier ({len(oot)})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in oot] or ["- none"]

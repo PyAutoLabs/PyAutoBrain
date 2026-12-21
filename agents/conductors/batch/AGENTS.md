@@ -651,8 +651,9 @@ call the same `file_findings` for the release source.
   nothing else. Such a group is one prompt in one slot, with a `Source-key:`
   and a mark per key. `Repos:` names the lead key's repo and where the fix lands
   (the owning library when known), never every repo that shows it, the witness needs every key gone, and it closes only then.
-  While any key of the group has a prompt the rest are skipped as "same
-  message as"; those left when that prompt closes are filed as a group.
+  While any key of the group has a prompt (a mark, never a bare mention) the
+  rest are skipped as "same message as"; those left when that prompt closes
+  are filed as a group. A fix needed in several repos is sized by that count.
 - **Known causes (PyAutoBrain#908).** `ci:` keys carry no failure signature, so
   a human ties them once, in the header of the draft that fixes their cause:
 
@@ -667,8 +668,11 @@ call the same `file_findings` for the release source.
   edits the draft; a brief passes over a generated prompt whose keys are all
   covered. `maintain.json` `causes` counts the shifts that met each cause (once
   per slot), the record lists them under `### Known causes (N)` and the digest
-  says how many shifts have met each. When the draft leaves `draft/` and
-  `active/`, keys still listed are filed as usual.
+  says how many shifts have met each. That line also names covered keys no
+  source lists now, so a mistyped key shows. A draft with the header is the
+  home of its cause, generated or not: a brief may name it while any of its own
+  or covered keys is listed, and the writer never closes it. When it leaves
+  `draft/` and `active/`, keys still listed are filed after the usual 24 h.
 - **State.** `maintain.json` in the orchestrator home (beside
   `heart_green.json`, whose rows it migrates once, as `release` keys, then
   renames it `heart_green.json.migrated`; a rename that fails is a printed

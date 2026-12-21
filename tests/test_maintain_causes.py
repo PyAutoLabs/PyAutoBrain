@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +17,9 @@ from _shift_fixtures import _batch  # noqa: F401 — puts the batch package on s
 import _digest  # noqa: E402
 import _maintain  # noqa: E402
 import _maintain_write as W  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "board"))
+import _homeostasis as Hb  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 10, 15, 0, tzinfo=dt.timezone.utc)
 DAY = dt.timedelta(days=1)
@@ -79,7 +84,7 @@ def test_one_warning_in_three_repos_is_one_task_with_three_keys(mind):
     assert row["key"] == group[1].key   # filed from the repo the fix lands in
     text = (mind / row["path"]).read_text()
     assert W.generated_keys(text) == {f.key for f in group}
-    assert text.partition("Difficulty:")[0].count("\n- ") == 1 and "- libalpha\n" in text
+    assert "Repos:\n- libalpha\nSource-key:" in text
     assert "Witness: every `Source-key:` of this prompt" in text and "One message, 3 repos" in text
     assert {f.key for f in group} <= {k for k, r in _state(mind)["keys"].items()
                                       if r.get("filed") == row["path"]}
@@ -88,8 +93,22 @@ def test_one_warning_in_three_repos_is_one_task_with_three_keys(mind):
 
 def test_a_fix_that_lands_in_several_repos_names_them_all(mind):
     row = _file(mind, [_noise(r, owner="") for r in ("ws_a", "libgamma")])["filed"][0]
-    head = (mind / row["path"]).read_text().partition("Difficulty:")[0]
-    assert "- ws_a\n- libgamma\n" in head
+    assert "Repos:\n- ws_a\n- libgamma\n" in (mind / row["path"]).read_text()
+
+
+def test_a_wide_group_is_sized_by_its_fixes_and_keeps_its_header_readable(mind):
+    many = [_noise(f"ws_{i}", owner="") for i in range(16)]
+    wide = _file(mind, many)["filed"][0]
+    text = (mind / wide["path"]).read_text()
+    assert _batch._header_of(text, "source-key") == many[0].key
+    assert wide["difficulty"] != "small" and wide["unattended"] != "ready"
+
+
+def test_a_bare_mention_holds_only_its_own_key(mind):
+    a, b = _noise("ws_a"), _noise("libgamma")
+    (mind / "active" / "x.md").write_text(f"# X\n\nNot this: {a.key}\n")
+    res = _file(mind, [a, b])
+    assert [r["key"] for r in res["filed"]] == [b.key] and "mentioned by" in _why(res)[a.key]
 
 
 def test_a_different_text_or_module_is_never_joined(mind):
@@ -141,7 +160,7 @@ def test_covered_keys_are_skipped_and_free_their_slot(mind):
     assert draft.read_bytes() == before
     assert not [p for p in (mind / "draft").rglob("maint_ci_*")]
     assert res["known"] == [{"path": FIX, "keys": sorted(REDS), "shifts": 1,
-                             "first": "2026-12-10"}]
+                             "first": "2026-12-10", "unlisted": [], "empty": False}]
 
 
 def test_each_shift_counts_once_and_the_count_follows_the_draft(mind):
@@ -152,9 +171,72 @@ def test_each_shift_counts_once_and_the_count_follows_the_draft(mind):
     assert res["known"][0]["shifts"] == 2
     moved = draft.rename(mind / "active" / draft.name)
     assert _file(mind, reds, shift="s3")["known"][0]["shifts"] == 3
-    moved.unlink()   # fixed or dropped: the keys come back, the count goes
+    moved.unlink()   # most likely fixed: a day's grace for the boards to catch up
     res = _file(mind, reds, shift="s4")
-    assert len(res["filed"]) == 3 and "causes" not in _state(mind)
+    assert not res["filed"] and "re-filed after 24 h" in _why(res)[REDS[0]]
+    assert "causes" not in _state(mind)
+    assert len(_file(mind, reds, NOW + DAY)["filed"]) == 3   # still red: back again
+
+
+def test_a_mistyped_cover_is_named_never_silent(mind):
+    red = _f(REDS[0], "monitoring")
+    _cover(mind, [REDS[0], "ci:organ_x:Typo"])
+    line = W.known_line(_file(mind, [red])["known"][0])
+    assert "1 finding(s) wait" in line and "mistyped: ci:organ_x:Typo" in line
+    (mind / FIX).write_text(f"# Fix\n\nType: bug\nCovers-Keys:\n\n- {REDS[0]}\n")
+    res = _file(mind, [red])
+    assert "names no key" in W.known_line(res["known"][0])
+    (mind / FIX).write_text(f"# Fix\n\nType: bug\nCovers-Keys:\n* {REDS[0]}\n")
+    assert W.covers_keys((mind / FIX).read_text()) == [REDS[0]]
+
+
+def _add_cover(path, key):
+    path.write_text(path.read_text().replace("Type:", f"Covers-keys:\n- {key}\nType:", 1))
+
+
+def test_a_generated_draft_can_be_the_home_of_a_cause(mind):
+    a, b = (_f(k, "monitoring") for k in REDS[:2])
+    path = _file(mind, [a])["filed"][0]["path"]
+    _add_cover(mind / path, b.key)
+    text = (mind / path).read_text()
+    for n in (0, 2, 4):   # a is green, b still red: named for b, never closed
+        res = _file(mind, [b], NOW + n * DAY)
+        assert not res["closed"] and not res["filed"]
+        assert [r["path"] for r in _pick(mind, [b])[0]] == [path]
+    assert (mind / path).read_text() == text
+
+
+def test_two_drafts_that_cover_each_other_never_block_each_other(mind):
+    a, b = (_f(k, "monitoring") for k in REDS[:2])
+    paths = [r["path"] for r in _file(mind, [a, b])["filed"]]
+    _add_cover(mind / paths[0], b.key)
+    _add_cover(mind / paths[1], a.key)
+    named, passed = _pick(mind, [a, b])   # one cause: one now, the other listed
+    assert len(named) == 1 and named[0]["path"] in paths
+    assert [w for _p, w in passed] == [f"same cause as {named[0]['path']}"]
+
+
+# --- the board --------------------------------------------------------------------
+
+def test_the_board_never_says_a_live_group_can_be_closed(mind):
+    a, b = _noise("ws_a"), _noise("libgamma")
+    _file(mind, [a, b])
+    reads = {"noise": dict(OK, has_noise=True, repos_missing=[], uncovered=[], over_cut=[])}
+    marks = Hb.mind_marks(mind)
+    assert Hb.cleared_keys(marks, {b.key}, reads) == []
+    assert {r["key"] for r in Hb.cleared_keys(marks, set(), reads)} == {a.key, b.key}
+
+
+def test_the_board_links_a_held_finding_to_the_task_it_waits_for(mind):
+    _cover(mind, REDS)
+    path = _file(mind, [_noise("ws_a")])["filed"][0]["path"]
+    found = [_f(REDS[0], "monitoring"), _noise("libgamma"), _f("no_run:ws_a/s.py", "census")]
+    page = Hb.build(READS, {"noise": found}, found, mind)
+    rows = {r["key"]: r for v in page.values() if isinstance(v, list)
+            for r in v if isinstance(r, dict) and "mind_path" in r}
+    assert rows[REDS[0]]["mind_path"] == FIX and rows[REDS[0]]["status"] == "promoted"
+    assert rows[found[1].key]["mind_path"] == path
+    assert not rows[found[2].key]["mind_path"]
 
 
 def test_only_the_header_covers_keys(mind):
@@ -196,7 +278,7 @@ def test_a_brief_never_names_a_known_cause_or_one_message_twice(mind):
     assert len(named) == 1
     red_path = next(r["path"] for r in one if r["key"] == red.key)
     assert why[red_path] == f"known cause, waits for {FIX}"
-    assert [w for w in why.values() if w.startswith("same message as ")]
+    assert [w for w in why.values() if w.startswith("same cause as ")]
 
 
 def test_a_group_task_is_named_while_any_repo_still_lists_it(mind):

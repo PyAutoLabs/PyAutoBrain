@@ -138,6 +138,21 @@ def mind_marks(mind: Path) -> dict:
     return out
 
 
+def mind_causes(mind: Path) -> dict:
+    """{cause: [row]}, rows shaped like `mind_marks`: the open prompts that
+    hold a cause for keys they do not carry (PyAutoBrain#908) — a
+    `Covers-keys:` draft, or a task for the same warning text elsewhere. The
+    writer files nothing for such a key, so the page must not say "not filed"."""
+    M, W = _batch()
+    out: dict = {}
+    for path, text in W.corpus(Path(mind))[0].items():
+        row = {"where": path.partition("/")[0], "path": path, "tier": "judge", "source": ""}
+        noise = [k for k in W.generated_keys(text) if k.startswith("noise:")]
+        for cause in {M.cause_of(k) for k in [*W.covers_keys(text), *noise]}:
+            out.setdefault(cause, []).append(row)
+    return out
+
+
 def status_of(marks: list) -> tuple[str, str]:
     """(status, path) of a REPORTED finding from its Mind marks: active wins,
     then a judge draft (promoted), then a glance draft (open — Homeostasis's
@@ -162,14 +177,19 @@ def cleared_keys(marks: dict, listed: set, reads: dict) -> list:
     every requested source. A key no read could have reported stays out, and
     so does one a usable read cannot know (`_maintain.read_carries`: a `slow:`
     key of a budget-incomplete repo, a `noise:` key of an uncovered or over-cut
-    repo) — M8 keeps that draft open, so it is never "probably fixed"."""
+    repo) — M8 keeps that draft open, so it is never "probably fixed". Nor is
+    an open prompt while another of its keys is still listed or unknown."""
     _m, W = _batch()
     usable = {s for s, r in reads.items() if not W.unusable(r)}
+    alive = {row["path"] for k, rows in marks.items() for row in rows
+             if row["where"] != "complete" and (k in listed or _m.read_carries(k, reads))}
     out = []
     for key in sorted(marks):
         if key in listed or _m.read_carries(key, reads):
             continue
         for row in marks[key]:
+            if row["path"] in alive:
+                continue
             src = row["source"]
             ok = (src in usable) if src else bool(reads) and set(reads) <= usable
             if ok:
@@ -409,13 +429,16 @@ def build(reads: dict, raw: dict, findings: list, mind: Path | None,
     and the Mind. Pure: no network, no writes."""
     M, _w = _batch()
     marks = mind_marks(mind) if mind is not None else None
+    causes = mind_causes(mind) if mind is not None else {}
     listed = {f.key for fs in raw.values() for f in fs}
     closed = closed_mentions(mind, [f.key for f in findings if f.key not in marks]) \
         if marks is not None else {}
     rows = []
     for f in findings:
-        status, prompt = status_of((marks or {}).get(f.key)) if marks is not None \
-            else ("unknown", "")
+        mine = (marks or {}).get(f.key) or []
+        if not any(r["where"] != "complete" for r in mine):
+            mine = [*mine, *causes.get(M.cause_of(f.key), [])]
+        status, prompt = status_of(mine) if marks is not None else ("unknown", "")
         note = ""
         if status == "open" and not prompt and f.key in closed:
             note, prompt = CLOSED_NOTE, closed[f.key]

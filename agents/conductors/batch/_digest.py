@@ -1175,6 +1175,8 @@ def _known_causes(record: str) -> list[str]:
     body = report.partition("\n### Known causes (")[2].split("\n#", 1)[0]
     out = []
     for path, n, shifts in _KNOWN_RX.findall(body):
+        if n == "0":
+            continue
         met = f" Met in {shifts} shift{'' if shifts == '1' else 's'} so far." \
             if shifts != "0" else ""
         out.append(f"Known cause: {n} finding{'' if n == '1' else 's'} "
