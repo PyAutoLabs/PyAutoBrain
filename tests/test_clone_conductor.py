@@ -41,6 +41,7 @@ def test_both_references_have_profiles():
 def test_shared_ai_policy_is_generic_for_every_reference():
     for profile in clone.REFERENCE_PROFILES.values():
         assert _classify("AI_POLICY.md", profile) == "generic"
+        assert _classify("AI_OPTIONS.md", profile) == "generic"
 
 
 def test_unknown_reference_fails_cleanly():
