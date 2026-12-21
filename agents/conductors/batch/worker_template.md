@@ -131,7 +131,11 @@ The terms of this shift (AUTONOMY.md "Shift briefs and unattended `glance`"):
   the format of PyAutoMind/batches/AGENTS.md "Proof packet", headed
   `#### {task} — <PR url>`, with the Witness: output trimmed to the lines that
   decide it. It goes into the shift digest verbatim; leave it out and the
-  digest says you wrote none.
+  digest says you wrote none. For maintenance, write the `- claim:` line
+  in plain language. Say what changed and why it matters in one sentence.
+  Name duplicate findings, recoveries without code changes or existing Growth
+  tasks when the evidence supports them. Put measurements in `- before/after:`
+  and any outstanding verification in `- not checked:`.
 - Then write {lease_dir}/{task}.done containing the URLs of the PRs you opened,
   one per line (a shift worker merges none; the close-out does). An
   issue is marked by why you ended there: `question: <url>` when you parked

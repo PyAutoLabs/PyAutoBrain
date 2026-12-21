@@ -1083,10 +1083,12 @@ def for_prm_lines(brief: dict, counters: dict, tiers: dict, slot, mind,
         return []
     body = body or pr_body
     picks = counters.get("picks", {})
-    paths = {Path(p).stem: p for p in _brief.tasks_of(brief)}
+    paths = {Path(p).stem: p for p in _brief.tasks_of(_brief.maintenance_view(brief))}
     merged = {m["url"] for m in merged_prs(counters)} | settled_prs(counters)
     out = []
     for task, o in (counters.get("outcomes") or {}).items():
+        if _brief.is_multi(brief) and picks.get(task, {}).get("process") != "homeostasis":
+            continue
         tier = (tiers or {}).get(task) or picks.get(task, {}).get("tier") or "?"
         if tier != "judge":
             continue
@@ -1122,8 +1124,135 @@ def _memo(health):
     return once
 
 
+HOME_DIGEST = "### Homeostasis digest"
+HOME_LINK = "[Homeostasis digest](#homeostasis-digest)"
+
+
+def _deferral_summary(record: str) -> str:
+    """Count findings in the writer's report, never the separate task list."""
+    report = record.partition("\n## Digest")[0].partition("## Maintenance\n")[2]
+    skipped = report.partition("### Skipped by the writer (")[2]
+    expected, _, entries = skipped.partition(")\n")
+    entries = entries.split("\n#", 1)[0].splitlines()
+    listed = sum(line.startswith("- ") and line != "- none" for line in entries)
+    if str(listed) != expected:
+        return "The original list of deferred findings is unavailable or incomplete."
+    reasons = {}
+    for line in entries:
+        match = re.search(r"\): deferred — (?:(judge|glance) )?cap \d+ reached", line)
+        if match:
+            tier = match[1] or "overall"
+            reasons[tier] = reasons.get(tier, 0) + 1
+    if not reasons:
+        return "No findings were recorded as deferred by a filing limit."
+    labels = {"judge": "changes needing human review", "glance": "routine changes",
+              "overall": "all new work"}
+    return " ".join(f"The limit on {labels[tier]} deferred {count} "
+                    f"{'finding' if count == 1 else 'findings'}."
+                    for tier, count in reasons.items())
+
+
+def _maintenance_evidence(packet: str) -> str:
+    """Use explicit worker evidence, never infer recovery from a merge."""
+    if not packet or "the worker wrote no proof packet" in packet:
+        return "No proof supplied."
+    fields = {}
+    for k, value in re.findall(r"^- (claim|before/after|not checked):[ \t]*(.+)$",
+                               packet, re.M | re.I):
+        fields.setdefault(k.lower(), _clip(value, 180))
+    claim = fields.get("claim")
+    # Older verdicts often put the reason and Growth attribution outside the claim.
+    title = packet.splitlines()[0].partition(" — ")[2].split(" (https://")[0]
+    if not claim and title.lower().startswith("verdict:"):
+        claim = _clip(title, 150)
+    parts = [claim] if claim else []
+    growth = re.search(r"^- (.*?\bGrowth task\b[^\n]*)", packet, re.I | re.M)
+    if growth and "growth task" not in (claim or "").lower():
+        parts.append(_clip(growth[1], 150))
+    if "before/after" in fields:
+        parts.append("Before and after: " + fields["before/after"])
+    if "not checked" in fields:
+        parts.append("Still to check: " + fields["not checked"])
+    return " · ".join(parts) or "See the proof packet for details."
+
+
+def homeostasis_lines(brief, counters, rows, states, packets, record, issue):
+    """Project the existing review rows into a read-only maintenance summary."""
+    view = _brief.maintenance_view(brief)
+    if view is None:
+        return []
+    mixed = _brief.is_multi(brief)
+    named = {Path(path).stem for path in _brief.tasks_of(view)}
+    picks = counters.get("picks") or {}
+    # The actual dispatch owns costs. Use the brief only for unpicked work.
+    mine = {task for task, pick in picks.items()
+            if not mixed or pick.get("process") == "homeostasis"}
+    selected = mine | (named - picks.keys())
+    ordered = sorted(rows, key=lambda row: row["group"])
+    own = [(n, row) for n, row in enumerate(ordered, 1) if row["task"] in selected]
+    decisions = [str(n) for n, row in own if row["group"] in (G_MERGE, G_ANSWER, G_FIX)]
+    attempted = {task for task in mine if not picks[task].get("proposed")}
+    finished = attempted.intersection(counters.get("outcomes") or {})
+    complete = sum(row["group"] == G_DONE for _, row in own)
+    lines = [HOME_DIGEST, "",
+             f"{len(selected)} selected · {len(attempted)} attempted · "
+             f"{len(finished)} reported an outcome · {complete} marked done."]
+    if decisions:
+        lines.append("Needs your attention in the [shared review table](#review-table): "
+                     + ", ".join(decisions) + ".")
+    if mixed and (named & picks.keys()) - mine:
+        lines.append("Some named tasks lack Homeostasis ownership and were excluded.")
+    lines.append("")
+    for n, row in own:
+        task = row["task"]
+        title, _, work, note = row["cells"]
+        status = plain_outcome(states[task])
+        outcome = (counters.get("outcomes") or {}).get(task) or {}
+        if status == "Verdict posted" and not outcome.get("prs"):
+            status = "Investigation reported without a PR"
+        elif note not in ("—", status):
+            status += " · " + note
+        lines.append(f"- **{status}** · {title} (row {n})")
+        if work != "—":
+            lines.append("  - " + work.replace("<br>", ", "))
+        if task in attempted and row["group"] != G_RUNNING:
+            lines.append("  - " + _maintenance_evidence(packets.get(task, "")))
+    merges = [m for m in merged_prs(counters) if m["task"] in mine]
+    if merges:
+        automatic = sum(m["actor"] in ("in-turn-autonomous", "unattended-watcher")
+                        for m in merges)
+        lines += ["", f"Merged PRs: {len(merges)} ({automatic} unattended). "
+                  "Recovery still needs an independent check."]
+    totals = process_totals(counters, brief)["homeostasis"]
+    usage = [u for u in (counters.get("usage") or {}).values()
+             if u.get("task") in mine and u.get("kind") in PROCESS_USAGE_KINDS]
+    measured = {u["task"] for u in usage if u["kind"] == "worker"}
+    incomplete = attempted - measured or any(
+        u.get("total") is None or u.get("pending") or u.get("unreadable") for u in usage)
+    cost = f"Sessions: {totals['sessions']} · {totals['tokens']:,} tokens"
+    if incomplete:
+        cost = "Usage incomplete" + (f" ({cost} recorded)" if usage else "")
+    else:
+        limit = _process_limits(brief, counters)[1]["homeostasis"]["tokens"]
+        if limit:
+            cost += f" of {limit:,} ({totals['tokens'] / limit:.1%})"
+    forecast = process_forecast(counters, brief)["homeostasis"]
+    estimate = f"{forecast} min" if isinstance(forecast, (float, int)) else "unavailable"
+    lines += ["", _deferral_summary(record), "",
+              f"{cost} · Review estimate: {estimate}. Actual review time unavailable.", ""]
+    links = ["[Proof packets](#proof-packets)"]
+    if _GH_URL_RE.fullmatch(issue or ""):
+        links.append(f"[Shift issue]({issue})")
+        owner = issue.split("/")[3].lower()
+        if re.fullmatch(r"[a-z0-9-]+", owner):
+            links.append(f"[Homeostasis board](https://{owner}.github.io/PyAutoBrain/#homeostasis)")
+    if mixed:
+        links.append("[Full Auto digest](#digest)")
+    return lines + [" · ".join(links), ""]
+
+
 def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
-          health=None, issue: str = "", mind=None, body=None) -> str:
+          health=None, issue: str = "", mind=None, body=None, record: str = "") -> str:
     """The `## Digest` block for one shift, as Markdown. `mind` is the
     watcher's Mind checkout, read locally for the prompt links."""
     tiers = tiers or {}
@@ -1145,7 +1274,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     lines += [f"{PROCESS_PREFIX}{_brief.process_label(brief)}.", ""]
     # A maintenance brief (Phase 14.3) is named as one: its goal line.
     maint = _brief.maintenance_line(brief)
-    lines += [maint, ""] if maint else []
+    lines += [maint, "", HOME_LINK, ""] if maint else []
     lines += closed_early_lines(counters)
     # The one notice of the shift's parked questions: no @mention mid-shift,
     # one line here; the asks live in the inbox.
@@ -1158,9 +1287,11 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     # The review table: every named task and backlog pick (a settled
     # carry-over is in neither, so it is left out here too).
     rows = []
+    states = {}
     for t in named + backlog:
         tier = tiers.get(t, picks.get(t, {}).get("tier", "?"))
         state, _ = task_state(t, counters, health, lease=held.get(t))
+        states[t] = state
         rows.append(review_row(t, counters, state, tier, links))
     lines += review_table_lines(rows)
     try:   # a maintenance shift's judge PRs, with before and after (M1)
@@ -1182,8 +1313,11 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
                if t in counters.get("outcomes", {}) or t in counters.get("parked", [])
                or t in counters.get("abandoned", [])
                or t in counters.get("pending_redispatch", [])]
-    lines += ["", "### Proof packets"]
-    lines += ["\n\n".join(_packet(t, slot, counters) for t in started)
+    packets = {t: _packet(t, slot, counters) for t in started}
+    lines += [""]
+    lines += homeostasis_lines(brief, counters, rows, states, packets, record, issue)
+    lines += ["### Proof packets"]
+    lines += ["\n\n".join(packets.values())
               or (NO_PACKETS_SHADOW if _brief.is_shadow(brief) else NO_PICKS)]
 
     values = counter_values(brief, counters)
@@ -1985,6 +2119,14 @@ def adaptation_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     return out
 
 
+def _process_limits(brief, counters):
+    import _allocate  # noqa: E402 — physiology-life p6b; `_brief` put its directory on the path
+    moves = [m for m in counters.get("reallocations") or [] if isinstance(m, dict)]
+    base = _allocate.ceilings(brief, _allocate.totals_of(brief))
+    eff = _allocate.effective(base, moves)
+    return base, eff, moves
+
+
 def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     """One section per process block, for a shift with more than one: its
     share, picks, sessions, tokens, merges and review-minute forecast
@@ -1999,10 +2141,8 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     forecast = process_forecast(counters, brief)
     budget = brief.get("review-minutes", {}).get("value", "?")
     picks = counters.get("picks") or {}
-    import _allocate  # noqa: E402 — physiology-life p6b; `_brief` put its directory on the path
-    moves = [m for m in counters.get("reallocations") or [] if isinstance(m, dict)]
-    base = _allocate.ceilings(brief, _allocate.totals_of(brief))
-    eff = _allocate.effective(base, moves)
+    import _allocate  # noqa: E402
+    base, eff, moves = _process_limits(brief, counters)
     # Workers started per process, as the session ceiling counts them (a
     # failed launch is none; a dry shift's stub workers have no usage row).
     started: dict = {}
@@ -2151,6 +2291,11 @@ def validate(text: str) -> list[str]:
         return []
     errs = []
     secs = _sections(text)
+    lines = text.splitlines()
+    if HOME_LINK in lines or HOME_DIGEST in lines:
+        if (lines.count(HOME_LINK) != 1 or lines.count(HOME_DIGEST) != 1
+                or not any(line.strip() for line in secs.get(HOME_DIGEST, []))):
+            errs.append("digest: expected one nonempty Homeostasis digest and its link")
     for s in SECTIONS:
         if s not in secs:
             errs.append(f"digest: {s[4:]} section missing")

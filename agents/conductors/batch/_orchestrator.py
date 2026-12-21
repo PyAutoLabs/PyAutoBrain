@@ -5913,7 +5913,8 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
         # second pilot row, no second comment.
         return {"action": "digest", "ledger": None, "packet": None,
                 "post": {"posted": False, "error": "already posted this shift"}}
-    rec = _brief.parse(Path(brief_path).read_text(encoding="utf-8"))
+    record_text = Path(brief_path).read_text(encoding="utf-8")
+    rec = _brief.parse(record_text)
     brief, top = rec["brief"] or {}, rec["top"]
     counters = read_counters(slot)
     counters["usage_unavailable"] = []
@@ -5949,7 +5950,7 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     counters["ledger_reported"] = len(_mind_writer.report(slot))
     _write_counters(slot, counters)
     digest = _digest.build(_brief.effective(brief, counters), slot, counters, health=health,
-                           issue=issue, mind=mind)
+                           issue=issue, record=record_text, mind=mind)
     (slot / DIGEST_FILE).write_text(digest, encoding="utf-8")
     result = {"action": "digest", "ledger": None, "post": None, "packet": None}
 
