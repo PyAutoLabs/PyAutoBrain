@@ -127,6 +127,14 @@ the record and posts it once on the shift's `issue:`; see
 [`reference.md`](reference.md). Order: failures first, then anything labelled
 `decision-taken`, then clean.
 
+For maintenance alone or alongside Growth in Auto, follow **Homeostasis
+digest** near the top. It summarizes outcomes, skipped work, evidence and
+resource use for maintenance only. Numbers point to the one shared review
+table. Keep its merge order. A reported fix still needs a later independent
+check. The estimate covers expected review effort. Actual review time for
+a combined shift belongs to the whole shift. Older records without this
+section still validate.
+
 **Before reading any PR from a shift, the independent adversary leg must have
 run** (`AUTONOMY.md` leg 5): `bin/pyauto-brain review --task <name> --witness
 "<the prompt's Witness:>" --adversary`, **in a fresh Opus session or sub-agent

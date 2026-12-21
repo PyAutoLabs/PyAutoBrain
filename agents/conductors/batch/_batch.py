@@ -2013,14 +2013,17 @@ def _main_digest(mind: Path, a) -> int:
     import _digest
     import _orchestrator
     record = Path(a.record)
-    rec = _brief.parse(record.read_text(encoding="utf-8"))
+    record_text = record.read_text(encoding="utf-8")
+    rec = _brief.parse(record_text)
     brief = rec["brief"]
     if brief is None:
         print(f"batch digest: {record} has no brief: block", file=sys.stderr)
         return RC_USAGE
     slot = _orchestrator.slot_dir(record, a.home)
     issue = (rec["top"].get("issue") or {}).get("value", "")
-    print(_digest.build(brief, slot, _orchestrator.read_counters(slot), issue=issue), end="")
+    counters = _orchestrator.read_counters(slot)
+    print(_digest.build(_brief.effective(brief, counters), slot, counters,
+                        issue=issue, record=record_text), end="")
     return RC_OK
 
 
