@@ -107,7 +107,7 @@ def plain_title(task: str, repo: str = "", fallback: str = "") -> str:
     """A short name for a task. Generated tasks are named from their slug (kind,
     then subject); others keep the record's title."""
     if not task.startswith("maint_"):
-        return _clip(fallback or task.replace("_", " "), 90)
+        return _clip(_public(fallback) or task.replace("_", " "), 90)
     rest = task[len("maint_"):]
     label = next((name for key, name in _KINDS if rest.startswith(key + "_")), "")
     if label:
@@ -130,13 +130,15 @@ def _clip(text: str, n: int) -> str:
 def _public(text: str) -> str:
     """A claim line without Markdown marks or anyone's file system."""
     text = text.replace("`", "").replace("**", "")
-    return re.sub(r"(?<![\w.:/])(?:~|/home|/mnt|/tmp|/Users)/[^\s,;()]*",
-                  lambda m: m[0].rstrip("/").rsplit("/", 1)[-1], text)
+    return re.sub(r"(?:file://|\b[\w-]+:)?(?<![\w.])(?:~|/home|/mnt|/tmp|/Users)/[^\s,;()]*"
+                  r"|\b[A-Za-z]:\\[^\s,;()]*",
+                  lambda m: re.split(r"[/\\]", m[0].rstrip("/\\"))[-1], text)
 
 
 def _outcome(group: str, work: str, note: str) -> str:
     """One of review, answer, fix, waiting, running, merged, looked-into,
-    not-needed, practice or done, from the shared review table's own words."""
+    not-needed, practice, unlinked or done, from the shared review table's own
+    words."""
     head = group.split(":")[0].strip().lower()
     if head == "merge":
         return "review"
@@ -150,7 +152,9 @@ def _outcome(group: str, work: str, note: str) -> str:
     if any(w in low for w in ("already fixed", "obsolete", "key is absent", "does not reproduce")):
         return "not-needed"
     if head.startswith("blocked"):
-        return "waiting"
+        # The table also files two other things here.
+        return ("running" if "still running" in low else
+                "unlinked" if low.startswith("finished") else "waiting")
     if low.startswith("merged") or " merged" in low:
         return "merged"
     return "looked-into" if "verdict" in low else "done"
@@ -251,7 +255,9 @@ def read_shift(path: Path) -> dict | None:
         return (top.get(key) or {}).get("value", "")
 
     mixed = B.is_multi(brief)
-    named = {Path(p).stem: Path(p).parent.name for p in B.tasks_of(view)}
+    # draft/<type>/<repo>/<task>.md names the repo; active/<task>.md does not.
+    named = {Path(p).stem: Path(p).parent.name if len(Path(p).parts) == 4 else ""
+             for p in B.tasks_of(view)}
     digest = text.partition("\n## Digest")[2]
     has_digest = bool(digest)
     process = _section(digest, "### Process: Homeostasis")
@@ -275,7 +281,8 @@ def read_shift(path: Path) -> dict | None:
             ("unreported" if has_digest else "selected")
         note = row["note"] if row else ""
         if outcome == "running" and late.get(task):
-            links, outcome, note = late[task], "review", "Finished after the shift closed"
+            links, note = late[task], "Finished after the shift closed"
+            outcome = "review" if any("/pull/" in x["url"] for x in links) else "answer"
         tasks.append({"task": task, "repo": repo,
                       "title": plain_title(task, repo, row["title"] if row else ""),
                       "outcome": outcome, "links": links,
@@ -333,6 +340,7 @@ def read_shifts(mind: Path, now: datetime) -> tuple[list, list]:
     folder = Path(mind) / "batches"
     if not folder.is_dir():
         raise FileNotFoundError("the shift records are not available")
+    _brief()  # a missing parser is this page's failure, not every record's
     shifts, unread = [], []
     for path in sorted(folder.glob("[0-9]*.md")):
         try:
@@ -343,6 +351,8 @@ def read_shifts(mind: Path, now: datetime) -> tuple[list, list]:
         if shift:
             shift["state"] = state_of(shift, now)
             shifts.append(shift)
+    if unread and not shifts:
+        raise ValueError("no shift record could be read")
     epoch = datetime.min.replace(tzinfo=timezone.utc)
     shifts.sort(key=lambda s: (s["started"] or s["planned_end"] or epoch, s["slot"]),
                 reverse=True)
@@ -377,7 +387,9 @@ def current_outcome(task: dict) -> str:
     if task["outcome"] not in ("review", "answer", "fix"):
         return task["outcome"]
     states = [link.get("state", "unknown") for link in task["links"]]
-    if not states or "unknown" in states and "open" not in states:
+    if not states:
+        return "unlinked"
+    if "unknown" in states and "open" not in states:
         return "unchecked"
     if "open" in states:
         return task["outcome"]
@@ -406,11 +418,15 @@ def build(mind: Path, read, now: datetime | None = None) -> dict:
             listed |= urls
             (unchecked if t["now"] == "unchecked" else decisions).append(
                 dict(t, slot=s["slot"]))
-    lists = [set(s["deferred"]) for s in done if s["deferred"] is not None][:REPEAT_WINDOW]
+    last = [s["deferred"] for s in done[:REPEAT_WINDOW]]
+    lists = [] if None in last else [set(keys) for keys in last]
+    # What the recent shifts leave unknown. Any of it rules out an all-clear.
+    gaps = sum(s["state"] != "completed" for s in real[:RECENT]) + sum(
+        t["now"] in NO_RESULT for s in done[:RECENT] for t in s["tasks"])
     running = next((s for s in real if s["state"] in ("running", "unconfirmed")), None)
     return {"generated": now, "shifts": shifts, "unread": unread, "running": running,
             "latest": done[0] if done else None, "decisions": decisions,
-            "unchecked": unchecked,
+            "unchecked": unchecked, "gaps": gaps,
             "repeated": len(set.intersection(*lists)) if len(lists) > 1 else None,
             "repeated_over": len(lists)}
 
@@ -426,14 +442,16 @@ def collect(mind: Path, read, now: datetime | None = None) -> dict:
 
 # --- plain words -----------------------------------------------------------------
 
+#: Outcomes whose task may still hold something for the human.
+NO_RESULT = ("running", "unreported", "unlinked", "done")
 OUTCOME_WORDS = {
     "review": "Waiting for your review", "answer": "Waiting for your answer",
     "fix": "Needs a repair", "unchecked": "Left for you, current state not checked",
-    "waiting": "Did not start", "running": "Still running when the shift closed",
+    "waiting": "Blocked or not started", "running": "Still running when the shift closed",
     "merged": "Fix merged", "looked-into": "Looked into, no code change",
     "not-needed": "No longer needed", "practice": "Practice run only",
     "answered": "Question settled", "closed": "Closed without merging", "done": "Done",
-    "unreported": "No result recorded", "selected": "Selected",
+    "unreported": "No result recorded", "unlinked": "Ended with nothing linked to check", "selected": "Selected",
 }
 
 
@@ -448,7 +466,7 @@ def _low(text: str) -> str:
 
 
 def _join(parts: list) -> str:
-    return parts[0] if len(parts) < 2 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return "".join(parts) if len(parts) < 2 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
 def shift_sentence(shift: dict) -> str:
@@ -471,8 +489,9 @@ def shift_sentence(shift: dict) -> str:
              "changes were closed without merging"),
             (("answered",), "question was settled", "questions were settled"),
             (("running",), "task was still running", "tasks were still running"),
-            (("waiting",), "task did not start", "tasks did not start"),
-            (("unchecked", "unreported", "done"), "task has no confirmed state",
+            (("waiting",), "task was blocked or not started",
+             "tasks were blocked or not started"),
+            (("unchecked", "unreported", "unlinked", "done", "practice", "selected"), "task has no confirmed state",
              "tasks have no confirmed state")):
         n = sum(count[k] for k in keys)
         if n:
@@ -497,13 +516,16 @@ def lead(data: dict) -> tuple[str, str, list]:
         return ("Some items could not be checked",
                 f"{_n(len(unchecked), 'item was', 'items were')} left for you, but GitHub "
                 "could not be read to see whether they are still open.", unchecked)
+    if data["running"]:
+        return ("No open decision found", "A shift has started and its results are not in yet.",
+                [])
+    if data["unread"] or data["gaps"]:
+        return ("No open decision found", "Some recent shifts or tasks have no recorded result, "
+                "so check the shift list before relying on this.", [])
     if data["latest"] is None:
         return "No completed shift yet", "No maintenance shift has recorded a result.", []
-    if data["unread"] or any(t["now"] == "unreported" for t in data["latest"]["tasks"]):
-        return ("No open decision found", "Some shift records are incomplete, so check the "
-                "shift list before relying on this.", [])
-    return ("Nothing needs you", "Every change and question that maintenance shifts left for "
-            "you has been settled.", [])
+    return ("Nothing needs you", "Every change and question that recent maintenance shifts left "
+            "for you has been settled.", [])
 
 
 def cards(data: dict) -> list[tuple[str, str]]:
@@ -682,7 +704,7 @@ def _work(shift: dict) -> str:
     for t in shift["tasks"]:
         links = " · ".join(_a(link["url"], link["label"]) for link in t["links"])
         # A note explains a task that did not happen; elsewhere it is gate jargon.
-        note = t["note"] if t["now"] in ("waiting", "not-needed") else ""
+        note = t["note"] if t["now"] in ("waiting", "not-needed", "unlinked") else ""
         repo = f' <span class="muted">{html.escape(t["repo"])}</span>' if t["repo"] else ""
         rows.append(f'<li><b>{html.escape(t["title"])}</b>{repo}'
                     f'<p>{html.escape(OUTCOME_WORDS[t["now"]])}'
@@ -882,3 +904,17 @@ def write(data: dict, out: Path, theme, *, org: str, repo: str, boards: dict,
     for name, text in pages.items():
         (dest / name).write_text(text, encoding="utf-8")
     return len(shifts)
+
+
+def publish(data: dict, out: Path, theme, **where) -> str:
+    """`write`, never raising: a fault in this page must not stop the board it
+    is published beside. Returns a note for the board's own log line."""
+    try:
+        return f"the Homeostasis page ({write(data, out, theme, **where)} shift(s))"
+    except Exception as exc:  # noqa: BLE001
+        why = exc.__class__.__name__
+    try:
+        write({"generated": data.get("generated"), "error": why}, out, theme, **where)
+        return f"an unread Homeostasis page (render failed: {why})"
+    except Exception:  # noqa: BLE001
+        return f"no Homeostasis page ({why})"

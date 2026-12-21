@@ -137,7 +137,7 @@ def test_combined_shift_shows_only_maintenance_and_leads_with_the_decision(tmp_p
     assert "lib#1" not in index and "growth claim" not in index and "800,000" not in index
     assert "100,000 of 1,000,000 allowed (10%)" in text
     assert "15 min for everything in the shared shift" in text and "18 min" in text
-    assert "Did not start: 9 min would exceed the budget" in text
+    assert "Blocked or not started: 9 min would exceed the budget" in text
     assert "3 findings were put off, because one shift may file only 3" in text
     assert "no later health check" in text.lower()
     assert feed["schema_version"] == 1 and feed["decisions"] == 1 and feed["running"] is None
@@ -320,3 +320,114 @@ def test_brain_board_and_policy_share_one_address():
     address = yaml.safe_load((BRAIN / "config" / "policy.yaml").read_text())["board"]["homeostasis_page"]
     html = "\n".join(H.render_html(None, str, lambda *a: "", str, page="https://o.github.io/" + address))
     assert f'href="https://o.github.io/{address}"' in html
+
+
+# --- an all-clear needs a known result for everything recent (review of #892) ---
+
+SETTLED = f"""| | **Done** | | | |
+| 1 | [a]({BLOB}maint_no_run_ws_test_graphical_ep_py.md) | judge | [ws_test#2]({GH}/ws_test/pull/2) | Merged |
+| 2 | [b]({BLOB}maint_timing_unit_pylib_test_mass.md) | judge | [lib#3]({GH}/lib/issues/3) | Verdict posted |
+| 3 | [c]({BLOB}maint_config_ws_test_general_yaml.md) | judge | [lib#4]({GH}/lib/pull/4) | Merged |
+"""
+
+
+def older(**kw):
+    return record("2026-12-19-pm", start="2026-12-19T14:00Z", end="2026-12-19T16:00Z", **kw)
+
+
+def test_all_clear_when_everything_recent_is_known(tmp_path):
+    data = A.build(mind(tmp_path, _2026_12_20_pm=record(rows=SETTLED)), MERGED, NOW)
+    assert A.lead(data)[0] == "Nothing needs you"
+
+
+@pytest.mark.parametrize("case", ["unfinished", "running", "old-empty", "still-running", "unlinked",
+                                  "crashed"])
+def test_no_all_clear_over_an_unknown_result(tmp_path, case):
+    first = "| 1 | [a]({}maint_no_run_ws_test_graphical_ep_py.md) | judge | — | {} |\n"
+    rest = "\n".join(SETTLED.splitlines()[2:]) + "\n"
+
+    def group(name, note):
+        return f"| | **{name}** | | | |\n" + first.format(BLOB, note) + "| | **Done** | | | |\n" + rest
+    records = {"_2026_12_20_pm": record(rows=SETTLED)}
+    if case == "unfinished":
+        records["_2026_12_21_am"] = record("2026-12-21-am", start="2026-12-21T01:00Z",
+                                           end="2026-12-21T03:00Z", digest=False, live="LIVE")
+    elif case == "running":
+        records["_2026_12_21_pm"] = running("2026-12-21T15:50:00Z")
+    elif case == "old-empty":
+        records["_2026_12_19_pm"] = older(rows="")
+    elif case == "still-running":
+        records["_2026_12_20_pm"] = record(rows=group("Still running", "x"))
+    elif case == "unlinked":
+        records["_2026_12_20_pm"] = record(rows=group(
+            "Blocked or not started", "finished, no PR or issue named"))
+    else:
+        records["_2026_12_20_pm"] = record(rows=group("Fix: CI failed or crashed", "Crashed"))
+    data = A.build(mind(tmp_path, **records), MERGED, NOW)
+    heading, text, _todo = A.lead(data)
+    assert heading == "No open decision found" and "GitHub" not in text
+    assert "Nothing needs you" not in render(data, tmp_path)[1]
+
+
+def test_all_records_unreadable_is_unread_not_never_run(tmp_path):
+    m = mind(tmp_path)
+    (m / "batches" / "2026-12-20-pm.md").write_bytes(b"\xff\xfe")
+    _page, index, feed = render(A.collect(m, OPEN, NOW), tmp_path)
+    assert "could not be read" in index and "No completed shift" not in index
+    assert feed["status"] == "unread" and feed["decisions"] is None
+
+
+def test_a_missing_brief_parser_is_not_blamed_on_the_records(tmp_path, monkeypatch):
+    def gone():
+        raise ImportError("_brief")
+    monkeypatch.setattr(A, "_brief", gone)
+    assert A.collect(mind(tmp_path, _2026_12_20_pm=record()), OPEN, NOW)["error"] == "ImportError"
+
+
+def test_a_render_fault_never_reaches_the_board(tmp_path, monkeypatch):
+    data = A.build(mind(tmp_path, _2026_12_20_pm=record()), OPEN, NOW)
+    where = dict(org="o", repo="PyAutoBrain", boards=BOARDS)
+    monkeypatch.setattr(A, "render_archive", lambda *a: 1 / 0)
+    note = A.publish(data, tmp_path / "s", _theme, address="PyAutoBrain/homeostasis/", **where)
+    assert "ZeroDivisionError" in note
+    assert "could not be read" in (tmp_path / "s/homeostasis/index.html").read_text()
+    assert "no Homeostasis page" in A.publish(data, tmp_path, _theme, address="bad", **where)
+
+
+def test_rows_with_only_proposals_still_render(tmp_path):
+    rows = "| | **Proposed (shadow)** | | | |\n" + "\n".join(SETTLED.splitlines()[1:]) + "\n"
+    render(A.build(mind(tmp_path, _2026_12_20_pm=record(rows=rows)), OPEN, NOW), tmp_path)
+
+
+def test_late_issue_is_a_question_and_stopped_is_not_running(tmp_path):
+    name = "maint_no_run_ws_test_graphical_ep_py"
+    rows = f"| | **Still running** | | | |\n| 1 | [EP]({BLOB}{name}.md) | judge | — | x |\n"
+    extra = f"### Late arrivals\n- late: {name} — {GH}/lib/issues/1\n"
+    data = A.build(mind(tmp_path, _2026_12_20_pm=record(rows=rows, extra=extra)), OPEN, NOW)
+    assert data["decisions"][0]["now"] == "answer"
+    stopped = running("2026-12-21T15:50:00Z").replace("LIVE · 3", "LIVE · STOPPED · 3")
+    data = A.build(mind(tmp_path / "b", _2026_12_21_pm=stopped), OPEN, NOW)
+    assert data["shifts"][0]["state"] == "unconfirmed"
+
+
+def test_repeat_count_never_skips_a_shift_with_a_cut_list(tmp_path):
+    cut = older(skipped=180)
+    third = record("2026-12-18-pm", start="2026-12-18T14:00Z", end="2026-12-18T16:00Z")
+    data = A.build(mind(tmp_path, _2026_12_20_pm=record(), _2026_12_19_pm=cut,
+                        _2026_12_18_pm=third), OPEN, NOW)
+    assert data["repeated"] is None
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("see file:///home/me/a/run.log now", "see run.log now"),
+    ("ral:/home/me/x.log", "x.log"), (r"C:\Users\Me\x.txt ok", "x.txt ok"),
+    ("~/secret/dir/f.py", "f.py"), ("https://o.github.io/home/x stays", "https://o.github.io/home/x stays"),
+])
+def test_local_paths_never_reach_the_page(text, kept):
+    assert A._public(text) == kept
+
+
+def test_repo_is_not_read_from_an_active_prompt_path(tmp_path):
+    text = record().replace("draft/maintenance/ws_test/maint_no_run", "active/maint_no_run")
+    task = A.build(mind(tmp_path, _2026_12_20_pm=text), OPEN, NOW)["latest"]["tasks"][0]
+    assert task["repo"] == "ws_test"

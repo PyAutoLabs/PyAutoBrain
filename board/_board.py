@@ -1042,10 +1042,9 @@ def main():
                            default=str) + "\n", encoding="utf-8")
             extra += f" + {homeostasis.SIDECAR}"
         if data.get("activity") is not None:
-            shifts = activity.write(data["activity"], out, _theme, org=data["org"],
-                                    repo=data["repo"], boards=data["boards"],
-                                    address=data["activity"]["address"])
-            extra += f" + the Homeostasis page ({shifts} shift(s))"
+            extra += " + " + activity.publish(
+                data["activity"], out, _theme, org=data["org"], repo=data["repo"],
+                boards=data["boards"], address=data["activity"]["address"])
         print(f"board: wrote {out}/index.html + badge.json + state.json + "
               f"board.json + board.md{extra}")
         return
