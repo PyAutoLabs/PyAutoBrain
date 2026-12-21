@@ -36,8 +36,9 @@ Verbs: `pull [--project KEY] [--dry-run]` (the laptop leg) · `checkin
 cluster) · `census [--json]` · `drift [--science-root PATH] [--json]`
 (the laptop Science tree against `projects.yaml`; reads, never writes) ·
 `birth <key> --category active|development --assistant A --summary S
-[--apply] [--no-push]` (a scaffolded project's row and ledger, written by
-the Cortex's own `cortex.py birth` on `claude/birth-<key>`) ·
+[--writeup NAME] [--apply] [--no-push]` (a scaffolded project's row and
+ledger, written by the Cortex's own `cortex.py birth` on
+`claude/birth-<key>`) ·
 `dashboard --check|--apply` (`--apply`, like the check-in, also writes
 the status tables to `<science_root>/STATE.md` when that root is on this
 machine) · `issue [--project KEY] [--apply]`.
@@ -1513,9 +1514,21 @@ def drift_findings(projects: dict, science_root: str) -> list[dict]:
     return out
 
 
-def drift_report(projects: dict, science_root: str | None = None) -> dict:
+def handoff_findings(projects: dict, mod) -> list[dict]:
+    """What each non-retired project still owes its write-up, as warnings: the
+    Cortex script's own `handoff_problems`. Nothing on a Cortex without one."""
+    problems_of = getattr(mod, "handoff_problems", None)
+    if problems_of is None:
+        return []
+    return [_finding("handoff", "warning", key, str(mod.handoff_path(row)), problem)
+            for key, row in projects.items() if row.get("status") != "retired"
+            for problem in problems_of(key, row)]
+
+
+def drift_report(projects: dict, science_root: str | None = None, mod=None) -> dict:
     """The drift as one dict: the root, whether it is on this machine, and
-    the findings (none when it is not — the tree is a laptop tree)."""
+    the findings (none when it is not — the tree is a laptop tree). `mod`, the
+    loaded Cortex script, adds the handoff warnings."""
     root = science_root or science_root_from(projects)
     root_here = bool(root) and Path(root).is_dir()
     # Any row whose folder exists means this is the laptop — so a Science
@@ -1534,6 +1547,7 @@ def drift_report(projects: dict, science_root: str | None = None) -> dict:
                 f"the Science root {'given' if science_root else 'the rows name'}, "
                 f"{root}, does not exist here"))
         findings += drift_findings(projects, root)
+        findings += handoff_findings(projects, mod)
     return {"science_root": root, "present": present, "findings": findings,
             "errors": sum(f["severity"] == "error" for f in findings),
             "warnings": sum(f["severity"] == "warning" for f in findings)}
@@ -1556,7 +1570,7 @@ def cmd_drift(root: Path, mod, a) -> int:
     """Report where `projects.yaml` and the Science tree disagree. Writes
     nothing; exit 1 only on an error-severity finding."""
     projects, _ = mod.load_projects(root)
-    report = drift_report(projects, a.science_root or None)
+    report = drift_report(projects, a.science_root or None, mod)
     if a.as_json:
         print(json.dumps(report, indent=2))
     elif not report["present"] or not report["findings"]:
@@ -1582,6 +1596,9 @@ _DISPATCH_RE = re.compile(r'^case "\$\{?cmd\}?" in$(.*?)^esac$', re.M | re.S)
 _LABEL_RE = re.compile(r"^\s+([a-z][a-z0-9-]*)(?:\|[^)\n]*)?\)", re.M)
 _GITHUB_RE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 LEDGER_CANDIDATES = ("wiki/project/state.md", "README.md", "AGENTS.md")
+#: how a reduction project is named (skills/reduction_pipeline): a warning only.
+REDUCTION_KEY_RE = re.compile(r"^reduce_[a-z0-9]+_[a-z0-9]+$")
+HANDOFF_TEMPLATE = BRAIN_HOME / "skills" / "reduction_pipeline" / "handoff_template.md"
 
 
 def sync_verbs_of(cli: Path) -> list[str]:
@@ -1671,6 +1688,8 @@ def _birth_argv(root: Path, key: str, row: dict, a) -> list[str]:
         argv += [f"--{field.replace('_', '-')}", row[field]]
     if a.note:
         argv += ["--note", a.note]
+    if row.get("writeup"):
+        argv += ["--writeup", row["writeup"]]
     return argv
 
 
@@ -1696,6 +1715,9 @@ def cmd_birth(root: Path, mod, a) -> int:
                              science_root=a.science_root or None,
                              partition=a.partition,
                              sync_verbs=[v for v in a.sync_verbs.split(",") if v] or None)
+    if a.writeup and row:
+        row["writeup"] = a.writeup
+    owes_handoff = bool(a.writeup) and a.writeup == getattr(mod, "HANDOFF_WRITEUP", None)
     print(f"== Cortex birth — {a.key} ({'apply' if a.apply else 'dry run'}) ==")
     for field, value in row.items():
         shown = f"[{', '.join(value)}]" if isinstance(value, list) else value
@@ -1708,6 +1730,8 @@ def cmd_birth(root: Path, mod, a) -> int:
         for p in refused:
             print(f"  cannot: {p}")
         return RC_USAGE
+    if owes_handoff and not REDUCTION_KEY_RE.match(a.key):
+        print(f"  warning: {a.key} is not named reduce_<instrument>_<filter>")
     if not a.apply:
         print(f"\nwould cut {BIRTH_BRANCH_PREFIX}{a.key} from origin/main, write this row "
               f"and projects/{a.key}.md through scripts/cortex.py birth, and "
@@ -1753,7 +1777,7 @@ def cmd_birth(root: Path, mod, a) -> int:
              "--base", "origin/main"], cwd=str(root), capture_output=True, text=True
         ).returncode == 0
         mine = [f for f in drift_report(mod.load_projects(root)[0],
-                                         a.science_root or None)["findings"]
+                                         a.science_root or None, mod)["findings"]
                 if f["key"] == a.key or f["path"] == row["local_path"]]
         if not birth:
             rc = RC_DRIFT
@@ -1780,6 +1804,10 @@ def cmd_birth(root: Path, mod, a) -> int:
                   if "/" in (r.get("remote") or "")]
         owner = max(sorted(set(owners)), key=owners.count) if owners else "<owner>"
         print(f"  gh repo create {owner}/{a.key} --private --source {row['local_path']}")
+    if owes_handoff and not mod.handoff_path(row).exists():
+        target = mod.handoff_path(row)
+        mkdir = "" if target.parent.is_dir() else f"mkdir -p {target.parent} && "
+        print(f"  {mkdir}cp {HANDOFF_TEMPLATE} {target}")
     print(f"  cd {row['local_path']} && hpc/sync push      # the RAL tree, {row['ral_root']}")
     print(f"  git -C {root} pull                 # once the birth has landed on main")
     return rc
@@ -2196,7 +2224,7 @@ def cmd_checkin(root: Path, mod, a) -> int:
                   + (f" · {cat}" if cat else ""))
         for n in notes:
             print(f"\nnote: {n}")
-        print(f"\n{drift_line(drift_report(projects))}")
+        print(f"\n{drift_line(drift_report(projects, mod=mod))}")
         print(f"\nwould stamp {CHECKIN_FILE}, re-render dashboard.md + "
               "dashboard.html + state.json, and read back "
               f"{len(keys)} project(s). Run with --apply to check in.")
@@ -2235,7 +2263,7 @@ def cmd_checkin(root: Path, mod, a) -> int:
     if c["problems"]:
         print(f"the tree does not check ({len(c['problems'])} problem(s)) — "
               "run `python3 scripts/cortex.py check`")
-    print(drift_line(drift_report(projects)))
+    print(drift_line(drift_report(projects, mod=mod)))
     print()
     for key in keys:
         print("\n".join(project_digest(key, c)))
@@ -2391,6 +2419,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--summary", required=True, help="the ledger title, one line")
     b.add_argument("--issue", default="none", help="Repo#N or an issue URL")
     b.add_argument("--note", default="", help="a free-text note for the row")
+    b.add_argument("--writeup", default="",
+                   help="the workspace its findings are written up in "
+                        "(skills/reduction_pipeline)")
     b.add_argument("--partition", default="ral", choices=("ral", "gpu", "both"))
     b.add_argument("--sync-verbs", dest="sync_verbs", default="",
                    help="comma-separated; default: read from the project's hpc/sync")
@@ -2444,7 +2475,7 @@ def main(argv=None) -> int:
     if verb == "census":
         # Drift is laptop state, so it stays out of census() — the board
         # rendered in CI must not depend on which machine ran it.
-        drift = drift_report(c["projects"])
+        drift = drift_report(c["projects"], mod=mod)
         if a.as_json:
             print(json.dumps({**c, "drift": drift}, indent=2))
         else:

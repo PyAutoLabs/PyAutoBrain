@@ -23,7 +23,9 @@ A new Science project is born in two halves, in this order:
    it cuts `claude/birth-<key>`, writes the row and ledger through
    `scripts/cortex.py birth`, and pushes when the Cortex's classifier calls it
    a birth (which lands by itself). It creates no GitHub remote and reaches no
-   cluster — it prints those lines for the human.
+   cluster — it prints those lines for the human. A data-reduction project adds
+   `--writeup autoreduce_workspace` and is named `reduce_<instrument>_<filter>`;
+   its route from there is the `reduction_pipeline` skill.
 
 `pyauto-brain cortex drift` should then be clean for the new project.
 
@@ -50,6 +52,6 @@ checkout.
 | `dashboard --check` | Are the committed pages current? Exit **1** = stale (the refresh workflow's contract) |
 | `dashboard --apply` | Regenerate `dashboard.md` + `dashboard.html` — never hand-edit those two |
 | `issue [--project KEY] [--apply]` | The ledger block at the top of each project's issue (Now, Runs, the last five). `--apply` writes it there through `gh`; never creates an issue; exit **1** without `gh` |
-| `drift [--science-root PATH] [--json]` | Does the register match the laptop Science tree? Errors: unregistered `active/`/`development/` folders, vanished rows, category vs status. Reads, never writes; exit **1** on an error |
-| `birth <key> --category C --assistant A --summary S [--apply] [--no-push]` | Register a scaffolded project: its row and ledger on `claude/birth-<key>`, written by `cortex.py birth`. Dry run by default; exit **2** = refused (no folder, key or path taken, no sync verbs) |
-| `retire <project> --why "…"` (`scripts/cortex.py`) | Is this project over? Flips the row to `status: retired`, stamps the note, logs it. Exit **1** = an unknown key, an already-retired row, or a run still listed |
+| `drift [--science-root PATH] [--json]` | Does the register match the laptop Science tree? Errors: unregistered `active/`/`development/` folders, vanished rows, category vs status. Warnings include handoff findings routed nowhere. Reads, never writes; exit **1** on an error |
+| `birth <key> --category C --assistant A --summary S [--writeup NAME] [--apply] [--no-push]` | Register a scaffolded project: its row and ledger on `claude/birth-<key>`, written by `cortex.py birth`. Dry run by default; exit **2** = refused (no folder, key or path taken, no sync verbs) |
+| `retire <project> --why "…"` (`scripts/cortex.py`) | Is this project over? Flips the row to `status: retired`, stamps the note, logs it, and warns about a missing or unrouted handoff. Exit **1** = an unknown key, an already-retired row, or a run still listed |

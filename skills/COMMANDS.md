@@ -103,6 +103,11 @@ call, so the Brain is not bypassed):
   as ordinary dev work through `/start_dev` → `ship_*`. Promotion to a PyAutoFit
   `NonLinearSearch` is the last stage, not the first.
 
+- **`reduction_pipeline`** — the research → handoff → promote → write-up → gate
+  route from a `reduce_<instrument>_<filter>` Cortex project to PyAutoReduce and
+  its autoreduce_workspace example. Each finding is filed through `/intake` and
+  built through `/start_dev` → `ship_*`; the human rules the maturity rows.
+
 - **`/queue`** — keep `PyAutoMind/queue.md`, the human's ranked list, from
   chat (PyAutoBrain#640; its only writer). In a chat that ran `/queue`, a pasted
   prompt, prompt path, title or dashboard 📋 line (`Use the start-dev skill.
