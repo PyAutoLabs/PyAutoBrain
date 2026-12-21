@@ -389,7 +389,7 @@ def _board_runs(key: str, home: str, heart: dict, ask) -> tuple[list[dict], str]
 
 
 def find_runs(key: str, source: str, merges: dict, homes: dict, heart: dict | None, held: list,
-              ask) -> tuple[list[dict], str]:
+              ask, now: datetime) -> tuple[list[dict], str]:
     """The runs that include the fix `merges` ({ref: {at, sha}}) and speak for
     `key`, in the form the history keeps, with why there are none. Runs the
     history already holds for this fix are not looked up again."""
@@ -428,7 +428,8 @@ def find_runs(key: str, source: str, merges: dict, homes: dict, heart: dict | No
         newest = max(group, key=lambda r: _time(r["at"]))
         if newest["result"] not in have:
             out.append({"key": key, "fix": last["sha"], "result": newest["result"],
-                        "url": newest["url"], "at": newest["at"], "sha": newest["sha"]})
+                        "url": newest["url"], "at": newest["at"], "sha": newest["sha"],
+                        "seen": history._utc(now)})
     return out, "" if out else why
 
 
@@ -461,17 +462,20 @@ def _same_check(lines: list[dict], source: str, key: str, obs: dict, before: str
 
 
 def judge(lines: list[dict], *, keys: list[str], source: str, merged_at: str, shas: list[str],
-          runs: list[dict], until: str = "", why: str = "") -> dict:
+          runs: list[dict], until: str = "", alarm: str = "", why: str = "") -> dict:
     """The result for one episode, from the history and the runs kept in it.
-    `until` is the merge of the next fix for the same problem; `why` is what
-    kept a run from being found."""
+    `until` is the merge of the next fix for the same problem, `alarm` that of a
+    repair to the check itself, after which an absence proves nothing, and `why`
+    what kept a run from being found. `listed` cites the last day that reported
+    the finding against this fix."""
     merged, end = _time(merged_at), _time(until) if until else None
+    repaired, listed = _time(alarm) if alarm else None, None
     runs = [r for r in runs if r["key"] in keys and r["fix"] in shas]
     needs_run = source in RUN_SOURCES
-    status, note, shown, since, listed_first = WAITING, "", None, "", False
+    status, note, shown, since = WAITING, "", None, ""
     if source not in RUN_SOURCES and not source.startswith("hygiene"):
         return {"status": UNKNOWN, "why": NO_RECORD,
-                "evidence": None, "confirmed_on": ""}
+                "evidence": None, "confirmed_on": "", "listed": None}
     for line in lines:
         obs = history._obs(line, source)
         if not obs or obs["state"] == history.UNREAD:
@@ -486,22 +490,26 @@ def judge(lines: list[dict], *, keys: list[str], source: str, merged_at: str, sh
         usable_runs = [r for r in runs if _time(r["at"]) and _time(r["at"]) <= at]
         if set(keys) & set(obs["keys"]):
             if status == CONFIRMED:
-                status, note, shown = BACK, "", cite
+                status, note, shown, listed = BACK, "", cite, cite
                 break
             if source in ("monitoring", "timing", "noise"):
-                if not usable_runs:
+                # A board can keep a row its latest run did not measure, so a
+                # run read from the board speaks only for days since it was seen.
+                read_on = _time(obs.get("observed_at")) or at
+                if not any(r["result"] != "read" or read_on >= (_time(r.get("seen")) or at)
+                           for r in usable_runs):
                     note = note or "it is still listed, from a run before the fix"
                     continue
             elif at < merged + SETTLE:
                 continue
-            status, note, shown, listed_first = STILL, "", cite, True
+            status, note, shown, listed = STILL, "", cite, cite
             continue
-        if status == CONFIRMED:
+        if status == CONFIRMED or (repaired and at >= repaired):
             continue
         if not all(history._absent(obs, k) for k in keys):
             note = "the latest reading could not see everything it needed to"
             continue
-        if listed_first:
+        if listed:
             status, shown = UNKNOWN, cite
             note = "it was still reported after the fix, then went away with no other fix"
             continue
@@ -526,7 +534,8 @@ def judge(lines: list[dict], *, keys: list[str], source: str, merged_at: str, sh
         note = why or note or "no complete reading has been taken since the fix"
         status = UNKNOWN if why in NEVER else WAITING
     evidence = shown and dict(shown, runs=sorted({r["url"] for r in runs if r.get("url")}))
-    return {"status": status, "why": note, "evidence": evidence, "confirmed_on": since}
+    return {"status": status, "why": note, "evidence": evidence, "confirmed_on": since,
+            "listed": listed and dict(listed, runs=[])}
 
 
 # --- episodes ------------------------------------------------------------------------
@@ -589,8 +598,9 @@ def build(mind: Path, lines: list[dict], *, homes: dict, read, heart: dict | Non
         alarms = [g for g in found if any(r["false_alarm"] for r in g["records"])]
         unread = any(g["unread"] or not g["merges"] for g in found)
         for chain in ([g for g in found if g not in alarms], alarms):
-            episodes += _chain(chain, [] if chain is alarms else alarms, unread, lambda g, until:
-                               _episode(g, lines, until, homes, heart, held, new, ask, owners))
+            episodes += _chain(chain, [] if chain is alarms else alarms, unread, lambda g, until, alarm:
+                               _episode(g, lines, until, alarm, homes, heart, held, new, ask,
+                                        owners, now))
     episodes.sort(key=lambda e: (e["merged_at"], e["cause"]), reverse=True)
     return {"generated": now, "episodes": episodes, "aside": aside, "evidence": new,
             "short": ask.short, "through": lines[-1]["date"] if lines else ""}
@@ -598,45 +608,46 @@ def build(mind: Path, lines: list[dict], *, homes: dict, read, heart: dict | Non
 
 def _chain(chain: list[dict], alarms: list[dict], unread: bool, judged) -> list[dict]:
     """The episodes of one problem's fixes, oldest first, each judged up to the
-    next fix. `alarms` are repairs of the check itself: a reading from after one
-    says nothing about a fix from before it. With any pull request `unread`, the
-    order of the fixes is not known, so none has a result."""
+    next fix. `alarms` are repairs of the check itself: a finding gone after one
+    says nothing about a fix from before it, but one still listed does. With any
+    pull request `unread` the order of the fixes is not known, so none has a
+    result."""
     out: list = []
     credited = None  # the last episode that holds this problem's result
     for n, g in enumerate(chain):
         fix = next((x["merged_at"] for x in chain[n + 1:] if x["merged_at"]), "")
         alarm = next((x["merged_at"] for x in alarms if x["merged_at"] >= g["merged_at"]), "")
-        until = min(filter(None, (fix, alarm)), default="")
-        episode = judged(g, until)
+        episode = judged(g, fix, alarm)
+        listed = episode.pop("listed", None)
         out.append(episode)
         if unread:
             episode.update(status=WAITING, confirmed_on="", evidence=None,
                            why="GitHub could not be read for every fix of this problem")
             continue
         if credited and credited["status"] == CONFIRMED:
-            if episode["status"] in (STILL, BACK):
-                credited.update(status=BACK, evidence=episode["evidence"], confirmed_on="")
-            if episode["status"] != STILL:
+            if listed:
+                credited.update(status=BACK, evidence=listed, confirmed_on="")
+            if not listed or episode["status"] == BACK:
                 episode.update(status=REPLACED, confirmed_on="",
                                why="an earlier fix had already been confirmed")
-        elif episode["status"] == WAITING and until and until == fix:
+        elif episode["status"] == WAITING and fix:
             episode.update(status=REPLACED,
                            why="another fix merged before this one could be checked")
-        elif episode["status"] == WAITING and until:
+        elif episode["status"] == WAITING and alarm:
             episode.update(status=UNKNOWN, why="the check itself was changed before a result")
         if episode["status"] != REPLACED:
             credited = episode
     return out
 
 
-def _episode(g, lines, until, homes, heart, held, new, ask, owners) -> dict:
+def _episode(g, lines, until, alarm, homes, heart, held, new, ask, owners, now) -> dict:
     keys, prs = sorted(g["keys"]), sorted(g["merges"])
     source = next(filter(None, (_source_of(r, k, lines) for r in g["records"] for k in keys)), "")
-    alarm = any(r["false_alarm"] for r in g["records"])
+    false_alarm = any(r["false_alarm"] for r in g["records"])
     out = {"cause": g["cause"], "keys": keys, "source": source, "prs": prs,
            "tasks": [{"task": r["task"], "path": r["path"], "kind": r["kind"]}
                      for r in g["records"]],
-           "merged_at": g["merged_at"], "false_alarm": alarm,
+           "merged_at": g["merged_at"], "false_alarm": false_alarm,
            "credit": credit(g["records"], prs, owners), "first_seen": "",
            "evidence": None, "confirmed_on": ""}
     if g["unread"] or not prs:
@@ -644,7 +655,8 @@ def _episode(g, lines, until, homes, heart, held, new, ask, owners) -> dict:
     why = ""
     if source in RUN_SOURCES and not until:
         for key in keys:
-            found, gap = find_runs(key, source, g["merges"], homes, heart, held["runs"], ask)
+            found, gap = find_runs(key, source, g["merges"], homes, heart, held["runs"], ask,
+                                   now)
             new["runs"] += [r for r in found if r not in new["runs"]]
             why = why or gap
         if ask.short and why == NO_GITHUB:
@@ -654,7 +666,7 @@ def _episode(g, lines, until, homes, heart, held, new, ask, owners) -> dict:
     return dict(out, **judge(
         lines, keys=keys, source=source, merged_at=g["merged_at"],
         shas=[m["sha"] for m in g["merges"].values() if m["sha"]],
-        runs=held["runs"] + new["runs"], until=until, why=why))
+        runs=held["runs"] + new["runs"], until=until, alarm=alarm, why=why))
 
 
 # --- the measures ----------------------------------------------------------------------

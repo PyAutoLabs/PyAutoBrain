@@ -23,6 +23,7 @@ CI = "ci:demo_lib:Docs Board"
 SLOW = "slow:unit:demo_lib:test_demo/test_a.py"
 SKIP = "no_run:demo_ws/graphical/ep.py"
 MERGED = "2026-12-05T12:00:00Z"
+TODAY = "2026-12-09T12:00:00Z"
 NOW = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
 
 
@@ -197,7 +198,7 @@ def test_a_red_board_counts_only_from_a_run_with_the_fix(tmp_path):
 
 def test_slow_tests_need_a_measured_run_with_the_fix(tmp_path):
     rec = {"a": record(SLOW, "timing")}
-    gone, listed = (days("timing", d04=obs(SLOW), d06=o) for o in (obs(), obs(SLOW)))
+    gone, listed = (days("timing", d04=obs(SLOW), d09=o) for o in (obs(at=TODAY), obs(SLOW, at=TODAY)))
     assert only(build(tmp_path, gone, rec, heart=heart()))["status"] == "confirmed"
     assert only(build(tmp_path, listed, rec, heart=heart()))["status"] == "still"
     stale = github(behind=["h1"])
@@ -210,10 +211,18 @@ def test_a_slow_row_kept_from_before_the_fix_is_not_a_failure(tmp_path):
     row = {"kind": "unit", "repo": "demo_lib", "name": "test_demo/test_a.py::t:3.12",
            "carried": True, "last_measured_at": "2026-12-04T09:00:00Z"}
     board["performance"]["over_budget"] = [row]
-    rec, listed = {"a": record(SLOW, "timing")}, days("timing", d04=obs(SLOW), d06=obs(SLOW))
+    rec, listed = {"a": record(SLOW, "timing")}, days("timing", d04=obs(SLOW), d09=obs(SLOW, at=TODAY))
     assert only(build(tmp_path, listed, rec, heart=board))["status"] == "waiting"
     row["last_measured_at"] = "2026-12-06T09:00:00Z"
     assert only(build(tmp_path, listed, rec, heart=board))["status"] == "still"
+
+
+def test_a_kept_slow_row_never_becomes_a_failure_when_it_drops(tmp_path):
+    lines = days("timing", d04=obs(SLOW), d06=obs(SLOW), d07=obs(SLOW), d09=obs(at=TODAY))
+    result = build(tmp_path, lines, {"a": record(SLOW, "timing")}, heart=heart())
+    assert only(result)["status"] == "confirmed"
+    lines[-1]["evidence"] = result["evidence"]
+    assert only(build(tmp_path, lines, {"a": record(SLOW, "timing")}))["status"] == "confirmed"
 
 
 @pytest.mark.parametrize("scripts, status", [
@@ -274,6 +283,8 @@ def test_a_problem_that_returns_after_a_second_fix_leaves_no_fix_confirmed(tmp_p
     assert got == {"1": "came-back", "2": "still"} and not R.confirmed(result["episodes"])
     result, got = two_fixes(tmp_path / "b", d04=seen, d06=obs(), d08=obs(), d09=seen)
     assert got == {"1": "came-back", "2": "replaced"} and not R.confirmed(result["episodes"])
+    result, got = two_fixes(tmp_path / "c", d04=seen, d06=obs(), d08=seen, d09=obs())
+    assert got == {"1": "came-back", "2": "unknown"} and not R.confirmed(result["episodes"])
 
 
 def test_an_unread_second_fix_never_hands_its_credit_to_the_first(tmp_path):
@@ -291,6 +302,15 @@ def test_repairing_the_check_never_hides_or_confirms_an_earlier_fix(tmp_path):
         github({"demo_ws#1": MERGED, "demo_ws#2": "2026-12-07T12:00:00Z"}))
     s = R.summary(result)
     assert (s["fixes"], s["unknown"], s["aside"]) == (1, 1, {"false-alarm": 1})
+
+
+def test_a_finding_listed_by_the_repaired_check_came_back(tmp_path):
+    result = build(tmp_path, days("hygiene:refs", d04=obs(REFS), d06=obs(), d08=obs(REFS)), {
+        "a": record(REFS, "hygiene:refs", WS_PR),
+        "b-false-positive": record(REFS, "hygiene:refs", WS_PR.replace("/1", "/2"))},
+        github({"demo_ws#1": MERGED, "demo_ws#2": "2026-12-07T12:00:00Z"}))
+    s = R.summary(result)
+    assert (s["came-back"], s["confirmed"]) == (1, 0)
 
 
 def test_not_a_false_alarm_is_a_fix(tmp_path):

@@ -27,7 +27,7 @@ that day about merged fixes and may later delete::
 
     {"merges": {"<owner/repo#n>": {"at", "sha"} | {}},      {}: not a merged fix
      "runs": [{"key", "fix": "<merge sha>", "result": "pass|fail|read",
-               "url", "at", "sha"}]}
+               "url", "at", "sha", "seen": "<the render that found it>"}]}
 
 The rules:
 
