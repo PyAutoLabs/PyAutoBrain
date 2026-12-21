@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
+from statistics import median
 
 W, H = 360, 128
 LEFT, RIGHT, TOP, FLOOR = 34, 8, 12, 104
@@ -32,6 +33,7 @@ CSS = """
 .chart .grid{stroke:var(--line);stroke-width:1}
 .chart .line{fill:none;stroke:var(--c-gone);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .chart .dot{fill:var(--c-gone);stroke:var(--bg);stroke-width:2}
+.chart rect[class^=fill],.key i{forced-color-adjust:none}
 .chart .hit{fill:transparent}
 .chart .hit.on{fill:var(--fg);fill-opacity:.09}
 .fill-new{fill:var(--c-new);background:var(--c-new)}.fill-back{fill:var(--c-back);background:var(--c-back)}
@@ -50,7 +52,7 @@ CSS = """
 .days th:first-child{text-align:left;white-space:nowrap}
 #tip{position:fixed;z-index:9;pointer-events:none;max-width:18rem;padding:.4rem .65rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:.88rem;box-shadow:0 2px 10px #0003}
 @media(max-width:64rem){.two{grid-template-columns:1fr}}
-@media(forced-colors:active){.chart .line{stroke:CanvasText}.chart rect[class^=fill]{fill:CanvasText}}
+@media(forced-colors:active){.chart .line{stroke:CanvasText}}
 """
 
 #: Range buttons, and one tooltip for every graph. A graph takes focus once; the
@@ -58,6 +60,7 @@ CSS = """
 JS = """
 (function(){
   var buttons=[].slice.call(document.querySelectorAll('.period button'));
+  document.querySelectorAll('.period').forEach(function(p){p.hidden=false});
   buttons.forEach(function(b){b.addEventListener('click',function(){
     hide();
     buttons.forEach(function(o){o.setAttribute('aria-pressed',String(o===b))});
@@ -246,8 +249,8 @@ def updown(days: list, since: str, today: str) -> str:
                                 max(1, size - 1), name))
                 at += sign * size
                 words.append(f"{value} {label.lower()}")
-        words += [f"{day['changed']:+} because a check changed"] if day["changed"] else []
-        words += [f"{day['unclear']:+} could not be compared"] if day["unclear"] else []
+        words += [f"{day['changed']:+} because a check changed"] if day["broken"] else []
+        words += [f"{day['doubt']} could not be compared"] if day["doubt"] else []
         out.append(f'<rect class="hit" x="{x:.1f}" y="0" width="{slot:.1f}" height="{floor}" '
                    f'data-tip="{_e(_date(date))}: {_e(_join(words) if words else "no change")}"/>')
     return _svg(f"New findings and findings that went away, {_date(since)} to {_date(today)}.",
@@ -268,20 +271,24 @@ def kind_sentence(view: dict) -> str:
         state = view["why"].partition(" ")[0]
         return "Not known today: " + GAP_WORDS.get(state, "it was not recorded") + "."
     if view["verdict"] == "early":
-        return "Too early for a trend: " + ("this is the first day that can be compared."
-                                            if view["points"] else "no day can be compared yet.")
+        return ("Too early for a trend: " + ("only one" if view["points"] else "no")
+                + " day in this period can be compared.")
     since = _date(view["since"])
     if view["breaks"]:
         return (f"The check itself changed on {_join([_date(d) for d in view['breaks']])}, "
                 "so earlier days cannot be compared.")
     moved = view["moved"]
-    extra = (" Some could not be compared." if moved["unclear"] else "")
     parts = moves(moved)
-    if not parts and not extra:
-        return f"None since {since}." if not view["now"] else f"No change since {since}."
-    head = {"better": "Fewer", "worse": "More", "level": "No net change"}.get(
-        view["verdict"], "Unclear")
-    return f"{head} since {since}" + (f": {_join(parts)}." if parts else ".") + extra
+    if view["verdict"] == "unclear":
+        return (f"Unclear since {since}: " + (f"{_join(parts)}, but " if parts else "")
+                + f"{moved['doubt']} could not be compared.")
+    if not parts:
+        what = "None" if not view["now"] else "No change"
+        return (f"{what} seen since {since}, but not everything could be checked."
+                if view["partial"] else f"{what} since {since}.")
+    head = {"better": "Fewer", "worse": "More", "level": "No net change"}[view["verdict"]]
+    return (f"{head} since {since}: {_join(parts)}."
+            + (f" Another {moved['doubt']} could not be compared." if moved["doubt"] else ""))
 
 
 def health_sentence(kinds: list) -> str:
@@ -293,30 +300,40 @@ def health_sentence(kinds: list) -> str:
     return " ".join(out)
 
 
-def demand_sentence(d: dict, kinds: int, fixes_read: bool) -> str:
+def demand_sentence(d: dict, kinds: int, today: str, fixes_read: bool) -> str:
     if not d["sources"]:
         return "Not known yet. No check has enough history for this period."
     m = d["moved"]
     came, away = m["new"] + m["back"], m["fixed"] + m["alarm"] + m["gone"]
-    text = (f"Since {_date(d['since'])}, {_n(came, 'finding')} arrived and {away} went away, so "
-            + (f"the list grew by {came - away}." if came > away else
-               f"the list shrank by {away - came}." if away > came else
-               "the list stayed the same length."))
+    when = f"Since {_date(d['since'])}" if d["until"] == today else \
+        f"Between {_date(d['since'])} and {_date(d['until'])}"
+    text = f"{when}, {_n(came, 'finding')} arrived and {away} went away"
+    if m["broken"] or m["doubt"]:
+        text += "."
+        if m["doubt"]:
+            text += f" Another {m['doubt']} could not be compared."
+        if m["broken"]:
+            text += " A check itself also changed, so not every day can be compared."
+    else:
+        text += (f", so the list grew by {came - away}." if came > away else
+                 f", so the list shrank by {away - came}." if away > came else
+                 ", so the list stayed the same length.")
+    if d["partial"]:
+        text += " Some checks could not see everything, so there may be more."
     if away:
-        text += (f" {m['fixed']} of those that went away {'has' if m['fixed'] == 1 else 'have'} a "
-                 "confirmed fix." if fixes_read else
+        text += (f" {m['fixed'] or 'None'} of those that went away "
+                 f"{'has' if m['fixed'] == 1 else 'have'} a confirmed fix." if fixes_read else
                  " Whether fixes explain it could not be read.")
     left = len(d["left_out"])
     if left:
         text += (f" This leaves out all or part of {left} of the {kinds} kinds of finding, which "
-                 "have too little history.")
+                 "were not read on both days.")
     return text
 
 
-def _median(values: list) -> int:
-    values = sorted(values)
-    half = len(values) // 2
-    return values[half] if len(values) % 2 else (values[half - 1] + values[half]) // 2
+def _median(values: list) -> str:
+    value = median(values)
+    return f"{value:,.0f}" if value >= 100 or value == int(value) else f"{value:,.1f}"
 
 
 def series_sentence(rows: list, field: str, one: str, many: str) -> str:
@@ -328,7 +345,7 @@ def series_sentence(rows: list, field: str, one: str, many: str) -> str:
     text = f"The last shift: {_n(last, one, many)}."
     before = known[:-1]
     if len(before) >= 3:
-        text += f" Usual before that: {_median(before):,}."
+        text += f" Usual before that: {_median(before)}."
     return text
 
 
@@ -345,16 +362,16 @@ def _kind_card(view: dict, today: str) -> str:
 
 def _sum_table(d: dict) -> str:
     m = d["moved"]
-    rows = [(f"Listed on {_date(d['since'])}", d["start"], "total"), ("New", m["new"], "+"),
+    rows = [(f"In these checks on {_date(d['since'])}", d["start"], "total"), ("New", m["new"], "+"),
             ("Came back", m["back"], "+"), ("Went away, fix confirmed", m["fixed"], "-"),
             ("Went away, no confirmed fix", m["gone"], "-")]
     if m["alarm"]:
         rows.append(("Went away, false alarm", m["alarm"], "-"))
-    if m["changed"]:
+    if m["broken"]:
         rows.append(("A check changed", m["changed"], "±"))
-    if m["unclear"]:
+    if m["doubt"]:
         rows.append(("Could not be compared", m["unclear"], "±"))
-    rows.append(("Listed now", d["end"], "total"))
+    rows.append((f"In these checks on {_date(d['until'])}", d["end"], "total"))
     out = []
     for label, value, sign in rows:
         shown = (f"{value:,}" if sign == "total" or not value else
@@ -365,12 +382,12 @@ def _sum_table(d: dict) -> str:
 
 
 def _demand(d: dict, kinds: int, today: str, fixes_read: bool) -> str:
-    out = f'<p class="say">{_e(demand_sentence(d, kinds, fixes_read))}</p>'
+    out = f'<p class="say">{_e(demand_sentence(d, kinds, today, fixes_read))}</p>'
     if not d["sources"]:
         return out
     key = "".join(f'<li><i class="fill-{name}"></i>{_e(label)}</li>'
                   for name, label, _f in (*ABOVE, *BELOW))
-    return (out + f'<div class="two"><div>{updown(d["days"], d["since"], today)}'
+    return (out + f'<div class="two"><div>{updown(d["days"], d["since"], d["until"])}'
             f'<ul class="key">{key}</ul></div>{_sum_table(d)}</div>')
 
 
@@ -385,16 +402,19 @@ def _shared(n: int) -> str:
     return f", reported {n} times over" if n > 1 else ""
 
 
-def _waiting(w: dict, began: str | None, title, where) -> str:
-    text = f"{_n(w['findings'], 'finding')} listed now, from {_n(w['problems'], 'separate problem')}."
+def _waiting(w: dict, title, where) -> str:
+    least = "at least " if w["at_least"] else ""
+    text = (f"{least}{_n(w['findings'], 'finding')} listed now, from {least}"
+            f"{_n(w['problems'], 'separate problem')}.")
+    text = "Not known today." if w["unread"] and not w["findings"] else text[0].upper() + text[1:]
     if w["unread"]:
-        text += " Some checks were not read today, so there may be more."
+        text += " Some checks were not read today."
     if w["findings"]:
         text += (f" {_n(w['over_30'], 'problem has', 'problems have')} been listed for more than 30 days."
                  if w["over_30"] else " None is known to have been listed for more than 30 days.")
-        if w["minimums"] and began:
-            text += (f" For {w['minimums']} of them the true age may be higher, because the record "
-                     "is still short.")
+        if w["minimums"]:
+            text += (f" Counting every problem, {w['minimums']} may have waited longer than shown, "
+                     "because the record does not reach back to the day they began.")
     old = [(title(r["key"]), where(r["key"]),
             _e(f"{'At least ' if r['at_least'] else ''}{_n(r['days'], 'day')}{_shared(r['findings'])}"))
            for r in w["oldest"]]
@@ -407,9 +427,12 @@ def _waiting(w: dict, began: str | None, title, where) -> str:
     def more(shown, total, words):
         return f"{shown} of {total:,}, {words}." if total > shown else f"{words[0].upper()}{words[1:]}."
     lists = [_list("Waiting longest", more(len(old), w["problems"], "longest first")
-                   if old else "Nothing is waiting.", old),
+                   if old else "Not known: some checks were not read today."
+                   if w["unread"] else "Nothing is waiting.", old),
              _list("Put off most often", more(len(off), w["put_off_total"], "most often first")
-                   if off else "Nothing still listed was put off more than once.", off),
+                   if off else "Not known: fewer than two shifts recorded what they put off."
+                   if w["lists"] < 2 else
+                   "No problem known to be listed now was put off more than once.", off),
              _list("Came back", more(len(back), w["returned_total"], "most often first") if back else
                    "No problem listed now is known to have gone away and returned.", back)]
     return f'<p class="say">{_e(text)}</p><div class="organ-grid">{"".join(lists)}</div>'
@@ -424,7 +447,8 @@ def _cost(t: dict) -> str:
              if len(rows) > 1 else "The only completed shift")
     timed = [r["review_minutes"] for r in rows if r["review_minutes"] is not None]
     review = (f"Your review time was recorded for {_n(len(timed), 'maintenance-only shift')}: "
-              f"usually {_median(timed)} min. Shifts shared with other work do not time "
+              + (f"usually {_median(timed)} min" if len(timed) > 2 else
+                 _join([f"{v} min" for v in timed])) + ". Shifts shared with other work do not time "
               "maintenance separately." if timed else
               "Your review time is not known: no maintenance-only shift recorded it.")
     cards = []
@@ -461,7 +485,8 @@ def _table(view: dict) -> str:
     for d in days:
         cells = [f"{k[d]['value']:,}{'+' if k[d]['at_least'] else ''}" if d in k else "–" for k in by]
         m = moved.get(d)
-        cells += [str(m["new"] + m["back"]), str(m["fixed"] + m["alarm"] + m["gone"])] if m \
+        star = "*" if m and (m["broken"] or m["doubt"]) else ""
+        cells += [f"{n}{star}" for n in (m["new"] + m["back"], m["fixed"] + m["alarm"] + m["gone"])] if m \
             else ["–", "–"]
         rows.append(f'<tr><th scope="row">{_date(d)}</th>'
                     + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
@@ -482,7 +507,7 @@ def _period(t: dict) -> str:
         f'{"" if r["ready"] else " disabled"}>{r["days"]} days</button>' for r in t["ranges"])
     later = [f"{r['days']} days from {_date(r['from'], year=True)} at the earliest"
              for r in t["ranges"] if not r["ready"] and r["from"]]
-    return (f'<div class="period" role="group" aria-label="Period shown">{buttons}</div>'
+    return (f'<div class="period" role="group" aria-label="Period shown" hidden>{buttons}</div>'
             + (f'<p class="muted say">Not enough history yet: {_e("; ".join(later))}.</p>'
                if later else ""))
 
@@ -505,7 +530,7 @@ def analysis(t: dict | None, title, where, link) -> list[str]:
             '<h2 id="demand">Is maintenance keeping up?</h2>',
             _views(t, lambda v: _demand(v["demand"], kinds, t["today"], t["fixes_read"])),
             '<h2 id="waiting">What keeps waiting?</h2>',
-            _waiting(t["waiting"], t["began"], title, where),
+            _waiting(t["waiting"], title, where),
             '<h2 id="cost">What does it cost?</h2>', _cost(t),
             '<h2 id="achieved">What was achieved?</h2>',
             _achieved(t["achievements"], title, where, link), "</div>"]
@@ -518,5 +543,6 @@ def numbers(t: dict | None) -> list[str]:
     return ['<div class="trends">', '<h2 id="numbers">The numbers behind the graphs</h2>',
             f'<p class="say muted">Read up to {_date(t["today"], year=True)}. A dash is a day that '
             "cannot be compared. A plus means there may be more. Arrived and went away cover only "
-            "the checks with enough history for the period.</p>",
+            "the checks read on both the first and the last day of the period, and a star means that some "
+            "findings could not be compared that day.</p>",
             _views(t, _table), "</div>"]

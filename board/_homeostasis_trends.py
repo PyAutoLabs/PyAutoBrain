@@ -14,9 +14,18 @@ The rules:
 * **Totals add up.** For each source, start + new + came back - went away +
   unclear + check changed = end (`flow`). A change across a different coverage is
   `changed`, never new or gone. A key one of the days cannot speak for is
-  `unclear`.
+  `unclear`; `doubt` counts every such key, since `unclear` is a net number.
+* **A trend must survive its doubts.** "Fewer" and "more" are said only when the
+  proven change is larger than the number of keys in doubt (`verdict`).
+* **One period for every total** (`shared`). The checks added up in `demand` are
+  all read on the same first and last day.
 * **Going away is not a fix.** Only a finding whose merged fix was confirmed
-  later counts as `fixed`, and only if it went away after that merge.
+  later counts as `fixed`, and only if the reading that missed it is later than
+  that merge. A reading with a date but no time counts as the start of its day, so
+  a same-day fix may be missed but never invented.
+
+A workflow that also blocks a release is listed by two checks, and `demand` counts
+it in each.
 
 Standard library only, like every board helper.
 """
@@ -52,7 +61,7 @@ KINDS = (
                                    "hygiene:crlf", "hygiene:docs", "hygiene:tokens")),
     ("files", "Generated files committed", ("hygiene:artifacts",)),
 )
-FLOWS = ("new", "back", "fixed", "alarm", "gone", "unclear", "changed")
+FLOWS = ("new", "back", "fixed", "alarm", "gone", "unclear", "changed", "doubt", "broken")
 
 
 def _day(text: str) -> Date:
@@ -78,6 +87,17 @@ def window(days: list[str], today: str, length: int) -> tuple[str, str] | None:
     opens = [d for d in days if _before(first, SLACK) <= d <= first]
     closes = [d for d in days if _before(today, SLACK) <= d <= today]
     return (opens[-1], closes[-1]) if opens and closes else None
+
+
+def shared(days: dict, today: str, length: int) -> tuple[str, str] | None:
+    """The first and last day that let the most checks be added up over the same
+    period, latest first on a tie. `days` is {source: its comparable days}."""
+    first = _before(today, length)
+    spans = [(a, b) for a in {d for v in days.values() for d in v if _before(first, SLACK) <= d <= first}
+             for b in {d for v in days.values() for d in v if _before(today, SLACK) <= d <= today}]
+    best = max(((sum(a in v and b in v for v in days.values()), b, a) for a, b in spans),
+               default=(0, "", ""))
+    return (best[2], best[1]) if best[0] else None
 
 
 def kinds_of(lines: list) -> list[tuple]:
@@ -112,19 +132,20 @@ def flow(lines: list, source: str, start: str, end: str, fixes: dict) -> dict:
         diff = len(by[b]["keys"]) - len(by[a]["keys"])
         step = history.compare(lines, source=source, start=a, end=b)
         if not step["comparable"]:
-            row["changed"] = diff
-            out.append({"date": b, "broken": True, **row})
+            row.update(changed=diff, broken=1)
+            out.append({"date": b, **row})
             continue
         for key in step["appeared"]:
-            n = next((i for i, r in enumerate(runs[key]) if r["first"] == b), 0)
+            n = next((i for i, r in enumerate(runs[key]) if r["first"] <= b <= r["last"]), 0)
             row["back" if n else "new"] += 1
         for key in step["gone"]:
             # Only its last disappearance can be the one a fix explains.
-            whats = {w for at, w in fixes.get(key, ()) if at <= (by[b]["observed_at"] or "")} \
+            read = by[b]["source_at"] or by[b]["observed_at"] or ""
+            whats = {w for at, w in fixes.get(key, ()) if at <= read} \
                 if runs[key][-1]["last"] < b else set()
             row["fixed" if "fixed" in whats else "alarm" if "alarm" in whats else "gone"] += 1
-        row["unclear"] = diff - step["net"]
-        out.append({"date": b, "broken": False, **row})
+        row.update(unclear=diff - step["net"], doubt=len(step["unknown"]) + len(step["carried"]))
+        out.append({"date": b, **row})
     return {"start": len(by[start]["keys"]), "end": len(by[end]["keys"]), "days": out}
 
 
@@ -147,7 +168,7 @@ def kind_view(lines: list, kind: tuple, today: str, length: int, fixes: dict) ->
         points.append({"date": d, "value": sum(g["value"] for g in got),
                        "at_least": any(g["at_least"] for g in got)})
     out = {"id": name, "title": title, "points": points, "moved": None, "breaks": [],
-           "now": None, "at_least": False, "why": "", "since": None}
+           "now": None, "at_least": False, "why": "", "since": None, "partial": False}
     gaps = [g for s in sources if (g := history._gap(history._obs(by[today], s)))]
     if gaps:
         out["why"] = gaps[0]
@@ -158,13 +179,14 @@ def kind_view(lines: list, kind: tuple, today: str, length: int, fixes: dict) ->
         flows = [flow(lines, s, days[0], days[-1], fixes) for s in sources]
         out["since"], out["moved"] = days[0], _sum(flows)
         out["breaks"] = sorted({d["date"] for x in flows for d in x["days"] if d["broken"]})
+        out["partial"] = any(p["at_least"] for p in points)
     out["verdict"] = verdict(out)
     return out
 
 
 def verdict(view: dict) -> str:
     """better, worse, level, early (one comparable day or none), unclear (its
-    coverage changed) or unread (no reading today)."""
+    coverage changed, or the keys in doubt could reverse it) or unread (no reading today)."""
     moved = view["moved"]
     if view["now"] is None:
         return "unread"
@@ -173,20 +195,24 @@ def verdict(view: dict) -> str:
     if view["breaks"]:
         return "unclear"
     net = moved["new"] + moved["back"] - moved["fixed"] - moved["alarm"] - moved["gone"]
-    if net:
-        return "worse" if net > 0 else "better"
-    return "unclear" if moved["unclear"] else "level"
+    if moved["doubt"] and abs(net) <= moved["doubt"]:
+        return "unclear"
+    return "worse" if net > 0 else "better" if net else "level"
 
 
 def demand(lines: list, kinds: list, today: str, length: int, fixes: dict) -> dict:
-    """New findings against those that went away, over every source whose
-    history fills the range. The rest are named in `left_out`."""
+    """New findings against those that went away, over the checks read on both
+    the first and the last day of the period. The rest are named in `left_out`."""
     flows, left = [], []
+    every = {s: good_days(lines, s) for _i, _t, sources in kinds for s in sources}
+    span = shared(every, today, length)
+    by_day = {e["date"]: e for e in lines}
     for name, _title, sources in kinds:
         for s in sources:
-            span = window(good_days(lines, s), today, length)
-            if span:
-                flows.append(dict(flow(lines, s, *span, fixes), source=s, since=span[0]))
+            if span and span[0] in every[s] and span[1] in every[s]:
+                partial = any(history._blind(history._obs(by_day[d], s))
+                              for d in every[s] if span[0] <= d <= span[1])
+                flows.append(dict(flow(lines, s, *span, fixes), partial=partial))
             else:
                 left.append((name, s))
     by: dict = {}
@@ -195,7 +221,8 @@ def demand(lines: list, kinds: list, today: str, length: int, fixes: dict) -> di
             row = by.setdefault(d["date"], dict.fromkeys(FLOWS, 0))
             for f in FLOWS:
                 row[f] += d[f]
-    return {"sources": len(flows), "since": min((x["since"] for x in flows), default=None),
+    return {"sources": len(flows), "since": span[0] if flows else None,
+            "until": span[1] if flows else None, "partial": any(x["partial"] for x in flows),
             "start": sum(x["start"] for x in flows), "end": sum(x["end"] for x in flows),
             "moved": _sum(flows), "days": [{"date": d, **by[d]} for d in sorted(by)],
             "left_out": list(dict.fromkeys(n for n, _s in left))}
@@ -213,26 +240,30 @@ def _grouped(items: dict, pick) -> list:
 def waiting(lines: list, kinds: list, today: str, shifts: list, result: dict | None) -> dict:
     """What is still listed today: how much, the oldest, what shifts put off most
     often, and what came back."""
-    ages, returned, unread = {}, {}, []
+    ages, returned, unread, short = {}, {}, [], False
     for name, _title, sources in kinds:
         for s in sources:
             got = history.ages(lines, source=s, date=today)
             if got["value"] is None:
                 unread.append(name)
                 continue
-            ages.update(got["value"])
+            short |= history.listed(lines, source=s, date=today)["at_least"]
+            for key, age in got["value"].items():
+                if key not in ages or age["days"] > ages[key]["days"]:
+                    ages[key] = age
             runs = history.spans(lines, source=s)
             returned.update({k: len(runs[k]) - 1 for k in got["value"] if len(runs[k]) > 1})
     for e in (result or {}).get("episodes") or []:
         if e["status"] == "came-back":
             returned.update({k: max(1, returned.get(k, 0)) for k in e["keys"] if k in ages})
-    lists = [set(s["deferred"]) for s in shifts if s["deferred"] is not None]
-    put_off = {k: n for k in ages if (n := sum(k in keys for keys in lists)) > 1}
+    lists = [set(map(history.cause_of, s["deferred"])) for s in shifts if s["deferred"] is not None]
+    put_off = {k: n for k in ages if (n := sum(history.cause_of(k) in one for one in lists)) > 1}
     old = _grouped(ages, lambda v: max(v, key=lambda x: (x["days"], x["at_least"])))
     old.sort(key=lambda g: (-g[2]["days"], g[0]))
     off = sorted(_grouped(put_off, max), key=lambda g: (-g[2], g[0]))
     back = sorted(_grouped(returned, max), key=lambda g: (-g[2], g[0]))
-    return {"findings": len(ages), "problems": len(old), "unread": list(dict.fromkeys(unread)),
+    return {"findings": len(ages), "problems": len(old), "at_least": short or bool(unread),
+            "unread": list(dict.fromkeys(unread)),
             "over_30": sum(g[2]["days"] > history.OVER_DAYS for g in old),
             "minimums": sum(g[2]["at_least"] for g in old),
             "oldest": [{"key": k, "findings": n, **v} for k, n, v in old[:TOP]],
@@ -269,17 +300,17 @@ def build(lines: list, shifts: list, result: dict | None) -> dict:
         raise ValueError("no history")
     today, kinds, fixes = lines[-1]["date"], kinds_of(lines), _fixes(result)
     comparable = {s: good_days(lines, s) for _i, _t, sources in kinds for s in sources}
-    firsts = [d[0] for d in comparable.values() if d]
+    every = {d for days in comparable.values() for d in days}
     ranges, views = [], {}
     for n in RANGES:
         ready = any(window(d, today, n) for d in comparable.values())
-        ranges.append({"days": n, "ready": ready, "from": None if ready or not firsts else
-                       max(_before(min(firsts), -n), _before(today, -1))})
+        ranges.append({"days": n, "ready": ready, "from": None if ready else min(
+            (day for d in every if (day := _before(d, -n)) > today), default=None)})
     for n in [r["days"] for r in ranges if r["ready"]] or [RANGES[0]]:
         views[n] = {"kinds": [kind_view(lines, k, today, n, fixes) for k in kinds],
                     "demand": demand(lines, kinds, today, n, fixes)}
     rows = shift_rows(shifts)
-    return {"today": today, "began": min(firsts, default=None), "ranges": ranges, "views": views,
+    return {"today": today, "began": min(every, default=None), "ranges": ranges, "views": views,
             "fixes_read": achievements(result) is not None,
             "waiting": waiting(lines, kinds, today, [s for s in shifts if s["state"] == "completed"],
                                result),

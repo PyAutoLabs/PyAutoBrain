@@ -860,7 +860,12 @@ def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: 
         for h, t in cards(data)) + "</div>")
     import _homeostasis_charts as charts
     trends = data.get("trends")
-    body += charts.analysis(trends, problem_title, _repo_of_key, _a)
+    try:
+        analysis, numbers = charts.analysis(trends, problem_title, _repo_of_key, _a), charts.numbers(trends)
+    except Exception as exc:  # noqa: BLE001 — the graphs never cost the page its shifts
+        trends = {"error": exc.__class__.__name__}
+        analysis, numbers = charts.analysis(trends, problem_title, _repo_of_key, _a), []
+    body += analysis
     if latest:
         links = _links_of(latest, blob)
         body += ['<h2 id="latest">The last shift</h2>', _facts(latest), _work(latest),
@@ -875,7 +880,7 @@ def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: 
                 else "<p>No maintenance shift is on record.</p>")
     if data["unread"]:
         body.append(f'<p class="muted">Could not be read: {html.escape(", ".join(data["unread"]))}.</p>')
-    body += charts.numbers(trends)
+    body += numbers
     body.append('<nav class="sources" aria-label="More evidence">'
                 + _a("archive.html", f"All {len(data['shifts'])} shifts")
                 + (_a("fixes.html", "Every fix and its result") if _has_fixes(data) else "")

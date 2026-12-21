@@ -118,7 +118,7 @@ def test_each_kind_of_movement_is_counted_once(monkeypatch):
     got = T.build(history, [], fixes)["views"][7]["demand"]
     # d went away before its fix merged, so the fix does not explain it.
     assert got["moved"] == {"new": 1, "back": 1, "fixed": 1, "alarm": 1, "gone": 2,
-                            "unclear": 0, "changed": 0}
+                            "unclear": 0, "changed": 0, "doubt": 0, "broken": 0}
     assert (got["start"], got["end"]) == (4, 2)
 
 
@@ -174,6 +174,7 @@ def test_sources_without_enough_history_are_left_out_and_named(monkeypatch):
     assert kind(t, CONFIG)["verdict"] == "early"
     words = draw(t)[1]
     assert "Too early for a trend" in words and "leaves out all or part of 1 of the 2 kinds" in words
+    assert "were not read on both days" in words
 
 
 def test_an_unlisted_check_is_shown_once_it_lists_something():
@@ -186,6 +187,76 @@ def test_an_unlisted_check_is_shown_once_it_lists_something():
 def test_every_known_source_belongs_to_one_kind():
     placed = [s for _i, _t, sources in T.KINDS for s in sources]
     assert sorted(placed) == sorted(set(H.RULES) - {"hygiene"})
+
+
+def test_a_trend_must_outweigh_what_is_in_doubt(monkeypatch):
+    only(monkeypatch, REFS)
+    a, b, c, d, e, f = KEYS
+    # The list went from 2 to 5, but only one departure is proven.
+    t = T.build(lines(d7=obs(a, b, unknown=["*"]), d0=obs(b, c, d, e, f)), [], None)
+    assert kind(t, REFS)["verdict"] == "unclear"
+    page, words = draw(t)
+    assert "Unclear since 14 December: 1 went away, but 4 could not be compared." in words
+    assert "the list shrank" not in words and "Another 4 could not be compared." in words
+    assert "0*" in words
+    t = T.build(lines(d7=obs(a), d6=obs(), d0=obs(a, b, c, d)), [], None)
+    assert kind(t, REFS)["verdict"] == "worse"
+
+
+def test_nothing_seen_is_not_nothing_there(monkeypatch):
+    only(monkeypatch, REFS)
+    blind = obs(unknown=["*"])
+    words = draw(T.build(lines(d7=blind, d0=blind), [], None))[1]
+    assert "None seen since 14 December, but not everything could be checked." in words
+    assert "Some checks could not see everything, so there may be more." in words
+    # Three came and went unproven in between: they cancel, but they are in doubt.
+    t = T.build(lines(d7=blind, d4=obs(*KEYS[:3]), d0=blind), [], None)
+    assert kind(t, REFS)["verdict"] == "unclear" and kind(t, REFS)["moved"]["unclear"] == 0
+    assert "None" not in C.kind_sentence(kind(t, REFS))
+
+
+def test_a_changed_check_never_reads_as_a_longer_or_shorter_list(monkeypatch):
+    only(monkeypatch, REFS)
+    t = T.build(lines(d7=obs(*KEYS), d4=obs(KEYS[0], basis=2), d0=obs(*KEYS[:2], basis=2)), [], None)
+    words = draw(t)[1]
+    assert "the list grew" not in words and "A check itself also changed" in words
+
+
+def test_totals_cover_the_same_first_and_last_day(monkeypatch):
+    only(monkeypatch, REFS, CONFIG)
+    conf = [f"config:ws:config/a.yaml:{n}" for n in range(8)]
+    history = lines(d10=obs(*KEYS[:3]), d7=obs(*KEYS[:3]), d1=obs(*KEYS[:3]), d0=obs(*KEYS[:3]))
+    for line, o in zip(history, (obs(*conf), obs(conf[0]), obs(conf[0]), obs(state="unread"))):
+        line["sources"][CONFIG] = dict(o, observed_at=line["date"] + "T18:00:00Z")
+    t = T.build(history, [], None)
+    d = t["views"][7]["demand"]
+    assert (d["since"], d["until"], d["start"], d["end"], d["sources"]) == (ago(7), ago(1), 4, 4, 2)
+    words = draw(t)[1]
+    assert "Between 14 December and 20 December" in words and "In these checks on 20 December 4" in words
+
+
+def test_a_return_first_seen_on_a_partial_day_still_came_back(monkeypatch):
+    only(monkeypatch, REFS)
+    a = KEYS[0]
+    t = T.build(lines(d8=obs(a), d6=obs(), d3=obs(a, state="partial"), d0=obs(a)), [], None)
+    moved = kind(t, REFS)["moved"]
+    assert (moved["back"], moved["new"], moved["gone"]) == (1, 0, 1)
+
+
+@pytest.mark.parametrize("merged, scan, what", [
+    ("T12:00:00Z", "T05:00:00Z", "gone"), ("T04:00:00Z", "T05:00:00Z", "fixed")])
+def test_a_fix_counts_only_if_the_scan_came_after_it(monkeypatch, merged, scan, what):
+    only(monkeypatch, REFS)
+    a = KEYS[0]
+    after = dict(obs(), source_at=ago(0) + scan, observed_at=ago(0) + "T22:00:00Z")
+    t = T.build(lines(d7=obs(a), d0=after), [], results(fix(a, merged=ago(0) + merged)))
+    assert kind(t, REFS)["moved"][what] == 1
+
+
+def test_the_opening_date_of_a_range_allows_for_later_gaps(monkeypatch):
+    only(monkeypatch, REFS)
+    t = T.build(lines(d40=obs(), d10=obs(), d0=obs()), [], None)
+    assert next(r["from"] for r in t["ranges"] if r["days"] == 30) == "2027-01-10"
 
 
 # ----------------------------------------------------------------- the words --
@@ -232,6 +303,23 @@ def test_what_waits_is_only_what_is_still_listed(monkeypatch):
     assert [r["key"] for r in w["returned"]] == [a]
 
 
+def test_waiting_never_gives_an_all_clear_it_cannot_support(monkeypatch):
+    only(monkeypatch, REFS)
+    words = draw(T.build(lines(d0=obs(state="unread")), [], None))[1]
+    assert "Nothing is waiting" not in words and "Not known today. Some checks were not read" in words
+    words = draw(T.build(lines(d0=obs(KEYS[0], unknown=["*"])), [shift(1, deferred=KEYS)], None))[1]
+    assert "At least 1 finding listed now, from at least 1 separate problem." in words
+    assert "Not known: fewer than two shifts recorded what they put off." in words
+
+
+def test_one_message_put_off_for_two_repos_counts_as_one_problem(monkeypatch):
+    only(monkeypatch, "noise")
+    a, b = "noise:lib:w:a warning", "noise:ws:w:a warning"
+    w = T.build(lines("noise", d0=obs(a, b)), [shift(1, deferred=[a]), shift(2, deferred=[b])],
+                None)["waiting"]
+    assert [(r["times"], r["findings"]) for r in w["put_off"]] == [(2, 2)]
+
+
 def test_one_message_in_many_repos_waits_once(monkeypatch):
     only(monkeypatch, "noise")
     keys = [f"noise:{r}:w:a warning" for r in ("lib", "ws", "tool")]
@@ -249,7 +337,7 @@ def test_shift_costs_keep_gaps_and_review_time_apart(monkeypatch):
     assert [r["review_minutes"] for r in t["shifts"]] == [5, 5, None]
     page, words = draw(t)
     assert "The last shift did not record it." in words
-    assert "recorded for 2 maintenance-only shifts: usually 5 min" in words
+    assert "recorded for 2 maintenance-only shifts: 5 min and 5 min" in words
     assert page.count("not recorded") == 2
 
 
@@ -319,6 +407,25 @@ def test_the_page_carries_the_graphs_and_publishes_their_numbers(tmp_path, monke
                                             "achieved", "history", "numbers")]
     assert at == sorted(at)
     assert json.loads((folder / "trends.json").read_text())["today"] == ago(0)
+
+
+def test_a_fault_in_the_graphs_leaves_the_rest_of_the_page(tmp_path, monkeypatch):
+    import _homeostasis_activity as A
+    import _homeostasis_charts as charts
+    import _theme
+    (tmp_path / "Mind" / "batches").mkdir(parents=True)
+    data = A.collect(tmp_path / "Mind", lambda e: None, datetime(2026, 12, 21, 18, tzinfo=timezone.utc))
+    data["trends"] = T.build(daily(8, KEYS[0]), [], results())
+    monkeypatch.setattr(charts, "_cost", lambda t: 1 / 0)
+    A.write(data, tmp_path / "out", _theme, org="o", repo="B", boards={}, address="B/homeostasis/")
+    page = (tmp_path / "out" / "homeostasis" / "index.html").read_text()
+    assert "could not be read at this refresh" in page and 'id="history"' in page
+
+
+def test_period_buttons_wait_for_the_script(monkeypatch):
+    only(monkeypatch, REFS)
+    page = draw(T.build(daily(8), [], None))[0]
+    assert 'aria-label="Period shown" hidden>' in page and "p.hidden=false" in C.JS
 
 
 def test_the_board_reads_trends_last():
