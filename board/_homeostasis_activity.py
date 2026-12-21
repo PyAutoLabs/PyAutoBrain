@@ -733,8 +733,9 @@ def _shift_table(shifts: list, prefix: str = "") -> str:
     for s in shifts:
         put_off = str(len(s["deferred"])) if s["deferred"] is not None else "not recorded"
         tokens = f"{s['tokens']:,}" if s["tokens"] is not None else "not recorded"
+        link = _a(f"{prefix}shifts/{s['slot']}.html", _when(s["started"]))
         rows.append(
-            f'<tr><td>{_a(f"{prefix}shifts/{s["slot"]}.html", _when(s["started"]))}</td>'
+            f'<tr><td>{link}</td>'
             f'<td>{html.escape(STATE_WORDS.get(s["state"]) or shift_sentence(s))}</td>'
             f'<td data-label="Put off">{put_off}</td>'
             f'<td data-label="Tokens">{tokens}</td>'
