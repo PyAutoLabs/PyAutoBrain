@@ -196,8 +196,8 @@ def test_a_trend_must_outweigh_what_is_in_doubt(monkeypatch):
     t = T.build(lines(d7=obs(a, b, unknown=["*"]), d0=obs(b, c, d, e, f)), [], None)
     assert kind(t, REFS)["verdict"] == "unclear"
     page, words = draw(t)
-    assert "Unclear since 14 December: 1 went away, but 4 could not be compared." in words
-    assert "the list shrank" not in words and "Another 4 could not be compared." in words
+    assert "Unclear since 14 December: 1 went away, but 4 changes could not be compared." in words
+    assert "the list shrank" not in words and "Another 4 changes could not be compared." in words
     assert "0*" in words
     t = T.build(lines(d7=obs(a), d6=obs(), d0=obs(a, b, c, d)), [], None)
     assert kind(t, REFS)["verdict"] == "worse"
@@ -208,6 +208,7 @@ def test_nothing_seen_is_not_nothing_there(monkeypatch):
     blind = obs(unknown=["*"])
     words = draw(T.build(lines(d7=blind, d0=blind), [], None))[1]
     assert "None seen since 14 December, but not everything could be checked." in words
+    assert "No change seen, but not everything could be checked:" in words
     assert "Some checks could not see everything, so there may be more." in words
     # Three came and went unproven in between: they cancel, but they are in doubt.
     t = T.build(lines(d7=blind, d4=obs(*KEYS[:3]), d0=blind), [], None)
@@ -246,17 +247,31 @@ def test_a_return_first_seen_on_a_partial_day_still_came_back(monkeypatch):
 @pytest.mark.parametrize("merged, scan, what", [
     ("T12:00:00Z", "T05:00:00Z", "gone"), ("T04:00:00Z", "T05:00:00Z", "fixed")])
 def test_a_fix_counts_only_if_the_scan_came_after_it(monkeypatch, merged, scan, what):
-    only(monkeypatch, REFS)
+    only(monkeypatch, "monitoring")
     a = KEYS[0]
     after = dict(obs(), source_at=ago(0) + scan, observed_at=ago(0) + "T22:00:00Z")
-    t = T.build(lines(d7=obs(a), d0=after), [], results(fix(a, merged=ago(0) + merged)))
+    t = T.build(lines("monitoring", d7=obs(a), d0=after), [], results(fix(a, merged=ago(0) + merged)))
+    assert kind(t, "monitoring")["moved"][what] == 1
+
+
+@pytest.mark.parametrize("read, what", [("T22:48:00Z", "fixed"), ("T08:20:00Z", "gone"), ("", "gone")])
+def test_a_same_day_hygiene_fix_counts_by_the_time_of_the_render(monkeypatch, read, what):
+    only(monkeypatch, REFS)
+    a = KEYS[0]
+    after = dict(obs(), source_at=ago(3) + "T23:59:34Z", observed_at=ago(2) + read)
+    t = T.build(lines(d7=obs(a), d2=after, d0=obs()), [],
+                results(fix(a, merged=ago(2) + "T13:18:00Z")))
     assert kind(t, REFS)["moved"][what] == 1
+    assert ("None of those" in draw(t)[1]) == (what == "gone")
 
 
 def test_the_opening_date_of_a_range_allows_for_later_gaps(monkeypatch):
     only(monkeypatch, REFS)
     t = T.build(lines(d40=obs(), d10=obs(), d0=obs()), [], None)
     assert next(r["from"] for r in t["ranges"] if r["days"] == 30) == "2027-01-10"
+    # Nine days old and unread today: tomorrow's reading would open the week.
+    t = T.build(lines(d9=obs(), d0=obs(state="unread")), [], None)
+    assert [r["from"] for r in t["ranges"]][:2] == ["2026-12-22", "2027-01-11"]
 
 
 # ----------------------------------------------------------------- the words --

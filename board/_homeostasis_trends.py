@@ -21,8 +21,10 @@ The rules:
   all read on the same first and last day.
 * **Going away is not a fix.** Only a finding whose merged fix was confirmed
   later counts as `fixed`, and only if the reading that missed it is later than
-  that merge. A reading with a date but no time counts as the start of its day, so
-  a same-day fix may be missed but never invented.
+  that merge. Every render scans hygiene afresh, and its `source_at` is only the
+  start of the scan's day, so there the render's own time counts. An imported day
+  has no time and counts as the start of that day, so a same-day fix may be missed
+  but never invented.
 
 A workflow that also blocks a release is listed by two checks, and `demand` counts
 it in each.
@@ -140,7 +142,8 @@ def flow(lines: list, source: str, start: str, end: str, fixes: dict) -> dict:
             row["back" if n else "new"] += 1
         for key in step["gone"]:
             # Only its last disappearance can be the one a fix explains.
-            read = by[b]["source_at"] or by[b]["observed_at"] or ""
+            own = None if source.partition(":")[0] == "hygiene" else by[b]["source_at"]
+            read = own or by[b]["observed_at"] or ""
             whats = {w for at, w in fixes.get(key, ()) if at <= read} \
                 if runs[key][-1]["last"] < b else set()
             row["fixed" if "fixed" in whats else "alarm" if "alarm" in whats else "gone"] += 1
@@ -305,7 +308,8 @@ def build(lines: list, shifts: list, result: dict | None) -> dict:
     for n in RANGES:
         ready = any(window(d, today, n) for d in comparable.values())
         ranges.append({"days": n, "ready": ready, "from": None if ready else min(
-            (day for d in every if (day := _before(d, -n)) > today), default=None)})
+            (max(_before(d, -n), _before(today, -1)) for d in every
+             if _before(d, -n - SLACK) > today), default=None)})
     for n in [r["days"] for r in ranges if r["ready"]] or [RANGES[0]]:
         views[n] = {"kinds": [kind_view(lines, k, today, n, fixes) for k in kinds],
                     "demand": demand(lines, kinds, today, n, fixes)}

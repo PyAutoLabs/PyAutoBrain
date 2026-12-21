@@ -95,6 +95,7 @@ JS = """
 """
 
 VERDICT_WORDS = (("better", "Fewer"), ("worse", "More"), ("level", "No net change"),
+                 ("seen", "No change seen, but not everything could be checked"),
                  ("unclear", "Cannot be compared"), ("early", "Too early to say"),
                  ("unread", "Not read today"))
 
@@ -250,7 +251,7 @@ def updown(days: list, since: str, today: str) -> str:
                 at += sign * size
                 words.append(f"{value} {label.lower()}")
         words += [f"{day['changed']:+} because a check changed"] if day["broken"] else []
-        words += [f"{day['doubt']} could not be compared"] if day["doubt"] else []
+        words += [f"{_n(day['doubt'], 'change')} could not be compared"] if day["doubt"] else []
         out.append(f'<rect class="hit" x="{x:.1f}" y="0" width="{slot:.1f}" height="{floor}" '
                    f'data-tip="{_e(_date(date))}: {_e(_join(words) if words else "no change")}"/>')
     return _svg(f"New findings and findings that went away, {_date(since)} to {_date(today)}.",
@@ -281,20 +282,22 @@ def kind_sentence(view: dict) -> str:
     parts = moves(moved)
     if view["verdict"] == "unclear":
         return (f"Unclear since {since}: " + (f"{_join(parts)}, but " if parts else "")
-                + f"{moved['doubt']} could not be compared.")
+                + f"{_n(moved['doubt'], 'change')} could not be compared.")
     if not parts:
         what = "None" if not view["now"] else "No change"
         return (f"{what} seen since {since}, but not everything could be checked."
                 if view["partial"] else f"{what} since {since}.")
     head = {"better": "Fewer", "worse": "More", "level": "No net change"}[view["verdict"]]
     return (f"{head} since {since}: {_join(parts)}."
-            + (f" Another {moved['doubt']} could not be compared." if moved["doubt"] else ""))
+            + (f" Another {_n(moved['doubt'], 'change')} could not be compared." if moved["doubt"] else ""))
 
 
 def health_sentence(kinds: list) -> str:
     out = []
     for verdict, words in VERDICT_WORDS:
-        names = [k["title"][0].lower() + k["title"][1:] for k in kinds if k["verdict"] == verdict]
+        names = [k["title"][0].lower() + k["title"][1:] for k in kinds
+                 if ("seen" if k["verdict"] == "level" and k["partial"] and not moves(k["moved"])
+                     else k["verdict"]) == verdict]
         if names:
             out.append(f"{words}: {_join(names)}.")
     return " ".join(out)
@@ -311,7 +314,7 @@ def demand_sentence(d: dict, kinds: int, today: str, fixes_read: bool) -> str:
     if m["broken"] or m["doubt"]:
         text += "."
         if m["doubt"]:
-            text += f" Another {m['doubt']} could not be compared."
+            text += f" Another {_n(m['doubt'], 'change')} could not be compared."
         if m["broken"]:
             text += " A check itself also changed, so not every day can be compared."
     else:
@@ -321,8 +324,8 @@ def demand_sentence(d: dict, kinds: int, today: str, fixes_read: bool) -> str:
     if d["partial"]:
         text += " Some checks could not see everything, so there may be more."
     if away:
-        text += (f" {m['fixed'] or 'None'} of those that went away "
-                 f"{'has' if m['fixed'] == 1 else 'have'} a confirmed fix." if fixes_read else
+        text += (f" {m['fixed'] or 'None'} of those that went away could be matched to a "
+                 "confirmed fix." if fixes_read else
                  " Whether fixes explain it could not be read.")
     left = len(d["left_out"])
     if left:
@@ -370,7 +373,7 @@ def _sum_table(d: dict) -> str:
     if m["broken"]:
         rows.append(("A check changed", m["changed"], "±"))
     if m["doubt"]:
-        rows.append(("Could not be compared", m["unclear"], "±"))
+        rows.append(("Changes that could not be compared", m["unclear"], "±"))
     rows.append((f"In these checks on {_date(d['until'])}", d["end"], "total"))
     out = []
     for label, value, sign in rows:
