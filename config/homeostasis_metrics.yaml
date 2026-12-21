@@ -3,7 +3,8 @@
 # What each maintenance number means before any page shows it. The history the
 # numbers come from is `board/_homeostasis_history.py`.
 #
-#   status       measured      `calculation` names a function in that module
+#   status       measured      `calculation` names a function in that module, or
+#                              `measure` one in `board/_homeostasis_recovery.py`
 #                not-measured  `needs` says what is missing; show "not known",
 #                              never zero
 #   calculation  one of `_homeostasis_history.CALCULATIONS`
@@ -12,7 +13,7 @@
 #
 # There is no overall health score on purpose. Bump `version` when a
 # definition changes meaning.
-version: 1
+version: 2
 
 shared_limits:
   - "Counts are of findings the boards report, not of every problem that exists."
@@ -125,21 +126,33 @@ maintenance_effectiveness:
     limits: "Not a recurrence rate, which needs verified fixes to divide by."
     missing: "A day that was not read, or did not cover the repository, never counts as gone."
   verified_resolutions:
-    status: not-measured
-    meaning: "Problems confirmed fixed by fresh evidence after a merge."
-    needs: "Phase 7: match each fix to a later complete reading of the same source."
+    status: measured
+    measure: confirmed
+    sources: any
+    meaning: "Merged fixes confirmed by a later check that could have reported the problem and did not."
+    limits: "Release checks, and skipped scripts the smoke tests do not run, can never be confirmed. A problem that comes back stops counting."
+    missing: "A fix without such a check is waiting or cannot be judged. It is never counted as fixed."
   median_time_to_resolution:
-    status: not-measured
-    meaning: "The middle time from first report to verified fix."
-    needs: "Phase 7's verified fixes, and enough of them to have a middle."
+    status: measured
+    measure: days_to_resolution
+    sources: any
+    meaning: "The middle number of days from first report to the day a check confirmed the fix."
+    limits: "Whole days. It includes the wait for the next check, so the fix itself was faster."
+    missing: "Not known with fewer than five confirmed fixes."
   recurrence_rate:
-    status: not-measured
-    meaning: "The share of verified fixes whose problem came back."
-    needs: "Phase 7's verified fixes. Reappeared findings are its raw evidence."
+    status: measured
+    measure: recurrence
+    sources: any
+    meaning: "The share of once confirmed fixes whose problem was reported again."
+    limits: "A new problem with the same key counts as the old one coming back."
+    missing: "Not known with no confirmed fix."
   duplicate_investigations:
-    status: not-measured
-    meaning: "Tasks that looked into a cause another task already covered."
-    needs: "A link from each task to a cause (Phase 7)."
+    status: measured
+    measure: duplicates
+    sources: any
+    meaning: "Closed tasks beyond the first on the same problem and the same fix."
+    limits: "Only tasks that carry a finding's key and link the fix can be matched."
+    missing: "Zero means none was found among those tasks."
   obsolete_tasks_dispatched:
     status: not-measured
     meaning: "Tasks started on a problem that was already gone."
@@ -149,19 +162,22 @@ maintenance_effectiveness:
     meaning: "Findings a shift passed over more than once."
     needs: "Deferrals joined across shift records (Phase 9)."
   fixes_awaiting_verification:
-    status: not-measured
-    meaning: "Merged fixes with no later reading to confirm them."
-    needs: "Phase 7."
+    status: measured
+    measure: awaiting
+    sources: any
+    meaning: "Merged fixes whose deciding check has not come yet."
+    limits: "Leaves out the fixes that no check can settle."
+    missing: "A fix whose pull request GitHub did not return counts here."
 
 operational_efficiency:
   review_minutes_per_resolution:
     status: not-measured
     meaning: "Human review time for each verified fix."
-    needs: "Recorded review minutes, which no source keeps today, and Phase 7."
+    needs: "Recorded review minutes, which no source keeps today."
   tokens_per_resolution:
     status: not-measured
     meaning: "Tokens spent for each verified fix."
-    needs: "Phase 7. Shift records already hold the tokens."
+    needs: "Tokens per task joined to confirmed fixes (Phase 10). Shift records already hold the tokens."
   tasks_without_intervention:
     status: not-measured
     meaning: "Tasks finished without a human stepping in."
@@ -173,7 +189,7 @@ operational_efficiency:
   useful_worker_sessions:
     status: not-measured
     meaning: "Worker sessions that ended in a merged change or a sound finding."
-    needs: "Session outcomes joined to Phase 7's results (Phase 10)."
+    needs: "Session outcomes joined to the results of fixes (Phase 10)."
   resource_utilisation:
     status: not-measured
     meaning: "How much of a shift's allowance was used."

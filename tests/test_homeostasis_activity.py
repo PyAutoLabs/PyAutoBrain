@@ -139,7 +139,7 @@ def test_combined_shift_shows_only_maintenance_and_leads_with_the_decision(tmp_p
     assert "15 min for everything in the shared shift" in text and "18 min" in text
     assert "Blocked or not started: 9 min would exceed the budget" in text
     assert "3 findings were put off, because one shift may file only 3" in text
-    assert "no later health check" in text.lower()
+    assert "no later health check is recorded" in text.lower()
     assert feed["schema_version"] == 1 and feed["decisions"] == 1 and feed["running"] is None
     assert feed["latest"]["outcomes"] == {"review": 1, "waiting": 1, "looked-into": 1}
     assert index.index('id="decisions"') < index.index('id="latest"') < index.index('id="history"')

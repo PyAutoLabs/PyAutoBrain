@@ -22,6 +22,13 @@ An observation::
      "observed_at": "<UTC>", "source_at": "<UTC, the source's own time>" | null,
      "sha": "<Brain commit>" | null, "origin": "render|hygiene-ledger|shift-snapshot"}
 
+A day may also hold `evidence` (`_homeostasis_recovery.py`), what GitHub said
+that day about merged fixes and may later delete::
+
+    {"merges": {"<owner/repo#n>": {"at", "sha"} | {}},      {}: not a merged fix
+     "runs": [{"key", "fix": "<merge sha>", "result": "pass|fail|read",
+               "url", "at", "sha"}]}
+
 The rules:
 
 * **Unknown is never zero, and never fixed.** A source that was not read whole,
@@ -99,9 +106,13 @@ class HistoryError(ledger.LedgerError):
     altering a day, or a result no longer matches what it cites."""
 
 
-def _maintain():
+def _batch():
     import _homeostasis
-    return _homeostasis._batch()[0]
+    return _homeostasis._batch()
+
+
+def _maintain():
+    return _batch()[0]
 
 
 def _digest(value) -> str:
@@ -270,10 +281,19 @@ def cause_of(key: str) -> str:
 
 # --- the file --------------------------------------------------------------------
 
+def _valid_evidence(kept) -> bool:
+    return (isinstance(kept, dict) and isinstance(kept.get("merges", {}), dict)
+            and all(isinstance(m, dict) for m in kept.get("merges", {}).values())
+            and isinstance(kept.get("runs", []), list)
+            and all(isinstance(r, dict) and all(isinstance(r.get(f), str) for f in (
+                "key", "fix", "result", "at")) for r in kept.get("runs", [])))
+
+
 def _valid(line) -> bool:
     if not (isinstance(line, dict) and line.get("schema") == SCHEMA
             and _DATE_RX.match(str(line.get("date") or ""))
-            and isinstance(line.get("sources"), dict)):
+            and isinstance(line.get("sources"), dict)
+            and _valid_evidence(line.get("evidence", {}))):
         return False
     return all(isinstance(o, dict) and o.get("state") in STATES
                and isinstance(o.get("keys"), list) and isinstance(o.get("scope"), dict)
@@ -338,9 +358,26 @@ def record(path: Path, line: dict) -> list[dict]:
         last = lines.pop()
         sources = {s: merge_source(last["sources"].get(s), sources[s]) if s in sources
                    else last["sources"][s] for s in {**last["sources"], **sources}}
+        if last.get("evidence"):
+            line = dict(line, evidence=last["evidence"])
     lines.append(dict(line, sources=sources))
     ledger.write_ledger(path, lines)
     return lines
+
+
+def add_evidence(path: Path, new: dict, now: datetime) -> bool:
+    """Add merges and runs to today's line. False, writing nothing, when there
+    is nothing new or today has no line: they are then looked up again."""
+    lines = read_history(path)
+    if (not any(new.values()) or not lines
+            or lines[-1]["date"] != now.astimezone(timezone.utc).strftime("%Y-%m-%d")):
+        return False
+    kept = lines[-1].get("evidence") or {}
+    runs = kept.get("runs") or []
+    lines[-1]["evidence"] = {"merges": {**(kept.get("merges") or {}), **new["merges"]},
+                             "runs": runs + [r for r in new["runs"] if r not in runs]}
+    ledger.write_ledger(path, lines)
+    return True
 
 
 # --- seed: the days that already have evidence ---------------------------------------
