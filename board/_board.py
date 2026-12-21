@@ -39,6 +39,7 @@ import _homeostasis_activity as activity  # noqa: E402
 # Its daily history of raw findings (PyAutoBrain#900).
 import _homeostasis_history as maintenance_history  # noqa: E402
 import _homeostasis_recovery as recovery  # noqa: E402
+import _homeostasis_trends as trends  # noqa: E402
 import _theme  # noqa: E402
 
 THEME_ORGAN = "brain"  # whose logo this page wears
@@ -685,6 +686,11 @@ def collect():
             repo_path(PYAUTO_ROOT, "PyAutoMind"), Path(os.environ[maintenance_history.ENV]),
             homes={h.rpartition("/")[2].lower(): h for h in homes},
             read=lambda endpoint: gh_json([endpoint]), heart=heart_read.get("board"), now=now)
+    # The page's graphs, last: they read today's line and the results of fixes.
+    if data["activity"] is not None and os.environ.get(maintenance_history.ENV):
+        data["activity"]["trends"] = (
+            trends.collect(Path(os.environ[maintenance_history.ENV]), data["activity"])
+            if kept is not None else {"error": "the history was not recorded"})
     return data
 
 

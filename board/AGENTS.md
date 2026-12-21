@@ -192,6 +192,19 @@ It reads a close-out's `library-pr:`, `workspace-pr:`, `- PR:` and `covered-by:`
 lines first, and its prose only without them. A record that names no pull request
 is listed as unlinked, not guessed.
 
+**The graphs** (PyAutoBrain#906). `board/_homeostasis_trends.py` works out every
+number the page draws, from the history, the results of fixes and the shift
+records, and publishes them as `homeostasis/trends.json`.
+`board/_homeostasis_charts.py` draws and words them. Its rules:
+
+- only comparable days are drawn; a missing day or a changed check breaks the line;
+- a 7, 30 or 90 day range stays off until some check's history fills it;
+- start + new + came back - went away, with what could not be compared shown
+  apart, always equals the end;
+- a finding that went away counts as fixed only through a confirmed fix;
+- every graph has a plain sentence, and its numbers are in the table at the end of
+  the page or in the shift list. Nothing is folded away.
+
 ## Local evidence and retired morning routine
 
 Morning sync, its timer installer and the wake-up skill are retired. Independent

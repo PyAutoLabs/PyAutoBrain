@@ -5,6 +5,7 @@
 #
 #   status       measured      `calculation` names a function in that module, or
 #                              `measure` one in `board/_homeostasis_recovery.py`
+#                              or `trend` one in `board/_homeostasis_trends.py`
 #                not-measured  `needs` says what is missing; show "not known",
 #                              never zero
 #   calculation  one of `_homeostasis_history.CALCULATIONS`
@@ -13,7 +14,7 @@
 #
 # There is no overall health score on purpose. Bump `version` when a
 # definition changes meaning.
-version: 2
+version: 3
 
 shared_limits:
   - "Counts are of findings the boards report, not of every problem that exists."
@@ -74,7 +75,7 @@ software_health:
   ci_execution_times:
     status: not-measured
     meaning: "How long each CI check takes."
-    needs: "Heart already keeps this in its daily gate timings. Phase 8 should read it there, not copy it here."
+    needs: "Nothing here. Heart keeps it in its daily gate timings and shows it on its own board, which the page links."
 
 maintenance_effectiveness:
   outstanding_causes:
@@ -158,9 +159,13 @@ maintenance_effectiveness:
     meaning: "Tasks started on a problem that was already gone."
     needs: "Task records matched to the reading at dispatch (Phase 9)."
   repeatedly_deferred_findings:
-    status: not-measured
-    meaning: "Findings a shift passed over more than once."
-    needs: "Deferrals joined across shift records (Phase 9)."
+    status: measured
+    trend: waiting
+    field: put_off
+    sources: any
+    meaning: "Findings still listed today that more than one completed shift put off because of a limit."
+    limits: "Only shifts whose record lists every finding they put off are counted. One noise message counts once, however many repositories report it."
+    missing: "A shift whose list is missing or cut short is left out, and the number of shifts counted is shown."
   fixes_awaiting_verification:
     status: measured
     measure: awaiting
@@ -173,7 +178,7 @@ operational_efficiency:
   review_minutes_per_resolution:
     status: not-measured
     meaning: "Human review time for each verified fix."
-    needs: "Recorded review minutes, which no source keeps today."
+    needs: "Review minutes for shared shifts, which are timed as a whole. The page shows them for maintenance-only shifts."
   tokens_per_resolution:
     status: not-measured
     meaning: "Tokens spent for each verified fix."
