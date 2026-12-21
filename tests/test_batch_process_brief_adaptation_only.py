@@ -34,7 +34,7 @@ from _shift_fixtures import _batch  # noqa: E402
 import _brief  # noqa: E402
 import _orchestrator as orch  # noqa: E402
 
-QUEUED = "draft/feature/pyautofit/qtask.md"
+QUEUED = "draft/feature/example_lib/qtask.md"
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +52,7 @@ def _mind(root: Path) -> Path:
     (m / "goals.md").write_text(pb.GOALS, encoding="utf-8")
     (m / QUEUED).parent.mkdir(parents=True)
     (m / QUEUED).write_text(sf.PROMPT.format(name="qtask").replace(
-        "PyAutoBrain", "PyAutoFit").replace("Witness:", "Lane: local-dev\nWitness:"),
+        "PyAutoBrain", "example_lib").replace("Witness:", "Lane: local-dev\nWitness:"),
         encoding="utf-8")
     (m / "queue.md").write_text(f"# Queue\n\n## 1. Q task\n- kind: prompt\n- ref: {QUEUED}\n",
                                 encoding="utf-8")
