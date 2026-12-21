@@ -473,6 +473,7 @@ DOMAIN_NOUNS = {
     "autogalaxy": ("galaxy", "galaxy morphology"),
     "autocti": ("CTI", "charge transfer inefficiency"),
     "autofit": ("model-fitting", "statistical model-fitting"),
+    "autoreduce": ("data-reduction", "astronomical data reduction"),
 }
 
 

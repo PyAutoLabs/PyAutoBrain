@@ -48,6 +48,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # `bin/pyauto-brain` runs whatever `python3` is first on the path, which can be
+  # 3.10. The suite below runs newer versions only, so it cannot see syntax that
+  # 3.10 rejects (#899: an f-string that needed 3.12 stopped the board).
+  compiles-on-3-10:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Every tracked Python file compiles
+        run: git ls-files -z '*.py' | xargs -0 python -m py_compile
+
   pytest:
     runs-on: ubuntu-latest
     strategy:

@@ -71,8 +71,8 @@ One table, used by **both** birth and sync, so a generic file reads the same
 whichever route brought it into a sibling. Most specific first: the assistant
 name, the `al_` → `ac_` skill prefix (word-anchored), the library repo name,
 the **UPPERCASE** package form, the lowercase package, then the **domain noun**
-(`DOMAIN_NOUNS`: lensing / galaxy / CTI / model-fitting, each with its longer
-phrase, word-anchored so `microlensing` survives).
+(`DOMAIN_NOUNS`: lensing / galaxy / CTI / model-fitting / data-reduction, each
+with its longer phrase, word-anchored so `microlensing` survives).
 
 The last two rules were missing at the first births, and both are still visible
 in `autocti_assistant` (PyAutoBrain#315): its generated project scaffold points

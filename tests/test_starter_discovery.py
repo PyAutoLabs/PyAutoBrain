@@ -84,3 +84,14 @@ def test_workspace_alias_uses_physical_link_base(workspace):
     assert discovery.starter(alias, False) == 0
     assert discovery.starter(workspace, False) == 0
     assert discovery.starter(alias, True) == 0
+
+
+def test_gated_skill_is_not_linked(workspace, capsys):
+    skill = workspace / 'PyAutoBrain/skills/gated'
+    skill.mkdir()
+    (skill / 'SKILL.md').write_text('---\nname: gated\ndescription: Example.\n'
+                                    'requires_maturity: cam F1 exposures bar1_stars\n---\n')
+    assert discovery.starter(workspace, True) == 0
+    assert 'HIDDEN: PyAutoBrain: gated: maturity_record is missing' in capsys.readouterr().out
+    assert not (workspace / '.claude/skills/gated').is_symlink()
+    assert (workspace / '.claude/skills/feature').is_symlink()
