@@ -134,6 +134,12 @@ def test_missing_or_incomplete_evidence_leaves_the_fix_waiting(tmp_path, later):
     assert file_fix(tmp_path, d04=obs(REFS), **later)["status"] == "waiting"
 
 
+def test_an_old_scan_kept_under_a_later_date_says_nothing(tmp_path):
+    held = dict(d04=obs(REFS), d06=obs(REFS, state="stale"))
+    assert file_fix(tmp_path / "a", **held)["status"] == "waiting"
+    assert file_fix(tmp_path / "b", **held, d07=obs())["status"] == "confirmed"
+
+
 def test_a_finding_still_listed_after_the_merge_is_not_fixed(tmp_path):
     assert file_fix(tmp_path, d04=obs(REFS), d06=obs(REFS))["status"] == "still"
 
@@ -199,6 +205,17 @@ def test_slow_tests_need_a_measured_run_with_the_fix(tmp_path):
     assert only(build(tmp_path, gone, rec, heart=None))["status"] == "waiting"
 
 
+def test_a_slow_row_kept_from_before_the_fix_is_not_a_failure(tmp_path):
+    board = heart()
+    row = {"kind": "unit", "repo": "demo_lib", "name": "test_demo/test_a.py::t:3.12",
+           "carried": True, "last_measured_at": "2026-12-04T09:00:00Z"}
+    board["performance"]["over_budget"] = [row]
+    rec, listed = {"a": record(SLOW, "timing")}, days("timing", d04=obs(SLOW), d06=obs(SLOW))
+    assert only(build(tmp_path, listed, rec, heart=board))["status"] == "waiting"
+    row["last_measured_at"] = "2026-12-06T09:00:00Z"
+    assert only(build(tmp_path, listed, rec, heart=board))["status"] == "still"
+
+
 @pytest.mark.parametrize("scripts, status", [
     ([("scripts/graphical/ep.py", "passed")], "confirmed"),
     ([("scripts/graphical/ep.py", "failed")], "waiting"),
@@ -251,6 +268,36 @@ def test_a_second_fix_is_credited_only_when_the_first_did_not_hold(tmp_path):
     assert got == {"1": "replaced", "2": "confirmed"}
 
 
+def test_a_problem_that_returns_after_a_second_fix_leaves_no_fix_confirmed(tmp_path):
+    seen = obs(REFS)
+    result, got = two_fixes(tmp_path / "a", d04=seen, d06=obs(), d08=seen)
+    assert got == {"1": "came-back", "2": "still"} and not R.confirmed(result["episodes"])
+    result, got = two_fixes(tmp_path / "b", d04=seen, d06=obs(), d08=obs(), d09=seen)
+    assert got == {"1": "came-back", "2": "replaced"} and not R.confirmed(result["episodes"])
+
+
+def test_an_unread_second_fix_never_hands_its_credit_to_the_first(tmp_path):
+    lines = days("hygiene:refs", d04=obs(REFS), d08=obs())
+    records = {"a": record(REFS, "hygiene:refs", WS_PR),
+               "b": record(REFS, "hygiene:refs", WS_PR.replace("/1", "/2"))}
+    result = build(tmp_path, lines, records, github({"demo_ws#1": MERGED}))
+    assert {e["status"] for e in result["episodes"]} == {"waiting"}
+
+
+def test_repairing_the_check_never_hides_or_confirms_an_earlier_fix(tmp_path):
+    result = build(tmp_path, days("hygiene:refs", d04=obs(REFS), d08=obs()), {
+        "a": record(REFS, "hygiene:refs", WS_PR),
+        "b-false-positive": record(REFS, "hygiene:refs", WS_PR.replace("/1", "/2"))},
+        github({"demo_ws#1": MERGED, "demo_ws#2": "2026-12-07T12:00:00Z"}))
+    s = R.summary(result)
+    assert (s["fixes"], s["unknown"], s["aside"]) == (1, 1, {"false-alarm": 1})
+
+
+def test_not_a_false_alarm_is_a_fix(tmp_path):
+    rec = record(REFS, "hygiene:refs", WS_PR).replace("Summary", "This was not a false alarm. Summary")
+    assert not only(build(tmp_path, [], {"a": rec}, github({"demo_ws#1": MERGED})))["false_alarm"]
+
+
 def test_one_message_in_two_repos_is_one_problem_fixed_only_in_both(tmp_path):
     a, b = "noise:demo_lib:W:m:text", "noise:demo_ws:W:m:text"
     runs = [{"key": a, "fix": "m1", "result": "read", "url": "u", "at": "2026-12-06T09:00:00Z"}]
@@ -297,8 +344,21 @@ def shift(tasks, process="homeostasis", pr=""):
 @pytest.mark.parametrize("process", ["homeostasis", "growth"])
 def test_a_shared_shift_credits_the_process_that_ran_the_task(tmp_path, process):
     got = build(tmp_path, [], {"a-fix": record(REFS, "hygiene:refs", WS_PR)},
-                github({"demo_ws#1": MERGED}), {"2026-12-04-pm": shift(["a_fix"], process)})
+                github({"demo_ws#1": MERGED}), {"2026-12-04-pm": shift(
+                    ["a_fix"], process, "https://github.com/o/demo_ws/issues/5")})
     assert only(got)["credit"] == process
+
+
+def test_late_work_is_credited_and_a_name_or_a_mention_alone_is_not(tmp_path):
+    late = (shift(["old_name"]) + "### Late arrivals\n- late: old_name — "
+            "https://github.com/o/demo_ws/pull/1 (after review-at)\n")
+    read = github({"demo_ws#1": MERGED})
+    rec = {"new-name": record(REFS, "hygiene:refs", WS_PR)}
+    assert only(build(tmp_path / "1", [], rec, read, {"2026-12-04-pm": late}))["credit"] == "homeostasis"
+    briefed = {"2026-12-04-pm": shift(["new_name"])}
+    assert only(build(tmp_path / "2", [], rec, read, briefed))["credit"] == "outside"
+    said = {"x": record(REFS, "hygiene:refs", WS_PR, "Filed after 2026-12-04-pm ran; fixed by hand.")}
+    assert only(build(tmp_path / "3", [], said, read, {"2026-12-04-pm": shift(["y"])}))["credit"] == "outside"
 
 
 def test_the_pull_request_outranks_the_task_name_and_covered_work_earns_nothing(tmp_path):
@@ -338,6 +398,21 @@ def test_kept_evidence_still_proves_a_fix_after_github_forgets_the_run(tmp_path)
     # A later render the same day replaces the reading and keeps the evidence.
     H.record(path, days("monitoring", d09=obs(at="2026-12-09T20:00:00Z"))[0])
     assert H.read_history(path)[-1]["evidence"]["runs"][0]["key"] == CI
+
+
+def test_unreadable_evidence_is_refused_before_it_is_written(tmp_path):
+    path = tmp_path / "h.jsonl"
+    H.ledger.write_ledger(path, days("monitoring", d09=obs(CI)))
+    before = path.read_text()
+    with pytest.raises(H.HistoryError):
+        H.add_evidence(path, {"merges": {"o/x#1": None}, "runs": []}, NOW)
+    assert path.read_text() == before
+
+
+def test_a_run_with_no_readable_time_proves_nothing(tmp_path):
+    result = build(tmp_path, days("timing", d04=obs(SLOW), d06=obs()), {"a": record(SLOW, "timing")},
+                   heart=heart(at="garbage"))
+    assert only(result)["status"] == "waiting" and not result["evidence"]["runs"]
 
 
 def test_evidence_is_never_added_to_a_past_day(tmp_path):

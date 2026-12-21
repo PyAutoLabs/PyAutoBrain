@@ -130,7 +130,7 @@ maintenance_effectiveness:
     measure: confirmed
     sources: any
     meaning: "Merged fixes confirmed by a later check that could have reported the problem and did not."
-    limits: "Release checks, and skipped scripts the smoke tests do not run, can never be confirmed. A problem that comes back stops counting."
+    limits: "Release checks, and skipped scripts the smoke tests do not list, can never be confirmed. A problem that comes back stops counting."
     missing: "A fix without such a check is waiting or cannot be judged. It is never counted as fixed."
   median_time_to_resolution:
     status: measured

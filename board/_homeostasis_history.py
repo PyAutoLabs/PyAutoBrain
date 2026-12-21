@@ -376,6 +376,8 @@ def add_evidence(path: Path, new: dict, now: datetime) -> bool:
     runs = kept.get("runs") or []
     lines[-1]["evidence"] = {"merges": {**(kept.get("merges") or {}), **new["merges"]},
                              "runs": runs + [r for r in new["runs"] if r not in runs]}
+    if not _valid(lines[-1]):
+        raise HistoryError("refusing to write evidence that could not be read back")
     ledger.write_ledger(path, lines)
     return True
 

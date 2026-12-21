@@ -546,7 +546,7 @@ def helped(data: dict) -> str:
     import _homeostasis_recovery as recovery
     s = recovery.summary(result)
     if not s["fixes"]:
-        return "Not known yet. No maintenance fix has been merged."
+        return "Not known yet. No merged fix is on record that could be counted."
     good = s["confirmed"]
     noun = "merged fix is" if s["fixes"] == 1 else "merged fixes are"
     text = f"{good} of {s['fixes']} {noun} confirmed by a check made afterwards"
@@ -563,8 +563,7 @@ def helped(data: dict) -> str:
     if s["waiting"]:
         text += f" {s['waiting']} {'is' if s['waiting'] == 1 else 'are'} waiting for a newer check."
     if s["unknown"]:
-        text += (f" {s['unknown']} cannot be judged, because no check was made that could show "
-                 "it.")
+        text += f" {s['unknown']} cannot be judged from the evidence on record."
     return text
 
 
@@ -924,10 +923,10 @@ def render_fixes(data: dict, theme, boards: dict, blob: str) -> str:
              '<p class="muted">A merge alone proves nothing. A fix is confirmed only when a later '
              "check that could have reported the problem did not. Problems that went away with no "
              "fix, and false alarms, are not counted.</p>"]
-    for status, words in RESULT_WORDS.items():
+    for status, words in (*RESULT_WORDS.items(), ("false-alarm", "False alarms, not counted")):
         rows = []
         for e in data["fixes"]["episodes"]:
-            if e["status"] != status:
+            if ("false-alarm" if e["false_alarm"] else e["status"]) != status:
                 continue
             where = _repo_of_key(e["keys"][0])
             links = [_a(f"https://github.com/{ref.replace('#', '/pull/')}", ref.partition("/")[2])
@@ -937,7 +936,7 @@ def render_fixes(data: dict, theme, boards: dict, blob: str) -> str:
             when = [f"merged {e['merged_at'][:10]}"] if e["merged_at"] else []
             if e["evidence"]:
                 when.append(f"checked {e['evidence']['date']}")
-            note = e["why"] + ("; a false alarm, so not counted" if e["false_alarm"] else "")
+            note = "the check was repaired" if e["false_alarm"] else e["why"]
             rows.append(f"<li><b>{html.escape(problem_title(e['keys'][0]))}</b>"
                         f' <span class="muted">{html.escape(where)}</span>'
                         f"<p>{html.escape(_join(when).capitalize())}"

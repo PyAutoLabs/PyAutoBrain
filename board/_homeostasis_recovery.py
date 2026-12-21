@@ -28,7 +28,8 @@ The rules:
   basis.
 * **One problem, one result.** Records with the same cause and the same pull
   requests are one episode, and a problem confirmed once is not confirmed again
-  unless it came back.
+  unless it came back. When it does, even after a later fix, no fix of it
+  counts as confirmed.
 * **Credit follows the shift records**, by pull request first, then by task name.
   A task closed as covered by other work never earns credit itself.
 
@@ -64,7 +65,7 @@ OUTSIDE = "outside"
 #: a later refresh.
 OTHER_REPO = ("the fix was made in another repository, and no run records which version of it "
               "was used")
-NOT_RUN = "the smoke tests do not run this script, so no run shows that it works"
+NOT_RUN = "the smoke tests list no script by this name, so no run shows that it works"
 MANY_RUNS = "the timing of a whole CI check covers many runs, so none can settle it"
 NO_RECORD = "nothing records which fixes this check included"
 NEVER = (OTHER_REPO, NOT_RUN, MANY_RUNS, NO_RECORD)
@@ -80,8 +81,9 @@ _NO_FIX = re.compile(r"Closed by the maintenance writer|Self-healed|no fix recor
 #: A line of prose that names the fix: it says "merged", or is a bullet that
 #: opens with the pull request.
 _PROSE_PR = re.compile(r"\bmerged\b|^- [^#]{0,60}\w#\d+", re.I)
-_FALSE_ALARM = re.compile(r"false[- ]positive|false alarm", re.I)
-_SLOT = re.compile(r"\b(\d{4}-\d{2}-\d{2}-(?:am|pm)\d*)\b")
+_FALSE_ALARM = re.compile(r"(?<!not a )(?<!no )(?<!not )(?:false[- ]positive|false alarm)", re.I)
+#: "shift <slot>", not any mention of one.
+_SLOT = re.compile(r"\bshift (?:worker )?(\d{4}-\d{2}-\d{2}-(?:am|pm)\d*)\b", re.I)
 
 
 # --- the Mind: closed tasks ---------------------------------------------------------
@@ -185,19 +187,22 @@ def shift_owners(mind: Path) -> dict:
                 if picks:
                     blocks[name] |= {p.strip() for p in picks[1].split(",")}
             table, packets = activity._table(digest), activity._packet_links(digest)
+            late = {m[1]: [x["url"] for x in activity._links(m[2])] for m in
+                    re.finditer(r"^- late: (\S+) — (.*)$", digest, re.M)}
         except Exception:  # noqa: BLE001 - one bad record costs its own credit only
             continue
         only = next(iter(blocks)) if len(blocks) == 1 else ""
         if only:
             out["slots"][path.stem] = only
         links = {t: [x["url"] for x in row["links"]] for t, row in table.items()}
-        for task, urls in packets.items():
+        for task, urls in (*packets.items(), *late.items()):
             links.setdefault(task, []).extend(urls)
         for task in {*links, *(t for names in blocks.values() for t in names)}:
             owner = only or next((n for n, names in blocks.items() if task in names), "")
             if not owner:
                 continue
-            out["tasks"][_norm(task)] = owner
+            if links.get(task):  # named in a brief alone, it may not have run
+                out["tasks"][_norm(task)] = owner
             for url in links.get(task, []):
                 m = _URL.match(url)
                 if m:
@@ -273,6 +278,10 @@ def merge_of(ref: str, known: dict, new: dict, ask) -> dict | None:
     return new[ref]
 
 
+def _since(moment, after) -> bool:
+    return bool(_time(moment)) and _time(moment) >= _time(after)
+
+
 def contains(repo: str, sha: str, head: str, ask) -> bool | None:
     if not sha or not head:
         return None
@@ -315,12 +324,21 @@ def _ci_runs(key: str, home: str, after: str, ask) -> tuple[list[dict], str]:
         same = ((run.get("head_repository") or {}).get("full_name") or "").lower() == home.lower()
         if (result and same and run.get("name") == workflow
                 and not str(run.get("event")).startswith("pull_request")
-                and str(run.get("created_at")) >= after):
+                and _since(run.get("created_at"), after)):
             got = {"result": result, "sha": run.get("head_sha"), "url": run.get("html_url"),
                    "at": run.get("updated_at") or run["created_at"], "started": run["created_at"]}
             if result not in out or got["at"] > out[result]["at"]:
                 out[result] = got
     return list(out.values()), "" if out else "the workflow has not finished a run since the fix"
+
+
+def _measured_since(perf: dict, key: str, after: str) -> bool:
+    """False when every over-budget row behind `key` is from before `after`:
+    Heart keeps a row for some reads after its test was last measured."""
+    M, _W = history._batch()
+    rows = [r for r in perf.get("over_budget") or [] if isinstance(r, dict) and M.slow_key(
+        str(r.get("kind")), str(r.get("repo")), str(r.get("name"))) == key]
+    return not rows or any(_since(r.get("last_measured_at"), after) for r in rows)
 
 
 def _rows_as_runs(rows: list[dict], result: str) -> list[dict]:
@@ -393,11 +411,13 @@ def find_runs(key: str, source: str, merges: dict, homes: dict, heart: dict | No
     else:
         if heart is None:
             return [], "Heart's board could not be read"
+        if not _measured_since(heart.get("performance") or {}, key, after):
+            return [], "it is still listed, from a run before the fix"
         found, why = _board_runs(key, home, heart, ask)
         groups = [found] if found else []
     out = []
     for group in groups:
-        if any(not r.get("started") or not r.get("at") or r["started"] < after for r in group):
+        if not all(_time(r.get("at")) and _since(r.get("started"), after) for r in group):
             why = "the latest run is from before the fix"
             continue
         included = [contains(home, last["sha"], r["sha"], ask) for r in group]
@@ -405,7 +425,7 @@ def find_runs(key: str, source: str, merges: dict, homes: dict, heart: dict | No
             why = (NO_GITHUB if None in included
                    else "the latest run did not include the fix")
             continue
-        newest = max(group, key=lambda r: r["at"])
+        newest = max(group, key=lambda r: _time(r["at"]))
         if newest["result"] not in have:
             out.append({"key": key, "fix": last["sha"], "result": newest["result"],
                         "url": newest["url"], "at": newest["at"], "sha": newest["sha"]})
@@ -456,11 +476,14 @@ def judge(lines: list[dict], *, keys: list[str], source: str, merged_at: str, sh
         obs = history._obs(line, source)
         if not obs or obs["state"] == history.UNREAD:
             continue
+        if obs["state"] == history.STALE and (source.startswith("hygiene")
+                                              or not _time(obs.get("source_at"))):
+            continue  # an older scan, from a day the line does not say
         at = _read_at(line, obs, source)
         if at < merged or (end and at >= end):
             continue
         cite = {"date": line["date"], "source": source, "digest": history._digest(obs)}
-        usable_runs = [r for r in runs if (_time(r["at"]) or at) <= at]
+        usable_runs = [r for r in runs if _time(r["at"]) and _time(r["at"]) <= at]
         if set(keys) & set(obs["keys"]):
             if status == CONFIRMED:
                 status, note, shown = BACK, "", cite
@@ -518,7 +541,7 @@ def _source_of(record: dict, key: str, lines: list[dict]) -> str:
 def _first_seen(lines: list[dict], keys, source: str, filed: str, merged_at: str) -> str:
     """The first day of the problem's run on the list before the merge, or the
     day its task was filed when that is earlier."""
-    days = [filed] if filed else []
+    days = [filed] if filed and filed <= merged_at[:10] else []
     before = [e for e in lines if e["date"] <= merged_at[:10]]
     for key, runs in history.spans(before, source=source).items():
         if key in keys:
@@ -561,25 +584,49 @@ def build(mind: Path, lines: list[dict], *, homes: dict, read, heart: dict | Non
         group["merged_at"] = max((m["at"] for m in group["merges"].values()), default="")
         by_cause.setdefault(group["cause"], []).append(group)
     episodes = []
-    for cause, group_list in sorted(by_cause.items()):
-        group_list.sort(key=lambda g: g["merged_at"] or "9999")
-        previous = None
-        for n, g in enumerate(group_list):
-            until = next((x["merged_at"] for x in group_list[n + 1:] if x["merged_at"]), "")
-            episode = _episode(g, lines, until, homes, heart, held, new, ask, owners)
-            if (previous and previous["status"] == CONFIRMED
-                    and episode["status"] not in (STILL, BACK)):
-                episode.update(status=REPLACED, confirmed_on="",
-                               why="an earlier fix had already been confirmed")
-            elif episode["status"] == WAITING and until:
-                episode.update(status=REPLACED,
-                               why="another fix merged before this one could be checked")
-            if episode["status"] != REPLACED:
-                previous = episode
-            episodes.append(episode)
+    for _cause, found in sorted(by_cause.items()):
+        found.sort(key=lambda g: g["merged_at"] or "9999")
+        alarms = [g for g in found if any(r["false_alarm"] for r in g["records"])]
+        unread = any(g["unread"] or not g["merges"] for g in found)
+        for chain in ([g for g in found if g not in alarms], alarms):
+            episodes += _chain(chain, [] if chain is alarms else alarms, unread, lambda g, until:
+                               _episode(g, lines, until, homes, heart, held, new, ask, owners))
     episodes.sort(key=lambda e: (e["merged_at"], e["cause"]), reverse=True)
     return {"generated": now, "episodes": episodes, "aside": aside, "evidence": new,
             "short": ask.short, "through": lines[-1]["date"] if lines else ""}
+
+
+def _chain(chain: list[dict], alarms: list[dict], unread: bool, judged) -> list[dict]:
+    """The episodes of one problem's fixes, oldest first, each judged up to the
+    next fix. `alarms` are repairs of the check itself: a reading from after one
+    says nothing about a fix from before it. With any pull request `unread`, the
+    order of the fixes is not known, so none has a result."""
+    out: list = []
+    credited = None  # the last episode that holds this problem's result
+    for n, g in enumerate(chain):
+        fix = next((x["merged_at"] for x in chain[n + 1:] if x["merged_at"]), "")
+        alarm = next((x["merged_at"] for x in alarms if x["merged_at"] >= g["merged_at"]), "")
+        until = min(filter(None, (fix, alarm)), default="")
+        episode = judged(g, until)
+        out.append(episode)
+        if unread:
+            episode.update(status=WAITING, confirmed_on="", evidence=None,
+                           why="GitHub could not be read for every fix of this problem")
+            continue
+        if credited and credited["status"] == CONFIRMED:
+            if episode["status"] in (STILL, BACK):
+                credited.update(status=BACK, evidence=episode["evidence"], confirmed_on="")
+            if episode["status"] != STILL:
+                episode.update(status=REPLACED, confirmed_on="",
+                               why="an earlier fix had already been confirmed")
+        elif episode["status"] == WAITING and until and until == fix:
+            episode.update(status=REPLACED,
+                           why="another fix merged before this one could be checked")
+        elif episode["status"] == WAITING and until:
+            episode.update(status=UNKNOWN, why="the check itself was changed before a result")
+        if episode["status"] != REPLACED:
+            credited = episode
+    return out
 
 
 def _episode(g, lines, until, homes, heart, held, new, ask, owners) -> dict:
