@@ -521,21 +521,26 @@ def test_a_result_rebuilds_from_its_cited_observations_alone(name, params):
 
 def test_every_metric_is_defined_and_every_calculation_exists():
     doc = yaml.safe_load(H.METRICS.read_text())
-    assert doc["version"] == 1 and doc["shared_limits"]
+    assert doc["version"] == 2 and doc["shared_limits"]
     known = {"census", "monitoring", "release", "timing", "noise"} \
         | {f"hygiene:{m}" for m in H.ledger.KEYED_MODES}
-    used = set()
+    used, measures = set(), set()
     for family in ("software_health", "maintenance_effectiveness", "operational_efficiency"):
         for name, m in doc[family].items():
             assert m["meaning"], name
             if m["status"] == "not-measured":
-                assert m["needs"] and "calculation" not in m, name
+                assert m["needs"] and not {"calculation", "measure"} & set(m), name
                 continue
             assert m["status"] == "measured" and m["limits"] and m["missing"], name
-            assert m["calculation"] in H.CALCULATIONS, name
-            used.add(m["calculation"])
+            assert ("calculation" in m) != ("measure" in m), name
+            if "measure" in m:
+                measures.add(m["measure"])
+            else:
+                used.add(m["calculation"])
             assert m["sources"] == "any" or set(m["sources"]) <= known, name
     assert used == set(H.CALCULATIONS)
+    assert measures == set(load_module(
+        "_recovery_for_metrics", "board/_homeostasis_recovery.py").MEASURES)
     # A new hygiene mode or source must join the total, or it would undercount.
     assert set(doc["maintenance_effectiveness"]["outstanding_causes"]["sources"]) == known
     assert set(H.RULES) == set(M.SOURCES) | {k for k in known if ":" in k}

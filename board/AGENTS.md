@@ -174,6 +174,24 @@ cannot be measured yet. "No longer reported" is never "fixed".
 `--state` select other formats. `--apply --out <dir>` writes the published
 artifacts. `.github/workflows/brain_board.yml` owns scheduled publication.
 
+**Did a fix work** (PyAutoBrain#903). `board/_homeostasis_recovery.py` joins each
+closed Mind task that carries a finding's key to its pull requests and to what the
+history read after they merged. The page's "Did it help?", `homeostasis/fixes.html`
+and `fixes.json` show the results. Its rules are in the module's docstring:
+
+- a merge is never a recovery, and missing, stale or partial evidence leaves it
+  waiting;
+- CI, timing, noise and skipped-script findings also need a run on main that
+  contains the fix;
+- one problem is counted once and credited to the process whose shift opened its
+  pull request;
+- what GitHub said is kept as `evidence` on that day's line of the history. Lookups
+  are capped at `LOOKUPS` per render.
+
+It reads a close-out's `library-pr:`, `workspace-pr:`, `- PR:` and `covered-by:`
+lines first, and its prose only without them. A record that names no pull request
+is listed as unlinked, not guessed.
+
 ## Local evidence and retired morning routine
 
 Morning sync, its timer installer and the wake-up skill are retired. Independent

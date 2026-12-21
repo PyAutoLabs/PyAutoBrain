@@ -528,6 +528,45 @@ def lead(data: dict) -> tuple[str, str, list]:
             "for you has been settled.", [])
 
 
+#: Who a confirmed fix is credited to (`_homeostasis_recovery.credit`).
+CREDIT_WORDS = {"homeostasis": "by maintenance shifts", "growth": "by development shifts",
+                "adaptation": "by performance shifts", "outside": "outside shifts"}
+RESULT_WORDS = {"confirmed": "Confirmed fixed", "still": "Still reported afterwards",
+                "came-back": "Came back", "waiting": "Waiting for a newer check",
+                "unknown": "Cannot be judged", "replaced": "Counted with another fix"}
+
+
+def helped(data: dict) -> str:
+    """The answer to "Did it help?", from what was checked after each merge."""
+    result = data.get("fixes")
+    if not result:
+        return "Not known yet. No later health check is recorded against past fixes."
+    if result.get("error"):
+        return "Not known: the results of past fixes could not be read at this refresh."
+    import _homeostasis_recovery as recovery
+    s = recovery.summary(result)
+    if not s["fixes"]:
+        return "Not known yet. No merged fix is on record that could be counted."
+    good = s["confirmed"]
+    noun = "merged fix is" if s["fixes"] == 1 else "merged fixes are"
+    text = f"{good} of {s['fixes']} {noun} confirmed by a check made afterwards"
+    who = [f"{n} {CREDIT_WORDS.get(k, 'by ' + k + ' shifts')}" for k, n in
+           sorted(s["confirmed_by"].items(), key=lambda kv: (-kv[1], kv[0]))]
+    text += (f" ({_join(who)})." if len(who) > 1 else
+             f", all made {who[0].split(' ', 1)[1]}." if good > 1 else
+             f", made {who[0].split(' ', 1)[1]}." if good else ".")
+    if s["still"]:
+        text += (" One was not enough: its problem was still reported afterwards." if s["still"] == 1 else
+                 f" {s['still']} were not enough: their problems were still reported afterwards.")
+    if s["came-back"]:
+        text += f" {_n(s['came-back'], 'problem', 'problems')} came back."
+    if s["waiting"]:
+        text += f" {s['waiting']} {'is' if s['waiting'] == 1 else 'are'} waiting for a newer check."
+    if s["unknown"]:
+        text += f" {s['unknown']} cannot be judged from the evidence on record."
+    return text
+
+
 def cards(data: dict) -> list[tuple[str, str]]:
     latest = data["latest"]
     out = []
@@ -548,16 +587,7 @@ def cards(data: dict) -> list[tuple[str, str]]:
                 text += (f" {data['repeated']} of them were put off in all of the last {over} "
                          "shifts. Several may share one cause.")
         out.append(("What keeps waiting", text))
-    since = [s for s in data["shifts"] if s["state"] == "completed"]
-    merged = sum(t["now"] == "merged" for s in since for t in s["tasks"])
-    text = "Not known yet. "
-    if merged:
-        text += (f"{_n(merged, 'fix has', 'fixes have')} been merged over {len(since)} "
-                 f"{'shift' if len(since) == 1 else 'shifts'}, but ")
-        text += "no later health check has been recorded against them."
-    else:
-        text += "No later health check is recorded against past fixes."
-    out.append(("Did it help?", text))
+    out.append(("Did it help?", helped(data)))
     return out
 
 
@@ -637,7 +667,8 @@ def feed(data: dict, blob: str) -> dict:
         decisions=len(data["decisions"]), unchecked=len(data["unchecked"]),
         latest=row(data["latest"]) if data["latest"] else None,
         running=dict(row(running), as_of=_iso(running["live"]["as_of"])) if running else None,
-        shifts=[row(s) for s in data["shifts"]], unread_records=data["unread"])
+        shifts=[row(s) for s in data["shifts"]], unread_records=data["unread"],
+        did_it_help=helped(data))
 
 
 # --- html ------------------------------------------------------------------------
@@ -843,6 +874,7 @@ def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: 
         body.append(f'<p class="muted">Could not be read: {html.escape(", ".join(data["unread"]))}.</p>')
     body.append('<nav class="sources" aria-label="More evidence">'
                 + _a("archive.html", f"All {len(data['shifts'])} shifts")
+                + (_a("fixes.html", "Every fix and its result") if _has_fixes(data) else "")
                 + _a("../#homeostasis", "Every open finding")
                 + (_a(boards["heart"], "Current health on Heart") if boards.get("heart") else "")
                 + "</nav>")
@@ -858,6 +890,66 @@ def render_archive(data: dict, theme, boards: dict) -> str:
         "merged later counts as merged.</p>",
         _shift_table(data["shifts"]) if data["shifts"] else "<p>None on record.</p>",
         theme.boards_footer(boards, "")])
+
+
+#: A finding's key prefix in plain words.
+PROBLEM_WORDS = {"slow": "Slow", "timing": "Slower than usual", "smoke": "Smoke test",
+                 "no_run": "Skipped script", "ci": "Failing workflow", "noise": "Warning in tests",
+                 "script": "Failing script", "test": "Failing test", "refs": "Dead reference",
+                 "docstrings": "Split docstring", "escapes": "Garbled docstring maths",
+                 "config": "Setting out of step", "artifacts": "Generated file committed",
+                 "deps": "Old version limit"}
+
+
+def problem_title(key: str) -> str:
+    """What a finding's key says, for a reader: its kind and the thing it names."""
+    kind, _sep, rest = key.partition(":")
+    name = rest.rpartition(":")[2] if kind in ("noise", "config", "refs") else \
+        rest.split(":")[1] if kind in ("docstrings", "escapes") and ":" in rest else \
+        rest.rpartition(":")[2] if ":" in rest else rest.partition("/")[2] or rest
+    if kind != "noise":
+        name = "/".join(name.split("/")[-2:])
+    return f"{PROBLEM_WORDS.get(kind, kind.replace('_', ' ').capitalize())}: {_clip(name, 90)}"
+
+
+def _has_fixes(data: dict) -> bool:
+    return bool((data.get("fixes") or {}).get("episodes"))
+
+
+def render_fixes(data: dict, theme, boards: dict, blob: str) -> str:
+    """Every merged fix, what was found afterwards and the proof."""
+    parts = [f'<nav class="sources" aria-label="Back">{_a("index.html", "← Homeostasis")}</nav>',
+             "<h2>Did each fix work?</h2>", f"<p>{html.escape(helped(data))}</p>",
+             '<p class="muted">A merge alone proves nothing. A fix is confirmed only when a later '
+             "check that could have reported the problem did not. Problems that went away with no "
+             "fix, and false alarms, are not counted.</p>"]
+    for status, words in (*RESULT_WORDS.items(), ("false-alarm", "False alarms, not counted")):
+        rows = []
+        for e in data["fixes"]["episodes"]:
+            if ("false-alarm" if e["false_alarm"] else e["status"]) != status:
+                continue
+            where = _repo_of_key(e["keys"][0])
+            links = [_a(f"https://github.com/{ref.replace('#', '/pull/')}", ref.partition("/")[2])
+                     for ref in e["prs"]]
+            links += [_a(blob + t["path"], "Task record") for t in e["tasks"][:1]]
+            links += [_a(url, "Check run") for url in (e["evidence"] or {}).get("runs", [])[:2]]
+            when = [f"merged {e['merged_at'][:10]}"] if e["merged_at"] else []
+            if e["evidence"]:
+                when.append(f"checked {e['evidence']['date']}")
+            note = "the check was repaired" if e["false_alarm"] else e["why"]
+            rows.append(f"<li><b>{html.escape(problem_title(e['keys'][0]))}</b>"
+                        f' <span class="muted">{html.escape(where)}</span>'
+                        f"<p>{html.escape(_join(when).capitalize())}"
+                        + (f" · {html.escape(note)}" if note else "")
+                        + f" · {' · '.join(links)}</p></li>")
+        if rows:
+            parts.append(f'<h2>{words} ({len(rows)})</h2><ul class="work">{"".join(rows)}</ul>')
+    return _page(theme, "Homeostasis fixes", parts + [theme.boards_footer(boards, "")])
+
+
+def _repo_of_key(key: str) -> str:
+    import _homeostasis_recovery as recovery
+    return recovery.repo_of(key) or key.partition(":")[2].partition(":")[0]
 
 
 def render_shift(shift: dict, theme, boards: dict, blob: str) -> str:
@@ -900,6 +992,10 @@ def write(data: dict, out: Path, theme, *, org: str, repo: str, boards: dict,
     shifts = data.get("shifts") or []
     if not data.get("error"):
         pages["archive.html"] = render_archive(data, theme, boards)
+        if _has_fixes(data):
+            import _homeostasis_recovery as recovery
+            pages["fixes.html"] = render_fixes(data, theme, boards, blob)
+            pages["fixes.json"] = json.dumps(recovery.feed(data["fixes"]), indent=1) + "\n"
         for s in shifts:
             pages[f"shifts/{s['slot']}.html"] = render_shift(s, theme, boards, blob)
     for name, text in pages.items():

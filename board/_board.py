@@ -38,6 +38,7 @@ import _homeostasis as homeostasis  # noqa: E402
 import _homeostasis_activity as activity  # noqa: E402
 # Its daily history of raw findings (PyAutoBrain#900).
 import _homeostasis_history as maintenance_history  # noqa: E402
+import _homeostasis_recovery as recovery  # noqa: E402
 import _theme  # noqa: E402
 
 THEME_ORGAN = "brain"  # whose logo this page wears
@@ -655,8 +656,14 @@ def collect():
     # After the ledger upsert, so the hygiene source reads today's line. The
     # Mind is the sibling checkout the body map is read from (a clone of `main`
     # in brain_board.yml). Fails soft: this section only, never the board.
-    observer = ((lambda reads, raw: maintenance_history.observe(reads, raw, now, _brain_sha()))
-                if os.environ.get(maintenance_history.ENV) else None)
+    heart_read: dict = {}
+
+    def observe(reads, raw):
+        read = reads.get("timing") or {}
+        heart_read["board"] = read.get("data") if read.get("ok") else None
+        return maintenance_history.observe(reads, raw, now, _brain_sha())
+
+    observer = observe if os.environ.get(maintenance_history.ENV) else None
     data["homeostasis"] = (homeostasis.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"),
                                                observer=observer)
                            if homeostasis.enabled() else None)
@@ -671,6 +678,13 @@ def collect():
                                               lambda endpoint: gh_json([endpoint])),
                              address=address)
                         if address and homeostasis.enabled() else None)
+    # Whether merged fixes worked. After `record_maintenance`, so today's
+    # reading counts and new evidence is kept on today's line.
+    if data["activity"] is not None and kept is not None:
+        data["activity"]["fixes"] = recovery.collect(
+            repo_path(PYAUTO_ROOT, "PyAutoMind"), Path(os.environ[maintenance_history.ENV]),
+            homes={h.rpartition("/")[2].lower(): h for h in homes},
+            read=lambda endpoint: gh_json([endpoint]), heart=heart_read.get("board"), now=now)
     return data
 
 
