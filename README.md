@@ -75,6 +75,17 @@ the linked canonical file retains the full instructions. Commit the generated
 adapters with the skill. Regeneration checks name collisions across the installed
 repository inventory and refuses conflicting user-owned destinations.
 
+A skill that depends on a data reduction can wait for that reduction to be
+approved. Give its frontmatter two keys: `requires_maturity: <instrument>
+<filter> <product> <bar>` (the bar is `bar1_stars` or `bar2_lensing`) and
+`maturity_record: <Repo>:<path in repo>`, the YAML record that holds the
+verdicts. The skill is published only when exactly one row of the record matches
+and that bar has `status: passed` and `ruled: true`. Otherwise it is left off
+every surface, a `HIDDEN` line gives the reason, and the next write removes it if
+it was already published. If the record's repository is not checked out or PyYAML
+is not installed, the check prints `UNVERIFIED` and accepts the skill either way,
+but a write hides it. Run the write where the record is available.
+
 The eleven organs the Brain coordinates — Brain (reasoning), Mind (intent),
 Cortex (learning what is true), Memory (knowledge), Eyes (seeing the
 figures), Ears (community listening), Heart (health), Hands (release), Pulse (feeling how fast it runs), Insight (inference campaigns and evidence),
