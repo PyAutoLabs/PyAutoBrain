@@ -121,6 +121,39 @@ def test_a_board_without_over_budget_rows_is_blind_to_slow_keys(tmp_path):
     assert H.observe(*_reads(tmp_path), None)["sources"]["timing"]["basis"]["over_budget"] is True
 
 
+def _hygiene(tmp_path, date):
+    f = tmp_path / "ledger.jsonl"
+    f.write_text(json.dumps({"date": date, "sha": "s", "rows": {"refs": 1}, "evidence": {},
+                             "status": {"refs": "finding"}, "findings": {"refs": ["refs:r:f:x"]}}))
+    now = datetime(2026, 12, 21, 10, tzinfo=timezone.utc)
+    reads, raw, _found = M.read_sources(("hygiene",), hygiene_json=str(f), now=now)
+    return H.observe(reads, raw, now, None)["sources"]["hygiene:refs"]
+
+
+def test_yesterdays_hygiene_scan_is_never_todays_reading(tmp_path):
+    assert _hygiene(tmp_path, "2026-12-21")["state"] == "read"
+    late = _hygiene(tmp_path, "2026-12-20")
+    assert (late["state"], late["keys"]) == ("stale", ["refs:r:f:x"])
+    assert "2026-12-20" in late["why"]
+
+
+def test_each_hygiene_mode_carries_its_own_rules_number(tmp_path, monkeypatch):
+    monkeypatch.setitem(H.RULES, "hygiene:refs", 7)
+    assert _hygiene(tmp_path, "2026-12-21")["basis"] == {"rules": 7}
+
+
+def test_each_board_source_carries_only_the_key_families_it_lists():
+    every = {"no_run:a/x.py", "timing:unit:a:t", "ci:a:T", "smoke_timings:a/x.py"}
+
+    def kept(source, *own):
+        marks = set(H._carried(M, source, set(own), every))
+        return {k for k in every if H.mark(k) in marks}
+    assert kept("census") == {"no_run:a/x.py"}
+    assert kept("timing") == {"timing:unit:a:t", "ci:a:T"}
+    assert kept("monitoring") == kept("release") == {"ci:a:T"}
+    assert kept("monitoring", "ci:a:T") == kept("noise") == set()
+
+
 def test_a_saved_input_is_named_without_its_path():
     read = {"ok": True, "stale": False, "partial": False, "source": "file /home/someone/c.json"}
     line = H.observe({"census": read}, {}, datetime(2026, 12, 21, tzinfo=timezone.utc), None)
@@ -430,6 +463,22 @@ def test_an_age_is_exact_only_when_the_day_before_proved_the_finding_absent():
 
 def noise_day(date, *keys, **kw):
     return day(date, noise=obs(keys, **kw))
+
+
+def test_a_run_ends_under_its_old_basis_too():
+    lines = [noise_day(D1, "noise:a:x"), noise_day(D2),
+             noise_day(D3, "noise:a:x", basis={"rules": 2})]
+    assert _ages(*lines)["noise:a:x"] == {"days": 0, "at_least": True, "at_most": None}
+    # A listing without a basis does not hide the one before it.
+    lines = [noise_day("2026-11-30", "noise:a:x"), noise_day(D1, "noise:a:x", basis=None),
+             *lines[1:]]
+    assert H.reappeared(lines, source="noise")["value"] == ["noise:a:x"]
+
+
+def test_an_age_is_a_minimum_when_another_basis_did_not_list_the_finding():
+    lines = [noise_day(D1), noise_day(D2, "noise:a:x"), noise_day(D3, basis={"rules": 2}),
+             noise_day(D4, "noise:a:x")]
+    assert _ages(*lines)["noise:a:x"] == {"days": 2, "at_least": True, "at_most": None}
 
 
 def test_a_run_ends_under_the_basis_a_finding_comes_back_on():

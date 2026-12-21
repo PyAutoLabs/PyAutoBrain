@@ -195,18 +195,24 @@ def _why(text) -> str:
 
 def observe(reads: dict, raw: dict, now: datetime, sha: str | None) -> dict:
     """This render's line from one `_maintain.read_sources` result. An unread
-    source keeps no keys: it listed nothing because it was not read."""
+    source keeps no keys: it listed nothing because it was not read. A hygiene
+    ledger that ends before today is stale here, though `batch maintain` takes
+    one up to 48 hours old: yesterday's scan is not today's observation."""
     M = _maintain()
     every = M.carried_keys(raw, reads)
+    today = now.astimezone(timezone.utc).strftime("%Y-%m-%d")
+    scanned = ((reads.get("hygiene") or {}).get("data") or {}).get("date")
     sources = {}
     for source, read in reads.items():
         read = read or {}
-        state = _state(read)
+        state, why = _state(read), read.get("why")
+        if state == READ and source.partition(":")[0] == "hygiene" and scanned != today:
+            state, why = STALE, f"the latest scan is from {scanned}"
         age = read.get("age_hours")
         usable = state != UNREAD
         keys = {f.key for f in raw.get(source) or [] if f.key} if usable else set()
         sources[source] = {
-            "state": state, "why": _why(read.get("why")),
+            "state": state, "why": _why(why),
             "keys": sorted(keys),
             "basis": _basis(M, source, read) if usable else None,
             "scope": _scope(M, source, read) if usable else {"repos": None, "unknown": []},
@@ -215,8 +221,7 @@ def observe(reads: dict, raw: dict, now: datetime, sha: str | None) -> dict:
             "source_at": (_utc(now - timedelta(hours=age))
                           if isinstance(age, (int, float)) and usable else None),
             "sha": sha, "origin": "render"}
-    return {"schema": SCHEMA, "date": now.astimezone(timezone.utc).strftime("%Y-%m-%d"),
-            "sources": sources}
+    return {"schema": SCHEMA, "date": today, "sources": sources}
 
 
 # --- what an observation can say ---------------------------------------------------
@@ -580,7 +585,7 @@ def spans(lines: list[dict], *, source: str) -> dict:
     A run continues until a day that proves the key absent (`_absent`) under the
     basis it was listed on before, or is listed on again. `absent_on` is the last
     day that proved it absent before the run, on the run's own basis, or "" when
-    none did."""
+    none did, or when a day inside the run proved it absent on another basis."""
     days = [(e["date"], _obs(e, source)) for e in lines]
     days = [(d, o) for d, o in days if o and o["state"] != UNREAD]
     out: dict = {}
@@ -593,6 +598,8 @@ def spans(lines: list[dict], *, source: str) -> dict:
             same = [d for d, b in proofs if b == obs["basis"]]
             if runs and not same and not any(b == basis for _d, b in proofs):
                 runs[-1]["last"] = date
+                if proofs:
+                    runs[-1]["absent_on"] = ""
             else:
                 runs.append({"first": date, "last": date, "absent_on": same[-1] if same else ""})
             seen[key] = (n, obs["basis"] if obs["basis"] is not None else basis)
