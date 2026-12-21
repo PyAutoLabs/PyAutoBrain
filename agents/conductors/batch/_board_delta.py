@@ -9,7 +9,7 @@ section of its record:
 - CI minutes, from Heart's daily `timings/gates.jsonl`.
 
 `batch brief --new --maintenance --out <record>` saves the before snapshot
-(`board_before.json`, in the shift's maintain home beside `maintain.json`)
+(`board_before.<slot>.json`, in the shift's maintain home beside `maintain.json`)
 from the reads it already made. `batch deltas <record>` reads the same
 sources again and appends the section; the next maintenance `brief --new`
 does the same for the previous shift, as a backstop.
@@ -50,10 +50,10 @@ LIST_CAP = 20
 GATE_LINES = 10
 
 
-def snapshot_name(slot: str) -> str:
-    """`board_before.<slot>.json` — one snapshot per shift in a maintain home."""
+def snapshot_name(slot: str, *, after=False) -> str:
+    """One file per shift and observation in a maintain home."""
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(slot or "")) or "unknown"
-    return f"board_before.{safe}.json"
+    return f"board_{'after' if after else 'before'}.{safe}.json"
 
 
 # --- reading Heart's timings ---------------------------------------------------
@@ -236,6 +236,7 @@ def deltas(before: dict, after: dict) -> dict:
     that is unread, stale or partial on either side is not compared."""
     bs, as_ = before.get("sources") or {}, after.get("sources") or {}
     out = {"before_ts": before.get("ts"), "after_ts": after.get("ts"),
+           "observation": after.get("observation"),
            "slot": before.get("slot") or "",
            "sources": {n: _key_delta(bs.get(n), as_.get(n))
                        for n in sorted(set(bs) | set(as_))
@@ -282,9 +283,10 @@ def _signed(x, unit="") -> str:
 
 def section_lines(d: dict) -> list[str]:
     """`## Board deltas` for the record, from `deltas()`."""
+    note = " (observed at a later brief)" if d.get("observation") == "later brief" else ""
     L = [SECTION, "",
          f"Written by `batch deltas` (Phase 14.4). Before: {d.get('before_ts')} "
-         f"(`brief --new`). After: {d.get('after_ts')}. A source unread, stale or "
+         f"(`brief --new`). After: {d.get('after_ts')}{note}. A source unread, stale or "
          "partial on either side is not compared.", "", "### Findings", ""]
     for n, s in d["sources"].items():
         if not s["compared"]:
