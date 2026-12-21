@@ -123,8 +123,8 @@ Build/release step. Per repo, after the vitals faculty / Heart verdict is GREEN:
    A PR in a repo other than the issue's (the second PR of a multi-repo task)
    may close nothing: add `--allow-none` there, which still refuses a wrong issue.
    Create: `gh pr create --title "<title>" --body-file "$body"`, adding `--label "pending-release"` **only when the
-   repo is in the **published set** — PyAutoNerves, PyAutoFit, PyAutoArray, PyAutoGalaxy, PyAutoLens (`PUBLISHED_REPOS` in `PyAutoMind/scripts/lifecycle.py`, which mirrors the PyPI `release` job of PyAutoHands' `release.yml`)**. An organ (Brain, Heart, Mind, Hands, …), PyAutoCTI,
-   PyAutoReduce or any other repo ships on merge or is never published, so no
+   repo is in the **published set** — PyAutoNerves, PyAutoFit, PyAutoArray, PyAutoGalaxy, PyAutoLens, PyAutoReduce (`PUBLISHED_REPOS` in `PyAutoMind/scripts/lifecycle.py`, which mirrors the PyPI `release` job of PyAutoHands' `release.yml`)**. An organ (Brain, Heart, Mind, Hands, …), PyAutoCTI
+   or any other repo ships on merge or is never published, so no
    release could ever clear the label — never apply it there. For a
    published-set PR, **verify the label landed**:
    `gh pr view <n> --json labels --jq '[.labels[].name]'`. If

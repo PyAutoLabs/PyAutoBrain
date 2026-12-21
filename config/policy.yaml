@@ -141,9 +141,10 @@ test_witness:
   # "strengthen tests first" advice is correct there rather than noise.
 
 # Release policy (NOT identity: the released set is a deliberate subset of
-# the body map's libraries — e.g. PyAutoReduce is not in the nightly matrix).
+# the body map's libraries — e.g. a library mid-resurrection stays out).
 release:
   relevant_repos: [PyAutoNerves, PyAutoFit, PyAutoArray, PyAutoGalaxy, PyAutoLens,
+                   PyAutoReduce,
                    autofit_workspace, autogalaxy_workspace, autolens_workspace,
                    HowToFit, HowToGalaxy, HowToLens]
   tag_repo: PyAutoLabs/PyAutoLens
