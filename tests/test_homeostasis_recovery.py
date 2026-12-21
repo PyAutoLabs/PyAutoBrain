@@ -499,6 +499,15 @@ def test_the_page_never_turns_a_missing_result_into_a_zero(tmp_path, fixes, says
     assert says in files["index.html"] and "fixes.html" not in files
 
 
+def test_the_page_never_says_a_solved_problem_is_still_reported(tmp_path):
+    seen = obs(REFS)
+    result, got = two_fixes(tmp_path / "m", d04=seen, d06=seen, d08=obs())
+    assert got == {"1": "still", "2": "confirmed"}
+    files = page(tmp_path, result)
+    assert "One was not enough: its problem was still reported afterwards." in files["index.html"]
+    assert "is still reported" not in files["index.html"] + files["fixes.html"]
+
+
 def test_the_board_checks_fixes_after_recording_the_day():
     text = (H.BRAIN_HOME / "board" / "_board.py").read_text()
     assert text.index("kept = record_maintenance(") < text.index("recovery.collect(")

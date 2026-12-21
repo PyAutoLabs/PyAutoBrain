@@ -33,6 +33,9 @@ The rules:
 * **Credit follows the shift records**, by pull request first, then by task name.
   A task closed as covered by other work never earns credit itself.
 
+One known limit: if GitHub cannot be read on the only day a noise or timing finding
+is listed by a run with the fix, and it then goes away alone, it reads `confirmed`.
+
 Merges and runs are kept in the history (`evidence`), because GitHub deletes old
 runs. Lookups are capped per render; what is left over waits for the next one.
 Standard library only.

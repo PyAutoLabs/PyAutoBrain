@@ -531,7 +531,7 @@ def lead(data: dict) -> tuple[str, str, list]:
 #: Who a confirmed fix is credited to (`_homeostasis_recovery.credit`).
 CREDIT_WORDS = {"homeostasis": "by maintenance shifts", "growth": "by development shifts",
                 "adaptation": "by performance shifts", "outside": "outside shifts"}
-RESULT_WORDS = {"confirmed": "Confirmed fixed", "still": "Still reported",
+RESULT_WORDS = {"confirmed": "Confirmed fixed", "still": "Still reported afterwards",
                 "came-back": "Came back", "waiting": "Waiting for a newer check",
                 "unknown": "Cannot be judged", "replaced": "Counted with another fix"}
 
@@ -556,8 +556,8 @@ def helped(data: dict) -> str:
              f", all made {who[0].split(' ', 1)[1]}." if good > 1 else
              f", made {who[0].split(' ', 1)[1]}." if good else ".")
     if s["still"]:
-        text += (" One was not enough: its problem is still reported." if s["still"] == 1 else
-                 f" {s['still']} were not enough: their problems are still reported.")
+        text += (" One was not enough: its problem was still reported afterwards." if s["still"] == 1 else
+                 f" {s['still']} were not enough: their problems were still reported afterwards.")
     if s["came-back"]:
         text += f" {_n(s['came-back'], 'problem', 'problems')} came back."
     if s["waiting"]:
