@@ -992,9 +992,6 @@ def render_dashboard_html(c: dict) -> str:
             refreshed_at=c.get("refreshed_at") if not c.get("problems") else None,
             refresh_url=home + "/actions/workflows/dashboard_refresh.yml" if home else None),
     ]
-    if home:
-        H.append(f'<p class="muted mdsrc"><a href="{_attr(blob + "dashboard.md")}">'
-                 f'markdown version</a></p>')
     if c["problems"]:
         H += ['<p>⚠️ <b>The tree does not check</b> — '
               "<code>scripts/cortex.py check</code> reports:</p>", "<ul>"]
