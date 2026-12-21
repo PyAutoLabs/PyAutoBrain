@@ -380,10 +380,11 @@ def test_a_grey_row_is_carried_even_when_another_source_lists_its_key(tmp_path):
     def heart(status):
         doc = _heart_board()
         doc["monitoring"]["findings"] = [
-            {"family": "ci_status", "status": status, "fresh": True, "repo": "demo_lib",
-             "check": "demo_lib/workflows/Tests", "summary": "x"}]
+            {"id": "ci_status:demo_lib/workflows/Tests:", "family": "ci_status",
+             "subject": "demo_lib/workflows/Tests", "status": status, "fresh": True,
+             "summary": "failure", "evidence": {"conclusion": "failure"}}]
         doc["performance"]["gates"] = [
-            {"repo": "demo_lib", "name": "Tests", "workflow": "Tests", "state": "red",
+            {"repo": "demo_lib", "id": "gate:demo_lib/Tests", "workflow": "Tests", "state": "red",
              "conclusion": "failure"}]
         return doc
     a = H.observe(*_reads(tmp_path, heart("red")), None)

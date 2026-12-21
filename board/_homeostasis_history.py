@@ -204,7 +204,7 @@ def observe(reads: dict, raw: dict, now: datetime, sha: str | None) -> dict:
         state = _state(read)
         age = read.get("age_hours")
         usable = state != UNREAD
-        keys = {f.key for f in raw.get(source) or []} if usable else set()
+        keys = {f.key for f in raw.get(source) or [] if f.key} if usable else set()
         sources[source] = {
             "state": state, "why": _why(read.get("why")),
             "keys": sorted(keys),
@@ -437,7 +437,7 @@ def fetch(url: str, out: Path, opener=urllib.request.urlopen, reset: bool = Fals
     out = Path(out)
     out.unlink(missing_ok=True)
     _marker(out).unlink(missing_ok=True)
-    body, outcome = b"", "reset"
+    body, outcome, published = b"", "reset", 0
     if not reset:
         published = _published_days(url, opener)
         try:
@@ -456,7 +456,7 @@ def fetch(url: str, out: Path, opener=urllib.request.urlopen, reset: bool = Fals
         else:
             ledger.write_ledger(out, seed(hygiene, mind))
         lines = read_history(out)
-        if len(lines) < published and outcome == "fetched":
+        if len(lines) < published:
             raise HistoryError(f"fetched {len(lines)} day(s) but the live board counted "
                                f"{published}: the history is truncated")
     except (OSError, ValueError, ledger.LedgerError):
