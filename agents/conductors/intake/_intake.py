@@ -2015,6 +2015,19 @@ def _board_links(home: str) -> list:
             for name, repo in pairs if name != "mind"]
 
 
+def _homeostasis_url(home: str) -> str:
+    """The published Homeostasis page, from the same policy file
+    (`board: homeostasis_page:`, `<repo>/<folder>/`); "" when it declares none.
+    Regex, not yaml, for the reason `_board_links` gives."""
+    m = re.match(r"https://github\.com/([\w-]+)/", home or "")
+    policy = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
+    if not m or not policy.is_file():
+        return ""
+    page = re.search(r"^  homeostasis_page: ([\w.-]+/[\w-]+/)\s*$",
+                     policy.read_text(encoding="utf-8"), re.M)
+    return f"https://{m.group(1).lower()}.github.io/{page.group(1)}" if page else ""
+
+
 def _summary_label(value: str) -> str:
     """Task text rendered inside a `<summary>` — HTML, not markdown.
 
@@ -2791,7 +2804,8 @@ def _autopilot_md(c: dict) -> list:
                  f"({_subject(f)}" + (f", {age}" if age else "") + ")")
     if not opened and not rulings:
         L.append(f"_{QUESTIONS_EMPTY}_")
-    L += ["", _shift_md(c.get("batch"), c.get("last_batch")), ""]
+    L += ["", _shift_md(c.get("batch"), c.get("last_batch"),
+                         _homeostasis_url(c.get("home", ""))), ""]
     return L
 
 
@@ -2871,7 +2885,8 @@ def _autopilot_html(c: dict, link, h2) -> list:
         H += [_question_row(c, e, link) for e in deferred]
         H += ["</details>"]
     H += [_question_row(c, e, link) for e in rulings]
-    H.append(_shift_html(c.get("batch"), c.get("last_batch")))
+    H.append(_shift_html(c.get("batch"), c.get("last_batch"),
+                         _homeostasis_url(c.get("home", ""))))
     return H
 
 
