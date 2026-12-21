@@ -72,7 +72,7 @@ SEED_SECTION = "## Assistant-as-template"
 _SHARED_GENERIC = [
     "AGENTS.md", "LICENSE", ".gitignore", ".gitattributes",
     "Makefile", "__init__.py", "activate.sh", "version.txt",
-    "AI_POLICY.md", "CITATIONS.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md",
+    "AI_POLICY.md", "AI_OPTIONS.md", "CITATIONS.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md",
     # (No chat-mode counterpart of AGENTS.md and no generated chat bundles: the
     # assistants are agentic-only, so a newborn ships one instruction file and
     # the harness adapters below, nothing chat-shaped.)
