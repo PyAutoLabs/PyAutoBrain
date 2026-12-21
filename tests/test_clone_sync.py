@@ -331,6 +331,13 @@ def test_substitution_rewrites_the_domain_noun(workspace):
         "## Galaxy background"
     )
 
+    # The pair is asked for by package: this science has no fixture sibling.
+    reduction = workspace.clone.domain_substitutions("autolens", "autoreduce")
+    assert workspace.clone.substitute(
+        "## Lensing background\n\nprior exposure to gravitational lensing.\n", reduction
+    ) == ("## Data-reduction background\n\n"
+          "prior exposure to astronomical data reduction.\n")
+
 
 def test_qualified_compounds_do_not_become_nonsense(workspace):
     """`strong-lensing` -> `strong-CTI` is a phrase in no science: the
