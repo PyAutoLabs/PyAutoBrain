@@ -424,6 +424,7 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         cause = w.known_cause(finding.key, covers)
         if cause and not (how == "exact" and w.covers_keys(corpus[path])):
             f["outcome"] = f"known cause, waits for {cause}"   # PyAutoBrain#908
+            to_file[finding.key] = f   # the writer skips it and notes the cover
         elif how == "queued":
             f["outcome"] = "already named in queue.md — not filed; the planner ranks it"
         elif how == "exact" or (how and not f["file"]):

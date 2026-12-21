@@ -669,9 +669,11 @@ call the same `file_findings` for the release source.
   covered. `maintain.json` `causes` counts the shifts that met each cause (once
   per slot), the record lists them under `### Known causes (N)` and the digest
   says how many shifts have met each. That line also names covered keys no
-  source lists now, so a mistyped key shows. A draft with the header is the
+  source lists now, so a mistyped key shows (and says so only when every
+  source was read). A draft with the header is the
   home of its cause, generated or not: a brief may name it while any of its own
-  or covered keys is listed, and the writer never closes it. When it leaves
+  or covered keys is listed, only as `Consequence: judge`, and the writer never
+  closes it. When it leaves
   `draft/` and `active/`, keys still listed are filed after the usual 24 h.
 - **State.** `maintain.json` in the orchestrator home (beside
   `heart_green.json`, whose rows it migrates once, as `release` keys, then

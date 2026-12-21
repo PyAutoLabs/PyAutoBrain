@@ -640,7 +640,8 @@ def classify(f, read: dict, mind: Path, today: str, closed_as=(), also=()) -> di
     text = draft_text(f, read, today, target=target, lane=lane, difficulty="medium",
                       unattended="never", review_minutes=10, also=also)
     level, grade, minutes = size(text, mind / rel, mind, f.tier_floor,
-                                 repos={fix_repo(g) for g in (f, *also)} if also else ())
+                                 repos={normalise_repo(fix_repo(g))
+                                        for g in (f, *also)} if also else ())
     if _maintain.needs_ral_reason(f):
         grade = "never"  # RAL or a human: never one unattended run (M1)
     text = draft_text(f, read, today, target=target, lane=lane, difficulty=level,
@@ -852,17 +853,23 @@ def known_line(r: dict) -> str:
     if r["empty"]:
         line += "; its `Covers-keys:` names no key (one `- ` line each, no blank line)"
     elif r["unlisted"]:
-        line += "; not listed now, so fixed or mistyped: " + ", ".join(r["unlisted"])
+        line += ("; not listed now, so fixed or mistyped: " if r["all_read"] else
+                 "; not seen in this run's reads: ") + ", ".join(r["unlisted"])
     return line
 
 
 def count_causes(state: dict, met: dict, docs: dict, shift: str, today: str,
-                 listed=()) -> list:
+                 listed=(), reads=None) -> list:
     """Record in `state["causes"]` that `shift` met each known cause, once per
     shift however often its brief is rebuilt, and return the run's rows. Rows
     are kept by the prompt's file name, which survives `draft/` → `active/`; a
     row goes when its prompt has left both. Every prompt with the header gives
-    a row, with the keys no source lists now (`unlisted`): fixed, or mistyped."""
+    a row, with the keys no read lists now (`unlisted`). They are fixed or
+    mistyped only when every source was read whole (`all_read`); a key a read
+    could not know (`_maintain.read_carries`) is left out."""
+    reads = reads or {}
+    whole = {_maintain.base_source(s) for s in reads} >= set(_maintain.SOURCES) \
+        and not any(unusable(r) for r in reads.values())
     causes = state.get("causes") if isinstance(state.get("causes"), dict) else {}
     open_ = {Path(p).name for p in docs}
     causes = {n: r for n, r in causes.items() if n in open_ and isinstance(r, dict)}
@@ -881,7 +888,9 @@ def count_causes(state: dict, met: dict, docs: dict, shift: str, today: str,
         out.append({"path": path, "keys": sorted(keys), "shifts": len(shifts),
                     "first": row.get("first") or (today if shift and keys else ""),
                     "unlisted": [k for k in heads[path]
-                                 if _maintain.cause_of(k) not in causes_now],
+                                 if _maintain.cause_of(k) not in causes_now
+                                 and not _maintain.read_carries(k, reads)],
+                    "all_read": whole,
                     "empty": not heads[path]})
     if causes:
         state["causes"] = causes
@@ -1015,6 +1024,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                 reason = f"mentioned by {path} — not filed (check it covers this)"
             elif how == "queued":
                 reason = "already named in queue.md — not filed; the planner ranks it"
+            elif row.get("filed") in docs:   # only its `Covers-keys:` line went
+                reason = (f"{row['filed']} no longer covers it; filed after 24 h if still "
+                          "listed")
             elif row.get("filed"):
                 reason = (f"filed {row.get('filed_at')} as {row['filed']}, since left the "
                           "backlog while the source still lists it — prompt gone since "
@@ -1067,7 +1079,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                              **({"also": [g.key for g in also]} if also else {}),
                              **({"refiled_from": closed_as[0]} if closed_as else {})})
     res["known"] = count_causes(state, met, docs, shift, today,
-                                [f.key for f in findings])
+                                {f.key for f in findings} | present | (carried or set()),
+                                reads)
     note = save_state(state, state_path)
     if note:
         res["notes"].append(note)

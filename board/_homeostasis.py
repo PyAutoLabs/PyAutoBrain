@@ -170,7 +170,7 @@ def status_of(marks: list) -> tuple[str, str]:
     return "open", ""
 
 
-def cleared_keys(marks: dict, listed: set, reads: dict) -> list:
+def cleared_keys(marks: dict, listed: set, reads: dict, covers: dict | None = None) -> list:
     """[{key, where, path, source}] — keys the Mind carries that no source
     lists now, where a fresh, complete read of the key's source says so: its
     own source when the prompt names one (a hygiene key: that mode), else
@@ -178,11 +178,15 @@ def cleared_keys(marks: dict, listed: set, reads: dict) -> list:
     so does one a usable read cannot know (`_maintain.read_carries`: a `slow:`
     key of a budget-incomplete repo, a `noise:` key of an uncovered or over-cut
     repo) — M8 keeps that draft open, so it is never "probably fixed". Nor is
-    an open prompt while another of its keys is still listed or unknown."""
+    an open prompt while another of its keys is still listed or unknown, one it
+    only covers included (`covers`: {path: its `Covers-keys:`})."""
     _m, W = _batch()
     usable = {s for s, r in reads.items() if not W.unusable(r)}
     alive = {row["path"] for k, rows in marks.items() for row in rows
              if row["where"] != "complete" and (k in listed or _m.read_carries(k, reads))}
+    causes = {_m.cause_of(k) for k in listed}
+    alive |= {path for path, keys in (covers or {}).items()
+              if any(_m.cause_of(k) in causes or _m.read_carries(k, reads) for k in keys)}
     out = []
     for key in sorted(marks):
         if key in listed or _m.read_carries(key, reads):
@@ -427,7 +431,7 @@ def build(reads: dict, raw: dict, findings: list, mind: Path | None,
           mind_why: str = "") -> dict:
     """The section (and the sidecar's body) from one `read_sources` result
     and the Mind. Pure: no network, no writes."""
-    M, _w = _batch()
+    M, W = _batch()
     marks = mind_marks(mind) if mind is not None else None
     causes = mind_causes(mind) if mind is not None else {}
     listed = {f.key for fs in raw.values() for f in fs}
@@ -450,7 +454,9 @@ def build(reads: dict, raw: dict, findings: list, mind: Path | None,
         rows.append(dict(row, kind=kind_of(f.key), human_only=human_only,
                          next=next_of(dict(row, human_only=human_only))))
     name_rows(rows)
-    cleared = cleared_keys(marks, listed, reads) if marks is not None else []
+    cleared = cleared_keys(marks, listed, reads, {
+        p: W.covers_keys(t) for p, t in W.corpus(Path(mind))[0].items()}) \
+        if marks is not None else []
     for r in cleared:
         r["kind"] = kind_of(r["key"])
     name_rows(cleared)

@@ -3652,6 +3652,10 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             passed.append((rel, f"tier {g['consequence']} not in the brief's tiers "
                                 f"({', '.join(tiers)})"))
             continue
+        if home and g["consequence"] != "judge":
+            # What it covers may need a review: never through the glance tier.
+            passed.append((rel, "covers other findings, so it needs `Consequence: judge`"))
+            continue
         if not g.get("witness"):
             passed.append((rel, "no Witness"))
             continue

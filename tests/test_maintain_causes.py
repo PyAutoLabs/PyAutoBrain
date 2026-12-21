@@ -160,7 +160,7 @@ def test_covered_keys_are_skipped_and_free_their_slot(mind):
     assert draft.read_bytes() == before
     assert not [p for p in (mind / "draft").rglob("maint_ci_*")]
     assert res["known"] == [{"path": FIX, "keys": sorted(REDS), "shifts": 1,
-                             "first": "2026-12-10", "unlisted": [], "empty": False}]
+                             "first": "2026-12-10", "unlisted": [], "all_read": False, "empty": False}]
 
 
 def test_each_shift_counts_once_and_the_count_follows_the_draft(mind):
@@ -181,7 +181,10 @@ def test_each_shift_counts_once_and_the_count_follows_the_draft(mind):
 def test_a_mistyped_cover_is_named_never_silent(mind):
     red = _f(REDS[0], "monitoring")
     _cover(mind, [REDS[0], "ci:organ_x:Typo"])
-    line = W.known_line(_file(mind, [red])["known"][0])
+    partly = W.known_line(_file(mind, [red])["known"][0])
+    assert "not seen in this run's reads: ci:organ_x:Typo" in partly and "fixed" not in partly
+    res = W.file_findings([red], {s: OK for s in _maintain.SOURCES}, mind, now=NOW)
+    line = W.known_line(res["known"][0])
     assert "1 finding(s) wait" in line and "mistyped: ci:organ_x:Typo" in line
     (mind / FIX).write_text(f"# Fix\n\nType: bug\nCovers-Keys:\n\n- {REDS[0]}\n")
     res = _file(mind, [red])
@@ -206,6 +209,31 @@ def test_a_generated_draft_can_be_the_home_of_a_cause(mind):
     assert (mind / path).read_text() == text
 
 
+def test_a_routine_draft_never_carries_covered_work_past_review(mind):
+    a, b = _f(REDS[0], "monitoring", tier="glance"), _f(REDS[1], "monitoring")
+    path = _file(mind, [a])["filed"][0]["path"]
+    _add_cover(mind / path, b.key)
+    named, passed = _pick(mind, [a, b])
+    assert not named and "needs `Consequence: judge`" in dict(passed)[path]
+
+
+def test_dropping_only_the_header_is_said_plainly(mind):
+    red = _f(REDS[0], "monitoring")
+    draft = _cover(mind, [red.key])
+    _file(mind, [red])
+    draft.write_text("# Fix\n\nType: bug\n\nBody.\n")
+    assert _why(_file(mind, [red]))[red.key].startswith(f"{FIX} no longer covers it")
+    assert _file(mind, [red], NOW + DAY)["filed"]
+
+
+def test_group_sizing_reads_the_repos_by_their_known_names(mind, monkeypatch):
+    seen, real = [], W.size
+    monkeypatch.setattr(W, "normalise_repo", str.upper)
+    monkeypatch.setattr(W, "size", lambda *a, repos=(): seen.append(set(repos)) or real(*a))
+    _file(mind, [_noise("ws_a", owner=""), _noise("libgamma", owner="")])
+    assert seen == [{"WS_A", "LIBGAMMA"}]
+
+
 def test_two_drafts_that_cover_each_other_never_block_each_other(mind):
     a, b = (_f(k, "monitoring") for k in REDS[:2])
     paths = [r["path"] for r in _file(mind, [a, b])["filed"]]
@@ -225,6 +253,14 @@ def test_the_board_never_says_a_live_group_can_be_closed(mind):
     marks = Hb.mind_marks(mind)
     assert Hb.cleared_keys(marks, {b.key}, reads) == []
     assert {r["key"] for r in Hb.cleared_keys(marks, set(), reads)} == {a.key, b.key}
+
+
+def test_the_board_never_says_the_home_of_a_live_cause_can_be_closed(mind):
+    a, b = (_f(k, "monitoring") for k in REDS[:2])
+    _add_cover(mind / _file(mind, [a])["filed"][0]["path"], b.key)
+    page = lambda found: Hb.build({"monitoring": OK}, {"monitoring": found}, found, mind)  # noqa: E731
+    assert not page([b])["cleared"]
+    assert [r["key"] for r in page([])["cleared"]] == [a.key]
 
 
 def test_the_board_links_a_held_finding_to_the_task_it_waits_for(mind):
