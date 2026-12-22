@@ -762,6 +762,8 @@ def test_the_two_process_write_path_and_printed_lines_match_main(tmp_path, monke
     monkeypatch.setattr(mb._maintain, "ledger_url", lambda: (None, "tests: no ledger URL"))
     monkeypatch.setenv("PYAUTO_BRIEF_ISSUE", "off")
     monkeypatch.setenv("PYAUTO_HOST_PROBE", "off")
+    # `## Recovery` came later (#932) and is tested in test_heart_recovery.py.
+    monkeypatch.setattr(_batch, "recovery_pass", lambda mind, a: ("", ""))
     runs = {}
     for name, fn in (("main", _main_main_process_brief), ("branch", _batch._main_process_brief)):
         root = tmp_path / name

@@ -142,6 +142,10 @@ RECHECK = {
                "as already back under its threshold and stop. Then confirm the slowdown "
                "is real (compare several post-merge runs, not one) before changing "
                "anything."),
+    # Filed by the recovery pass (`_recovery`), one per Heart incident.
+    "incident": ("run `batch incidents`: if the incident is `verified` or `retired`, close "
+                 "this draft and stop. If it names a pull request that is under way, stop too. "
+                 "The cause below is a first pass, not a finding: confirm it yourself."),
     # A `ci:` key the timing source files is a FAILING gate no ci_status row
     # covers (M8 rule (c)), never a slowdown: its own re-check.
     "gate": ("re-read the Heart board (`batch maintain --dry-run --sources "

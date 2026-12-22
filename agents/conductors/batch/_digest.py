@@ -1349,6 +1349,11 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     packets = {t: _packet(t, slot, counters) for t in started}
     lines += [""]
     lines += homeostasis_lines(brief, counters, rows, states, packets, record, issue)
+    try:   # the brief's `## Recovery` rows, and where their incidents stand
+        import _recovery  # noqa: E402 — only its digest half: no Heart, no network
+        lines += _recovery.digest_lines(record, mind)
+    except Exception as e:  # noqa: BLE001 — never break the digest
+        lines += ["### Recovery", "", f"- unread: {type(e).__name__}", ""]
     lines += ["### Proof packets"]
     lines += ["\n\n".join(packets.values())
               or (NO_PACKETS_SHADOW if _brief.is_shadow(brief) else NO_PICKS)]

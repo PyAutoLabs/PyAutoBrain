@@ -1612,6 +1612,10 @@ def main(argv=None) -> int:
     if argv[:1] == ["incidents"]:
         import _incidents  # noqa: E402 — heart-recovery phase 3; read-only
         return _incidents.main(argv[1:], BODY_MAP_PATH.parent)
+    if argv[:1] == ["recovery"]:
+        import _recovery  # noqa: E402 — heart-recovery phase 5; never from the tick
+        return _recovery.main(argv[1:], BODY_MAP_PATH.parent,
+                              lambda mind, a: write_hold(mind, a, False))
     ap = argparse.ArgumentParser(
         prog="batch",
         epilog="batch maintain --dry-run | --file --mind DIR [--cap 'glance 5, judge 3'] "
@@ -3233,6 +3237,7 @@ def _main_brief(mind: Path, a) -> int:
                   "(uncommitted — commit them with the record): "
                   + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
                   file=sys.stderr)
+        recovery, said = recovery_pass(mind, a)
         for line in goals_report(mind):
             print(line, file=sys.stderr)
         # The shift issue is made last, just before the write, so nothing that
@@ -3260,7 +3265,7 @@ def _main_brief(mind: Path, a) -> int:
         text = revert_attention(mind, new_brief(mind, a.new, a.review_at, heart=heart,
                                                 issue=issue, fates=fates,
                                                 records=records, lanes=lanes))
-        text = _with_providers(text, a)
+        text = _with_providers(text, a) + recovery
         if a.out:
             try:
                 Path(a.out).write_text(text, encoding="utf-8")
@@ -3271,7 +3276,7 @@ def _main_brief(mind: Path, a) -> int:
                       file=sys.stderr)
                 return RC_FINDINGS
             print(f"batch brief --new: wrote {a.out} "
-                  f"({len(read_goals(mind))} goal(s) from goals.md)")
+                  f"({len(read_goals(mind))} goal(s) from goals.md){said}")
         else:
             sys.stdout.write(text)
         if not read_goals(mind):
@@ -3447,6 +3452,21 @@ def write_hold(mind: Path, a, preview: bool) -> str:
     return ""
 
 
+def recovery_pass(mind: Path, a) -> tuple[str, str]:
+    """(the brief's `## Recovery` section, what to print) of the recovery pass
+    (`_recovery.run`), which `brief --new` runs before it allocates tasks. It
+    writes only where `write_hold` allows. A failure is text in the section."""
+    try:
+        import _recovery  # noqa: E402 — heart-recovery phase 5; never from the tick
+        text = _recovery.section(_recovery.run(
+            mind, heart_json=a.heart_json, now=_brief._iso(a.at) if a.at else None,
+            hold=write_hold(mind, a, preview=not a.out), shift=a.new,
+            probe=os.environ.get(HEART_PROBE_ENV, "").lower() != "off"))
+    except Exception as e:  # noqa: BLE001 — never stops a compose
+        text = f"## Recovery\n\n**The recovery pass failed** ({type(e).__name__}).\n"
+    return "\n" + text, "\n" + text if a.out else ""
+
+
 def green_lane(mind: Path, a, default_mode: str, preview: bool = False,
                lanes: list[str] | None = None, hold: str = "") -> dict:
     """Run the keep-Heart-green lane for `brief --new` / `green` (`_green`).
@@ -3620,7 +3640,9 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         rel = f.relative_to(mind).as_posix()
         src = _maintain_write.source_of(text)
         if not src:
-            passed.append((rel, "its source is not recorded in the prompt"))
+            passed.append((rel, "a Heart incident's task (## Recovery): named by a human only"
+                           if key.startswith("incident:") else
+                           "its source is not recorded in the prompt"))
             continue
         why = _maintain_write.unusable(reads.get(src))
         if why:
@@ -4101,6 +4123,7 @@ def _main_maintenance_brief(mind: Path, a) -> int:
     rc = _maintenance_hold(mind, a)
     if rc is not None:
         return rc
+    recovery, said = recovery_pass(mind, a)
     res = _maintenance_run(mind, a, *args)
     # A shadow brief needs no shift issue and makes none; a live one does.
     issue = a.issue.strip() or (_issue_in(Path(a.out)) if a.out else "")
@@ -4114,7 +4137,7 @@ def _main_maintenance_brief(mind: Path, a) -> int:
         print(f"batch brief --new: made the shift issue {issue}", file=sys.stderr)
     text = revert_attention(mind, new_maintenance_brief(a.new, a.review_at, res,
                                                         live=a.live, issue=issue))
-    text = _with_providers(text, a)
+    text = _with_providers(text, a) + recovery
     if not a.out:
         sys.stdout.write(text)
         return RC_OK
@@ -4123,7 +4146,7 @@ def _main_maintenance_brief(mind: Path, a) -> int:
         return rc
     print(f"batch brief --new: wrote {a.out} — a "
           f"{'live' if a.live else 'shadow'} maintenance brief naming "
-          f"{len(res['named'])} generated task(s)")
+          f"{len(res['named'])} generated task(s){said}")
     return RC_OK
 
 
@@ -4411,6 +4434,7 @@ def _main_process_brief(mind: Path, a) -> int:
               "(uncommitted — commit them with the record): "
               + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
               file=sys.stderr)
+    recovery, said = recovery_pass(mind, a)
     res = _maintenance_run(mind, a, *args) if homeostasis else None
     for line in goals_report(mind):
         print(line, file=sys.stderr)
@@ -4447,7 +4471,7 @@ def _main_process_brief(mind: Path, a) -> int:
     text = revert_attention(mind, new_process_brief(growth, maint, shares,
                                                     shadow=a.shadow,
                                                     campaigns=campaigns))
-    text = _with_providers(text, a)
+    text = _with_providers(text, a) + recovery
     if not read_goals(mind):
         print("batch brief --new: goals.md has no goals — Growth's block has only "
               "the maintenance goal beside it" if homeostasis else
@@ -4481,6 +4505,8 @@ def _main_process_brief(mind: Path, a) -> int:
     brief = _brief.parse(text)["brief"]
     for line in process_split_lines(brief, single=adapt_only):
         print(f"batch brief --new: {line}")
+    if said:
+        print(said)
     return RC_OK
 
 

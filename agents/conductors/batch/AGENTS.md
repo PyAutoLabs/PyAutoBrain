@@ -397,8 +397,7 @@ git); the tests pin that and record every process a full brief run starts.
 
 A record of each failure Heart was RED for, kept across shifts: one row per
 incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
-`incidents.md` beside it. **No live shift calls it yet** (heart-recovery phase
-5). `pyauto-brain batch incidents [--json]` lists the record, and `--replay
+`incidents.md` beside it. The recovery pass below writes it. `pyauto-brain batch incidents [--json]` lists the record, and `--replay
 <reading.json>` prints what a saved reading would do. Neither writes.
 
 - **Which failure.** The key is the script or check plus its error, with
@@ -437,7 +436,7 @@ incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
   index (`verify_install:testpypi:F`) where Heart's reason gives it.
 - **What it cannot read** is reported: a row stays as it is, and a reading
   without `reasons_detail` (an older feed) opens and closes nothing.
-- **For phase 5: observe against fresh `main`, then commit at once.** The writer
+- **Observe against fresh `main`, then commit at once.** The writer
   replaces a row whole, so `ops` takes the record's text as it is on main now and
   raises, returning nothing, if a row changed since it was read or is not valid.
   Give a re-run attempt its own start as `created_at`, and give every run you
@@ -452,7 +451,8 @@ RED override or release gate.
 published RED and says, for each incident, what failed, what changed, who should
 look first and whether a repair is under way. It prints only: no record, dispatch
 or re-run. `--json` prints the evidence too, and `--diagnose --reading <file>`
-repeats a diagnosis from that output, offline. **No live shift calls it yet.**
+repeats a diagnosis from that output, offline.
+The recovery pass runs the same two halves.
 
 - **Two halves.** `_diagnose_gather.py` alone reads GitHub and the Mind's prompts:
   at most 240 calls, 8 at once, none started after 300 s, so about 7 minutes at
@@ -481,6 +481,41 @@ repeats a diagnosis from that output, offline. **No live shift calls it yet.**
   contained in a run, unless a merged PR says `Reverts #<number>`; if that search
   fails, no run is said to contain the fix.
 - `fields` is what `move` accepts, with a probable cause marked as such.
+
+### The recovery pass (`_recovery.py`, PyAutoBrain#932)
+
+`brief --new` runs it for every kind of brief, whatever the shares, after the
+keep-Heart-green lane and before the tasks are allocated. The brief ends with its
+`## Recovery` section, which is also printed. `pyauto-brain batch recovery` runs it
+alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs it.
+
+- **Every RED reason gets an owner and a next step**, even with no diagnosis: then
+  the owner is the repository holding the failing check, and the gap is said.
+- **Which Heart.** The local reading if it is at most 6 h old and is GREEN or has
+  reason ids, else the published `board.json` as well. GREEN with nothing open costs
+  that one read. A reason without an id is shown but cannot be recorded.
+- **What it writes:** the record and its page, one draft per incident
+  (`Source-key: incident:<id>`), one question per decision. Only with `--out` or
+  `--write`, and only into a linked Mind worktree. Otherwise it says what it would do.
+- **Who owns it**, first match: a pull request that names the failure, by an owner,
+  member or collaborator; a Mind task that names it; the keep-Heart-green lane, for
+  a RED it files itself; the diagnosis. The first three get no second draft. Issues
+  and outsiders' pull requests are only listed as related.
+- **No draft either** for a laptop checkout, for stale evidence, from a stale
+  reading, or when the open pull requests could not be read. An incident gets one
+  draft ever. Homeostasis never names it by itself: a human does.
+- **One question per decision**, in `questions.md`, `gate: heart-incident-<id>-<hash>`.
+  The hash is of the failures, so it is asked again only when they change.
+- **Closing** is `move(…, "verified")` only: Heart no longer lists it, nothing is
+  unread or stale, and a named later run passed. The runs an open incident cites are
+  read again, so a pass is seen after Heart has dropped the reason.
+- **The record on main.** Read fresh before, and again at the write. If a row
+  changed between them the pass is redone once, then reported and not written.
+- **A failure of the pass** is said in the section and never stops the brief.
+
+An incident, a question or this section is never a `heart-ack:`, and `brief --check`
+reads none of them. The digest repeats the rows with each incident's stage now, from
+the local `origin/main` of the record, without Heart or the network.
 
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
@@ -1991,6 +2026,7 @@ pyauto-brain batch calibrate                 # budget vs forecast vs actual revi
 pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
 pyauto-brain batch incidents                 # the Heart incident record; read-only
 pyauto-brain batch incidents --diagnose      # what probably caused Heart's RED; read-only
+pyauto-brain batch recovery [--write --mind DIR]  # an owner and next step for each RED reason
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot
