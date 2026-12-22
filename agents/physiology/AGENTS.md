@@ -14,6 +14,12 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   names with its reason, `candidates` the eligible ones (campaign `active`, task
   `ready`, card complete), and `digest_line` names who resumes each. A seam: the
   watcher's tick does not call it yet (15d). Mind tasks never route to it.
+- `_experiments.py` — the record of every Adaptation experiment, one row per
+  step (or one saying why nothing ran) in Mind's
+  `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`
+  the upserts its close queues, `ruling_op` the one `rule` returns, `read` and
+  `validate` check the file. Unknown is null; a later write never erases a
+  known value or a ruling; the worker's report is a checked proposal.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the

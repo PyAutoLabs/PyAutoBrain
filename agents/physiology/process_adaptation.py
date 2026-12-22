@@ -1476,10 +1476,12 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     cross-link PR and returns the op that adds it.
 
     Returns {ok, why, step, slug, verdict, verdict_path, day, status, prs,
-    commands, ops, queued (always False), cortex}."""
+    commands, ops, queued (always False), cortex, experiment}. A second op
+    adds the ruling to the step's latest experiment row (`_experiments`);
+    `experiment` says so, or that there is no row."""
     fake = fake_mode() if fake is None else fake
     gh = gh or _gh_run
-    out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "",
+    out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "", "experiment": "",
            "verdict_path": "", "day": "", "status": status or "", "prs": [], "commands": [],
            "ops": [], "queued": False, "cortex": None}
     refused = _human_only("rule")
@@ -1697,6 +1699,10 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
                    "old": row["section"],
                    "new": _row_with(row["section"], AWAITING_MERGE, out["verdict_path"],
                                     out["prs"])}]
+    import _experiments  # noqa: E402 — it imports this module
+    op, out["experiment"] = _experiments.ruling_op(mind, row["step"], ruling, source, day)
+    if op:
+        out["ops"].append(op)
     if cortex is not None:
         out["cortex"] = {"project": project, "line": cortex.strip(), "verdict": url}
     if xfail:

@@ -411,7 +411,8 @@ def campaign_worker_prompt(task: str, campaign: dict, brief_path: Path,
         brief_path=brief_path, lease_dir=lease_dir,
         ledger_dir=Path(lease_dir).parent / _mind_writer.LEDGER_DIR,
         shift_ledger=SHIFT_LEDGER, brain_cli=BRAIN_CLI,
-        ral_packet=f"python3 {_ral_steer.RAL_PACKET_CLI}")
+        ral_packet=f"python3 {_ral_steer.RAL_PACKET_CLI}",
+        experiment_report=Path(lease_dir).parent / _digest.PROOFS_DIR / f"{task}.experiment.json")
 
 
 def campaign_spec(member: dict, brief: dict, mind: Path, now: _dt.datetime) -> dict:
@@ -5024,9 +5025,12 @@ def _record_rel(brief_path: Path, mind: Path) -> str | None:
 LATE_HEADING = "### Late arrivals"
 
 
-def _queue_pilot(slot: Path, brief: dict, counters: dict, *, amended: bool) -> None:
+def _queue_pilot(slot: Path, mind: Path, brief: dict, counters: dict, *,
+                 amended: bool) -> str:
     """The shift's one pilot row, as an upsert keyed by slot: `pilot.jsonl`
-    (machine-readable) and `pilot.md` (its render, the human's `?` cells kept)."""
+    (machine-readable) and `pilot.md` (its render, the human's `?` cells kept).
+    An Adaptation block's experiment rows go with it (`_experiments.ops`).
+    Returns why those could not be built, for the tick log, else ""."""
     record = _digest.pilot_record(slot.name, brief, counters, amended=amended)
     ledger = slot / _mind_writer.LEDGER_DIR
     _mind_writer.queue_op(ledger, {"op": "jsonl-upsert", "path": _digest.PILOT_JSONL,
@@ -5034,6 +5038,15 @@ def _queue_pilot(slot: Path, brief: dict, counters: dict, *, amended: bool) -> N
     _mind_writer.queue_op(ledger, {"op": "table-upsert", "path": _digest.PILOT_PATH,
                                    "key": slot.name, "header": _digest.PILOT_HEADER,
                                    "row": _digest.pilot_md_row(record).rstrip("\n")})
+    if not _brief.campaigns_of(brief):
+        return ""
+    try:
+        import _experiments  # noqa: E402 — inside the try: the close must still finish
+        for op in _experiments.ops(slot, mind, brief, counters):
+            _mind_writer.queue_op(ledger, op)
+    except Exception as e:  # noqa: BLE001 — a missing row never breaks a close
+        return f"{type(e).__name__}: {e}"[:300]
+    return ""
 
 
 def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
@@ -5063,7 +5076,7 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     counters.setdefault("late", [])
     first = not counters["late"]             # the heading goes in once, with the first
     rel = _record_rel(brief_path, mind)
-    lines = []
+    lines, experiments_error = [], ""
     for e in reaped:
         task = e.get("task")
         if task is None:
@@ -5119,7 +5132,7 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
         _mind_writer.queue_op(slot / _mind_writer.LEDGER_DIR,
                               {"op": "append", "path": rel,
                                "text": head + "\n".join(lines) + "\n"})
-        _queue_pilot(slot, brief, counters, amended=True)
+        experiments_error = _queue_pilot(slot, mind, brief, counters, amended=True)
     _write_counters(slot, counters)
     ledger = {"committed": None, "ops": 0}
     if _mind_writer.pending_ops(slot):
@@ -5151,6 +5164,8 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
         if posted is not None:
             posts["correction"] = posted["state"]
     out = {"action": "late", "reaped": reaped, "late": lines, "ledger": ledger}
+    if experiments_error:
+        out["experiments_error"] = experiments_error
     if posts:
         out["posts"] = posts
     # Only when this sweep amended the record, or its push failed at the close:
@@ -6013,7 +6028,9 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
                               {"op": "append", "path": rel, "text": "\n" + digest})
         # The pilot ledger: one row per shift, in the same commit, upserted by
         # slot so a rerun never writes a second.
-        _queue_pilot(slot, brief, counters, amended=False)
+        error = _queue_pilot(slot, mind, brief, counters, amended=False)
+        if error:
+            result["experiments_error"] = error
         if (slot / LIVE_KEY_FILE).exists():
             # The dashboard's live line ends with the shift.
             _mind_writer.queue_op(slot / _mind_writer.LEDGER_DIR, {

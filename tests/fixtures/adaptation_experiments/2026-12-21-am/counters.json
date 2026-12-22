@@ -1,0 +1,98 @@
+{
+ "backlog_gates": {
+  "origin": {
+   "active/numba_wtilde_validation_legs_stall_nautilus.md": "repo autolens_inference claimed by `fixed-stage-problems-2b` in active.md on Mind origin/main",
+   "draft/feature/autoarray/joint_inversion_epic.md": "repo autolens_inference claimed by `fixed-stage-problems-2b` in active.md on Mind origin/main"
+  }
+ },
+ "late": [
+  "insight-gaussian-x3-release-drift-nss_blend_release_check"
+ ],
+ "outcomes": {
+  "insight-gaussian-x3-release-drift-nss_blend_release_check": {
+   "issues": [],
+   "merged": [],
+   "prs": [
+    "https://github.com/PyAutoLabs/autofit_inference/pull/25"
+   ]
+  },
+  "plot_a_north_arrow_on_every_data_s2_fit_subplots_show_it_on": {
+   "behind": [
+    "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/893"
+   ],
+   "carried_from": "2026-12-18-pm",
+   "issues": [],
+   "merged": [],
+   "prs": [
+    "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/894"
+   ]
+  }
+ },
+ "picks": {
+  "insight-gaussian-x3-release-drift-nss_blend_release_check": {
+   "campaign": "insight:gaussian-x3-release-drift",
+   "organ": "insight",
+   "prompt": "PyAutoInsight/steps/insight-gaussian-x3-release-drift-nss_blend_release_check.md",
+   "repos": [
+    "autofit_inference"
+   ],
+   "review_minutes": 30,
+   "size": "small",
+   "step": "insight-gaussian-x3-release-drift-nss_blend_release_check",
+   "task_path": "PyAutoInsight/tasks/nss_blend_release_check.md",
+   "tier": "judge",
+   "title": "gaussian_x3 release check: NSS 50-step on the blend at PyAutoFit 2026.12.20.1",
+   "why": "named campaign"
+  },
+  "plot_a_north_arrow_on_every_data_s2_fit_subplots_show_it_on": {
+   "process": "growth",
+   "prompt": "draft/feature/autoarray/plot_a_north_arrow_on_every_data_s2_fit_subplots_show_it_on.md",
+   "repos": [
+    "autoarray",
+    "autogalaxy",
+    "autolens"
+   ],
+   "review_minutes": 2,
+   "size": "medium",
+   "tier": "glance",
+   "title": "Fit subplots show it on their data panel",
+   "why": "carried over from 2026-12-18-pm \u00b7 scoped epic plot-a-north-arrow-on-every-data \u00b7 queue.md #15 via epic plot-a-north-arrow-on-every-data \u00b7 epic plot-a-north-arrow-on-every-data phase 2"
+  }
+ },
+ "processes": {
+  "adaptation": {
+   "merges": 0,
+   "picks": 2,
+   "sessions": 1,
+   "share": 100,
+   "tokens": 65292
+  }
+ },
+ "refusals": [],
+ "usage": {
+  "f755c76f": {
+   "cache_creation": 71504,
+   "cache_read": 1677950,
+   "final": true,
+   "input": 43,
+   "kind": "worker",
+   "output": 13744,
+   "reserve": 194350,
+   "subagents": 0,
+   "task": "insight-gaussian-x3-release-drift-nss_blend_release_check",
+   "total": 85291
+  }
+ },
+ "workers": [
+  {
+   "exits": [
+    "spawned",
+    "late",
+    "finished"
+   ],
+   "key": "f755c76f",
+   "spawned": "2026-12-21T11:33:53Z",
+   "task": "insight-gaussian-x3-release-drift-nss_blend_release_check"
+  }
+ ]
+}

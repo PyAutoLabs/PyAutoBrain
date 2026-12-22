@@ -136,6 +136,19 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    was not checked, and the revert (close the PR). Then write
    {lease_dir}/{task}.done containing the PR URL, one line.
 
+7b. **Leave a report for the experiment record**, before `.done` (steps 1b, 2
+   and 7 alike): `mkdir -p` its folder and write {experiment_report}, one JSON
+   object. Every field is optional; leave out what you do not know, never
+   guess and never write 0 for unknown:
+   `{{"area": "runtime|likelihood-properties|gradients" (pulse) or "inference"
+   (insight), "proposed_outcome": "yes|no|unclear" (is the card's hypothesis
+   true?), "finding": "<one sentence, at most 500 characters>",
+   "evidence": ["<https URL or repo path>"], "depends_on": ["<evidence from the
+   other programme>"], "machine": "<where the pilot ran>", "cpu_seconds": N,
+   "gpu_seconds": N, "peak_memory_mb": N, "estimated": ["<each of those figures
+   you did not measure>"]}}`.
+   The outcome is your proposal; only the human's ruling decides.
+
 8. Right after writing `.done`, whatever it says, wake the watcher (best
    effort): `echo kick >> "$PYAUTO_SHIFT_KICK" 2>/dev/null || true`
 
