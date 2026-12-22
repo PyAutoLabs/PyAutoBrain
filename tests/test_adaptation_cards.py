@@ -338,6 +338,18 @@ def test_brief_check_refuses_a_campaign_whose_only_steps_are_held(tmp_path, card
     assert _check(tmp_path, *cards, lanes=lanes) == errors
 
 
+def test_a_held_step_is_named_before_a_ready_task_that_has_no_card(tmp_path):
+    (tmp_path / "tasks").mkdir()
+    (tmp_path / "tasks" / "b.md").write_text(tpa._card_text(RAL))
+    a, b = ({"path": f"PyAutoPulse/tasks/{n}.md", "task": n, "task_status": pa.READY,
+             "eligible": not why, "reason": why} for n, why in (("a", "card missing"), ("b", "")))
+    camp = {"status": pa.ACTIVE, "tasks": [a, b]}
+    assert pa.campaign_reason(camp) == ""
+    held = pa.for_shift(camp, _brief_with("local-dev"), tmp_path)
+    assert pa.campaign_reason(held) == f"b: {NO_RAL.format('local-dev')}"
+    assert pa.campaign_reason({**camp, "tasks": [a]}) == "a: card missing"
+
+
 def test_a_shift_that_runs_or_ran_is_not_refused_for_a_held_step(tmp_path):
     assert _check(tmp_path, RAL, campaign_eligibility=False) == []
     assert _check(tmp_path, RAL, extra="\n## Digest\n") == []

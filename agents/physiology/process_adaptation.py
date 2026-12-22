@@ -506,7 +506,10 @@ def campaign_reason(camp: dict) -> str:
     ready = [t for t in camp["tasks"] if t["task_status"] == READY]
     if not ready:
         return "no ready task"
-    return f"{ready[0]['task']}: {ready[0]['reason']}"
+    # A held task first: it could run in another shift, so its reason is the
+    # one the human can act on (`for_shift`).
+    first = next((t for t in ready if t.get("held")), ready[0])
+    return f"{first['task']}: {first['reason']}"
 
 
 def shift_reason(card: dict, brief: dict) -> str:
@@ -526,13 +529,13 @@ def shift_reason(card: dict, brief: dict) -> str:
 
 def for_shift(camp: dict, brief: dict, root: Path) -> dict:
     """`camp` (one of `board`'s) as a shift under `brief` sees it: a copy whose
-    eligible tasks are held where `shift_reason` gives one. `root` is the
-    campaign's board checkout."""
+    eligible tasks are held (`held: True`) where `shift_reason` gives one.
+    `root` is the campaign's board checkout."""
     tasks = []
     for t in camp["tasks"]:
         card = card_of(Path(root) / _board_rel(t["path"])) if t["eligible"] else None
         why = shift_reason(card, brief) if card else ""
-        tasks.append({**t, "eligible": False, "reason": why} if why else t)
+        tasks.append({**t, "eligible": False, "held": True, "reason": why} if why else t)
     return {**camp, "tasks": tasks}
 
 
