@@ -446,6 +446,34 @@ incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
 An incident is not an acknowledgement: it changes no permission, `heart-ack`,
 RED override or release gate.
 
+### First-pass diagnosis (`_diagnose.py`, PyAutoBrain#926)
+
+`pyauto-brain batch incidents --diagnose` reads the evidence behind Heart's
+published RED and says, for each incident, what probably broke it, who should
+look first and whether a repair is under way. It prints only: no record, dispatch
+or re-run. `--json` prints the evidence too, and `--diagnose --reading <file>`
+repeats a diagnosis from that output, offline. **No live shift calls it yet.**
+
+- **Two halves.** `_diagnose_gather.py` alone reads GitHub (through `_sweep`)
+  and the Mind's prompts: at most 240 calls, 8 at once, none started after 300 s,
+  so about 7 minutes at worst and 1 usually. `_diagnose.py` is pure. What could not be
+  read is listed as `unread` with its reason, and exit code 1.
+- **`established` needs a proof, which is printed.** Only three exist: a laptop
+  checkout behind origin, a cited run that a newer pass replaced, and one commit
+  with the same packages that failed and passed. The last proves a transient
+  failure, not its cause.
+- **`probable` is the most a PR or package can get**: it alone changed the file
+  where the error was raised, or the error says one of its names is gone. It is
+  where the error appeared, so check it before acting. Equal evidence, an
+  unread file list or commits without a PR in that repository give `unknown`.
+- **Every PR in the window is listed**, ranked by its best clue and never by a
+  sum. `=` marks a tie. A shared name ranks a PR and never blames it.
+- **Class and owner are guesses** unless a proof gives them. Expect them to be
+  wrong when a library raises an error on purpose because a script misuses it.
+- **Repairs** are `known` when they name the failing check or run and came
+  after it, `possible` for a shared file or name. They never affect the cause.
+- `fields` is what `move` accepts. An unknown cause stays at `diagnosing`.
+
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
 The Brain board publishes `hygiene_ledger.jsonl` beside its board.json (spec in
@@ -1937,6 +1965,7 @@ pyauto-brain batch plan --json
 pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
 pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
 pyauto-brain batch incidents                 # the Heart incident record; read-only
+pyauto-brain batch incidents --diagnose      # what probably caused Heart's RED; read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

@@ -1,0 +1,25 @@
+{
+ "failures": [
+  {
+   "file": "/home/runner/work/PyAutoHeart/PyAutoHeart/workspace/scripts/searches/Emcee.py",
+   "status": "timeout",
+   "duration_seconds": 1800.23,
+   "error_message": "Timed out after 1800s (cap 1800s)\n--- last stdout before timeout ---\n...[truncated]...\name='2' pid=2805 parent=2792 started>, <SneakyProcess name='3' pid=2806 parent=2792 started>] processes\n2026-11-26 10:59:42,045 - autofit.non_linear.parallel.sneaky - INFO - Running 15 jobs across [<SneakyProcess name='0' pid=2803 parent=2792 started>, <SneakyProcess name='1' pid=2804 parent=2792 started>, <SneakyProcess name='2' pid=2805 parent=2792 started>, <SneakyProcess name='3' pid=2806 parent=2792 started>] processes\n2026-11-26 10:59:42,049 - autofit.non_linear.parallel.sneaky - INFO - Running 15 jobs",
+   "classification": "timeout",
+   "project": "autofit_test",
+   "directory": "scripts/searches",
+   "traceback": ""
+  },
+  {
+   "file": "/home/runner/work/PyAutoHeart/PyAutoHeart/workspace/scripts/multi_dataset/features/imaging_and_interferometer/modeling.py",
+   "status": "failed",
+   "duration_seconds": 2.71,
+   "error_message": "Command '['python3', '/home/runner/work/PyAutoHeart/PyAutoHeart/workspace/scripts/multi_dataset/features/imaging_and_interferometer/modeling.py']' returned non-zero exit status 1.",
+   "traceback": "                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/autofit/non_linear/search/abstract_search.py\", line 299, in fit\n    return self._fit_and_output(model=model, analysis=analysis, info=info)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/autofit/non_linear/search/abstract_search.py\", line 318, in _fit_and_output\n    analysis = analysis.modify_before_fit(paths=self.paths, model=model)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/autofit/graphical/declarative/collection.py\", line 170, in modify_before_fit\n    self.check_setup_agreement()\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/autofit/graphical/declarative/collection.py\", line 221, in check_setup_agreement\n    raise exc.SearchException(\nautofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis, but its factors resolved different compute setups (jax_cpu_dense_fp64: AnalysisFactor0; jax_cpu_dense_fp64_nufft: AnalysisFactor1). Whole-graph fitting evaluates every factor in one process, so every factor must use the same setup: build every factor's analysis with the same setup= (or none, so each resolves the default).",
+   "attempts": 2,
+   "classification": "source_code_bug",
+   "project": "autolens",
+   "directory": "scripts/multi_dataset"
+  }
+ ]
+}

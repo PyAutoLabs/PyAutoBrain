@@ -1,0 +1,28 @@
+{
+ "commit_shas": {
+  "PyAutoArray": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+  "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+  "PyAutoFit": "69e10466649447abbf7269f9964547126ab45dd9",
+  "PyAutoGalaxy": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+  "PyAutoLens": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+  "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3"
+ },
+ "failures": [],
+ "flaky": [],
+ "per_project": {},
+ "profile": "release",
+ "quarantined": [],
+ "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/49297890372",
+ "stage": "integrate",
+ "status": "fail",
+ "summary": {
+  "failed": 1,
+  "passed": 842,
+  "skipped": 71,
+  "timeout": 0
+ },
+ "verify_install": {
+  "index": "testpypi"
+ },
+ "version": "2026.12.14.1.dev92601"
+}
