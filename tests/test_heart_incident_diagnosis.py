@@ -16,7 +16,9 @@ import io
 import json
 import re
 import subprocess
+import time
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -57,23 +59,23 @@ def names(prs):
 #: true culprit, how many tie with it). None: no culprit is in the window.
 HONEST = {
     "hi02": [("lib_ci:", "established", "stale_evidence", None, None)],
-    "hi09": [("cookbooks/search", "unknown", "software_defect", 1, 0),
-             ("Zeus", "probable", "software_defect", 1, 0),
-             ("fit_imaging_sparse", "unknown", "obsolete_validation", 1, 2),
-             ("fit_interferometer_sparse", "unknown", "obsolete_validation", 1, 2),
-             ("imaging_and_interferometer", "unknown", "software_defect", 2, 4),
-             ("pixelization/modeling", "unknown", "software_defect", 2, 4),
-             ("strong_lensing", "unknown", "software_defect", 2, 2),
-             ("weak/modeling", "unknown", "software_defect", 1, 0)],
+    "hi09": [("cookbooks/search", "unknown", "software_defect", 1, 3),
+             ("Zeus", "unknown", "software_defect", 1, 0),
+             ("fit_imaging_sparse", "unknown", "obsolete_validation", 1, 3),
+             ("fit_interferometer_sparse", "unknown", "obsolete_validation", 1, 3),
+             ("imaging_and_interferometer", "unknown", "", 2, 4),
+             ("pixelization/modeling", "unknown", "", 2, 4),
+             ("strong_lensing", "unknown", "", 2, 4),
+             ("weak/modeling", "unknown", "software_defect", 1, 5)],
     "hi12": [("lib_behind:", "established", "local_checkout", None, None)],
-    "hi13": [("test_fit_status", "probable", "transient", None, None)],
+    "hi13": [("test_fit_status", "unknown", "", None, None)],
     "hi15": [("multi_analysis", "unknown", "software_defect", 1, 1),
-             ("verify_install:", "unknown", "release_integration", 1, 1)],
-    "hi16": [("ep_laplace", "unknown", "", 1, 3)],
-    "hi17": [("jax_likelihood/rectangular.py", "unknown", "obsolete_validation", 1, 0),
-             ("interferometer/jax_likelihood", "unknown", "obsolete_validation", 1, 0),
-             ("pytrees", "probable", "obsolete_validation", None, None)],
-    "hi18": [("verify_install:", "probable", "software_defect", 1, 0)],
+             ("verify_install:", "unknown", "", 1, 1)],
+    "hi16": [("ep_laplace", "unknown", "", 1, 5)],
+    "hi17": [("jax_likelihood/rectangular.py", "unknown", "obsolete_validation", 1, 5),
+             ("interferometer/jax_likelihood", "unknown", "obsolete_validation", 1, 5),
+             ("pytrees", "unknown", "obsolete_validation", None, None)],
+    "hi18": [("verify_install:", "unknown", "software_defect", 1, 0)],
 }
 
 
@@ -89,8 +91,9 @@ def test_a_fixture_is_diagnosed_from_its_evidence_alone(iid):
         (d,) = [d for d in found if any(check in c for c in d["checks"])]
         (cause,) = causes_of(iid, d)
         assert (d["status"], d["class"]) == (status, cls)
-        assert d["owner"] == cause["owner"].replace("PyAutoHeart", d["owner"]
-                                                    if d["owner"] == "Heart" else "PyAutoHeart")
+        # Where a library refused on purpose, both sides are named.
+        assert cause["owner"].replace("PyAutoHeart", "Heart") in d["owner"].replace(
+            "PyAutoHeart", "Heart").split(" or ")
         best = min((s for s in d["suspects"] if s["suspect"] in names(cause["culprit_prs"])),
                    key=lambda s: s["rank"], default=None)
         assert (best and (best["rank"], best["tied"])) == (None if rank is None else (rank, tied))
@@ -117,11 +120,7 @@ def test_nothing_claimed_about_a_fixture_is_wrong(iid):
 
 @pytest.mark.parametrize("iid", IDS)
 def test_without_the_culprit_no_other_pr_is_blamed(iid):
-    """Leave one out: the evidence is the same, but the culprit is not in it.
-
-    One known limit. Where a second PR changed the raising file too, and the
-    culprit has vanished from the window without a trace, that PR is named."""
-    limit = {("hi15", "verify_install:"), ("hi15", "autolens_test:")}
+    """Leave one out: the evidence is the same, but the culprit is not in it."""
     for cause in load(iid, "expected.json")["causes"]:
         gone = names(cause["culprit_prs"])
         ev = load(iid)
@@ -132,8 +131,31 @@ def test_without_the_culprit_no_other_pr_is_blamed(iid):
                 row["prs"] = [n for n in row["prs"] if f"{repo}#{n}" not in gone]
         for d in diag.diagnose(ev):
             if cause in causes_of(iid, d) and gone and cause["culprit_in_window"]:
-                known = any(iid == i and c.startswith(p) for i, p in limit for c in d["checks"])
-                assert d["status"] == ("probable" if known else "unknown"), d["cause"]
+                assert d["status"] == "unknown", d["cause"]
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["another function", "not known which"])
+@pytest.mark.parametrize("iid", IDS)
+def test_an_innocent_pr_put_in_the_window_is_not_blamed(iid, known):
+    """It changed the file that raised and all others on the traceback, but not the
+    function that raised, or GitHub did not say. All else speaks for a `probable`."""
+    base = load(iid)
+    paths = sorted({re.sub(r"^.*site-packages/", "", m) for f in base["failures"]
+                    for x in f["traceback_tail"] for m in re.findall(r'File "([^"]+)"', x)})
+    checks = {c: "passed" for d in diag.diagnose(base) for c in d["checks"]}
+    for repo in sorted({r for w in base.get("windows", []) for r in w["repos"]}):
+        ev = load(iid)
+        for w in ev["windows"]:
+            next(r for r in ev["runs"] if r["run_id"] == w["last_passing_run"])["checks"] = checks
+            for row in w["repos"].values():
+                row["commits_without_pr"] = []
+            if repo in w["repos"]:
+                w["repos"][repo]["prs"].append(99999)
+        ev["pull_requests"].append({
+            "repo": repo, "number": 99999, "title": "innocent", "files": paths,
+            "merged_at": "2026-01-01T00:00:00Z",
+            "functions": {p: ["other"] for p in paths} if known else {}})
+        assert not [d["cause"] for d in diag.diagnose(ev) if "#99999" in d["cause"]]
 
 
 def test_the_known_repairs_of_the_fixtures():
@@ -164,10 +186,11 @@ def test_diagnose_does_not_change_its_input():
 
 LIB, SPACE, SCRIPT = "PyAlpha", "alpha_workspace", "scripts/imaging/likelihood.py"
 CORE = "alpha/core/solver.py"
+CHECK = f"alpha:{SCRIPT}"
 TRACE = ["Traceback (most recent call last):",
          f'  File "{SCRIPT}", line 9, in <module>', "    fit()",
          '  File "site-packages/alpha/api.py", line 40, in fit', "    return solve()",
-         f'  File "site-packages/{CORE}", line 7, in solve', "    raise ValueError(x)",
+         f'  File "site-packages/{CORE}", line 7, in solve', "    return inv(x)",
          "ValueError: the matrix is singular"]
 
 
@@ -176,10 +199,16 @@ def pr(n, *files, repo=LIB, merged="2026-03-01T12:00:00Z", title="a change", **m
             "files": list(files), **more}
 
 
+def hit(n, *files, **more):
+    """A PR that changed the function that raises."""
+    return pr(n, CORE, *files, functions={CORE: ["solve"]}, **more)
+
+
 def attempt(n, start, result="failure", **more):
     return {"run_id": n, "url": f"https://ci.invalid/runs/{n}", "repo": "hub",
             "workflow": "Integrate", "conclusion": result, "created_at": start,
-            "completed_at": start.replace("T0", "T1"), "checks": {}, "environment": {},
+            "completed_at": start.replace("T0", "T1"), "checks": {},
+            "environment": {"same": "1"}, "commits_complete": True,
             "commit_shas": {LIB: "b" * 40}, "shas_inferred": [], "contains_fixes": [], **more}
 
 
@@ -190,7 +219,7 @@ def world(*prs, tail=TRACE, error="", scripts=(SCRIPT,), loose=(), runs=(), old=
     for p in prs:
         row = repos.setdefault(p["repo"], {"prs": [], "commits_without_pr": []})
         row["prs"].append(p["number"])
-    red = attempt(20, "2026-03-02T08:00:00Z", environment=new or {},
+    red = attempt(20, "2026-03-02T08:00:00Z", environment=new or {"same": "1"},
                   checks={f"alpha:{s}": "failed" for s in scripts})
     return {"observed_at": "2026-03-02T21:00:00Z", "verdict": "red", "vantage": "the laptop",
             "projects": {"alpha": SPACE}, "heart_repo": "hub",
@@ -200,8 +229,9 @@ def world(*prs, tail=TRACE, error="", scripts=(SCRIPT,), loose=(), runs=(), old=
             "failures": [{"project": "alpha", "script": s, "status": "failed",
                           "error": error or tail[-1], "traceback_tail": list(tail),
                           "seen_in_runs": [20]} for s in scripts],
-            "runs": [red, attempt(10, "2026-03-01T08:00:00Z", "success", environment=old or {},
-                                  commit_shas={LIB: "a" * 40}), *runs],
+            "runs": [red, attempt(10, "2026-03-01T08:00:00Z", "success",
+                                  environment=old or {"same": "1"}, commit_shas={LIB: "a" * 40},
+                                  checks={f"alpha:{s}": "passed" for s in scripts}), *runs],
             "windows": [{"failing_run": 20, "last_passing_run": 10, "repos": repos}],
             "pull_requests": list(prs), "unread": [], **more}
 
@@ -215,12 +245,50 @@ def ranks(d):
     return {s["suspect"].split()[0]: (s["rank"], s["tied"]) for s in d["suspects"]}
 
 
-def test_the_one_pr_that_changed_the_raising_file_is_probable_and_never_more():
-    d = one(world(pr(1, CORE), pr(2, "alpha/api.py"), pr(3, "alpha/other.py")))
-    assert d["status"] == "probable" and d["cause"].startswith("PyAlpha#1: ")
+def test_the_one_pr_that_changed_the_raising_function_is_probable_and_stays_open():
+    d = one(world(hit(1), pr(2, "alpha/api.py"), pr(3, "alpha/other.py")))
+    assert d["status"] == "probable" and d["cause"].startswith("PyAlpha#1: changed solve in ")
     assert ranks(d) == {"PyAlpha#1": (1, 0), "PyAlpha#2": (2, 0), "PyAlpha#3": (3, 0)}
     assert (d["class"], d["class_status"], d["owner"]) == ("software_defect", "guess", LIB)
-    assert d["proof"] == [] and d["stage"] == "cause-known"
+    assert d["proof"] == [] and d["stage"] == "diagnosing"
+    assert d["fields"]["cause"]["status"] == "probable"
+
+
+def test_changing_the_file_that_raised_is_not_enough():
+    for more in ({}, {"functions": {CORE: ["other"]}}):
+        d = one(world(pr(1, CORE, **more)))
+        assert d["status"] == "unknown" and d["suspects"][0]["clue"] == diag.CHANGED
+
+
+def test_a_script_that_is_new_since_the_last_pass_points_to_the_pr_that_added_it():
+    """The library function it trips over was changed as well, and is not blamed."""
+    by_pr = world(hit(1), pr(2, SCRIPT, repo=SPACE, added=[SCRIPT]))
+    by_run = world(hit(1), pr(2, SCRIPT, repo=SPACE))
+    by_run["runs"][1]["checks"] = {CHECK: "absent"}
+    for ev in (by_pr, by_run):
+        d = one(ev)
+        assert d["status"] == "unknown" and ranks(d)[f"{SPACE}#2"] == (1, 0)
+        assert f"{SPACE}#2 added it" in d["notes"][0]
+
+
+@pytest.mark.parametrize("said", [None, "absent", "skipped", "failed"])
+def test_no_pr_is_probable_unless_the_check_passed_in_the_last_passing_run(said):
+    ev = world(hit(1))
+    ev["runs"][1]["checks"] = {CHECK: said} if said else {}
+    assert one(ev)["status"] == "unknown"
+
+
+def test_no_pr_is_probable_when_another_changed_the_script_or_the_packages_are_unread():
+    assert one(world(hit(1), pr(2, SCRIPT, repo=SPACE)))["status"] == "unknown"
+    assert one(world(hit(1), pr(2, SCRIPT, repo="other_workspace")))["status"] == "probable"
+    ev = world(hit(1))
+    ev["runs"][1]["environment"] = {}
+    assert "packages" in one(ev)["notes"][0] and one(ev)["status"] == "unknown"
+
+
+def test_a_library_that_refuses_on_purpose_leaves_the_class_open_and_names_both_sides():
+    d = one(world(hit(1), tail=[*TRACE[:-2], "    raise ValueError(x)", TRACE[-1]]))
+    assert (d["class"], d["owner"]) == ("", f"{LIB} or {SPACE}")
 
 
 def test_a_doc_only_pr_in_the_right_repository_is_last_and_never_blamed():
@@ -235,7 +303,7 @@ def test_a_widely_used_file_on_the_traceback_is_not_direct_evidence():
 
 
 def test_two_prs_that_changed_the_raising_file_tie_and_neither_is_probable():
-    d = one(world(pr(1, CORE), pr(2, CORE, "alpha/x.py"), pr(3, "alpha/y.py")))
+    d = one(world(hit(1), hit(2, "alpha/x.py"), pr(3, "alpha/y.py")))
     assert d["status"] == "unknown" and not d["cause"]
     assert ranks(d) == {"PyAlpha#1": (1, 1), "PyAlpha#2": (1, 1), "PyAlpha#3": (3, 0)}
     assert "    1= PyAlpha#1" in diag.render([d], {})
@@ -243,13 +311,14 @@ def test_two_prs_that_changed_the_raising_file_tie_and_neither_is_probable():
 
 def test_the_number_of_weak_clues_never_adds_up_to_a_strong_one():
     busy = pr(1, *[f"alpha/imaging/likelihood_{i}.py" for i in range(60)], "alpha/api.py")
-    d = one(world(busy, pr(2, CORE)))
+    d = one(world(busy, hit(2)))
     assert ranks(d) == {"PyAlpha#2": (1, 0), "PyAlpha#1": (2, 0)}
 
 
-def test_a_pr_with_the_name_of_the_script_is_ranked_and_not_blamed():
-    d = one(world(pr(1, "alpha/likelihood.py"), pr(2, "alpha/other.py"), tail=["ValueError: x"]))
-    assert d["status"] == "unknown" and ranks(d)["PyAlpha#1"] == (1, 0)
+def test_a_name_shared_with_the_script_breaks_no_tie():
+    d = one(world(pr(1, "alpha/other.py"), pr(2, "alpha/likelihood.py"), tail=["ValueError: x"]))
+    assert d["status"] == "unknown" and ranks(d) == {"PyAlpha#1": (1, 1), "PyAlpha#2": (1, 1)}
+    assert "shares the name likelihood" in d["suspects"][0]["why"]
 
 
 def test_a_package_change_the_error_does_not_point_to_is_not_blamed():
@@ -281,22 +350,22 @@ def test_an_empty_window_gives_no_suspect_and_no_cause():
 
 def test_a_commit_without_a_pr_or_an_unread_file_list_stops_a_probable():
     """The culprit is outside what was read, so the one PR seen is not singled out."""
-    for ev in (world(pr(1, CORE), loose=[["abc", "2026-03-01T13:00:00Z", "direct push"]]),
-               world(pr(1, CORE), pr(2)), world(pr(1, CORE, files_cut=True)),
-               world(pr(1, CORE), unread=[{"part": "changes", "why": "timed out", "run": "20"}])):
+    for ev in (world(hit(1), loose=[["abc", "2026-03-01T13:00:00Z", "direct push"]]),
+               world(hit(1), pr(2)), world(hit(1, files_cut=True)), world(hit(1), pr(2, CORE)),
+               world(hit(1), unread=[{"part": "changes", "why": "timed out", "run": "20"}])):
         d = one(ev)
         assert d["status"] == "unknown" and ranks(d)["PyAlpha#1"][0] == 1
         assert any("would be the probable cause, but" in n for n in d["notes"])
 
 
 def test_a_pr_merged_after_a_run_that_already_failed_is_ruled_out():
-    late = pr(1, CORE, merged="2026-03-02T20:00:00Z")
+    late = hit(1, merged="2026-03-02T20:00:00Z")
     d = one(world(late, pr(2, "alpha/x.py")))
     assert d["status"] == "unknown" and ranks(d) == {"PyAlpha#2": (1, 0), "PyAlpha#1": (2, 0)}
 
 
 def test_a_pr_that_explains_some_of_the_failures_is_not_the_cause_of_all():
-    ev = world(pr(1, CORE), scripts=(SCRIPT, "scripts/imaging/other.py"))
+    ev = world(hit(1), scripts=(SCRIPT, "scripts/imaging/other.py"))
     assert one(ev)["status"] == "probable"
     ev["failures"][1]["traceback_tail"] = TRACE[-1:]
     assert one(ev)["status"] == "unknown"
@@ -304,8 +373,9 @@ def test_a_pr_that_explains_some_of_the_failures_is_not_the_cause_of_all():
 
 def test_an_error_raised_in_the_script_does_not_convict_the_pr_that_changed_it():
     tail = [*TRACE[:3], "AssertionError: 1.0 is not 1.1"]
-    d = one(world(pr(1, SCRIPT, repo=SPACE), pr(2, "alpha/x.py"), tail=tail))
-    assert d["status"] == "unknown" and "code it calls" in d["notes"][0]
+    d = one(world(pr(1, SCRIPT, repo=SPACE, functions={SCRIPT: ["<module>"]}),
+                  pr(2, "alpha/x.py"), tail=tail))
+    assert d["status"] == "unknown" and d["suspects"][0]["clue"] == diag.CHANGED
     assert (d["class"], d["owner"]) == ("obsolete_validation", SPACE)
     assert d["question"].startswith("Is the new behaviour intended?")
 
@@ -315,32 +385,53 @@ def test_an_error_raised_in_the_script_does_not_convict_the_pr_that_changed_it()
 def again(**more):
     """Run 20 re-run: the same commit, and this time it passed."""
     return attempt(20, "2026-03-02T09:30:00Z", "success", **{
-        "completed_at": "2026-03-02T19:00:00Z", "environment": {"numpkg": "1.0"},
+        "created_at": "2026-03-02T18:30:00Z", "completed_at": "2026-03-02T19:00:00Z",
         "checks": {f"alpha:{SCRIPT}": "passed"}, **more})
 
 
 def test_one_commit_that_fails_and_passes_proves_a_transient_and_not_its_cause():
-    d = one(world(pr(1, CORE), runs=[again()], old={"numpkg": "1.0"}, new={"numpkg": "1.0"}))
+    d = one(world(hit(1), runs=[again()]))
     assert (d["status"], d["class"], d["class_status"]) == ("established", "transient",
                                                             "established")
-    assert "at the same commits" in d["proof"][0] and "run 20" in d["proof"][0]
+    assert "at the same commits with the same packages" in d["proof"][0]
     assert d["stage"] == "diagnosing" and "cause" not in d["fields"]
 
 
 @pytest.mark.parametrize("change", [
-    {"environment": {"numpkg": "1.1"}}, {"environment": {}}, {"shas_inferred": [LIB]}])
-def test_a_transient_is_only_probable_when_something_else_could_differ(change):
-    d = one(world(runs=[again(**change)], new={"numpkg": "1.0"}))
-    assert (d["status"], d["class_status"]) == ("probable", "guess")
-    assert "not shown to be equal" in d["proof"][0]
+    {"environment": {"same": "2"}}, {"environment": {}}, {"environment_from": "another job"},
+    {"commits_complete": False}, {"checks": {}}, {"checks": {CHECK: "skipped"}},
+    {"commit_shas": {LIB: "c" * 40}}, {"workflow": "Another"},
+    {"created_at": "2026-03-02T09:00:00Z"}])  # it started before the failure was over
+def test_a_pass_that_differs_in_anything_proves_no_transient(change):
+    assert one(world(runs=[again(**change)]))["class"] != "transient"
 
 
-@pytest.mark.parametrize("change", [
-    {"checks": {}}, {"checks": {f"alpha:{SCRIPT}": "skipped"}}, {"commit_shas": {LIB: "c" * 40}},
-    {"workflow": "Another"}])
-def test_a_pass_of_something_else_proves_no_transient(change):
-    d = one(world(runs=[again(**change)], new={"numpkg": "1.0"}))
+def test_a_pass_before_the_failure_or_a_failure_after_it_proves_no_transient():
+    """An expired date passes, fails, and fails again on one commit."""
+    early = attempt(15, "2026-03-02T05:00:00Z", "success", checks={CHECK: "passed"},
+                    completed_at="2026-03-02T06:00:00Z")
+    later = attempt(25, "2026-03-02T19:30:00Z", completed_at="2026-03-02T20:00:00Z")
+    assert one(world(runs=[early]))["status"] == "unknown"
+    assert one(world(runs=[early, {**later, "checks": {CHECK: "failed"}}]))["class"] != "transient"
+    for checks in ({}, {CHECK: "failed"}):
+        assert one(world(runs=[again(), {**later, "checks": checks}]))["class"] != "transient"
+
+
+def test_a_package_whose_name_is_gone_beats_a_transient():
+    d = one(world(runs=[again(environment={"numpkg": "1.1"})], tail=MISSING,
+                  old={"numpkg": "1.0"}, new={"numpkg": "1.1"}))
     assert d["class"] != "transient"
+
+
+def test_a_run_that_does_not_name_the_test_confirms_no_recovery():
+    """Phase 3 is not told `passed` for a test the log does not name."""
+    ev = world(hit(1))
+    (rec,) = inc.observe([], inc.read(ev, NOW))["records"]
+    for said, sure in (({}, False), ({CHECK: "passed"}, True)):
+        run = newer(checks=said, contains_fixes=[])
+        lacking = inc.missing_evidence(rec, inc.read({**ev, "runs": [run]}, NOW)["attempts"],
+                                       NOW, None)
+        assert bool(lacking) is not sure
 
 
 def newer(**more):
@@ -362,14 +453,6 @@ def test_a_newer_run_that_did_not_pass_the_check_proves_nothing(change):
     assert one(world(runs=[newer(**change)]))["class"] != "stale_evidence"
 
 
-def test_two_clock_readings_a_second_apart_are_a_probable_transient():
-    def said(a, b):
-        return one(world(tail=[*TRACE[:3], f"AssertionError: {{'time': '{a}'}} != "
-                               f"{{'time': '{b}'}}"]))["class"]
-    assert said("2026-03-02T08:00:01Z", "2026-03-02T08:00:02Z") == "transient"
-    assert said("2026-03-02T08:00:01Z", "2026-03-02T09:00:02Z") != "transient"
-
-
 # --- repairs, links and the output ------------------------------
 
 def test_a_repair_is_known_only_when_it_names_the_failure_and_came_after_it():
@@ -378,21 +461,21 @@ def test_a_repair_is_known_only_when_it_names_the_failure_and_came_after_it():
                 "opened_at": "2026-03-02T12:00:00Z", "author_role": "bot", **more}
     known = {"pull_requests": [
         item(1, body=f"Fixes {SCRIPT}."), item(2, body="Seen in run 20."),
-        item(3, files=[SCRIPT]), item(4, body="Touches likelihood.py"),
+        item(3, files=[SCRIPT]), item(4, body="Touches likelihood.py"),  # one plain word
         item(5, body=f"About {SCRIPT}.", opened_at="2026-02-01T00:00:00Z"),
         item(6, body=f"Fixes {SCRIPT}.", merged_at="2026-03-01T00:00:00Z", state="merged"),
         item(7, body="Nothing to do with it, 2026")],
         "tasks": [{"path": "active/fix.md", "title": "Fix", "body": SCRIPT, "state": "active"}]}
-    d = one(world(pr(1, CORE)), known)
+    d = one(world(hit(1)), known)
     assert {r["name"].split("#")[-1]: r["match"] for r in d["repairs"]} == {
-        "1": "known", "2": "known", "3": "possible", "4": "possible", "5": "possible",
+        "1": "known", "2": "known", "3": "possible", "5": "possible",
         "active/fix.md": "possible"}
     assert {r["author_role"] for r in d["repairs"]} == {"bot", "not known"}
     assert d["repairs"][0]["how"] == f"names {SCRIPT}"
 
 
 def test_incidents_with_one_cause_are_linked_and_not_merged():
-    ev = world(pr(1, CORE), scripts=(SCRIPT, "scripts/imaging/other.py"))
+    ev = world(hit(1), scripts=(SCRIPT, "scripts/imaging/other.py"))
     ev["failures"][1].update(error="KeyError: 'x'", traceback_tail=[*TRACE[:-1], "KeyError: 'x'"])
     a, b = diag.diagnose(ev)
     assert a["links"] == [{"incident": b["incident"], "why": "the same probable cause"}]
@@ -400,14 +483,13 @@ def test_incidents_with_one_cause_are_linked_and_not_merged():
 
 
 def test_the_fields_fit_the_incident_record():
-    ev = world(pr(1, CORE))
+    ev = world(hit(1))
     d = one(ev)
     reading = inc.read(ev, ev["observed_at"])
     (rec,) = inc.observe([], reading)["records"]
-    moved = inc.move(rec, "diagnosing", ev["observed_at"], "read the run")
-    moved = inc.move(moved, "cause-known", ev["observed_at"], d["first_action"],
-                     **d["fields"])
-    assert moved["cause"]["status"] == "probable" and moved["owner"] == LIB
+    moved = inc.move(rec, d["stage"], ev["observed_at"], d["first_action"], **d["fields"])
+    assert moved["stage"] == "diagnosing" and moved["cause"]["status"] == "probable"
+    assert moved["owner"] == LIB
 
 
 def test_what_is_printed_has_no_control_characters_or_line_breaks():
@@ -468,16 +550,34 @@ def test_the_unit_test_log():
     assert f["script"].startswith("test_autofit/") and "::test_" in f["script"]
     assert f["error"].startswith("AssertionError: assert ")
     assert any(" != " in x for x in f["traceback_tail"])
-    folder = f["script"].rsplit("/", 1)[0]
-    assert gather.pytest_said(log["lines"], f["script"]) == "failed"
-    assert gather.pytest_said(log["lines"], f"{folder}/test_units.py::test_a") == "passed"
-    # Its file has a failure, so nothing is known of another test in it.
-    assert gather.pytest_said(log["lines"], f["script"].split("::")[0] + "::test_b") == ""
 
 
 def test_an_error_message_on_the_next_lines_is_joined():
     assert gather.last_error(["AssertionError: ", "Not equal to tolerance", "x: 1", "y: 2"]) == (
         "AssertionError: Not equal to tolerance; x: 1")
+
+
+def test_an_exception_may_have_any_name():
+    lines = [*TRACE[:-1], "alpha.gate.RestartRequired: restart the kernel", "Cleaning up"]
+    assert gather.last_error(lines, "rc=1") == "alpha.gate.RestartRequired: restart the kernel"
+    shown = gather._after_verdict(["Overall: FAIL (1)", *lines])
+    assert shown[-1].endswith("restart the kernel")
+
+
+def test_a_long_log_of_failures_is_read_once_over():
+    lines = [x for i in range(3000) for x in (f"____ test_{i} ____", "E   ValueError: x")]
+    lines += ["==== short ====", *(f"FAILED test_a.py::test_{i} - x" for i in range(3000))]
+    began = time.process_time()
+    assert len(gather.pytest_failures(lines, "alpha", "7")) == 3000
+    assert time.process_time() - began < 5
+
+
+def test_the_functions_a_pr_changed():
+    old = "class A:\n    def f(self):\n        return 1\n\n    def g(self):\n        return 1\n"
+    assert gather.changed_functions(old, old.replace("return 1", "return 2", 1)) == ["f"]
+    assert gather.changed_functions(old, "# note\n" + old.replace(
+        "(self):\n", '(self):\n        """Words."""\n')) == []
+    assert gather.changed_functions("", old) == ["f", "g"]
 
 
 # --- gather, from a fake `gh` ------------------------------
@@ -496,6 +596,17 @@ def api_run(n, start, conclusion="failure", n_attempt=1, **more):
             "url": f"https://github.com/org/hub/actions/runs/{n}", "from": "org/hub", **more}
 
 
+SHARD = "smoke-timings-scripts-alpha-imaging"
+
+
+def zipped(files):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data if isinstance(data, (str, bytes)) else json.dumps(data))
+    return out.getvalue()
+
+
 class Gh:
     """Answers `_sweep.run_gh`. `broken` maps a pattern to the answer it gets."""
 
@@ -505,15 +616,17 @@ class Gh:
         self.old = [api_run(10, "2026-03-01T08:00:00Z", "success")]
         self.new = [api_run(30, "2026-03-02T10:00:00Z", "failure"),
                     api_run(40, "2026-03-02T12:00:00Z", "success")]
-        self.artifacts = {20: [STAGE, REPORT], 10: [STAGE],
-                          40: [STAGE, "smoke-timings-scripts-alpha-imaging"]}
+        self.artifacts = {20: [STAGE, REPORT], 10: [STAGE, SHARD], 40: [STAGE, SHARD]}
+        self.jobs = [("run_scripts (3.12, alpha, imaging)", "success")]
+        self.files, self.sizes = {}, {}
+        self.code = ("def solve():\n    return 1\n", "def solve():\n    return 2\n")
         self.commits = [{"sha": "b" * 40, "parents": ["e" * 40], "at": "2026-03-01T12:00:00Z",
                          "said": "fix the solver (#1)"},
                         {"sha": "e" * 40, "parents": ["a" * 40], "at": "2026-03-01T11:00:00Z",
                          "said": "direct push"}]
-        self.search = []
+        self.search, self.reverts = [], []
 
-    def __call__(self, argv, timeout=120):
+    def __call__(self, argv, timeout=120, text=True):
         line = " ".join(argv)
         self.calls.append(line)
         for pattern, answer in self.broken.items():
@@ -521,49 +634,59 @@ class Gh:
                 if isinstance(answer, Exception):
                     raise answer
                 return subprocess.CompletedProcess(argv, *answer)
-        out = self.download(argv) if argv[1:3] == ["run", "download"] else self.answer(argv, line)
+        m = re.search(r"/artifacts/(\d+)/zip", line)
+        if m:
+            assert not text
+            return subprocess.CompletedProcess(argv, 0, self.download(*divmod(int(m[1]), 1000)))
+        out = self.answer(argv, line)
         if out is None:
             return subprocess.CompletedProcess(argv, 1, "", "HTTP 404")
         return subprocess.CompletedProcess(argv, 0, out if isinstance(out, str)
                                            else json.dumps(out), "")
 
-    def download(self, argv):
-        n, name, where = int(argv[3]), argv[argv.index("-n") + 1], Path(argv[argv.index("-D") + 1])
+    def download(self, n, i):
+        name = self.artifacts[n][i]
+        if (n, name) in self.files:
+            return zipped(self.files[n, name])
         if name == STAGE:
-            data, file = {"version": f"1.0.dev{n}", "commit_shas": {
-                LIB: {10: "a", 40: "c"}.get(n, "b") * 40}}, gather.STAGE[1]
-        elif name == REPORT:
-            data, file = {"failures": [{
+            return zipped({gather.STAGE[1]: {"version": f"1.0.dev{n}", "commit_shas": {
+                LIB: {10: "a", 40: "c"}.get(n, "b") * 40}}})
+        if name == REPORT:
+            return zipped({gather.REPORT[1]: {"failures": [{
                 "project": "alpha", "file": f"/home/runner/work/hub/hub/{SCRIPT}",
                 "directory": "scripts", "status": "failed", "error_message": "failed",
-                "traceback": "\n".join(TRACE)}]}, gather.REPORT[1]
-        else:
-            data, file = {"entries": [{"entry": SCRIPT, "status": "passed"}]}, gather.TIMINGS
-        (where / file).parent.mkdir(parents=True, exist_ok=True)
-        (where / file).write_text(json.dumps(data))
-        return ""
+                "traceback": "\n".join(TRACE)}]}})
+        return zipped({gather.TIMINGS: {"entries": [{"entry": SCRIPT, "status": "passed"}]}})
 
     def answer(self, argv, line):
         path = argv[2]
         if path == "graphql":
+            if "mergeCommit{oid}}} r0" in line:
+                return {"data": {"f0": {"pullRequest": {"mergeCommit": {"oid": "f" * 40}}},
+                                 "r0": {"nodes": self.reverts}}}
             if "search(" in line:
                 return {"data": {"search": {"issueCount": 1, "pageInfo": {"hasNextPage": False},
-                                            "nodes": self.search if "is:pr is:open" in line
+                                            "nodes": self.search if "is:open" in line
                                             else []}}}
-            if "mergeCommit" in line:
-                return {"data": {"f0": {"pullRequest": {"mergeCommit": {"oid": "f" * 40}}}}}
+            if "object(" in line:
+                assert f"^:{CORE}" in line
+                return {"data": {"f0": dict(zip(("old", "new"), (
+                    {"text": t, "isTruncated": False} for t in self.code)))}}
             return {"data": {"p0": {"pullRequest": {
                 "title": "fix", "mergedAt": "2026-03-01T12:00:00Z",
-                "files": {"totalCount": 1, "nodes": [{"path": CORE}]}}}}}
+                "mergeCommit": {"oid": "b" * 40},
+                "files": {"totalCount": 1, "nodes": [{"path": CORE, "changeType": "MODIFIED"}]}}}}}
         m = re.search(r"/actions/runs/(\d+)(?:/attempts/(\d+))?(/jobs|/artifacts)?", path)
         if m:
             n, part = int(m.group(1)), m.group(3)
-            if part == "/jobs":
-                return [{"id": n * 10, "name": "run_scripts (3.12, alpha, imaging)",
-                         "conclusion": "success", "failed": []}]
+            rows = [{"id": n * 10 + i, "name": j, "conclusion": c, "failed": ["Test"]}
+                    for i, (j, c) in enumerate(self.jobs)] if part == "/jobs" else [
+                {"id": n * 1000 + i, "name": a, "expired": False, "created_at": self.at(n),
+                 "size_in_bytes": self.sizes.get(a, 10)}
+                for i, a in enumerate(self.artifacts.get(n, []))]
+            page = int(re.search(r"&page=(\d+)", path)[1]) if part else 1
             if part:
-                return [{"name": a, "expired": False, "created_at": self.at(n)}
-                        for a in self.artifacts.get(n, [])]
+                return {"total": len(rows), "rows": rows[100 * page - 100:100 * page]}
             rows = self.runs.get(n)
             return rows and rows[int(m.group(2) or len(rows)) - 1]
         if path.endswith("/logs"):
@@ -665,14 +788,19 @@ def test_a_run_has_a_fix_only_when_its_commit_descends_from_it(gh, tmp_path):
     ev, _ = collect(mind=tmp_path, records=[rec])
     assert by_id(ev, 40)[0]["contains_fixes"] == [f"{LIB}#77"]
     assert by_id(ev, 10)[0]["contains_fixes"] == []  # it is older than the fix
+    gh.reverts = [{"bodyText": f"Reverts org/{LIB}#77"}]
+    ev, _ = collect(mind=tmp_path, records=[rec])
+    assert all(r["contains_fixes"] == [] for r in ev["runs"])
+    assert any("reverts it" in u["why"] for u in ev["unread"])
+    gh.reverts = [{"bodyText": f"Reverts org/{LIB}#770"}]
     gh.broken = {"/compare/f{40}": (1, "", "HTTP 404")}
     ev, _ = collect(mind=tmp_path, records=[rec])
     assert all(r["contains_fixes"] == [] for r in ev["runs"])
 
 
 @pytest.mark.parametrize("pattern", [
-    ".", r"/actions/runs/20 ", "status=success", "/artifacts", "/jobs", "/logs", "run download",
-    "/compare/", r"p0: ", "search", "workflows/5"])
+    ".", r"/actions/runs/20 ", "status=success", "/artifacts", "/jobs", "/logs", "/zip",
+    "/compare/", r"p0: ", "object",  "search", "workflows/5"])
 @pytest.mark.parametrize("answer", [
     (1, "", "HTTP 403: API rate limit exceeded"), subprocess.TimeoutExpired("gh", 60),
     OSError("no gh"), UnicodeDecodeError("utf-8", b"", 0, 1, "x"), (0, "not json", ""),
@@ -712,20 +840,94 @@ def test_only_runs_of_the_organisation_are_read_and_every_cited_one_is_listed(gh
     assert sum("not in this organisation" in u["why"] for u in ev["unread"]) == 2
 
 
-def test_a_finished_run_is_kept_and_a_broken_one_is_tried_three_times(gh, tmp_path):
-    home, mind = tmp_path / "home", tmp_path / "mind"
-    mind.mkdir()
-    first, _ = collect(mind=mind, home=home)
-    before = len([c for c in gh.calls if "run download" in c])
-    again_, _ = collect(mind=mind, home=home)
-    assert len([c for c in gh.calls if "run download" in c]) == before
-    assert again_["runs"] == first["runs"]
-    gh.broken, other = {"run download 20": (1, "", "HTTP 500")}, tmp_path / "other"
-    for _ in range(5):
-        ev, _ = collect(mind=mind, home=other)
-        assert any(u["run"] == "20" for u in ev["unread"])
-    tried = len([c for c in gh.calls if "run download 20 " in c and STAGE in c])
-    assert tried == 1 + _sweep.DOWNLOAD_TRIES
+def test_a_changed_function_is_found_from_the_two_versions_of_its_file(gh, tmp_path):
+    gh.new, gh.commits = [], gh.commits[:1]
+    ev, _ = collect(mind=tmp_path)
+    assert ev["pull_requests"][0]["functions"] == {CORE: ["solve"]} and ev["unread"] == []
+    assert by_id(ev, 10)[0]["checks"] == {CHECK: "passed"}
+    assert one(ev)["status"] == "probable"
+    for gh.code in (("def solve(): pass", "def solve(): pass\ndef other(): pass"), ("(", ")")):
+        assert one(collect(mind=tmp_path)[0])["status"] == "unknown"
+
+
+def test_jobs_and_artifacts_are_read_to_the_last_page(gh, tmp_path, monkeypatch):
+    many = [f"other-{i}" for i in range(230)]
+    gh.new = []
+    gh.artifacts[20] = [*many, STAGE, REPORT]
+    assert one(collect(mind=tmp_path)[0])["checks"] == [CHECK]
+    gh.artifacts[20] = many
+    gh.jobs = [*((f"job {i}", "success") for i in range(130)), ("analyze", "failure")]
+    ev, _ = collect(mind=tmp_path)
+    assert ev["failures"][0]["error"] == "failed: analyze at step Test"
+    monkeypatch.setattr(gather, "MAX_PAGES", 1)
+    ev, _ = collect(mind=tmp_path)
+    said = {u["why"] for u in ev["unread"]}
+    assert {"100 of 131 listed", "100 of 230 listed",
+            "nothing that was read says what failed"} <= said
+
+
+def test_newer_runs_beyond_the_limit_are_noted(gh, tmp_path, monkeypatch):
+    monkeypatch.setattr(gather, "MAX_NEWER", 2)
+    ev, _ = collect(mind=tmp_path)
+    assert {u["part"]: u["why"] for u in ev["unread"]}["runs newer than 20"].startswith("only")
+
+
+def test_a_report_of_another_attempt_is_noted_and_not_dropped_in_silence(gh, tmp_path):
+    gh.new, gh.at = [], lambda n: "2026-03-02T20:00:00Z"
+    ev, _ = collect(mind=tmp_path)
+    assert {u["part"]: u["why"] for u in ev["unread"]}[f"{REPORT} of run 20"] == (
+        "it belongs to another attempt")
+
+
+def test_a_smoke_run_that_tested_nothing_is_not_the_last_pass(gh, tmp_path):
+    gh.new = []
+    gh.old.append(api_run(12, "2026-03-01T20:00:00Z", "success"))
+    gh.artifacts[12] = [gather.SHAS[0]]
+    gh.files[12, gather.SHAS[0]] = {gather.SHAS[1]: {"swept": False, "full_sweep_run_id": "10"}}
+    gh.runs[10] = gh.old[:1]
+    ev, _ = collect(mind=tmp_path)
+    assert ev["windows"][0]["last_passing_run"] == 10 and not by_id(ev, 12)
+    gh.runs[10] = [api_run(10, "2026-03-01T08:00:00Z", "failure")]
+    ev, _ = collect(mind=tmp_path)
+    assert ev["windows"] == [] and any("tested nothing" in u["why"] for u in ev["unread"])
+
+
+def test_the_worst_result_of_several_python_versions_counts(gh, tmp_path):
+    names = ["smoke-timings-3.12", "smoke-timings-3.13"]
+    gh.artifacts[40] = [STAGE, *names]
+
+    def said(*results):
+        for name, x in zip(names, results):
+            gh.files[40, name] = {gather.TIMINGS: x and {"entries": [
+                {"entry": SCRIPT, "status": x}]}}
+        return by_id(collect(mind=tmp_path)[0], 40)[0]["checks"].get(CHECK, "")
+    assert [said("passed", "passed"), said("passed", "failed"), said("passed", "skipped"),
+            said("passed", None), said("skipped", None)] == [
+                "passed", "failed", "skipped", "", ""]
+
+
+def test_a_hostile_archive_is_refused(gh, tmp_path, monkeypatch):
+    gh.new = []
+
+    def why():
+        ev, _ = collect(mind=tmp_path)
+        assert ev["runs"][0]["wheel_version"] == ""
+        return next(u["why"] for u in ev["unread"] if u["part"] == f"{STAGE} of run 20")
+    good = {gather.STAGE[1]: {"version": "1"}}
+    gh.files[20, STAGE] = {**good, "../../evil.json": "{}"}
+    assert "leaves its folder" in why()
+    gh.files[20, STAGE] = {**good, "/etc/evil.json": "{}"}
+    assert "leaves its folder" in why()
+    monkeypatch.setattr(gather, "MAX_TEXT", 1_000_000)
+    bomb = {gather.STAGE[1]: b" " * 50_000_000 + b"{}"}
+    assert len(zipped(bomb)) < 100_000
+    gh.files[20, STAGE] = bomb
+    assert "over 1000000 bytes" in why()
+    gh.files.clear()
+    gh.sizes[STAGE] = gather.MAX_ZIP + 1
+    gh.calls.clear()
+    assert "archive is over" in why() and not any("/20000/zip" in c for c in gh.calls)
+    assert not list(tmp_path.iterdir())
 
 
 def test_the_minds_prompts_are_read_as_possible_repairs(gh, tmp_path):
@@ -748,7 +950,7 @@ def test_the_command_reads_a_saved_reading_offline_and_writes_nothing(gh, tmp_pa
     mind = tmp_path / "mind"
     (mind / inc.DIR).mkdir(parents=True)
     saved = tmp_path / "reading.json"
-    saved.write_text(json.dumps(load("hi18")))
+    saved.write_text(json.dumps(world(hit(1))))
     before = _tree(tmp_path)
     args = ["incidents", "--mind", str(mind), "--diagnose", "--reading", str(saved)]
     assert _batch.main(args) == 0
@@ -759,6 +961,8 @@ def test_the_command_reads_a_saved_reading_offline_and_writes_nothing(gh, tmp_pa
     assert gh.calls == [] and _tree(tmp_path) == before
     saved.write_text(printed)  # what it prints is itself a reading
     assert _batch.main(args) == 0 and capsys.readouterr().out == text
+    saved.write_text(json.dumps({"ts": NOW, "verdict": "green", "reasons_detail": []}))
+    assert _batch.main(args) == 0 and "Heart is GREEN" in capsys.readouterr().out
 
 
 def test_the_command_says_when_it_cannot_read(tmp_path, capsys, monkeypatch):

@@ -6,37 +6,27 @@ package that changed since the last pass, ranked with reasons, how sure the caus
 is, who should look first, and whether a repair is already under way. It reads
 no network, file or clock, writes nothing, and moves no incident.
 
-HOW SURE. `status` is one of three, and the default is the last:
+`status` is `unknown` unless one of these holds:
 
-- `established`: the evidence proves the statement by itself, and `proof` says
-  how. Three things only: a checkout Heart found behind, dirty or off its
-  branch; a cited run that a newer pass of the same workflow replaced; one
-  commit, with the same packages, that both failed and passed. The last proves
-  a transient failure and not its cause, so the incident stays at `diagnosing`.
-- `probable`: exactly one suspect has direct evidence (below), for every failure
-  of the incident, and nothing that could name a rival is unread. It is still a
-  heuristic: if the real culprit is missing from the window without a trace, an
-  innocent PR that changed the same file is named.
-- `unknown`: everything else, two equal suspects included.
+- `established`: the evidence proves it, and `proof` says how. Three things only:
+  a checkout Heart found behind, dirty or off its branch; a cited run that a newer
+  pass replaced; one commit that failed, then passed with the same known packages.
+  The last proves that the check can do both, not why.
+- `probable`: exactly one suspect has direct evidence, for every failure; the check
+  passed in the last passing run; no other PR changed the failing script; and
+  nothing that could name a rival is unread. It is still a heuristic, so the
+  incident stays at `diagnosing`.
 
-THE SUSPECTS. Every PR and package change in the window is listed. The rank is the
-best clue it has (`CLUES`), never a sum of points, and equal clues tie. Only the
-first clue is direct evidence:
-
-1. it changed the file the error was raised in, or the failing script; or it is
-   a package and the error says one of its own names is missing.
-2. it changed another file on the traceback. A widely used file is on many.
-3. it changed code named for the same thing as the failing script.
-4. it changed code the failing run uses.
-5. nothing connects it, or something rules it out; the reason says which.
+Every PR and package change in the window is a suspect. Its rank is the best clue
+it has (`_clue`, in the order of `CLUES`), never a sum, and equal clues tie. A name
+shared with the failing script orders the list within a tie and breaks none.
 
 The class and the owner are where to look first, not a finding: `class_status` is
-`guess` unless one of the three proofs gives the class.
+`guess` unless one of the proofs gives the class.
 """
 
 from __future__ import annotations
 
-import datetime as _dt
 import json
 import re
 import sys
@@ -44,11 +34,11 @@ import sys
 import _incidents as inc
 
 ESTABLISHED, PROBABLE, UNKNOWN = "established", "probable", "unknown"
-DIRECT, ON_PATH, NAMED, USED, UNLIKELY = 1, 2, 3, 4, 5
-CLUES = {DIRECT: "direct evidence", ON_PATH: "on the traceback", NAMED: "same name",
-         USED: "code the run uses", UNLIKELY: "nothing connects it"}
-#: Two clock readings of one event differ by no more than this.
-CLOCK_GAP_S = 2
+ADDED, DIRECT, CHANGED, ON_PATH, USED, UNLIKELY = 1, 2, 3, 4, 5, 6
+CLUES = {ADDED: "added the check", DIRECT: "direct evidence", CHANGED: "same file",
+         ON_PATH: "on the traceback", USED: "code the run uses",
+         UNLIKELY: "nothing connects it"}
+MAX_POSSIBLE = 3
 #: Words in script paths that name no subject.
 _PLAIN = frozenset("the and for from with scripts script notebooks test tests init start here main "
                    "run config util utils base abstract".split())
@@ -57,7 +47,6 @@ _PYTEST_FRAME = re.compile(r"^([\w./-]+\.py):\d+: ")
 _FILE = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)\b")
 _MISSING = re.compile(r"module '([\w.]+)' has no attribute|cannot import name '[^']+' from "
                       r"'([\w.]+)'|No module named '([\w.]+)'")
-_CLOCK = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[-+]\d\d:?\d\d)?")
 
 
 def _key(name) -> str:
@@ -110,6 +99,10 @@ class _Evidence:
         mine = [r for r in self.runs if str(r.get("run_id")) == number]
         return min(mine, key=lambda r: r.get("conclusion") == "success", default={})
 
+    def last_pass(self, number: str) -> dict:
+        """The passing run this one is compared with, or {}."""
+        return self.run(str((self.windows.get(number) or {}).get("last_passing_run")))
+
     def repo_of(self, project: str) -> str:
         """The repository a project name stands for, or ""."""
         return self.projects.get(project) or next(
@@ -126,8 +119,7 @@ class _Evidence:
 
     def compared(self, number: str) -> tuple[dict, dict] | None:
         """The packages of the last passing run and of this one, if both are known."""
-        window = self.windows.get(number) or {}
-        old = _map(self.run(str(window.get("last_passing_run"))).get("environment"))
+        old = _map(self.last_pass(number).get("environment"))
         new = _map(self.run(number).get("environment"))
         return (old, new) if old and new else None
 
@@ -161,6 +153,12 @@ class _Failure:
         #: Where the error was raised, in code of ours: (file, function), or None.
         self.raised = (self.named[-1], "") if self.named else mine[-1] if mine else None
         self.library = ev.library(self.raised[0].split("/")[0]) if self.raised else ""
+        #: What the failing line does, when the library itself refused: `raise ...`.
+        after = [x.lstrip("> ") for x in self.tail if not re.fullmatch(r"[\s^~]*", x)]
+        last = max((i for i, x in enumerate(after) if _FRAME.search(x)), default=len(after))
+        self.refused = bool(self.library and self.frames[-1:] == [self.raised]
+                            and after[last + 1:last + 2]
+                            and after[last + 1].startswith("raise "))
 
     def _own(self, path: str) -> bool:
         name = self.script.split("::")[0]
@@ -207,27 +205,44 @@ def _ruled_out(pr: dict, f: _Failure, ev: _Evidence) -> str:
     return ""
 
 
+def _new(f: _Failure, ev: _Evidence) -> bool:
+    """Did the last passing run not have this check yet?"""
+    return any(_map(ev.last_pass(n).get("checks")).get(f.check) == "absent" for n in f.runs)
+
+
 def _clue(pr: dict, f: _Failure, ev: _Evidence) -> tuple[int, str]:
     """The best clue that this PR is behind this failure."""
     out = _ruled_out(pr, f, ev)
     if out:
         return UNLIKELY, out
     script = f.script.split("::")[0]
-    if f.raised and _touches(pr, f.raised[0], f, ev):
-        return DIRECT, (f"changed {f.raised[0]}, " + ("which the check names" if f.named else
-                                                      "where the error was raised"))
-    code = [x for x in _files(pr) if _is_code(x)]
-    if not code:
-        return UNLIKELY, "changed no code (tests, prose or data only)"
     if script and _touches(pr, script, f, ev):
-        return ON_PATH, f"changed the failing script {script}"
+        new = _new(f, ev) or any(x == script for x in inc._strings(pr.get("added")))
+        return (ADDED, f"added {script} since the last pass") if new else (
+            CHANGED, f"changed the failing script {script}")
+    if f.raised and _touches(pr, f.raised[0], f, ev):
+        file, func = f.raised
+        touched = _functions(pr, file)
+        if func and touched and func in touched:
+            return DIRECT, f"changed {func} in {file}, where the error was raised"
+        return CHANGED, f"changed {file}, where the error was raised" + (
+            "" if touched is None or not func else f", but not {func}")
+    code = [x for x in _files(pr) if _is_code(x)]
+    if not code and _files(pr):
+        return UNLIKELY, "changed no code (tests, prose or data only)"
     passed = next((p for p, _ in reversed(f.frames) if _touches(pr, p, f, ev)), "")
     if passed:
         return ON_PATH, f"changed {passed}, which is on the traceback"
     shared = sorted(_words([script]) & _words(code))
-    if shared:
-        return NAMED, f"changed files named for {', '.join(shared[:4])}, like the failing script"
-    return USED, "changed code the run uses; nothing in the error points to it"
+    return USED, "changed code the run uses; nothing in the error points to it" + (
+        f" (shares the name {', '.join(shared[:3])})" if shared else "") if code else (
+        "its files could not be read")
+
+
+def _functions(pr: dict, file: str) -> list[str] | None:
+    """The functions this PR changed in `file`, or None when that is not known."""
+    return next((inc._strings(v) for k, v in _map(pr.get("functions")).items()
+                 if file == k or file.endswith("/" + k)), None)
 
 
 def _package_clue(package: str, f: _Failure, ev: _Evidence) -> tuple[int, str]:
@@ -239,9 +254,7 @@ def _package_clue(package: str, f: _Failure, ev: _Evidence) -> tuple[int, str]:
         return DIRECT, f"the error says something of {named} is missing"
     if f.frames and _key(f.frames[-1][0].split("/")[0]) == _key(package):
         return ON_PATH, "the error was raised inside it"
-    if re.search(rf"(?i)\b{re.escape(package)}\b", " ".join([f.error, *f.tail])):
-        return NAMED, "the error output mentions it"
-    return USED, "changed version; nothing in the error names it"
+    return USED, "changed version; nothing in the error points to it"
 
 
 def _suspects(fails: list[_Failure], ev: _Evidence) -> list[dict]:
@@ -264,27 +277,43 @@ def _suspects(fails: list[_Failure], ev: _Evidence) -> list[dict]:
                      "why": next(w for c, w in clues if c == best),
                      "explains": sum(c == best for c, _ in clues)})
     # Among equal clues, one that covers more of the failures comes first.
-    rows.sort(key=lambda r: (r["clue"], -r["explains"], r["suspect"]))
+    rows.sort(key=lambda r: (r["clue"], -r["explains"], "shares the name" not in r["why"],
+                             r["suspect"]))
     order = [(r["clue"], r["explains"]) for r in rows]
     return [{"rank": order.index(o) + 1, "tied": order.count(o) - 1, **r}
             for r, o in zip(rows, order)]
 
 
-def _blind(fails: list[_Failure], repo: str, ev: _Evidence) -> str:
-    """What was not read that could name a rival to a suspect in `repo`, or ""."""
-    for n in sorted({n for f in fails for n in f.runs}):
-        w = ev.windows.get(n)
-        if n in ev.unread_runs:
-            return f"the evidence of run {n} is incomplete"
-        if not w:
-            continue
-        row = _map(_map(w.get("repos")).get(repo))
-        if row.get("commits_without_pr"):
-            return f"{repo} also has commits without a PR, whose files are not known"
-        for number in row.get("prs") or []:
-            pr = ev.prs.get((repo, number)) or {}
-            if not _files(pr) or pr.get("files_cut"):
-                return f"the files of {repo}#{number} are not all known"
+def _blind(suspect: dict, fails: list[_Failure], ev: _Evidence) -> str:
+    """Why the one suspect with direct evidence is still not probable, or ""."""
+    for f in fails:
+        for n in f.runs:
+            window = _map((ev.windows.get(n) or {}).get("repos"))
+            said = _map(ev.last_pass(n).get("checks")).get(f.check)
+            if n in ev.unread_runs:
+                return f"the evidence of run {n} is incomplete"
+            if said not in inc.PASSED:
+                return "the last passing run " + (f"has {f.check} as {said}" if said else
+                                                  f"is not known to have passed {f.check}")
+            if not ev.compared(n):
+                return f"the packages of run {n} or of the last pass are not known"
+            for repo, row in window.items():
+                if ev.is_workspace(repo) and repo != f.repo:
+                    continue
+                if _map(row).get("commits_without_pr") and repo in (
+                        f.repo, f.library, suspect["suspect"].split("#")[0]):
+                    return f"{repo} also has commits without a PR, whose files are not known"
+                for number in _map(row).get("prs") or []:
+                    pr, name = ev.prs.get((repo, number)) or {}, f"{repo}#{number}"
+                    if not _files(pr) or pr.get("files_cut"):
+                        return f"the files of {name} are not all known"
+                    if name == suspect["suspect"]:
+                        continue
+                    if f.script and _touches(pr, f.script.split("::")[0], f, ev):
+                        return f"{name} changed the failing script"
+                    if f.raised and _touches(pr, f.raised[0], f, ev) and \
+                            _functions(pr, f.raised[0]) is None:
+                        return f"what {name} changed in {f.raised[0]} is not known"
     return ""
 
 
@@ -313,56 +342,46 @@ def _superseded(fails: list[_Failure], ev: _Evidence) -> str:
     return proof
 
 
-def _flaky(fails: list[_Failure], ev: _Evidence) -> tuple[str, str]:
-    """(status, proof) that one commit both failed and passed these checks. Only
-    probable when a dependency could explain it: packages that differ or are not
-    known, or a library whose commit was inferred from the time."""
-    status, proof = ESTABLISHED, ""
+def _flaky(fails: list[_Failure], ev: _Evidence) -> str:
+    """The proof that one commit, with the same packages, failed these checks and
+    passed them later, and has not failed them since. A pass before the failure
+    proves nothing: a date, a service or an unseen package may have changed."""
+    proof = ""
     raw = {(str(r.get("run_id")), inc._stamp(r.get("created_at"))): r for r in ev.runs}
     for f in fails:
-        pair = None
-        for a in ev.reading["attempts"]:
-            for b in ev.reading["attempts"]:
-                ra, rb = (raw.get((x["run"], x["created_at"]), {}) for x in (a, b))
-                shas = _map(ra.get("commit_shas"))
-                same = shas and shas == rb.get("commit_shas")
-                if same and inc._flow(a) == inc._flow(b) and a["run"] in f.runs and inc._failed(
-                        inc._said(a, f.check)) and inc._said(b, f.check) in inc.PASSED:
-                    env = _map(ra.get("environment")), _map(rb.get("environment"))
-                    pair = pair or (a, b, bool(env[0]) and env[0] == env[1] and not (
-                        ra.get("shas_inferred") or rb.get("shas_inferred")))
-        if not pair:
-            return UNKNOWN, ""
-        a, b, equal = pair
-        status = status if equal else PROBABLE
-        proof = (f"{f.check} failed in run {a['run']} ({a['created_at']}) and passed in run "
-                 f"{b['run']} ({b['created_at']}) at the same commits"
-                 + ("" if equal else ", but their packages, or the commit of a library, are not "
-                                     "shown to be equal"))
-    return (status, proof) if fails else (UNKNOWN, "")
-
-
-def _clock(f: _Failure) -> bool:
-    """An assertion whose two sides differ only by a tick of the clock."""
-    lines = [re.sub(r"^\S*Error:\s*(?:assert )?|^E\s+", "", x) for x in f.tail or [f.error]]
-    pairs = [x.split(" != ") for x in lines if " != " in x]
-    return bool(pairs) and all(len(p) == 2 and _tick(*p) for p in pairs)
-
-
-def _tick(left: str, right: str) -> bool:
-    a, b = ([inc._time(t) for t in _CLOCK.findall(x)] for x in (left, right))
-    return bool(a) and len(a) == len(b) and None not in a + b and a != b \
-        and _CLOCK.sub("", left) == _CLOCK.sub("", right) \
-        and all(abs(x - y) <= _dt.timedelta(seconds=CLOCK_GAP_S) for x, y in zip(a, b))
+        rows = sorted((a for a in ev.reading["attempts"] if a["created_at"] and inc._flow(a) in {
+            inc._flow(x) for x in ev.reading["attempts"] if x["run"] in f.runs}),
+                      key=lambda a: a["created_at"])
+        bad = [a for a in rows if a["conclusion"] != "success"
+               and inc._said(a, f.check) not in inc.PASSED]
+        good = [a for a in rows if inc._said(a, f.check) in inc.PASSED]
+        if not bad or not good or not inc._failed(inc._said(bad[-1], f.check)):
+            return ""
+        a, b = bad[-1], good[-1]
+        ra, rb = (raw.get((x["run"], x["created_at"]), {}) for x in (a, b))
+        if not (inc._flow(a) == inc._flow(b) and a["completed_at"]
+                and b["created_at"] > a["completed_at"]
+                and ra.get("commits_complete") is rb.get("commits_complete") is True
+                and _map(ra.get("commit_shas")) == _map(rb.get("commit_shas")) != {}
+                and _map(ra.get("environment")) == _map(rb.get("environment")) != {}
+                and ra.get("environment_from") == rb.get("environment_from")):
+            return ""
+        proof = (f"{f.check} failed in run {a['run']} ({a['created_at']}) and then passed in run "
+                 f"{b['run']} ({b['created_at']}) at the same commits with the same packages")
+    return proof
 
 
 # --- the class and the owner ---------------------------------------------------------
 
 def _where(f: _Failure, shared: str, ev: _Evidence) -> tuple[str, str, str]:
     """(class, owner, why) of one failure, from where it was raised."""
+    host = next((str(ev.run(n).get("repo")) for n in f.runs
+                 if f.install and ev.run(n).get("repo")), "")
+    if f.refused:  # it may be right to refuse, and nothing here says who is wrong
+        return "", f"{f.library} or {f.repo or host or f.project}", (
+            f"{f.raised[0]} raises this on purpose: the library, or what called it, is wrong")
     if f.install and not f.named and f.raised:
         # The library runs in the scripts; what differs here is how it was installed.
-        host = next((str(ev.run(n).get("repo")) for n in f.runs if ev.run(n).get("repo")), "")
         return "release_integration", host, "an install check failed while running the library"
     if f.in_script and f.workspace:
         return ("obsolete_validation", f.repo or f.project,
@@ -371,7 +390,6 @@ def _where(f: _Failure, shared: str, ev: _Evidence) -> tuple[str, str, str]:
         return "software_defect", f.library, f"raised in {f.raised[0]}"
     if shared:
         return "software_defect", shared, "the same failure in two workspaces of one library"
-    host = next((str(ev.run(n).get("repo")) for n in f.runs if f.install and ev.run(n)), "")
     return "", f.repo or host or f.project, "holds the failing check; the error does not say more"
 
 
@@ -390,7 +408,7 @@ def _place(fails: list[_Failure], ev: _Evidence) -> tuple[str, str, str]:
 def _repairs(known: dict, fails: list[_Failure], ev: _Evidence) -> list[dict]:
     """PRs, issues and tasks about this failure. `known`: it names the failing check
     or the failing run, and appeared after the failure did. `possible`: it only
-    shares a file, or the words of the script or of the function that failed."""
+    changes the failing file, or shares a name of several words with it."""
     out = []
     runs = [ev.run(n) for f in fails for n in f.runs]
     began = min((s for r in runs if (s := inc._stamp(r.get("created_at")))), default="")
@@ -411,7 +429,9 @@ def _repairs(known: dict, fails: list[_Failure], ev: _Evidence) -> list[dict]:
                         "title": str(item.get("title") or "")[:160],
                         "state": str(item.get("state") or ""), "url": str(item.get("url") or ""),
                         "author_role": str(item.get("author_role") or "not known")})
-    return sorted(out, key=lambda r: (r["match"], r["name"]))
+    sure = sorted((r for r in out if r["match"] == "known"), key=lambda r: r["name"])
+    return sure + sorted((r for r in out if r["match"] != "known"),
+                         key=lambda r: r["name"])[:MAX_POSSIBLE]
 
 
 def _match(item: dict, f: _Failure, ev: _Evidence) -> tuple[str, str] | None:
@@ -428,15 +448,17 @@ def _match(item: dict, f: _Failure, ev: _Evidence) -> tuple[str, str] | None:
     if script and script in text and str(item.get("repo") or f.repo) == f.repo:
         return "known", f"names {script}"
     base = script.rsplit("/", 1)[-1]
+
+    def parts(name):  # one plain word, such as `modeling`, is shared by chance
+        return {w for w in name.lower().split("_") if len(w) > 1} - _PLAIN
     if any(_touches(item, x, f, ev) for x in (script, f.raised[0] if f.raised else "") if x):
         return "possible", "changes the file that fails"
-    if base and base in text:
+    if len(parts(base.rsplit(".", 1)[0])) > 1 and base in text:
         return "possible", f"shares the file name {base}"
     words = set(re.findall(r"[a-z0-9]+", title.lower()))
     for name, what in ((base.rsplit(".", 1)[0], "script"),
                        (f.raised[1] if f.raised else "", "failing function")):
-        parts = {w for w in name.lower().split("_") if len(w) > 1} - _PLAIN
-        if len(parts) > 1 and parts <= words:
+        if len(parts(name)) > 1 and parts(name) <= words:
             return "possible", f"its title has the words of the {what} {name}"
     return None
 
@@ -444,23 +466,24 @@ def _match(item: dict, f: _Failure, ev: _Evidence) -> tuple[str, str] | None:
 # --- the diagnosis ---------------------------------------------------------------------
 
 def _first_action(d: dict, fails: list[_Failure], check: str) -> str:
-    top = [s for s in d["suspects"] if s["clue"] < UNLIKELY and s["rank"] == 1]
-    direct = [s["suspect"] for s in top if s["clue"] == DIRECT]
-    if d["class"] == "local_checkout":
-        return "Report only. Pull each checkout, fast-forward, when no session is using it."
-    if d["class"] == "stale_evidence":
-        return "Refresh Heart's reading. Open no work on the failure it cites."
-    if d["class"] == "transient":
-        return "Ask for one re-run of the failed job, and file a task to make the check repeatable."
-    if d["status"] == PROBABLE and top[0]["kind"] == "package":
-        return f"Run {check} with the old and the new version of {direct[0].split()[0]}."
-    if direct:
-        return f"Run {check} with only {' or only '.join(direct[:3])} reverted."
+    fixed = {"local_checkout": "Report only. Pull each checkout, fast-forward, when no session "
+                               "is using it.",
+             "stale_evidence": "Refresh Heart's reading. Open no work on the failure it cites.",
+             "transient": "File a task to make the check repeatable."}
+    if d["class"] in fixed:
+        return fixed[d["class"]]
+    top = [s for s in d["suspects"] if s["clue"] < USED and s["rank"] == 1]
+    names = [s["suspect"].split(" ")[0] for s in top][:3]
+    if top and top[0]["kind"] == "package":
+        return f"Run {check} with the old and the new version of {names[0]}."
+    if top and top[0]["clue"] == ADDED:
+        return f"Read {names[0]}, which added {check}: it has not passed before."
+    if top:
+        return f"Run {check} with only {' or only '.join(names)} reverted."
     if not any(f.raised or inc.signature(f.error) for f in fails):
         return (f"Run {check} on current main and read its output; the report says only that it "
                 "failed.")
-    return f"Reproduce {check}, then revert the first suspects one at a time." if top else (
-        f"Reproduce {check}; no change in the evidence explains it.")
+    return f"Reproduce {check} at the failing commits, then at those of the last pass."
 
 
 def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
@@ -478,7 +501,9 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
                  **{"class": cls, "class_status": status if status == ESTABLISHED else "guess"})
 
     direct = [s for s in suspects if s["clue"] == DIRECT]
-    flaky, proof = _flaky(fails, ev)
+    added = [s["suspect"] for s in suspects if s["clue"] == ADDED]
+    # A package whose own name is gone explains a failure better than chance does.
+    flaky = "" if any(s["kind"] == "package" for s in direct) else _flaky(fails, ev)
     stale = _superseded(fails, ev)
     root = True  # does `cause` say why it failed?
     unsettled = "no suspect has direct evidence" if suspects else "no change since a pass is known"
@@ -486,20 +511,19 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
         proven(ESTABLISHED, f"Main checkouts on the {ev.vantage} are not at origin's main.",
                "; ".join(f.error for f in fails), "local_checkout", f"the {ev.vantage}",
                "the condition is on that machine only")
-    elif flaky != UNKNOWN:
+    elif flaky:
         root = False
-        proven(flaky, "The same commit failed and passed. What makes it fail is not known.",
-               proof, "transient")
+        proven(ESTABLISHED, "The check can fail and pass on the same commit. Why is not known.",
+               flaky, "transient")
     elif stale:
         proven(ESTABLISHED, "Heart cites a run that a newer pass has replaced.", stale,
                "stale_evidence", ev.heart, "the reading is out of date, not the code")
+    elif added or any(_new(f, ev) for f in fails):
+        unsettled = "the check is new since the last pass" + (
+            f": {' and '.join(added)} added it" if added else "")
     elif len(direct) == 1 and direct[0]["explains"] == len(fails):
         s = direct[0]
-        repo = s["suspect"].split("#")[0] if s["kind"] == "pr" else fails[0].repo
-        blind = _blind(fails, repo, ev)
-        if s["kind"] == "pr" and any(f.in_script for f in fails) and any(
-                o["clue"] <= USED and o is not s and o["kind"] == "pr" for o in suspects):
-            blind = blind or "an error raised in the script can also come from code it calls"
+        blind = _blind(s, fails, ev)
         if blind:
             unsettled = f"{s['suspect']} would be the probable cause, but {blind}"
         else:
@@ -511,10 +535,6 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
     elif direct:
         unsettled = (f"{direct[0]['suspect']} has direct evidence for only "
                      f"{direct[0]['explains']} of the {len(fails)} failures")
-    elif fails and all(map(_clock, fails)):
-        proven(PROBABLE, "The check compares two readings of the clock, and a second passed "
-               "between them.", "the two sides differ only in a time, by "
-               f"{CLOCK_GAP_S}s or less", "transient")
     if d["status"] == UNKNOWN:
         d["notes"].append(f"this evidence cannot settle the cause: {unsettled}")
     if d["class"] == "obsolete_validation" and suspects and suspects[0]["kind"] == "pr" \
@@ -533,11 +553,12 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
     d["first_action"] = _first_action(d, fails, check)
     d["repairs"] = _repairs(known, fails, ev)
     d["unread"] = ev.unread
-    d["stage"] = "cause-known" if d["status"] != UNKNOWN and root else "diagnosing"
+    #: Only a proof moves an incident on. A probable cause is recorded and stays open.
+    d["stage"] = "cause-known" if d["status"] == ESTABLISHED and root else "diagnosing"
     #: What `_incidents.move` may be given: a cause only when one is claimed.
     sure = [r for r in d["repairs"] if r["match"] == "known"]
     d["fields"] = {k: v for k, v in {
-        "cause": {"text": d["cause"], "status": d["status"]} if d["stage"] == "cause-known" else {},
+        "cause": {"text": d["cause"], "status": d["status"]} if d["cause"] and root else {},
         "question": d["question"], "owner": d["owner"],
         "issues": [r["name"] for r in sure if r["kind"] == "issue"],
         "tasks": [r["name"] for r in sure if r["kind"] == "task"]}.items() if v}
@@ -573,7 +594,9 @@ def render(found: list[dict], evidence: dict, top: int = 5) -> str:
     def line(text, n=240):
         return " ".join(str(inc._clean(text)).split())[:n]
 
-    out = [f"{len(found)} incident(s) in the reading"]
+    verdict = str(_map(evidence).get("verdict") or "").lower()
+    out = ["Heart is GREEN: there is nothing to diagnose."] if verdict == "green" else [
+        f"{len(found)} incident(s) in the reading"]
     for d in found:
         out += ["", f"{d['incident']}  {d['stage']}",
                 f"  failing: {line(', '.join(d['checks'][:3]))}"

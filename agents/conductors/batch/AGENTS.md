@@ -454,25 +454,30 @@ look first and whether a repair is under way. It prints only: no record, dispatc
 or re-run. `--json` prints the evidence too, and `--diagnose --reading <file>`
 repeats a diagnosis from that output, offline. **No live shift calls it yet.**
 
-- **Two halves.** `_diagnose_gather.py` alone reads GitHub (through `_sweep`)
-  and the Mind's prompts: at most 240 calls, 8 at once, none started after 300 s,
-  so about 7 minutes at worst and 1 usually. `_diagnose.py` is pure. What could not be
-  read is listed as `unread` with its reason, and exit code 1.
+- **Two halves.** `_diagnose_gather.py` alone reads GitHub and the Mind's prompts:
+  at most 240 calls, 8 at once, none started after 300 s, so about 7 minutes at
+  worst and 1 usually. `_diagnose.py` is pure. Everything that could not be read,
+  or was read in part, is listed as `unread` with its reason, and exit code 1.
 - **`established` needs a proof, which is printed.** Only three exist: a laptop
   checkout behind origin, a cited run that a newer pass replaced, and one commit
-  with the same packages that failed and passed. The last proves a transient
-  failure, not its cause.
-- **`probable` is the most a PR or package can get**: it alone changed the file
-  where the error was raised, or the error says one of its names is gone. It is
-  where the error appeared, so check it before acting. Equal evidence, an
-  unread file list or commits without a PR in that repository give `unknown`.
+  that failed and later passed with the same packages. The last proves that the
+  check can do both, not why. **Only a proof moves an incident on.**
+- **`probable` is the most a PR or package can get**, and it stays at
+  `diagnosing`: the check passed in the last passing run, this suspect alone
+  changed the function that raised (or the error says a name of the package is
+  gone), no other PR changed the script, and nothing relevant is unread.
+- **A check that is new since the last pass** points to the PR that added it.
 - **Every PR in the window is listed**, ranked by its best clue and never by a
-  sum. `=` marks a tie. A shared name ranks a PR and never blames it.
-- **Class and owner are guesses** unless a proof gives them. Expect them to be
-  wrong when a library raises an error on purpose because a script misuses it.
+  sum. `=` marks a tie, which a shared name does not break.
+- **Class and owner are guesses** unless a proof gives them. Where a library
+  raises on purpose, the class is blank and both sides are named.
+- **Unit tests** are never confirmed as passed: a pytest log does not name the
+  tests that passed. Such an incident waits for other evidence.
 - **Repairs** are `known` when they name the failing check or run and came
-  after it, `possible` for a shared file or name. They never affect the cause.
-- `fields` is what `move` accepts. An unknown cause stays at `diagnosing`.
+  after it, `possible` (three at most) for a shared file or distinctive name.
+  They never affect the cause. A fix that was reverted may still be reported as
+  contained in a run, unless a merged PR says `Reverts #<number>`.
+- `fields` is what `move` accepts, with a probable cause marked as such.
 
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
