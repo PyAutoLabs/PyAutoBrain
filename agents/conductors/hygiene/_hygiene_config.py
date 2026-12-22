@@ -93,6 +93,7 @@ LIBRARIES = [
     ("PyAutoLens", "autolens"),
     ("PyAutoArray", "autoarray"),
     ("PyAutoCTI", "autocti"),
+    ("PyAutoReduce", "autoreduce"),
     ("PyAutoNerves", "autonerves"),
 ]
 
