@@ -405,6 +405,53 @@ def _shared(n: int) -> str:
     return f", reported {n} times over" if n > 1 else ""
 
 
+def turns_sentence(t: dict | None) -> str:
+    if not t:
+        return "Not known: the shift records could not be read at this refresh."
+    if not t["shifts"]:
+        return "No shift has recorded this yet."
+    late = [r for r in t["kinds"] if r["waited"] > 1 and r["waiting"]]
+    gone = [r["name"] for r in t["kinds"] if r["waited"] > 1 and r["waiting"] is None]
+    text = ("A shift can take on only a few tasks that need your review, so each one is a turn. "
+            f"This covers {_n(t['shifts'], 'shift')}. ")
+    if not late and gone:
+        return (text + f"{_join(gone)} had been passed over, but the last shift put none off: "
+                "they may have cleared, not been read, or be waiting for another reason.")
+    if not late:
+        return text + "No kind of problem waiting now has been passed over twice since its last turn."
+    top = [r for r in late if r["waited"] == late[0]["waited"]]
+    return (text + f"{_join([r['name'] for r in top])} waited longest: passed over in "
+            f"{late[0]['waited']} shifts without a turn.")
+
+
+def _turns(t: dict | None) -> str:
+    """Which kinds of problem shifts take on. The last column is what a fairer
+    order would have given; no shift uses it."""
+    out = f'<h3>Who gets a turn?</h3><p class="say">{_e(turns_sentence(t))}</p>'
+    if not t or not t["kinds"]:
+        return out
+    rows = "".join(
+        f'<tr><th scope="row">{_e(r["name"])}</th><td>{r["waited"]}</td>'
+        f'<td>{"–" if r["waiting"] is None else format(r["waiting"], ",")}</td>'
+        f'<td>{r["turns"]}</td><td>{r["fairer_turns"]}</td></tr>' for r in t["kinds"])
+    return (out + '<div class="scroll" tabindex="0" role="region" aria-label="Turns by kind">'
+            '<table class="days"><thead><tr><th scope="col">Kind of problem</th>'
+            '<th scope="col">Shifts missed</th><th scope="col">Put off last shift</th>'
+            '<th scope="col">Turns so far</th><th scope="col">Turns if longest wait went first</th>'
+            f'</tr></thead><tbody>{rows}</tbody></table></div>'
+            '<p class="say muted">Shifts missed counts those since its last turn. A dash means the '
+            "last shift put none off: they may have cleared, not been read, or be waiting for "
+            "another reason. The last column is only a comparison. Shifts do not use that order, and it would change which problems "
+            "are tried, not how many.</p>")
+
+
+def _why_lasting(r: dict) -> str:
+    said = [f"Reported in {r['repos']} repositories"] * (r["repos"] > 1)
+    said += [f"{'c' if said else 'C'}losed or cleared up "
+             f"{_n(r['returned'], 'time')} and listed now"] * (r["returned"] > 1)
+    return "; ".join(said) + "."
+
+
 def _waiting(w: dict, title, where) -> str:
     least = "at least " if w["at_least"] else ""
     text = (f"{least}{_n(w['findings'], 'finding')} listed now, from {least}"
@@ -427,6 +474,9 @@ def _waiting(w: dict, title, where) -> str:
     back = [(title(r["key"]), where(r["key"]), _e(f"Came back {_n(r['times'], 'time')}"))
             for r in w["returned"]]
 
+    last = [(title(r["key"]), "" if r["repos"] > 1 else where(r["key"]), _e(_why_lasting(r)))
+            for r in w["prevent"]]
+
     def more(shown, total, words):
         return f"{shown} of {total:,}, {words}." if total > shown else f"{words[0].upper()}{words[1:]}."
     lists = [_list("Waiting longest", more(len(old), w["problems"], "longest first")
@@ -437,7 +487,12 @@ def _waiting(w: dict, title, where) -> str:
                    if w["lists"] < 2 else
                    "No problem known to be listed now was put off more than once.", off),
              _list("Came back", more(len(back), w["returned_total"], "most often first") if back else
-                   "No problem listed now is known to have gone away and returned.", back)]
+                   "No problem listed now is known to have gone away and returned.", back),
+             _list("Worth one lasting fix?", more(len(last), w["prevent_total"],
+                                                  "most often returned first, then most widespread")
+                   if last else "Not known: some checks or task records were not read today."
+                   if w["unread"] or not w["prevent_read"] else "Nothing listed now keeps returning or spans many repositories.",
+                   last)]
     return f'<p class="say">{_e(text)}</p><div class="organ-grid">{"".join(lists)}</div>'
 
 
@@ -533,7 +588,7 @@ def analysis(t: dict | None, title, where, link) -> list[str]:
             '<h2 id="demand">Is maintenance keeping up?</h2>',
             _views(t, lambda v: _demand(v["demand"], kinds, t["today"], t["fixes_read"])),
             '<h2 id="waiting">What keeps waiting?</h2>',
-            _waiting(t["waiting"], title, where),
+            _waiting(t["waiting"], title, where), _turns(t.get("turns")),
             '<h2 id="cost">What does it cost?</h2>', _cost(t),
             '<h2 id="achieved">What was achieved?</h2>',
             _achieved(t["achievements"], title, where, link), "</div>"]

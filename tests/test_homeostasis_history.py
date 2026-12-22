@@ -521,7 +521,7 @@ def test_a_result_rebuilds_from_its_cited_observations_alone(name, params):
 
 def test_every_metric_is_defined_and_every_calculation_exists():
     doc = yaml.safe_load(H.METRICS.read_text())
-    assert doc["version"] == 3 and doc["shared_limits"]
+    assert doc["version"] == 4 and doc["shared_limits"]
     known = {"census", "monitoring", "release", "timing", "noise"} \
         | {f"hygiene:{m}" for m in H.ledger.KEYED_MODES}
     used, measures = set(), set()

@@ -725,6 +725,25 @@ call the same `file_findings` for the release source.
   the human's Start here. The writer still ranks by the uncapped priority.
   Drafts filed before the cap are not rewritten.
 
+## Finished work and turns (PyAutoBrain#909)
+
+- **Closed since the reading.** `_closings.recently_closed` holds a finding back when a
+  `complete/` record that carries, covers or names it was added (by git time)
+  after the reading that lists it: neither filed nor named until a newer
+  reading. A hygiene day counts from its first minute, a failing workflow from
+  its run's start; other boards can still show an older run, so they must be
+  24 h newer (not for a record that only names the key). A failing workflow is held for 24 h at
+  most, since its record lands after the merge; nothing else for more than 7 days, and a Mind outside git,
+  or cloned shallow, holds nothing. A finding listed again after a closing is filed with the old
+  record named ("listed again after").
+- **Turns** (`_turns.py`). A turn is a `judge` task under `### Named`. The record's
+  `### Waiting for a turn (N)` lists the kinds put off with no turn, longest first.
+- **Shadow order.** `### Shadow order (N, not used)` lists what the longest-waiting
+  kind first would have named. `rank` and `pick_generated` never read it; using
+  it is the human's decision.
+- **Prevention candidates.** Causes in 4 or more repos, or closed twice or more
+  and listed now. Listed for a human, never filed.
+
 ## Homeostasis (maintenance orchestrator) on the Brain board (PyAutoBrain#747)
 
 Homeostasis is the maintenance orchestrator of the Physiology layer. Its board

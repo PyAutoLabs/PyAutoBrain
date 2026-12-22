@@ -240,9 +240,11 @@ def _grouped(items: dict, pick) -> list:
     return [(keys[0], len(keys), pick([items[k] for k in keys])) for keys in groups.values()]
 
 
-def waiting(lines: list, kinds: list, today: str, shifts: list, result: dict | None) -> dict:
+def waiting(lines: list, kinds: list, today: str, shifts: list, result: dict | None,
+            closed: dict | None = None) -> dict:
     """What is still listed today: how much, the oldest, what shifts put off most
-    often, and what came back."""
+    often, what came back, and what may deserve one lasting fix (`_turns.prevention`,
+    with `closed`: how often a task for it was closed)."""
     ages, returned, unread, short = {}, {}, [], False
     for name, _title, sources in kinds:
         for s in sources:
@@ -265,7 +267,12 @@ def waiting(lines: list, kinds: list, today: str, shifts: list, result: dict | N
     old.sort(key=lambda g: (-g[2]["days"], g[0]))
     off = sorted(_grouped(put_off, max), key=lambda g: (-g[2], g[0]))
     back = sorted(_grouped(returned, max), key=lambda g: (-g[2], g[0]))
-    return {"findings": len(ages), "problems": len(old), "at_least": short or bool(unread),
+    history._batch()
+    import _turns
+    prevent = _turns.prevention(sorted(ages), closed or {}, returned)
+    return {"prevent_total": len(prevent), "prevent": prevent[:TOP],
+            "prevent_read": closed is not None,
+            "findings": len(ages), "problems": len(old), "at_least": short or bool(unread),
             "unread": list(dict.fromkeys(unread)),
             "over_30": sum(g[2]["days"] > history.OVER_DAYS for g in old),
             "minimums": sum(g[2]["at_least"] for g in old),
@@ -298,7 +305,9 @@ def achievements(result: dict | None) -> list | None:
              "merged_at": e["merged_at"], "confirmed_on": e["confirmed_on"]} for e in good[:TOP]]
 
 
-def build(lines: list, shifts: list, result: dict | None) -> dict:
+def build(lines: list, shifts: list, result: dict | None, turns: dict | None = None) -> dict:
+    """`turns`: the activity reader's `turns_of`; its `closed` map stays out of
+    the published numbers."""
     if not lines:
         raise ValueError("no history")
     today, kinds, fixes = lines[-1]["date"], kinds_of(lines), _fixes(result)
@@ -317,7 +326,8 @@ def build(lines: list, shifts: list, result: dict | None) -> dict:
     return {"today": today, "began": min(every, default=None), "ranges": ranges, "views": views,
             "fixes_read": achievements(result) is not None,
             "waiting": waiting(lines, kinds, today, [s for s in shifts if s["state"] == "completed"],
-                               result),
+                               result, (turns or {}).get("closed")),
+            "turns": {k: v for k, v in turns.items() if k != "closed"} if turns else None,
             "shifts": rows[-SHIFTS:], "shifts_total": len(rows),
             "achievements": achievements(result)}
 
@@ -326,7 +336,7 @@ def collect(path: Path, activity: dict) -> dict:
     """`build`, failing soft: the page then says the trends could not be read."""
     try:
         return build(history.read_history(Path(path)), activity.get("shifts") or [],
-                     activity.get("fixes"))
+                     activity.get("fixes"), activity.get("turns"))
     except Exception as exc:  # noqa: BLE001 — this page never stops the board
         return {"error": exc.__class__.__name__}
 

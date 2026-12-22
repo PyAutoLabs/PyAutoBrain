@@ -203,7 +203,10 @@ records, and publishes them as `homeostasis/trends.json`.
   apart, always equals the end;
 - a finding that went away counts as fixed only through a confirmed fix;
 - every graph has a plain sentence, and its numbers are in the table at the end of
-  the page or in the shift list. Nothing is folded away.
+  the page or in the shift list. Nothing is folded away;
+- "Who gets a turn?" and "Worth one lasting fix?" come from the batch conductor's
+  `_turns.py`, the same numbers a shift record prints. The fairer order there is a
+  comparison only: nothing ranks by it, and nothing is filed from either list.
 
 ## Local evidence and retired morning routine
 

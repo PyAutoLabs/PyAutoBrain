@@ -425,10 +425,25 @@ def build(mind: Path, read, now: datetime | None = None) -> dict:
         t["now"] in NO_RESULT for s in done[:RECENT] for t in s["tasks"])
     running = next((s for s in real if s["state"] in ("running", "unconfirmed")), None)
     return {"generated": now, "shifts": shifts, "unread": unread, "running": running,
+            "turns": turns_of(mind),
             "latest": done[0] if done else None, "decisions": decisions,
             "unchecked": unchecked, "gaps": gaps,
             "repeated": len(set.intersection(*lists)) if len(lists) > 1 else None,
             "repeated_over": len(lists)}
+
+
+def turns_of(mind: Path) -> dict | None:
+    """Which kinds of problem got a turn (`_turns.table`) and how often each key
+    was closed, or None when that could not be read (PyAutoBrain#909)."""
+    try:
+        import _homeostasis_history as history
+        _m, W = history._batch()
+        import _turns
+        records = _turns.read_records(mind)
+        return {"shifts": len(records), "kinds": _turns.table(records),
+                "closed": W.complete_keys(mind)}
+    except Exception:  # noqa: BLE001 — the page says it could not be read
+        return None
 
 
 def collect(mind: Path, read, now: datetime | None = None) -> dict:

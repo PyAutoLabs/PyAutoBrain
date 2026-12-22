@@ -470,7 +470,7 @@ def test_a_full_brief_run_spawns_only_heart_readiness_and_git(wt_mind, tmp_path,
     heart = [c for c in calls if Path(c[0]).name == "pyauto-heart"]
     assert heart == [[str(fake), "readiness", "--json"]]
     others = [c for c in calls if c not in heart]
-    assert others and all(c[0] == "git" and c[3] in ("blame", "show", "rev-parse")
+    assert others and all(c[0] == "git" and c[3] in ("blame", "show", "rev-parse", "log")
                           for c in others), others
     flat = " ".join(" ".join(c) for c in calls)
     for bad in ("gh ", "workflow", "release", "dispatch", "--force", "quarantine"):

@@ -14,7 +14,7 @@
 #
 # There is no overall health score on purpose. Bump `version` when a
 # definition changes meaning.
-version: 3
+version: 4
 
 shared_limits:
   - "Counts are of findings the boards report, not of every problem that exists."
@@ -157,7 +157,15 @@ maintenance_effectiveness:
   obsolete_tasks_dispatched:
     status: not-measured
     meaning: "Tasks started on a problem that was already gone."
-    needs: "Task records matched to the reading at dispatch (Phase 9)."
+    needs: "Task outcomes joined to the reading each task was filed from (Phase 10). Since Phase 9 a shift no longer names a problem closed after its reading."
+  kinds_without_a_turn:
+    status: measured
+    trend: build
+    field: turns
+    sources: any
+    meaning: "For each kind of problem, how many shifts have put it off since one last named a task of that kind."
+    limits: "Only live shifts whose record is complete and has a limit on tasks that need a review are counted (from 2026-11-30). The fairer order is a replay that assumes the same problems were waiting; no shift uses it. Records before 2026-12-22 name only the problems the writer put off, not every open draft passed over."
+    missing: "A dash means the last shift put none of that kind off: cleared, not read, or waiting for another reason. A shift whose record is incomplete is left out, and the number of shifts counted is shown."
   repeatedly_deferred_findings:
     status: measured
     trend: waiting
@@ -202,4 +210,4 @@ operational_efficiency:
   tasks_blocked_by_limits:
     status: not-measured
     meaning: "Tasks kept from running by caps or repository conflicts."
-    needs: "Skip reasons joined across shift records (Phase 9)."
+    needs: "Repository conflicts joined across shift records (Phase 10). Kinds passed over because of a cap are in kinds_without_a_turn."
