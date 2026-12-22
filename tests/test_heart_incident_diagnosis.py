@@ -334,6 +334,25 @@ def test_a_package_whose_own_name_is_gone_is_probable_and_never_more():
     assert one(package(pr(1, "alpha/x.py"), new={"numpkg": "1.0"}))["status"] == "unknown"
 
 
+@pytest.mark.parametrize("folder, new, status", [
+    ("wrap", {"numpkg": "1.1", "wrap": "2.1"}, "unknown"),      # it changed too
+    ("wrap", {"numpkg": "1.1", "wrap": "2.0"}, "probable"),     # it did not
+    ("skwrap", {"numpkg": "1.1", "wrap": "2.1"}, "unknown"),    # not named like its package
+    ("numpkg", {"numpkg": "1.1", "wrap": "2.1"}, "probable"),
+    ("", {"numpkg": "1.1", "wrap": "2.1"}, "probable")])        # raised in the script
+def test_another_changed_package_on_the_traceback_stops_a_probable(folder, new, status):
+    inside = [f'  File "site-packages/{folder}/core.py", line 3, in use', "    numpkg.tree.thing"]
+    d = one(package(tail=[*MISSING[:3], *(inside if folder else []), MISSING[-1]],
+                    old={"numpkg": "1.0", "wrap": "2.0"}, new=new))
+    assert d["status"] == status
+
+
+def test_a_circular_import_is_not_a_missing_symbol():
+    error = ("AttributeError: partially initialized module 'numpkg' has no attribute 'thing' "
+             "(most likely due to a circular import)")
+    assert one(package(tail=[*MISSING[:3], error]))["status"] == "unknown"
+
+
 def test_an_empty_window_gives_no_suspect_and_no_cause():
     d = one(world())
     assert (d["status"], d["suspects"], d["stage"]) == ("unknown", [], "diagnosing")

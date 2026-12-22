@@ -43,7 +43,7 @@ _PLAIN = frozenset("the and for from with scripts script notebooks test tests in
 _FRAME = re.compile(r'File "([^"]+)", line \d+,? in (\S+)')
 _PYTEST_FRAME = re.compile(r"^([\w./-]+\.py):\d+: ")
 _FILE = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)\b")
-_GONE = re.compile(r"module '([\w.]+)' has no attribute|cannot import name '[^']+' from "
+_GONE = re.compile(r"(?<!partially initialized )module '([\w.]+)' has no attribute|cannot import name '[^']+' from "
                       r"'([\w.]+)'|No module named '([\w.]+)'")
 
 
@@ -255,9 +255,18 @@ def _suspects(fails: list[_Failure], ev: _Evidence) -> list[dict]:
             for r, o in zip(rows, order)]
 
 
-def _blind(fails: list[_Failure], ev: _Evidence) -> str:
-    """Why a package whose symbol is missing is still not probable, or ""."""
+def _blind(fails: list[_Failure], ev: _Evidence, suspect: str, others: list[str]) -> str:
+    """Why a package whose symbol is missing is still not probable, or "". `others`
+    are the other packages that changed: one may ask for what never existed."""
     for f in fails:
+        tops = [p.split("/")[0] for p, _ in f.frames]
+        via = next((o for o in others if _key(o) in map(_key, tops)), "")
+        if via:
+            return f"{via} changed too, and the error came through it"
+        # A module can be named unlike its package, so code of neither side is a rival.
+        if others and tops and not (f._own(f.frames[-1][0]) or ev.library(tops[-1])
+                                    or _key(tops[-1]) == _key(suspect)):
+            return f"other packages changed too, and the error was raised inside {tops[-1]}"
         for n in f.runs:
             said = _map(ev.last_pass(n).get("checks")).get(f.check)
             if n in ev.unread_runs:
@@ -478,7 +487,10 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
     elif added:
         d["notes"].append(f"the check is new since the last pass: {' and '.join(added)} added it")
     elif gone:
-        blind = _blind(fails, ev) if len(gone) == 1 and gone[0]["explains"] == len(fails) else (
+        packages = [s["suspect"].split()[0] for s in suspects if s["kind"] == "package"]
+        name = gone[0]["suspect"].split()[0]
+        others = [p for p in packages if p != name]
+        blind = _blind(fails, ev, name, others) if len(gone) == 1 and gone[0]["explains"] == len(fails) else (
             "it does not explain every failure alone")
         if blind:
             d["notes"].append(f"{gone[0]['suspect']} is not called probable: {blind}")
