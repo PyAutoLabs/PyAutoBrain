@@ -14,13 +14,21 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   names with its reason, `candidates` the eligible ones (campaign `active`, task
   `ready`, card complete), and `digest_line` names who resumes each. A seam: the
   watcher's tick does not call it yet (15d). Mind tasks never route to it.
+  The card check mirrors `pulse/card.py` and `insight/card.py`, whose docstring
+  describes every field; change all three together (`tests/test_adaptation_cards.py`
+  runs one table of cards through them). These three answers also hold a task this
+  shift cannot run (`shift_reason`): its card has RAL packets and the brief's `lanes:`
+  leave out `ral`, or its `limits: wall-minutes` is above the 30-minute pilot cap. A
+  brief without `lanes:` holds nothing for its lane, and `depends-on` never holds a
+  task. `board` does not know the brief, so `brief --check` does not see these holds.
 - `_experiments.py` — the record of every Adaptation experiment, one row per
   step, and one per programme that ran none saying why, in Mind's
   `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`
   the upserts its close queues, `ruling_op` and `unruling_op` the ones `rule` and
   `withdraw` return, `read` and `validate` check the file. Unknown is null; a
   later write never erases a known value, a link or a ruling; the worker's report
-  is a checked proposal. Read the rows through `current`: it leaves out a
+  is a checked proposal. `depends_on` is the card's `depends-on`, then the worker's.
+  Read the rows through `current`: it leaves out a
   `nothing-ran` row when the same slot and programme has an experiment row (the
   step ran after all). Nothing writes `changes` or `also_used_by` yet; later
   phases fill them. Escape every text field you render.

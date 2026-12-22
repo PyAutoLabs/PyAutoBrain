@@ -10,8 +10,15 @@ A campaign task is eligible when its campaign's status is `active`, its own
 status is `ready` and its task file opens with a complete card: the first
 fenced YAML block before the first `# ` heading, holding only a `card:` key
 (the shape PyAutoPulse's and PyAutoInsight's `card.py` check; mirrored here,
-not imported, so the Brain reads a board without either organ's package).
+not imported, so the Brain reads a board without either organ's package;
+their docstring describes every field, and the three change together).
 A campaign without a card is reported, never picked.
+
+An eligible task is still held when this shift cannot run its card
+(`shift_reason`): the card has RAL packets and the brief's `lanes:` do not
+include `ral`, or its `limits: wall-minutes` is above the pilot cap. That
+depends on the brief, so `report`, `candidates` and `digest_line` apply it
+and `board` does not.
 
 `report` lists every task of the campaigns the brief names, eligible or not,
 each with its reason; `candidates` keeps the eligible ones. `digest_line`
@@ -67,11 +74,29 @@ EXCLUDED = {
 # The card's shape (PyAutoPulse / PyAutoInsight `card.py`).
 TEXT_FIELDS = ("hypothesis", "protocol", "stop")
 FIELDS = {*TEXT_FIELDS, "compute", "proposer", "routes"}
+OPTIONAL_FIELDS = {"kind", "limits", "runs", "dataset", "small-version-of", "depends-on"}
 COMPUTE_FIELDS = {"packets", "partition", "cpu-hours", "gpu-hours"}
-PARTITIONS = {"ral", "gpu"}
+PARTITIONS = {"ral", "gpu", "none"}
+KINDS = {"experiment", "review"}
+LIMITS_REQUIRED = {"wall-minutes", "memory-gb", "threads"}
+LIMITS_FIELDS = {*LIMITS_REQUIRED, "evaluations", "compile-minutes"}
 PROPOSERS = {"profiling-conductor", "samplers-faculty", "protocol"}
 ROUTES = {"pulse", "insight", "cortex", "memory"}
+#: The largest number a new field may hold: refuses inf and absurd integers.
+MAX_NUMBER = 1e12
+#: The longest link a card or the experiment record may hold.
+MAX_LINK = 300
 _FENCE = re.compile(r"^```(?:yaml|yml)\s*$")
+#: What a link may not hold: a `..` segment, or a character that could end the
+#: HTML attribute or Markdown link it is rendered in.
+_UNSAFE_LINK = re.compile(r"""(?:^|[/?#])\.\.(?:[/?#]|$)|[<>"'()\[\]`\\]""")
+
+#: The brief lane that offers RAL. `any` does not: it is a lane of its own, and
+#: only `ral` comes with a `ral-allowance:`.
+RAL_LANE = "ral"
+#: The pilot cap a campaign worker runs under. `_orchestrator` holds the same
+#: number (`CAMPAIGN_PILOT_CAP_MINUTES`) and imports this module; a test ties them.
+PILOT_CAP_MINUTES = 30
 
 
 # --- the card --------------------------------------------------------------------
@@ -95,6 +120,88 @@ def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
 
 
+def _text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _within(value, low) -> bool:
+    """A finite number from `low` to `MAX_NUMBER`."""
+    return _number(value) and low <= value <= MAX_NUMBER
+
+
+def _count(value) -> bool:
+    return isinstance(value, int) and _within(value, 1)
+
+
+def link_ok(value) -> bool:
+    """An https URL or a repo path that is safe to render. A card's
+    `depends-on` and every link of the experiment record follow this rule."""
+    return (isinstance(value, str) and len(value) <= MAX_LINK and value.isprintable()
+            and _EVIDENCE.fullmatch(value) is not None and _UNSAFE_LINK.search(value) is None)
+
+
+def _optional_fault(card: dict) -> str:
+    """Why an optional field the card has is malformed, or ""."""
+    kind = card.get("kind", "experiment")
+    if not isinstance(kind, str) or kind not in KINDS:
+        return f"card kind is not one of {', '.join(sorted(KINDS))}"
+    if "limits" in card:
+        limits = card["limits"]
+        if not isinstance(limits, dict) or not LIMITS_REQUIRED <= set(limits) <= LIMITS_FIELDS:
+            return (f"card limits must have {', '.join(sorted(LIMITS_REQUIRED))} and may add only "
+                    f"{', '.join(sorted(LIMITS_FIELDS - LIMITS_REQUIRED))}")
+        for field in ("wall-minutes", "memory-gb"):
+            if not _within(limits[field], 0) or limits[field] == 0:
+                return f"card limits {field} is not a number > 0"
+        for field in ("threads", "evaluations"):
+            if field in limits and not _count(limits[field]):
+                return f"card limits {field} is not a whole number >= 1"
+        if "compile-minutes" in limits and not (
+                _within(limits["compile-minutes"], 0)
+                and limits["compile-minutes"] <= limits["wall-minutes"]):
+            return "card limits compile-minutes is not a number from 0 to wall-minutes"
+    if "runs" in card:
+        runs = card["runs"]
+        if not isinstance(runs, dict) or set(runs) != {"enough", "why"}:
+            return "card runs lacks exactly enough, why"
+        if not _count(runs["enough"]):
+            return "card runs enough is not a whole number >= 1"
+        if not _text(runs["why"]):
+            return "card runs why is not nonempty text"
+    if "dataset" in card and not _text(card["dataset"]):
+        return "card dataset is not nonempty text"
+    if "small-version-of" in card:
+        larger = card["small-version-of"]
+        if not isinstance(larger, dict) or set(larger) != {"task", "differs"}:
+            return "card small-version-of lacks exactly differs, task"
+        if not _text(larger["task"]) or not _text(larger["differs"]):
+            return "card small-version-of task and differs are not nonempty text"
+    if "depends-on" in card:
+        links = card["depends-on"]
+        if (not isinstance(links, list) or not links or not all(link_ok(v) for v in links)
+                or len(set(links)) != len(links)):
+            return "card depends-on is not a nonempty list of distinct https URLs or repo paths"
+    return ""
+
+
+def _together_fault(card: dict) -> str:
+    """Why the card's `kind` and `compute` do not fit its other fields, or ""."""
+    compute = card["compute"]
+    local = compute["partition"] == "none"
+    if local and any(compute[k] != 0 for k in ("packets", "cpu-hours", "gpu-hours")):
+        return "card compute partition none needs 0 packets, cpu-hours and gpu-hours"
+    if card.get("kind") == "review":
+        if not local:
+            return "a review card must have compute partition none"
+        if "depends-on" not in card:
+            return "a review card must have depends-on"
+        extra = sorted({"runs", "small-version-of"} & set(card))
+        return f"a review card must not have {', '.join(extra)}" if extra else ""
+    missing = sorted({"limits", "runs"} - set(card)) if local else []
+    return (f"an experiment with compute partition none lacks {', '.join(missing)}"
+            if missing else "")
+
+
 def _card_fault(card) -> str:
     """Why a card mapping is malformed, or "" when its shape is complete."""
     if not isinstance(card, dict) or not all(isinstance(k, str) for k in card):
@@ -102,11 +209,11 @@ def _card_fault(card) -> str:
     missing = sorted(FIELDS - set(card))
     if missing:
         return f"card lacks {', '.join(missing)}"
-    extra = sorted(set(card) - FIELDS)
+    extra = sorted(set(card) - FIELDS - OPTIONAL_FIELDS)
     if extra:
         return f"card has unknown field(s) {', '.join(extra)}"
     for field in TEXT_FIELDS:
-        if not isinstance(card[field], str) or not card[field].strip():
+        if not _text(card[field]):
             return f"card {field} is not nonempty text"
     compute = card["compute"]
     if not isinstance(compute, dict) or not all(isinstance(k, str) for k in compute) \
@@ -129,7 +236,7 @@ def _card_fault(card) -> str:
             or not all(isinstance(r, str) for r in routes)
             or len(set(routes)) != len(routes) or not set(routes) <= ROUTES):
         return f"card routes is not a nonempty list of distinct {', '.join(sorted(ROUTES))}"
-    return ""
+    return _optional_fault(card) or _together_fault(card)
 
 
 def card_state(path: Path) -> tuple[str, str]:
@@ -146,7 +253,7 @@ def card_state(path: Path) -> tuple[str, str]:
         return ("incomplete", why) if why else ("missing", "no card")
     try:
         data = yaml.safe_load(block)
-    except yaml.YAMLError:
+    except Exception:  # noqa: BLE001 — PyYAML raises more than its YAMLError
         return "incomplete", "card block is not YAML"
     if not (isinstance(data, dict) and "card" in data):
         return "missing", "no card"
@@ -397,6 +504,33 @@ def campaign_reason(camp: dict) -> str:
     if not ready:
         return "no ready task"
     return f"{ready[0]['task']}: {ready[0]['reason']}"
+
+
+def shift_reason(card: dict, brief: dict) -> str:
+    """Why a shift under `brief` cannot run a complete card, or "". A brief
+    that states no `lanes:` holds nothing for its lane; `depends-on` never
+    holds a step."""
+    lanes = brief_module().lanes_of(brief)
+    why = []
+    if card["compute"]["packets"] > 0 and lanes and RAL_LANE not in lanes:
+        why.append(f"card needs RAL packets and the brief's lanes ({', '.join(lanes)}) "
+                   f"do not include {RAL_LANE}")
+    wall = (card.get("limits") or {}).get("wall-minutes", 0)
+    if wall > PILOT_CAP_MINUTES:
+        why.append(f"card wall-minutes {wall} is above the {PILOT_CAP_MINUTES}-minute pilot cap")
+    return " and ".join(why)
+
+
+def for_shift(camp: dict, brief: dict, root: Path) -> dict:
+    """`camp` (one of `board`'s) as a shift under `brief` sees it: a copy whose
+    eligible tasks are held where `shift_reason` gives one. `root` is the
+    campaign's board checkout."""
+    tasks = []
+    for t in camp["tasks"]:
+        card = card_of(Path(root) / _board_rel(t["path"])) if t["eligible"] else None
+        why = shift_reason(card, brief) if card else ""
+        tasks.append({**t, "eligible": False, "reason": why} if why else t)
+    return {**camp, "tasks": tasks}
 
 
 def named(brief: dict) -> list[str]:
@@ -1902,8 +2036,9 @@ class Adaptation(Process):
     def report(self, mind: Path, brief: dict, *, roots: dict | None = None) -> list[dict]:
         """Every task record of every campaign the brief's adaptation block
         names, eligible or not, each with its `reason` ("" when eligible), in
-        the block's order. A named campaign on no board adds nothing."""
-        camps = board(mind, roots)
+        the block's order. A task this shift cannot run is not eligible
+        (`shift_reason`). A named campaign on no board adds nothing."""
+        camps, at = board(mind, roots), board_roots(mind, roots)
         out, seen = [], set()
         for c in named(brief):
             camp = resolve(camps, c)
@@ -1913,6 +2048,7 @@ class Adaptation(Process):
                 continue
             if camp is not None:
                 seen.add((camp["organ"], camp["id"]))
+                camp = for_shift(camp, brief, at[camp["organ"]])
             # Each record carries the name the brief used, so the brief's
             # block routing (`_brief.record_block`) finds it.
             out += [dict(t, campaign=c) for t in (camp or {}).get("tasks") or []]
@@ -1920,8 +2056,8 @@ class Adaptation(Process):
 
     def candidates(self, mind: Path, brief: dict, *, roots: dict | None = None) -> list[dict]:
         """The eligible records of `report`: an `active` campaign the block
-        names, a `ready` task and a complete card. A campaign the block does
-        not name is never a candidate."""
+        names, a `ready` task and a complete card this shift can run. A
+        campaign the block does not name is never a candidate."""
         return [r for r in self.report(mind, brief, roots=roots) if r["eligible"]]
 
     def digest_line(self, brief: dict, mind: Path | None = None, *,
@@ -1936,7 +2072,7 @@ class Adaptation(Process):
         ids = named(brief)
         if not ids:
             return ""
-        camps = board(mind, roots)
+        camps, at = board(mind, roots), board_roots(mind, roots)
         lines = []
         for cid in ids:
             camp = resolve(camps, cid)
@@ -1947,6 +2083,7 @@ class Adaptation(Process):
                     + " or ".join(f"{o}:{cid}" for o in both) if both
                     else "not on the Pulse or Insight board"))
                 continue
+            camp = for_shift(camp, brief, at[camp["organ"]])
             head = f"Adaptation: {cid} ({camp['organ']}) — "
             status = camp["status"]
             ruled = camp.get("step_row") or {}
