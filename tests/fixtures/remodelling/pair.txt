@@ -1,0 +1,10 @@
+def visibilities_from(uv_wavelengths, xp):
+    """Input frame: MeasurementSet."""
+    uv_wavelengths = xp.stack([uv_wavelengths[:, 0], -uv_wavelengths[:, 1]], axis=1)
+    return xp.exp(-1j * uv_wavelengths)
+
+
+def image_direct_from(uv_wavelengths, xp):
+    """Input frame: MeasurementSet."""
+    uv_wavelengths = xp.stack([uv_wavelengths[:, 0], -uv_wavelengths[:, 1]], axis=1)
+    return xp.exp(1j * uv_wavelengths)
