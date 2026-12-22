@@ -163,11 +163,12 @@ def heart_map(root: Path | None = None) -> dict:
 
 # --- the one runner: the human's own gh login ----------------------------------------
 
-def run_gh(argv: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
+def run_gh(argv: list[str], timeout: int = 120, text: bool = True
+           ) -> subprocess.CompletedProcess:
     """Run one `gh` call under the human's own login: no `GH_TOKEN` from the
     watcher's App is passed (AUTONOMY.md "The watcher's network surface").
     The test suite replaces this function (tests/conftest.py)."""
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(argv, capture_output=True, text=text, timeout=timeout)
 
 
 def _call(argv: list[str], timeout: int = 120) -> tuple[int, str, str]:

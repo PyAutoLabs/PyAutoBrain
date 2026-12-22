@@ -1,0 +1,65 @@
+{
+ "ts": "2026-12-14T13:36:32.816052+00:00",
+ "ready": false,
+ "version": "2026.12.14.1.dev92601",
+ "check_b_version": "2026.12.14.1.dev92601",
+ "index": "testpypi",
+ "checks": [
+  {
+   "check": "A",
+   "status": "PASS",
+   "detail": "pip install + start_here.py + welcome.py"
+  },
+  {
+   "check": "B",
+   "status": "PASS",
+   "detail": "python3.12 installed + imported autolens==2026.12.14.1.dev92601"
+  },
+  {
+   "check": "B",
+   "status": "PASS",
+   "detail": "python3.13 installed + imported autolens==2026.12.14.1.dev92601"
+  },
+  {
+   "check": "B",
+   "status": "PASS",
+   "detail": "python3.11 rejected autolens==2026.12.14.1.dev92601 (Requires-Python >=3.12)"
+  },
+  {
+   "check": "B",
+   "status": "PASS",
+   "detail": "python3.11 refused the unpinned install"
+  },
+  {
+   "check": "C",
+   "status": "SKIP",
+   "detail": "conda not on PATH"
+  },
+  {
+   "check": "D",
+   "status": "PASS",
+   "detail": "autolens[optional]==2026.12.14.1.dev92601 resolved + imports (python 3.13.18)"
+  },
+  {
+   "check": "E",
+   "status": "PASS",
+   "detail": "all 5 libs installed at 2026.2.26.4 via explicit pin (python3.12)"
+  },
+  {
+   "check": "F",
+   "status": "FAIL",
+   "detail": "notebook cell rc=1",
+   "colab_gate": {
+    "verify": {
+     "packages": {
+      "autoarray": "2026.12.14.1.dev92601",
+      "autofit": "2026.12.14.1.dev92601",
+      "autogalaxy": "2026.12.14.1.dev92601",
+      "autolens": "2026.12.14.1.dev92601",
+      "autonerves": "2026.12.14.1.dev92601"
+     }
+    }
+   }
+  }
+ ]
+}

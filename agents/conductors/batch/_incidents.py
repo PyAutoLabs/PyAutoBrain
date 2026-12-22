@@ -1410,7 +1410,8 @@ def _print_problems(problems) -> None:
 
 
 def main(argv: list[str], default_mind: Path) -> int:
-    """`batch incidents [--json] [--mind DIR] [--replay FILE]`. Read-only.
+    """`batch incidents [--json] [--mind DIR] [--replay FILE | --diagnose [--reading FILE]]`.
+    Read-only.
     Exit 0, 1 when a row or part of the reading cannot be read, 2 usage, 4 no Mind."""
     ap = argparse.ArgumentParser(prog="batch incidents", description=(
         "List the Heart incidents, or show what a saved reading would do. Writes nothing."))
@@ -1419,7 +1420,15 @@ def main(argv: list[str], default_mind: Path) -> int:
     ap.add_argument("--replay", type=Path, metavar="FILE",
                     help="a saved Heart document with `reasons_detail`, and `failures` "
                          "and `runs` if known; judged as it was when written")
+    ap.add_argument("--diagnose", action="store_true",
+                    help="read the evidence behind Heart's published RED from GitHub and say "
+                         "what probably caused it; prints only")
+    ap.add_argument("--reading", type=Path, metavar="FILE",
+                    help="with --diagnose: use this saved evidence (what `--diagnose --json` "
+                         "printed) and read nothing else")
     a = ap.parse_args(argv)
+    if a.reading and not a.diagnose:
+        ap.error("--reading goes with --diagnose")
     if not a.mind.is_dir():
         print(f"batch incidents: no PyAutoMind at {a.mind}", file=sys.stderr)
         return 4
@@ -1428,6 +1437,9 @@ def main(argv: list[str], default_mind: Path) -> int:
     except FileNotFoundError:
         text = ""
     records, problems = parse(text)
+    if a.diagnose:
+        import _diagnose  # heart-recovery phase 4
+        return _diagnose.command(a, records)
     if a.replay is None:
         if a.as_json:
             print(json.dumps({"incidents": records, "problems": problems}, indent=2))

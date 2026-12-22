@@ -1,0 +1,55 @@
+2026-12-14T13:31:51.5601828Z Syncing repository: PyAutoLabs/PyAutoHeart
+2026-12-14T13:31:53.1370600Z [command]/usr/bin/git log -1 --format=%H
+2026-12-14T13:31:53.1387015Z b07b24fcd50fe014f5988059da04da81c3a5e457
+2026-12-14T13:36:32.8009610Z B      PASS    python3.11 rejected autolens==2026.12.14.1.dev92601 (Requires-Python >=3.12)
+2026-12-14T13:36:32.8010099Z B      PASS    python3.11 refused the unpinned install
+2026-12-14T13:36:32.8010433Z C      SKIP    conda not on PATH
+2026-12-14T13:36:32.8010861Z D      PASS    autolens[optional]==2026.12.14.1.dev92601 resolved + imports (python 3.13.18)
+2026-12-14T13:36:32.8011480Z E      PASS    all 5 libs installed at 2026.2.26.4 via explicit pin (python3.12)
+2026-12-14T13:36:32.8011899Z F      FAIL    notebook cell rc=1
+2026-12-14T13:36:32.8012075Z 
+2026-12-14T13:36:32.8012228Z Overall: FAIL (1 failure(s), 1 skipped, 0 warning(s))
+2026-12-14T13:36:32.8012545Z 
+2026-12-14T13:36:32.8012658Z ----- Failure detail -----
+2026-12-14T13:36:32.8012818Z 
+2026-12-14T13:36:32.8012923Z --- Check F notebook cell output ---
+2026-12-14T13:36:32.8013185Z Traceback (most recent call last):
+2026-12-14T13:36:32.8013647Z   File "/tmp/F_driver_cell.py", line 3, in <module>
+2026-12-14T13:36:32.8013975Z     dataset = al.Imaging.from_fits(
+2026-12-14T13:36:32.8014258Z               ^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T13:36:32.8014849Z   File "/tmp/autolens_verify_F_20261214_133154/lib/python3.12/site-packages/autoarray/dataset/imaging/dataset.py", line 508, in from_fits
+2026-12-14T13:36:32.8015332Z     data = Array2D.from_fits(
+2026-12-14T13:36:32.8015523Z            ^^^^^^^^^^^^^^^^^^
+2026-12-14T13:36:32.8015994Z   File "/tmp/autolens_verify_F_20261214_133154/lib/python3.12/site-packages/autoarray/structures/arrays/uniform_2d.py", line 980, in from_fits
+2026-12-14T13:36:32.8016545Z     rows_flipped, sky_frame = orientation_util.rows_flipped_and_sky_frame_from(
+2026-12-14T13:36:32.8016852Z                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T13:36:32.8017378Z   File "/tmp/autolens_verify_F_20261214_133154/lib/python3.12/site-packages/autoarray/structures/arrays/orientation.py", line 708, in rows_flipped_and_sky_frame_from
+2026-12-14T13:36:32.8018058Z     raise exc.OrientationException(
+2026-12-14T13:36:32.8020018Z autoarray.exc.OrientationException: This file has neither a WCS (no CTYPEi, CDi_j, PCi_j or CDELTi cards) nor the PYROWS = 'NATIVE' card PyAutoArray writes, so its row order cannot be resolved to north-up (+y north, +x west), the default orientation of every load. Load it with orientation="native" to keep the rows as stored (the layout of earlier versions), or make that the default for every load by adding the line `fits: {default_orientation: native}` to your workspace's config/general.yaml. If this is a dataset simulated by an older version: delete its folder to re-simulate (newly written files carry the card that loads them as stored). A mask, PSF or noise-map with no WCS can instead follow its data: pass data=<the loaded data>. If you know the image is a standard FITS with north up, load it with orientation='north_up'.
+2026-12-14T13:36:32.8022243Z 
+2026-12-14T13:36:32.8198806Z 
+2026-12-14T13:36:32.8199042Z Wrote JSON report: verify_install.json
+2026-12-14T13:36:32.8199255Z 
+2026-12-14T13:36:32.8199414Z Cleaning up artefacts (use --keep next time to retain)...
+2026-12-14T13:36:34.8062329Z ##[error]Process completed with exit code 1.
+2026-12-14T13:36:34.8111125Z ##[group]Run actions/upload-artifact@v4
+2026-12-14T13:36:34.8111336Z with:
+2026-12-14T13:36:34.8111489Z   name: verify-install-release
+2026-12-14T13:36:34.8111679Z   path: verify_install.json
+2026-12-14T13:36:34.8111853Z   retention-days: 90
+2026-12-14T13:36:34.8112024Z   if-no-files-found: warn
+2026-12-14T13:36:34.8112199Z   compression-level: 6
+2026-12-14T13:36:34.8112373Z   overwrite: false
+2026-12-14T13:36:34.8112538Z   include-hidden-files: false
+2026-12-14T13:36:34.8112709Z env:
+2026-12-14T13:36:34.8112866Z   PYAUTO_SKIP_WORKSPACE_VERSION_CHECK: 1
+2026-12-14T13:36:34.8113072Z   JAX_TRACEBACK_FILTERING: off
+2026-12-14T13:36:34.8113301Z   pythonLocation: /opt/hostedtoolcache/Python/3.13.18/x64
+2026-12-14T13:36:34.8113616Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib/pkgconfig
+2026-12-14T13:36:34.8113935Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+2026-12-14T13:36:34.8114216Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+2026-12-14T13:36:34.8114531Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.13.18/x64
+2026-12-14T13:36:34.8115015Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.13.18/x64/lib:/opt/hostedtoolcache/Python/3.12.16/x64/lib:/opt/hostedtoolcache/Python/3.11.18/x64/lib
+2026-12-14T13:36:34.8115446Z ##[endgroup]
+2026-12-14T13:36:34.9362669Z (node:3790) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-14T13:36:34.9363323Z (Use `node --trace-deprecation ...` to show where the warning was created)

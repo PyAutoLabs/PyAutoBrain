@@ -446,6 +446,42 @@ incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
 An incident is not an acknowledgement: it changes no permission, `heart-ack`,
 RED override or release gate.
 
+### First-pass diagnosis (`_diagnose.py`, PyAutoBrain#926)
+
+`pyauto-brain batch incidents --diagnose` reads the evidence behind Heart's
+published RED and says, for each incident, what failed, what changed, who should
+look first and whether a repair is under way. It prints only: no record, dispatch
+or re-run. `--json` prints the evidence too, and `--diagnose --reading <file>`
+repeats a diagnosis from that output, offline. **No live shift calls it yet.**
+
+- **Two halves.** `_diagnose_gather.py` alone reads GitHub and the Mind's prompts:
+  at most 240 calls, 8 at once, none started after 300 s, so about 7 minutes at
+  worst and 1 usually. `_diagnose.py` is pure. Everything that could not be read,
+  or was read in part, is listed as `unread` with its reason, and exit code 1.
+- **`established` needs a proof, which is printed.** Only three exist: a laptop
+  checkout behind origin, a cited run that a newer pass replaced, and one commit
+  that failed and later passed with the same packages. The last proves that the
+  check can do both, not why. **Only a proof moves an incident on.**
+- **A PR is only ever a suspect**, listed with what was seen ("changed the file
+  where the error was raised"); that does not show it caused the error. `probable`
+  is for a package alone: its version changed, the error says a name of it is gone,
+  the check passed in the last passing run, nothing relevant is unread and, if
+  other packages changed, the whole traceback is our code or that package's. It stays at `diagnosing`.
+- **Every change in the window is in `--json`**, ranked by its best clue, never by a
+  sum; `=` marks a tie. The text lists those with a clue and counts the others.
+- **A run that tested nothing is no pass** (Workspace Smoke skips when nothing
+  moved): the full run it names is read instead, or it is `unread`.
+- **Class and owner are guesses** unless a proof gives them. Where a library
+  raises on purpose, the class is blank and both sides are named.
+- **Unit tests** are never confirmed as passed: a pytest log does not name the
+  tests that passed. Such an incident waits for other evidence.
+- **Repairs** are `known` when they name the failing check or run and came
+  after it, `possible` (three at most) for a shared file or distinctive name.
+  They never affect the cause. A fix that was reverted may still be reported as
+  contained in a run, unless a merged PR says `Reverts #<number>`; if that search
+  fails, no run is said to contain the fix.
+- `fields` is what `move` accepts, with a probable cause marked as such.
+
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
 The Brain board publishes `hygiene_ledger.jsonl` beside its board.json (spec in
@@ -1954,6 +1990,7 @@ pyauto-brain batch plan --json
 pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
 pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
 pyauto-brain batch incidents                 # the Heart incident record; read-only
+pyauto-brain batch incidents --diagnose      # what probably caused Heart's RED; read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

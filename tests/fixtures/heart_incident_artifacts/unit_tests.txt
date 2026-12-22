@@ -1,0 +1,61 @@
+2026-12-11T12:34:16.3447153Z Syncing repository: PyAutoLabs/PyAutoFit
+2026-12-11T12:34:17.2008664Z [command]/usr/bin/git log -1 --format=%H
+2026-12-11T12:34:17.2031941Z 0cd42f74d9f0f2fa6e09a0d1a690cc50fcfabd39
+2026-12-11T12:34:28.7407337Z Successfully installed packaging-26.4 pip-26.3.1 setuptools-84.2.1 wheel-0.48.0
+2026-12-11T12:38:07.8729315Z .                                                                        [ 85%]
+2026-12-11T12:38:07.9040805Z test_autofit/non_linear/search/test_updater.py ..............            [ 85%]
+2026-12-11T12:38:16.5722048Z test_autofit/non_linear/status/test_fit_status.py ......F..              [ 85%]
+2026-12-11T12:38:16.6072446Z test_autofit/non_linear/status/test_units.py ..............              [ 86%]
+2026-12-11T12:38:16.6644222Z test_autofit/non_linear/test_bijector.py ............................    [ 86%]
+2026-12-11T12:38:46.6035795Z =================================== FAILURES ===================================
+2026-12-11T12:38:46.6036414Z ________ test_update_takes_progress_and_a_signal_flushes_the_checkpoint ________
+2026-12-11T12:38:46.6036844Z 
+2026-12-11T12:38:46.6038589Z             def save(self, paths, internal):
+2026-12-11T12:38:46.6038922Z                 saved.append(internal)
+2026-12-11T12:38:46.6039198Z     
+2026-12-11T12:38:46.6039449Z         search = af.Drawer(name="status_flush")
+2026-12-11T12:38:46.6039810Z         search.paths.model = af.Model(af.ex.Gaussian)
+2026-12-11T12:38:46.6040169Z         search.resume_state = ResumeState()
+2026-12-11T12:38:46.6040655Z         search.progress = lambda internal: {"n_like": internal, "fraction": internal / 10}
+2026-12-11T12:38:46.6041174Z         status = FitStatus(search, interval_s=0)
+2026-12-11T12:38:46.6041519Z     
+2026-12-11T12:38:46.6041759Z         status.start()
+2026-12-11T12:38:46.6042033Z         status.update(2)
+2026-12-11T12:38:46.6042315Z         status.update(4)
+2026-12-11T12:38:46.6042690Z         assert _writer(search).read()["progress"]["n_like"] == 4
+2026-12-11T12:38:46.6043089Z     
+2026-12-11T12:38:46.6043550Z         status.timeout_pending("SIGUSR1")
+2026-12-11T12:38:46.6043899Z         status.close()
+2026-12-11T12:38:46.6044158Z     
+2026-12-11T12:38:46.6044380Z         assert saved == [4]
+2026-12-11T12:38:46.6044601Z         document = _writer(search).read()
+2026-12-11T12:38:46.6044870Z         assert document["state"] == "timeout_pending"
+2026-12-11T12:38:46.6045157Z         assert document["progress"]["eta_s"] is not None
+2026-12-11T12:38:46.6045471Z >       assert _writer(search).history()[-1] == {
+2026-12-11T12:38:46.6045728Z             "event": "timeout_pending",
+2026-12-11T12:38:46.6045956Z             "attempt": 1,
+2026-12-11T12:38:46.6046155Z             "time": document["updated"],
+2026-12-11T12:38:46.6046383Z             "signal": "SIGUSR1",
+2026-12-11T12:38:46.6046582Z         }
+2026-12-11T12:38:46.6046865Z E       AssertionError: assert {'event': 'ti...l': 'SIGUSR1'} == {'event': 'ti...l': 'SIGUSR1'}
+2026-12-11T12:38:46.6047209Z E         
+2026-12-11T12:38:46.6047416Z E         Omitting 3 identical items, use -vv to show
+2026-12-11T12:38:46.6047681Z E         Differing items:
+2026-12-11T12:38:46.6047956Z E         {'time': '2026-12-11T12:38:13Z'} != {'time': '2026-12-11T12:38:12Z'}
+2026-12-11T12:38:46.6048230Z E         
+2026-12-11T12:38:46.6048449Z E         Full diff: (-: missing in left side, +: extra in left side)
+2026-12-11T12:38:46.6048727Z E           {
+2026-12-11T12:38:46.6048912Z E               'event': 'timeout_pending',
+2026-12-11T12:38:46.6049327Z E               'attempt': 1,
+2026-12-11T12:38:46.6049551Z E         -     'time': '2026-12-11T12:38:12Z',
+2026-12-11T12:38:46.6049783Z E         ?                                ^
+2026-12-11T12:38:46.6050006Z E         +     'time': '2026-12-11T12:38:13Z',
+2026-12-11T12:38:46.6050232Z E         ?                                ^
+2026-12-11T12:38:46.6050449Z E               'signal': 'SIGUSR1',
+2026-12-11T12:38:46.6050654Z E           }
+2026-12-11T12:38:46.6050751Z 
+2026-12-11T12:38:46.6050911Z test_autofit/non_linear/status/test_fit_status.py:194: AssertionError
+2026-12-11T12:38:46.6051252Z =============================== warnings summary ===============================
+2026-12-11T12:38:47.2689133Z =========================== short test summary info ============================
+2026-12-11T12:38:47.2690207Z FAILED test_autofit/non_linear/status/test_fit_status.py::test_update_takes_progress_and_a_signal_flushes_the_checkpoint - AssertionError: assert {'event': 'ti...l': 'SIGUSR1'} == {'event': 'ti...l': 'SIGUSR1'}
+2026-12-11T12:38:47.2691155Z   
