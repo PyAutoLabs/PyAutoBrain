@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 import _shift_fixtures as sf
+from _helpers import hold_clock
 from _shift_fixtures import BRAIN, _batch
 import _brief  # noqa: E402
 import _diagnose_gather as gather  # noqa: E402
@@ -33,7 +34,9 @@ import _mind_writer as mw  # noqa: E402
 import _questions  # noqa: E402
 import _recovery as rcv  # noqa: E402
 import test_batch_maintenance_brief as mb  # noqa: E402
+import test_batch_process_brief as pb  # noqa: E402
 import test_heart_incidents as hi  # noqa: E402
+import test_physiology_adaptation as pa_fx  # noqa: E402
 
 SCRIPTS = next((d for d in (BRAIN.parent / "PyAutoMind" / "scripts",
                             Path(os.environ.get("PYAUTO_MIND", "/nonexistent")) / "scripts")
@@ -377,7 +380,7 @@ def test_the_section_cleans_every_value_itself():
     row = dict.fromkeys(("incident", "stage", "owner", "next", "cause", "task", "question", "run",
                          "ready to close"),
                         evil)
-    res = {"doc": {"verdict": evil, "vantage": evil, "ts": evil}, "other": {
+    res = {"at": hi.t(3), "doc": {"verdict": evil, "vantage": evil, "ts": evil}, "other": {
         "vantage": evil, "ts": evil}, "why": evil, "hold": evil,
            "rows": [{**row, "checks": [evil], "listed": flag, "new": True, "human": True,
                      "draft": True, "hand": True} for flag in (True, False)],
@@ -751,7 +754,7 @@ def test_a_merged_repair_waits_for_a_run_and_ends_when_that_fails(mind, tmp_path
 
 
 def lane_result(outcome, key="ci:alpha"):
-    return {"findings": [{"key": key, "outcome": outcome}], "filed": []}
+    return {"findings": [{"key": key, "outcome": outcome, "text": "alpha: CI failure"}], "filed": []}
 
 
 CI_RED = {"red_reasons": ["alpha: CI failure"], "reasons_detail": [hi.reason(
@@ -759,34 +762,48 @@ CI_RED = {"red_reasons": ["alpha: CI failure"], "reasons_detail": [hi.reason(
     run_url="https://github.com/org/alpha/actions/runs/1")], "failures": []}
 
 
-@pytest.mark.parametrize("lane", [None, lane_result("deferred — cap 3 reached; next brief"),
-                                  lane_result("mentioned by draft/x.md — not filed")])
-def test_a_red_the_lane_did_not_file_gets_its_own_draft(mind, tmp_path, lane):
-    doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
-    row = only(go(mind, doc, tmp_path, lane=lane)["rows"])
-    path = only(drafts(mind))
-    assert row["task"].startswith(path) and "lane" not in row["owner"]
-    # The lane and the maintenance writer then leave the same RED to that draft.
-    text = (mind / path).read_text()
-    assert mwr.covers_keys(text) == ["ci:alpha"] and "Heart cites no run" not in text
-    heart = {"status": "red", "source": "x", "age_hours": 0.1, "updated": doc["ts"], "reasons": [
-        {"severity": "red", "text": "alpha: CI failure", "heart_key": "lib_ci",
-         "repo": "alpha"}]}
-    res = _green.run(mind, heart, mode="pick", now=inc._time(doc["ts"]),
-                     state_path=tmp_path / "state.json")
-    assert res["filed"] == [] and path in res["findings"][0]["outcome"]
+OFF = {"findings": [], "note": "lane off (--green off)", "cap": 3}
 
 
-def test_a_prompt_the_lane_filed_owns_the_red_and_a_held_lane_is_quoted(mind, tmp_path):
+@pytest.mark.parametrize("lane, writer, says, step, human", [
+    ({**lane_result("deferred — cap 3 reached; next brief"), "cap": 3}, False,
+     "not filed: the lane is at its cap of 3", "tries it again at the next shift", False),
+    (OFF, False, "not filed: lane off (--green off)", "`--green pick`", True),
+    (OFF, True, "the maintenance writer comes after this pass", "Maintenance section", False),
+    (None, False, "not filed: no lane ran here", "`--green pick`", True),
+    (lane_result("mentioned by draft/x.md — not filed"), False,
+     "mentioned by draft/x.md", "covers this failure", True)])
+def test_a_red_the_lane_can_file_gets_no_incident_draft(mind, tmp_path, lane, writer, says, step,
+                                                        human):
     doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
-    res = go(mind, doc, tmp_path, hold="a preview", lane=lane_result("deferred — cap 3 reached"))
-    assert only(res["rows"])["task"] == \
-        "would be filed (the keep-Heart-green lane: deferred — cap 3 reached)"
+    res = go(mind, doc, tmp_path, lane=lane, writer=writer)
+    row = only(res["rows"])
+    assert drafts(mind) == [] and says in row["task"] and step in row["next"]
+    assert row["human"] is human and row["lane"] is not human
+    assert ("wait" in rcv.section(res).splitlines()[2]) is not human
+
+
+def test_an_organ_s_red_workflow_is_the_maintenance_writer_s(mind, tmp_path):
+    text = "Heart/workflows/tests.yml: failure"
+    assert _green.classify({"severity": "red", "text": text})[0]["rule"] == "unmatched"
+    doc = {**red(), "red_reasons": [text], "failures": [], "reasons_detail": [
+        hi.reason("organ_ci:hub", text, repo="hub", run_url="")]}
+    go(mind, doc, tmp_path)
+    assert drafts(mind) == []
+
+
+def test_a_prompt_the_lane_filed_owns_the_red_and_waits_in_the_backlog(mind, tmp_path):
+    doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
     path = mind / "draft" / "bug" / "alpha" / "lane.md"
     path.parent.mkdir(parents=True)
     path.write_text("# Lane task\n\n<!-- maint-key: ci:alpha -->\n")
-    row = only(go(mind, doc, tmp_path)["rows"])
+    res = go(mind, doc, tmp_path)
+    row = only(res["rows"])
     assert row["owner"] == row["task"] == only(drafts(mind)) == "draft/bug/alpha/lane.md"
+    assert "1 cause: 1 has a task that nobody has started." in rcv.section(res)
+    # Claimed in active.md, it is in hand.
+    (mind / "active.md").write_text("## lane\n- prompt: draft/bug/alpha/lane.md\n")
+    assert "1 cause: 1 is in hand." in rcv.section(go(mind, doc, tmp_path))
 
 
 def test_the_compose_hands_the_lane_s_result_to_the_pass(mind, tmp_path, monkeypatch):
@@ -873,7 +890,7 @@ def test_three_drafts_a_compose_those_with_a_question_first(mind, tmp_path):
     assert len(first) == 2 and all("(filed now)" in r["task"] for r in first)
     late = [r for r in res["rows"] if r["task"].startswith("not filed: 3 per compose")]
     assert len(late) == 5 and all(r["owner"] and r["next"] for r in late)
-    assert "RED** for 8 causes: " \
+    assert "RED** on the published feed. 8 causes: " \
         "7 need your answer or action; 3 have a task, which you must" in rcv.section(res)
     go(mind, doc, tmp_path)
     assert len(drafts(mind)) == 6
@@ -964,7 +981,7 @@ def test_the_feed_is_read_too_for_an_incident_only_it_saw(mind, tmp_path, monkey
     res = rcv.run(mind, now=hi.t(6))
     assert calls == ["local", "board"] and len(seen) == 1 and not res["error"], res["error"]
     assert only(res["rows"])["listed"] and only(res["rows"])["stage"] != "verified"
-    assert "from the published feed for the incidents seen only there" in rcv.section(res)
+    assert "from the published feed for the incidents seen there" in rcv.section(res)
     # The feed no longer lists it: closed. A laptop incident is not the feed's to close.
     calls = feeds(monkeypatch, local=laptop, board=hi.doc(hi.t(6), vantage="cloud snapshot"))
     keep(mind)
@@ -1070,3 +1087,206 @@ def test_the_watcher_loads_neither_the_pass_nor_the_reader():
             % (str(BRAIN / "agents" / "faculties" / "sizing"), str(sf.BATCH)))
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.stdout.strip() == "[]", out.stderr
+
+
+ROUTES = {
+    "plain": (), "plain, lane pick": ("--green", "pick"),
+    "maintenance": ("--maintenance",), "maintenance live": ("--maintenance", "--live"),
+    "processes, lane off": ("--processes", "growth=70,homeostasis=30", "--shadow"),
+    "processes, lane pick": ("--processes", "growth=70,homeostasis=30", "--green", "pick"),
+    "growth, adaptation": ("--processes", "growth=70,adaptation=30", "--campaigns", "tools",
+                           "--green", "pick"),
+    "adaptation alone": ("--processes", "adaptation=100", "--campaigns", "tools")}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_the_pass_changes_nothing_a_shift_would_run(route, seed, tmp_path, monkeypatch):
+    """Tasks, tiers, budgets and the lanes' own drafts, with and without the pass."""
+    hold_clock(monkeypatch)
+    repos = [f"b{n}" for n in range(5)]
+    doc = {**red(project="ws_b", script="scripts/s1.py"), "ts": mb.NOW.isoformat(),
+           "observed_at": mb.NOW.isoformat()}
+    doc["reasons_detail"] = [hi.reason(f"lib_ci:{r}", f"{r}: CI failure", repo=r, run_url=(
+        f"https://github.com/org/{r}/actions/runs/{n + 10}")) for n, r in enumerate(repos)] + \
+        doc["reasons_detail"]
+    doc["red_reasons"] = [r["text"] for r in doc["reasons_detail"]]
+    doc["runs"] += [run(n + 10, hi.t(1), workflow="Tests", repo=r) for n, r in enumerate(repos)]
+    out = []
+    for name in ("with", "without"):
+        home = tmp_path / name / "x"
+        home.mkdir(parents=True)
+        pa_fx.boards(home.parent)
+        m = worktree(seed, home.parent / "wt")
+        (m / "goals.md").write_text(pb.GOALS)
+        (m / "draft" / "hand.md").write_text(mb.HAND)
+        sf.commit(m)
+        board, _ = mb._inputs(home)
+        boards = ("--board-json", str(board), "--census-json", str(home / "no.json"),
+                  "--hygiene-json", str(home / "ledger.jsonl"))
+        for turn in (1, 2):                 # the second finds the first one's drafts
+            with monkeypatch.context() as mp:
+                if name == "without":
+                    mp.setattr(_batch, "recovery_pass", lambda *a, **k: ("", ""))
+                rc, _, err = compose(m, doc, home, *ROUTES[route], *(
+                    boards if route[:5] != "plain" else ()), out=f"brief{turn}.md")
+            assert rc == 0, err
+            if sf.git(m, "status", "--porcelain").stdout:
+                sf.commit(m)
+            text = (home / f"brief{turn}.md").read_text().partition("\n## Recovery\n")[0]
+            mine = [p for p in drafts(m) if "Source-key: incident:" in (m / p).read_text()]
+            # The list of prompts passed over does name the incident's own draft.
+            said = [re.sub(r"(Passed over) \(\d+\)", r"\1", x) for x in text.splitlines()
+                    if "a Heart incident's task" not in x and x != "- none"]
+            out.append(([x.replace(str(home.parent), "") for x in said],
+                        _brief.parse(text)["brief"], {
+                            p: (m / p).read_text().replace(str(home.parent), "")
+                            for p in drafts(m) if p not in mine}))
+            assert len(mine) == (name == "with")          # the release failure, and no other
+    for a, b in zip(out[:2], out[2:]):
+        assert a[0] == b[0]
+        assert a[1] == b[1] and a[2] == b[2]
+
+
+def test_a_draft_of_an_incident_stops_no_other_finding(mind, tmp_path):
+    """Both writers skip a finding that a prompt mentions; an incident's draft quotes
+    scripts, so it does not count."""
+    script = "alpha/scripts/a.py"
+    for key, how in (("incident:hi-1", ""), ("slow:x", "mentions")):
+        docs = {"draft/x.md": f"# x\n\nSource-key: {key}\n\n{script} fails\n"}
+        assert mwr.match("no_run:x", [script], docs, "")[0] == how
+        assert _green._match({"key": "script:x", "bug": "", "file": True, "needles": [script]},
+                             docs, "")[0] == how
+
+
+# --- two places, and what is counted ---------------------------------------------------------
+
+def floor(at, place, red=True):
+    """A reading of a RED that is a state, with no run behind it."""
+    reasons = [hi.reason("floor:alpha", "alpha: floor 2.0 names a yanked release",
+                         repo="alpha")]
+    return hi.doc(at, *(reasons if red else ()), vantage=place)
+
+
+def test_a_state_seen_in_two_places_closes_only_when_both_are_clear(mind, tmp_path, monkeypatch):
+    go(mind, floor(hi.t(3), "cloud snapshot"), tmp_path)
+    go(mind, floor(hi.t(4), "laptop"), tmp_path)
+    keep(mind)
+    assert only(record(mind))["vantages"] == ["published feed", "laptop"]
+    monkeypatch.setattr(gather, "gather", lambda doc, now, cfg, **more: (
+        {**{k: v for k, v in doc.items() if k in gather.HEART_KEYS}, "unread": [],
+         "observed_at": doc["ts"], "failures": [], "runs": []}, {}))
+    laptop = floor(hi.t(6), "laptop", red=False)
+
+    def later(board):
+        calls = feeds(monkeypatch, local=laptop, board=board)
+        res = rcv.run(mind, now=hi.t(6), hold="a preview")
+        assert calls == ["local", "board"] and not res["error"], res["error"]
+        return only(res["rows"]), rcv.section(res)
+    row, text = later(floor(hi.t(6), "cloud snapshot"))
+    assert row["stage"] != "verified" and "the published feed (it still lists it)" in row["next"]
+    assert "Heart is **RED** on the published feed; **GREEN** on the laptop." in text
+    row, _ = later(None)
+    assert row["stage"] != "verified" and "the published feed (not read)" in row["next"]
+    old = inc._stamp(inc._time(hi.t(6)) - dt.timedelta(hours=18))
+    row, text = later(floor(old, "cloud snapshot"))
+    assert row["stage"] != "verified"
+    assert "**RED** on the published feed, 18 h old (stale); **GREEN** on the laptop." in text
+    row, text = later(floor(hi.t(6), "cloud snapshot", red=False))
+    assert row["stage"] == "verified" and "RED" not in text.split("\n")[2]
+
+
+def test_only_started_work_is_in_hand(mind, tmp_path):
+    def head(**known):
+        return rcv.section(go(mind, red(at=hi.t(5), known=known), tmp_path)).split("\n")[2]
+    said = head(pull_requests=[pull()])
+    assert "1 needs your answer or action; 1 is in hand." in said
+    said = head(pull_requests=[pull(merged=hi.t(4))])
+    assert "1 cause: 1 has a merged fix that no newer run has tested." in said
+
+
+def test_an_issue_is_in_hand_once_active_md_claims_it(mind, tmp_path):
+    issue = {**pull(5), "url": "https://github.com/org/alpha_lib/issues/5", "state": "open"}
+    known = {"pull_requests": [], "issues": [issue]}
+    (mind / "active.md").write_text(
+        "## other\n- issue: https://github.com/org/alpha_lib/issues/55\n")
+    res = go(mind, red(known=known), tmp_path, hold="a preview")
+    assert not only(res["rows"])["hand"]
+    (mind / "active.md").write_text(
+        "## fix-it\n- issue: https://github.com/org/alpha_lib/issues/5\n")
+    row = only(go(mind, red(known=known), tmp_path)["rows"])
+    assert row["hand"] and not row["human"] and drafts(mind) == []
+
+
+def test_only_failing_checks_are_counted_as_failing_now(mind, tmp_path):
+    doc = red()
+    doc["failures"].append(hi.fail("scripts/b.py", ERROR, 1))
+    go(mind, doc, tmp_path)
+    rec = only(record(mind))
+    assert len(rec["failures"]) == 2
+    p = rcv._Pass(mind, doc["ts"], "", SLOT, doc, {}, True, "Heart")
+    ask = {"question": "Intended?", "checks": ["x"]}
+    p.question(rec, ask, only(rec["tasks"]))
+    next(iter(rec["failures"].values()))["state"] = "passed"
+    _, line, _ = p.question(rec, ask, only(rec["tasks"]))
+    assert "(asked when 2 failed, 1 fail now)" in line
+
+
+def test_a_refused_draft_leaves_its_place_to_the_next(mind, tmp_path, monkeypatch):
+    real, refused = mwr.file_findings, []
+
+    def picky(findings, *a, **k):
+        bad = [f for f in findings if len(refused) < 2 and not refused.append(f.key)]
+        res = real([f for f in findings if f not in bad], *a, **k)
+        return {**res, "skipped": [*res["skipped"], *(
+            {"key": f.key, "reason": "refused"} for f in bad)]}
+    monkeypatch.setattr(mwr, "file_findings", picky)
+    res = go(mind, saved("hi09"), tmp_path)
+    assert len(drafts(mind)) == 3
+    assert sum(r["task"] == "not filed: refused" for r in res["rows"]) == 2
+
+
+def test_a_pass_done_again_has_no_new_cap(mind, tmp_path, monkeypatch):
+    real, calls = rcv._save, []
+
+    def save(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise inc.IncidentError("main changed")
+        return real(*a, **k)
+    monkeypatch.setattr(rcv, "_save", save)
+    res = go(mind, saved("hi09"), tmp_path)
+    assert len(calls) == 2 and not res["error"] and len(drafts(mind)) == 3
+
+
+def test_the_owner_stands_until_a_new_diagnosis(mind, tmp_path, monkeypatch):
+    import _diagnose
+    go(mind, red(), tmp_path)
+    rec = inc.annotate(only(record(mind)), hi.t(3), owner="delta_lib")
+    (mind / inc.JSONL).write_text(json.dumps(rec) + "\n")
+    keep(mind)
+    monkeypatch.setattr(_diagnose, "diagnose", lambda *a, **k: [])
+    assert only(go(mind, red(at=hi.t(4)), tmp_path)["rows"])["owner"] == "delta_lib"
+    # A pull request that went away owns nothing.
+    rec["owner"] = "alpha_lib#77"
+    (mind / inc.JSONL).write_text(json.dumps(rec) + "\n")
+    assert only(go(mind, red(at=hi.t(5)), tmp_path)["rows"])["owner"] != "alpha_lib#77"
+
+
+@pytest.mark.parametrize("deaf", [False, True])
+def test_a_slow_fetch_is_asked_to_stop_and_then_killed(mind, tmp_path, monkeypatch, deaf):
+    import time
+    fake, said = tmp_path / "bin" / "git", tmp_path / "said"
+    fake.parent.mkdir()
+    trap = "''" if deaf else f"'echo stopped > {said}; exit 1'"
+    fake.write_text(f"#!/bin/sh\ntrap {trap} TERM\necho $$ > {tmp_path}/pid\n"
+                    "while :; do sleep 0.1; done\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(mw, "STOP_S", 1.0)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    began = time.monotonic()
+    with pytest.raises(mw.MindWriteError, match="no answer"):
+        mw.fetch(mind, timeout=0.5)
+    took = time.monotonic() - began
+    assert said.exists() is not deaf and (took >= 1.5) is deaf
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)

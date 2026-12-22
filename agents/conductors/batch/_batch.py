@@ -3463,6 +3463,7 @@ def recovery_pass(mind: Path, a, lane: dict | None = None) -> tuple[str, str]:
         text = _recovery.section(_recovery.run(
             mind, heart_json=a.heart_json, now=_brief._iso(a.at) if a.at else None,
             hold=write_hold(mind, a, preview=not a.out), shift=a.new, lane=lane,
+            writer=lane is None or "homeostasis" in (getattr(a, "processes", "") or ""),
             probe=os.environ.get(HEART_PROBE_ENV, "").lower() != "off"))
     except Exception as e:  # noqa: BLE001 — never stops a compose
         text = f"## Recovery\n\n**The recovery pass failed** ({type(e).__name__}).\n"

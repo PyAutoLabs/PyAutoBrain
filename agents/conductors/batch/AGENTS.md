@@ -494,8 +494,9 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **Which Heart.** The choice the launch check makes (`_green.local_or_feed`): the
   laptop's reading if it is at most 6 h old, else the fresher of it and the published
   `board.json`. It says when the published one was not read. GREEN with nothing open
-  costs that one read. When the laptop's reading was chosen and an open incident was seen
-  only on the published feed, that is read too, once, and speaks for such incidents only.
+  costs that one read. When the laptop's reading was chosen and an open incident needs the
+  published feed, that is read too, once: it speaks for the incidents seen only there, and
+  for closing (below). The headline gives each place read, and marks a reading over 6 h old.
   A reason without an id is shown but cannot be recorded.
 - **What it writes:** the record and its page, drafts (`Source-key: incident:<id>`)
   and questions. Only with `--out` or `--write`, and only into a linked Mind worktree
@@ -505,22 +506,32 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   member or collaborator; a Mind task that names it; a prompt that exists for the
   keep-Heart-green lane's key; the diagnosis. The first three get no second draft. A
   prompt generated for another reason, such as a slow test, never counts.
-- **When the lane filed nothing** (off, at its cap, held, or `batch recovery`), the
-  incident gets its own draft. Its `Covers-keys:` stops the lane filing a second one.
-- **Drafts:** 3 per compose, those with a question first. One per incident, and a
-  failure that returns reuses the draft of its last time while that is still there. None
-  for a laptop checkout, for stale evidence, from a stale reading, or when the open pull
-  requests could not be read. Homeostasis never names them by itself: a human does.
+- **A failure that the keep-Heart-green lane or the maintenance writer can file** (class
+  `fixable-dev`) never gets an incident draft, whatever the lane's mode or cap: those are
+  tasks a shift runs unattended, and an incident's is not. The section says what the lane
+  did and what comes next. The tasks, tiers, budgets and other drafts of a brief are the
+  same with and without the pass, and an incident's draft never counts as mentioning
+  another finding.
+- **Drafts:** 3 filed per compose, those with a question first; a refused one does not
+  count. One per incident, and a failure that returns reuses the draft of its last time
+  while that is still there. None for a laptop checkout, for stale evidence, from a
+  stale reading, or when the open pull requests could not be read. Homeostasis never
+  names them by itself: a human does.
 - **Questions**, in `questions.md`, `gate: heart-incident-<id>-<failures>-<hash>`. While
   one is open or deferred no other is added, and the section says how the failures have
   grown. Another comes only after an answer or a drop, and only if they changed since.
 - **Closing** is `move(…, "verified")` only: Heart no longer lists it, in a reading from
-  a place that saw it (laptop or published feed), nothing is unread or stale, and a named
-  later run passed. The runs an open incident cites are read again for this. A draft
+  a place that saw it (laptop or published feed), nothing is unread or stale, and a
+  named later run passed. A failure that no run tests (a checkout, a dependency floor)
+  needs a clear reading from every place that saw it, in the same pass; one that is
+  missing is named. The runs an open incident cites are read again for this. A draft
   that is then still open is named as ready to close, and is not closed.
 - **The record on main.** Main is fetched before the pass and again at the write, 30 s
   at most each. If a row changed between them the pass is redone once, then reported and
   not written. Every op is checked before any is applied.
+- **Counted:** "in hand" is work someone has started: an open pull request, a task in
+  `active/`, or a task or issue that `active.md` claims. Tasks nobody has started, and
+  merged fixes that no run has tested, are counted apart.
 - **Shown:** ten incidents, then a count. `batch recovery --json` lists them all.
 - **A failure of the pass** is said in the section and never stops the brief.
 

@@ -87,6 +87,7 @@ read. Only a push rejected `PUSH_TRIES` times leaves every op pending.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -95,6 +96,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import types
 from pathlib import Path
 
@@ -212,11 +214,29 @@ def shift_ledger_dir(env=None) -> Path | None:
     return Path(ledger)
 
 
+#: Seconds a stopped git, and what it started, has to clean up before it is killed.
+STOP_S = 5.0
+
+
+def _stop_group(run: subprocess.Popen) -> None:
+    """End the process group that `run` leads: SIGTERM, then SIGKILL after `STOP_S`."""
+    end = time.monotonic() + STOP_S
+    with contextlib.suppress(ProcessLookupError):  # raised once the whole group is gone
+        os.killpg(run.pid, signal.SIGTERM)
+        while time.monotonic() < end:
+            run.poll()
+            os.killpg(run.pid, 0)
+            time.sleep(0.05)
+        os.killpg(run.pid, signal.SIGKILL)
+    run.wait()
+
+
 def fetch(mind_repo: Path, remote: str = "origin", branch: str = "main",
           timeout: float | None = None) -> None:
     """The writer's one network read: `git fetch` of Mind `main` (refs and
     objects only — the working tree is never touched). With `timeout` (seconds)
-    it asks for no password, and git and what it started are stopped then."""
+    it asks for no password, and git and what it started are stopped then: asked
+    first, so that git removes its lock files, and killed after `STOP_S`."""
     if timeout is None:
         _git(Path(mind_repo), "fetch", "-q", remote, branch)
         return
@@ -229,8 +249,7 @@ def fetch(mind_repo: Path, remote: str = "origin", branch: str = "main",
         try:
             run.wait(timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(run.pid, signal.SIGKILL)
-            run.wait()
+            _stop_group(run)
             raise MindWriteError(f"git fetch: no answer in {timeout:g} s") from None
         if run.returncode:
             err.seek(0)

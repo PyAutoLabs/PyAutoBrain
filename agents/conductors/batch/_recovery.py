@@ -97,6 +97,15 @@ def _elsewhere(doc: dict, records: list[dict]) -> list[dict]:
     return [r for r in records if inc.is_open(r) and _vantage(doc) not in r["vantages"]]
 
 
+def _second(doc: dict, records: list[dict]) -> list[dict]:
+    """The open incidents that need the other place's reading too: those only it saw,
+    and those that are over only when every place that saw them says so."""
+    return _elsewhere(doc, records) + [
+        r for r in records if inc.is_open(r) and _vantage(doc) in r["vantages"]
+        and len(r["vantages"]) > 1
+        and any(e["kind"] in inc.BY_READING for e in r["failures"].values())]
+
+
 def evidence_for(doc: dict, records: list[dict], mind: Path, now, saved: bool, notes: list,
                  other: dict) -> tuple[dict, dict, bool, dict]:
     """(evidence, known repairs, was GitHub searched for them, the evidence of `other`,
@@ -206,10 +215,12 @@ class _Pass:
     """What every incident of one pass is judged against."""
 
     def __init__(self, mind, now, hold, shift, evidence, known, searched, heart, lane=None,
-                 wrote=None, notes=None, only=None, cap=CAP):
+                 wrote=None, notes=None, only=None, cap=CAP, writer=False):
         self.mind, self.now, self.hold, self.shift = mind, now, hold, shift
         self.evidence, self.known, self.searched, self.heart = evidence, known, searched, heart
-        self.lane_rows = (lane or {}).get("findings") or []
+        self.lane_did, self.writer = lane, writer
+        self.active = (mind / "active.md").read_text(encoding="utf-8", errors="replace") \
+            if (mind / "active.md").is_file() else ""
         self.wrote = [] if wrote is None else wrote
         self.notes = [] if notes is None else notes
         self.reading = inc.read(evidence, now)
@@ -231,24 +242,59 @@ class _Pass:
         return next((p for i in self.chain(rec) for p, t in self.docs.items()
                      if mwr.key_marked(t, KEY + i)), "")
 
+    def started(self, path: str) -> bool:
+        """Someone works on this task: it is in `active/`, or `active.md` claims it."""
+        return path.startswith("active") or bool(path) and re.search(
+            rf"(?m)^## {re.escape(Path(path).stem)}\s*$|/{re.escape(Path(path).name)}\b",
+            self.active) is not None
+
+    def claim(self, url: str) -> str:
+        """The task that `active.md` claims this issue for, or ""."""
+        for part in re.split(r"(?m)^(?=## )", self.active):
+            if url and re.search(re.escape(url) + r"(?![\w/])", part):
+                slug = part[3:].partition("\n")[0].strip()
+                return next((p for p in self.docs if Path(p).stem == slug), "active.md")
+        return ""
+
     def lane(self, rec: dict) -> tuple[list[str], str, str]:
-        """(the keys the keep-Heart-green lane would file this RED under, the prompt
-        that exists for one, what the lane did with it in this compose)."""
+        """(the keys the keep-Heart-green lane or the maintenance writer files this RED
+        under, the prompt that exists for one, what the lane did with it in this compose)."""
         docs = {p: t for p, t in self.docs.items() if not mwr.source_key_of(t).startswith(KEY)}
         keys, prompt, did = [], "", ""
         for r in rec["reasons"].values():
-            c = _classify({**r, "key": r["id"].split(":")[0]})
-            if c["cls"] != "fixable-dev" or not c.get("key"):
-                continue
-            f = _maintain.release_finding(c)
-            if _maintain.human_only_reason(f):
-                continue
-            keys.append(f.key)
-            prompt = prompt or mwr.known_cause(f.key, mwr.covering(docs)) or next(
-                (p for p, t in docs.items() if mwr.key_marked(t, f.key)), "")
-            did = did or next((x["outcome"] for x in self.lane_rows
-                               if x.get("key") == c["key"] and x.get("outcome")), "")
+            text = str(r.get("text") or "")
+            for f in _maintain.release_findings({"reasons": [{
+                    "severity": "red", "text": text, "heart_key": r["id"].split(":")[0],
+                    "repo": str(r.get("repo") or "")}]}):
+                if _maintain.human_only_reason(f):
+                    continue
+                keys.append(f.key)
+                prompt = prompt or mwr.known_cause(f.key, mwr.covering(docs)) or next(
+                    (p for p, t in docs.items() if mwr.key_marked(t, f.key)), "")
+                did = did or next((x["outcome"] for x in (self.lane_did or {}).get(
+                    "findings") or [] if x.get("text") == text and x.get("outcome")), "")
         return keys, prompt, did
+
+    def left(self, did: str) -> dict:
+        """What to say of a RED that the lane or the maintenance writer can file and
+        has not. The pass never files it: its draft would be one that no shift runs
+        by itself, and it would take the place of theirs."""
+        lane = self.lane_did or {}
+        if self.writer:
+            return {"none": "not filed yet: the maintenance writer comes after this pass",
+                    "do": "See this brief's Maintenance section for what the writer did."}
+        if did.startswith("deferred"):
+            return {"none": f"not filed: the lane is at its cap of {lane.get('cap', '?')}",
+                    "do": "Nothing now: the lane tries it again at the next shift."}
+        if "since left the backlog" in did:
+            return {"none": f"not filed: {did}", "do": "Nothing now: the writer files it again."}
+        if "mentioned by" in did or "queue.md" in did:
+            return {"none": f"not filed: {did}", "you": True,
+                    "do": "Check that what the lane found covers this failure."}
+        return {"none": "not filed: " + (did or lane.get("note") or (
+                    "no lane ran here" if self.lane_did is None else "the lane did not say why")),
+                "you": True, "do": "Compose a shift with the keep-Heart-green lane on "
+                                   "(`--green pick`): it files this."}
 
     def repairs(self, d: dict, keys: list[str]) -> tuple[list[dict], str]:
         """(the pull requests, the prompt) that own the repair."""
@@ -262,6 +308,8 @@ class _Pass:
                 p = pulls[r["name"]]
                 fixes.append({"repo": str(p["repo"]), "number": int(p["number"]),
                               "merged_at": inc._stamp(p.get("merged_at"))})
+            elif r["kind"] == "issue":
+                task = task or self.claim(r["url"])
             elif r["kind"] == "task":  # a generated one is about its own key only
                 made_for = mwr.source_key_of(self.docs.get(r["name"], ""))
                 task = task or ("" if made_for and made_for not in keys else r["name"])
@@ -295,27 +343,30 @@ class _Pass:
         return rec, False
 
     def file(self, wanted: list[tuple]) -> dict[str, str]:
-        """File drafts, those with a question first: {incident: why none was filed}."""
+        """File drafts, those with a question first: {incident: why none was filed}.
+        The cap counts what was filed, so a refused one leaves its place to the next."""
         wanted = sorted(wanted, key=lambda w: not (w[1]["question"] or inc._undecided(w[0])))
-        late = {rec[inc.KEY]: f"not filed: {CAP} per compose, next time if still RED"
-                for rec, *_ in wanted[self.cap:]}
-        wanted = wanted[:self.cap]
-        self.cap -= len(wanted)
-        if self.hold or not wanted:
-            return {rec[inc.KEY]: "would be filed" for rec, *_ in wanted} | late
-        before = set(self.docs)
-        try:
-            res = mwr.file_findings(
-                [_finding(*w) for w in wanted],
-                {"incident": {"ok": True, "source": "the recovery pass", "age_hours": 0.0}},
-                self.mind, cap=CAP, state_path=None, now=inc._time(self.now), close=False,
-                settled={})
-        finally:  # what a fault left behind is written too
-            self.docs = mwr.corpus(self.mind)[0]
-            self.wrote[:] = inc._add(self.wrote, sorted(set(self.docs) - before))
-        why = {r["key"]: r["reason"] for r in res["skipped"]}
-        return late | {rec[inc.KEY]: f"not filed: {why[KEY + rec[inc.KEY]]}"
-                       for rec, *_ in wanted if KEY + rec[inc.KEY] in why}
+        out: dict[str, str] = {}
+        while wanted and self.cap > 0:
+            now, wanted = wanted[:self.cap], wanted[self.cap:]
+            if self.hold:
+                out |= {rec[inc.KEY]: "would be filed" for rec, _ in now}
+                break
+            before = set(self.docs)
+            try:
+                res = mwr.file_findings(
+                    [_finding(*w) for w in now],
+                    {"incident": {"ok": True, "source": "the recovery pass", "age_hours": 0.0}},
+                    self.mind, cap=CAP, state_path=None, now=inc._time(self.now), close=False,
+                    settled={})
+            finally:  # what a fault left behind is written too
+                self.docs = mwr.corpus(self.mind)[0]
+                new = sorted(set(self.docs) - before)
+                self.cap -= len(new)
+                self.wrote[:] = inc._add(self.wrote, new)
+            out |= {r["key"][len(KEY):]: f"not filed: {r['reason']}" for r in res["skipped"]}
+        return out | {rec[inc.KEY]: f"not filed: {CAP} per compose, next time if still RED"
+                      for rec, _ in wanted}
 
     def question(self, rec: dict, d: dict | None, task: str) -> tuple[dict, str, str]:
         """(`rec`, the question's line, its next step). One at a time for a failure,
@@ -323,7 +374,8 @@ class _Pass:
         marks = tuple(f"{GATE}{i[3:]}-" for i in self.chain(rec))
         entries = [e for e in _questions.read(self.mind)
                    if e["fields"].get("gate", "").startswith(marks)]
-        now, unrun = len(rec["failures"]), inc._undecided(rec)
+        now = sum(e["state"] == "failing" for e in rec["failures"].values())
+        unrun = inc._undecided(rec)
         for e in entries:
             if e["state"] in ("open", "deferred"):
                 line = f"{e['id']}: {plain(e['fields'].get('ask'))}"
@@ -416,21 +468,25 @@ class _Pass:
             rec, in_hand = self.fixes(rec, fixes)
             mine = self.own_task(rec)
             work = not (d and d["class"] in NO_TASK)
-            x = {"d": d, "listed": listed, "in_hand": in_hand, "did": lane[2], "none": "none",
+            x = {"d": d, "listed": listed, "in_hand": in_hand, "none": "none", "left": {},
                  "theirs": task or ("" if mine else lane[1]),
                  "path": "" if not work else task or mine or lane[1]}
-            if work and d and listed and not in_hand and not x["path"] and not rec["tasks"]:
-                if not self.searched:
+            if work and listed and not in_hand and not x["path"] and not rec["tasks"]:
+                if lane[0]:
+                    x["left"] = self.left(lane[2])
+                    x["none"] = x["left"]["none"]
+                elif not d:
+                    pass
+                elif not self.searched:
                     x["none"] = "none: whether a repair is under way could not be read"
                 elif not self.reading["stale"]:
-                    wanted.append((rec, d, lane[0]))
+                    wanted.append((rec, d))
             plan.append((rec, x))
         refused, self.rows = self.file(wanted), []
         for rec, x in plan:
             rid = rec[inc.KEY]
             x["path"] = x["path"] or (self.own_task(rec) if rid not in refused else "")
-            x["none"] = refused.get(rid, x["none"]) + (
-                f" (the keep-Heart-green lane: {x['did']})" if x["did"] and not x["path"] else "")
+            x["none"] = refused.get(rid, x["none"])
             rec = inc.annotate(rec, self.now, tasks=inc._add(rec["tasks"], [x["path"]])
                                if x["path"] else [])
             x["question"] = x["ask"] = ""
@@ -450,8 +506,11 @@ class _Pass:
         first = d["first_action"] if d else "Read the failing run and find the cause."
         if d and d["first_action"].endswith(_diagnose.NO_RUN):
             first = _classify({**rows[0], "key": rows[0]["id"].split(":")[0]})["action"]
+        # A repair that went away owns nothing. Any other owner stands until a diagnosis.
+        was = "" if rec["owner"] == inc.OWNER or re.search(r"#|\.md\b", rec["owner"]) \
+            else rec["owner"]
         owner = ", ".join(inc._name(f) for f in rec["fixes"]) if x["in_hand"] else \
-            path and x["theirs"] or (d["owner"] if d and d["owner"] else next(
+            path and x["theirs"] or (d["owner"] if d and d["owner"] else was or next(
                 (r["repo"] for r in rows if r["repo"]), "") or next(
                 (m.group(1) for r in rows for u in r["urls"] if (m := _RUN_URL.match(u))),
                 "") or self.heart)
@@ -462,15 +521,20 @@ class _Pass:
                     "The fix is merged. Nothing re-runs by itself:") + \
                 " a newer run must list the check as passed."
         elif not x["listed"]:
-            step = x["ask"] or f"Heart does not list it now, but it is not closed: {x['still']}."
-        elif path.startswith("active/"):
+            step = x["ask"] or (f"The {self.reading['vantage']} does not list it now, but it is "
+                                f"not closed: {x['still']}.")
+        elif x["left"]:
+            step = x["left"]["do"] + (f" {first}" if x["left"].get("you") else "")
+        elif self.started(path):
             step = f"{x['ask']} Its task is under way."
         elif path:
             step = f"{x['ask']} {'Then name' if x['ask'] else 'Name'} its task in a shift. {first}"
         else:
             step = f"{x['ask']} {first}"
         own, done = self.own_task(rec), rec["stage"] == "verified"
-        mine = path == own != "" and path.startswith("draft/")  # no shift names it by itself
+        busy = self.started(path)
+        mine = path == own != "" and not busy  # no shift names it by itself
+        lane = bool(x["left"]) and not x["left"].get("you")
         gone = rec["tasks"][-1] if rec["tasks"] and not path else ""
         return {"incident": rec[inc.KEY], "stage": rec["stage"], "listed": x["listed"],
                 "new": rec[inc.KEY] not in self.was, "reasons": sorted(r["id"] for r in rows),
@@ -482,13 +546,14 @@ class _Pass:
                 "cause": f"{rec['cause']['text']} ({rec['cause']['status']})"
                 if rec["cause"] else "not known",
                 "ready to close": own if done else "", "draft": mine,
-                "human": bool(x["ask"] or wait or not (path or x["in_hand"])),
-                "hand": bool(x["in_hand"] or path and not mine)}
+                "human": not done and not lane and bool(
+                    x["ask"] or wait or not (path or x["in_hand"])),
+                "lane": lane, "backlog": bool(path and not mine and not busy),
+                "merged": bool(x["in_hand"] and not wait), "hand": bool(wait or busy)}
 
 
-def _finding(rec: dict, d: dict, covers: list[str]):
-    """The incident as the maintenance writer files it. Every text is `plain`. The
-    keep-Heart-green lane files no second draft for a key in `covers`."""
+def _finding(rec: dict, d: dict):
+    """The incident as the maintenance writer files it. Every text is `plain`."""
     checks = [plain(c, 160) for c in d["checks"]]
     flows = sorted({f for e in rec["failures"].values() for f in e["cited"] or e["flows"]})
     owner = d["owner"].split(" or ")[0]
@@ -504,7 +569,7 @@ def _finding(rec: dict, d: dict, covers: list[str]):
         tier_floor="judge", lane="local-dev",
         evidence={"severity": "red", "action": first.rstrip("."), "checks": checks[:20],
                   "error": plain(d["error"], 300), "run": d["run_url"] if _RUN_URL.fullmatch(
-                      d["run_url"]) else "", "covers": [k for k in covers if plain(k) == k],
+                      d["run_url"]) else "",
                   "cause": f"{d['status']}: {plain(d['cause']) or 'not known'}",
                   "suspects": [f"{plain(s['suspect'], 80)}: {plain(s['why'], 120)}"
                                for s in d["suspects"][:5]]})
@@ -527,9 +592,10 @@ def _unrecorded(doc: dict, rows: list[dict], heart: str) -> list[dict]:
 
 
 def run(mind: Path, *, heart_json: str = "", now=None, hold: str = "", shift: str = "",
-        probe: bool = True, lane: dict | None = None) -> dict:
+        probe: bool = True, lane: dict | None = None, writer: bool = False) -> dict:
     """The pass. Never raises. `hold`: why nothing may be written, or "". `lane`:
-    what the keep-Heart-green lane did in this compose."""
+    what the keep-Heart-green lane did in this compose. `writer`: the maintenance
+    writer runs after this pass."""
     now = inc._stamp(now or _dt.datetime.now(_dt.timezone.utc))
     res = {"at": now, "doc": {}, "other": {}, "why": "", "hold": hold, "rows": [],
            "notes": [], "wrote": [], "error": "", "stale": False}
@@ -546,27 +612,32 @@ def run(mind: Path, *, heart_json: str = "", now=None, hold: str = "", shift: st
             res["hold"] = hold or "Heart was not read"
         elif not hold and (_reds(doc) or any(map(inc.is_open, records))):
             res["hold"] = _not_ready(mind)
-        if doc and res["why"] and _elsewhere(doc, records):  # seen only on the published one
+        if doc and res["why"] and _second(doc, records):  # seen on the published one
             import _diagnose_gather
             res["other"], why = _diagnose_gather.published()
             res["why"] = why and f"the published one could not be read: {why}"
         other = res["other"]
         evidence, known, searched, second = evidence_for(doc, records, mind, now, bool(heart_json),
                                                          notes, other)
+        cap = CAP  # for the whole compose, a pass done again included
         for again in (False, True):
             p = _Pass(mind, now, res["hold"], shift, evidence, known, searched, heart, lane,
-                      res["wrote"], notes)
+                      res["wrote"], notes, cap=cap, writer=writer)
+            p.reading["others"] = [inc.read(second, now)] if second else []
             if not isinstance(evidence.get("reasons_detail"), list):
                 p.reading["problems"] = []  # said once, below, by its reasons
                 if _reds(doc):
                     notes.append("this Heart gives its reasons no id, so none can be recorded")
             blocked = inc.unreadable_ids(records, problems)
             after, rows = p.work(records, blocked), p.rows
+            cap = p.cap
             only = {r[inc.KEY] for r in _elsewhere(doc, after)} if other else set()
             if only:  # the second reading speaks for these alone
                 q = _Pass(mind, now, res["hold"], shift, second, known, searched, heart, lane,
-                          res["wrote"], notes, only, p.cap)
+                          res["wrote"], notes, only, cap, writer)
+                q.reading["others"] = [inc.read(evidence, now)]
                 theirs = {r[inc.KEY]: r for r in q.work(after, blocked)}
+                cap = q.cap
                 after = [theirs[r[inc.KEY]] if r[inc.KEY] in only else r for r in after]
                 rows = q.rows + [r for r in rows if r["incident"] not in only]
                 rows.sort(key=lambda r: (not r["listed"], not r["question"]))
@@ -604,8 +675,27 @@ def _count(rows: list[dict]) -> str:
         ("human", "needs your answer or action", "need your answer or action"),
         ("draft", "has a task, which you must name in a shift",
          "have a task, which you must name in a shift"),
-        ("hand", "is in hand", "are in hand")) if (n := sum(r[key] for r in rows))]
+        ("lane", "waits for the lane or the maintenance writer to file its task",
+         "wait for the lane or the maintenance writer to file their task"),
+        ("backlog", "has a task that nobody has started", "have a task that nobody has started"),
+        ("merged", "has a merged fix that no newer run has tested",
+         "have a merged fix that no newer run has tested"),
+        ("hand", "is in hand", "are in hand")) if (n := sum(bool(r.get(key)) for r in rows))]
     return "; ".join(said)
+
+
+def _places(res: dict) -> str:
+    """What each place read says, RED first: "**RED** on the published feed, 18 h old
+    (stale); **GREEN** on the laptop"."""
+    out, now = [], inc._time(res["at"])
+    for doc in filter(None, (res["doc"], res["other"])):
+        at = inc._time(doc.get("observed_at") or doc.get("ts"))
+        age = (now - at).total_seconds() / 3600 if at and now else None
+        old = ", of unknown age (stale)" if age is None else f", {age:.0f} h old (stale)" \
+            if not 0 <= age <= _green.MAX_AGE_HOURS else ""
+        said = "RED" if _reds(doc) else plain(doc.get("verdict") or "unknown", 20).upper()
+        out.append(f"**{said}** on the {plain(_vantage(doc), 40)}{old}")
+    return "; ".join(sorted(out, key=lambda t: not t.startswith("**RED")))
 
 
 def section(res: dict) -> str:
@@ -614,12 +704,9 @@ def section(res: dict) -> str:
     red = [r for r in rows if r["listed"]]
     if not doc:
         head = f"Heart was **not read** ({plain(res['why'])}). That is not a pass."
-    elif red:
-        head = (f"Heart is **RED** for {len(red)} cause{'s' * (len(red) > 1)}: "
-                f"{_count(red)}.")
     else:
-        head = f"Heart is **{plain(doc.get('verdict') or 'unknown', 20).upper()}**" + (
-            "." if _reds(doc) else " and has no RED cause.")
+        head = f"Heart is {_places(res)}." + (
+            f" {len(red)} cause{'s' * (len(red) > 1)}: {_count(red)}." if red else "")
     if len(rows) > len(red):
         head += f" {len(rows) - len(red)} earlier incident(s) below."
     L = [HEADING, "", head]
@@ -627,7 +714,7 @@ def section(res: dict) -> str:
         L += [f"Read {inc._stamp(doc.get('observed_at') or doc.get('ts')) or 'at no known time'} "
               f"from the {plain(_vantage(doc), 40)}"
               + (f", and {inc._stamp(res['other'].get('ts'))} from the "
-                 f"{plain(_vantage(res['other']), 40)} for the incidents seen only there"
+                 f"{plain(_vantage(res['other']), 40)} for the incidents seen there"
                  if res["other"] else "")
               + (f" ({plain(res['why'])})" if res["why"] else "") + "."
               + (" It is STALE: it proves nothing is fixed, and no task or question comes from "

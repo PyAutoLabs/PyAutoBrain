@@ -310,7 +310,7 @@ def _match(f: dict, corpus: dict, queue: str) -> tuple[str, str]:
     if not f["file"]:
         return "", ""
     for path, text in corpus.items():
-        if any(n and n in text for n in f["needles"]):
+        if any(n and n in text for n in f["needles"]) and not _writer().of_incident(text):
             return "mentions", path
     if any(n and n in queue for n in [f["key"], *f["needles"]]):
         return "queued", "queue.md"

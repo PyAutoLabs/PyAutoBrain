@@ -382,6 +382,12 @@ def present_keys(raw: dict, reads: dict) -> set:
     return {f.key for s, fs in raw.items() if not unusable(reads.get(s)) for f in fs}
 
 
+def of_incident(text: str) -> bool:
+    """A Heart incident's draft (`_recovery`). It quotes checks and scripts, and
+    must never stop another finding being filed."""
+    return source_key_of(text).startswith("incident:")
+
+
 def match(key: str, needles, docs: dict, queue: str) -> tuple[str, str]:
     """(how, path): `exact` (a key mark), `mentions` (a needle in a prompt),
     `queued` (the key or a needle in queue.md), or ("", "")."""
@@ -389,7 +395,7 @@ def match(key: str, needles, docs: dict, queue: str) -> tuple[str, str]:
         if key_marked(text, key):
             return "exact", path
     for path, text in docs.items():
-        if any(mentions(n, text) for n in needles):
+        if any(mentions(n, text) for n in needles) and not of_incident(text):
             return "mentions", path
     if any(mentions(n, queue) for n in [key, *needles]):
         return "queued", "queue.md"
@@ -525,8 +531,6 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
              f"Witness: {GROUP_WITNESS if also else f.witness}",
              f"Review-minutes: {review_minutes}", f"Lane: {lane}",
              f"Unattended: {unattended}", f"Source-key: {f.key}"]
-    if ev.get("covers"):   # an incident: the lane then files no second task for it
-        head += ["Covers-keys:", *(f"- {k}" for k in ev["covers"])]
     if also:   # the long lists last: header readers stop after 30 lines
         head += repos + [f"Source-key: {g.key}" for g in also]
     when = read.get("age_hours")

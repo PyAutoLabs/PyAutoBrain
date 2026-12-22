@@ -1047,6 +1047,21 @@ def _against(e: dict, runs: list[dict], reading: dict | None) -> tuple[str, str,
     return *max(found, key=lambda f: f[0]), max(known)
 
 
+def _not_clear(rec: dict, e: dict, reading: dict | None) -> list[str]:
+    """The places that saw this incident and do not show failure `e` gone, with why.
+    One place speaks for itself only, so each needs a reading: `reading`, or one of
+    its `others`, which are readings of other places made for the same pass."""
+    found, out = [reading, *reading.get("others", [])] if reading else [], []
+    for place in rec["vantages"]:
+        r = next((r for r in found if r["vantage"] == place), None)
+        says = _heart_says(rec, r)[0] if r else ""
+        if not r or says != "clear" or r["at"] <= e["last_failed"]:
+            out.append(f"the {place} (" + (
+                "not read" if not r else "it still lists it" if says == "listed" else
+                "its reading is stale" if r["stale"] else "its reading does not answer") + ")")
+    return out
+
+
 def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None) -> dict:
     """Is this failure shown to be gone? One rule: take the newest evidence against
     it, and require a named pass, in every workflow Heart cites it in, that
@@ -1054,10 +1069,10 @@ def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None
     e = rec["failures"][key]
     out = {"passes": {}, "against": "", "why": "", "unconfirmed": "", "missing": ""}
     if e["kind"] in BY_READING:
-        if not (reading and reading["at"] > e["last_failed"]
-                and _heart_says(rec, reading)[0] == "clear"):
-            out["missing"] = (f"{key}: needs a newer full reading from "
-                              f"{'/'.join(rec['vantages'])} without it")
+        lacking = _not_clear(rec, e, reading)
+        if lacking:
+            out["missing"] = (f"{key}: needs a newer full reading without it from "
+                              + " and from ".join(lacking))
         return out
     against, out["why"], _ = _against(e, runs, reading)
     out["against"] = against
