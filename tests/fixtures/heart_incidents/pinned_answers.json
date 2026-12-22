@@ -1,0 +1,267 @@
+{
+ "hi02": {
+  "class": "stale_evidence",
+  "incidents": 1,
+  "causes": [
+   {
+    "id": "april_run_cited_as_current",
+    "class": "stale_evidence",
+    "incident": 1,
+    "owner": "PyAutoHeart",
+    "status": "established",
+    "covered": 1,
+    "culprits": [],
+    "fixes": []
+   }
+  ],
+  "reasons": ["lib_ci:PyAutoGalaxy"],
+  "known_repairs": {},
+  "windows": {},
+  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "hi09": {
+  "class": "software_defect",
+  "incidents": 5,
+  "causes": [
+   {
+    "id": "pooled_emcee_hang",
+    "class": "software_defect",
+    "incident": 1,
+    "owner": "PyAutoFit",
+    "status": "established",
+    "covered": ["search.py", "emcee_plotter.py", "Emcee.py"],
+    "culprits": ["PyAutoFit#1800"],
+    "fixes": ["PyAutoFit#1803"]
+   },
+   {
+    "id": "pooled_zeus",
+    "class": "software_defect",
+    "incident": 2,
+    "owner": "PyAutoFit",
+    "status": "probable",
+    "covered": ["Zeus.py"],
+    "culprits": ["PyAutoFit#1800"],
+    "fixes": ["PyAutoFit#1803"]
+   },
+   {
+    "id": "sparse_route_assertions",
+    "class": "obsolete_validation",
+    "incident": 3,
+    "owner": "autogalaxy_workspace_test",
+    "status": "established",
+    "covered": ["fit_imaging_sparse_operator.py", "fit_interferometer_sparse_operator.py"],
+    "culprits": ["PyAutoArray#715"],
+    "fixes": ["autogalaxy_workspace_test#141"]
+   },
+   {
+    "id": "mixed_factor_setups",
+    "class": "software_defect",
+    "incident": 4,
+    "owner": "PyAutoFit",
+    "status": "established",
+    "covered": ["imaging_and_interferometer/modeling.py", "pixelization/modeling.py", "strong_lensing/modeling.py"],
+    "culprits": ["PyAutoGalaxy#760", "PyAutoLens#894"],
+    "fixes": ["PyAutoFit#1801", "PyAutoGalaxy#761", "PyAutoLens#896", "autolens_workspace#692"]
+   },
+   {
+    "id": "weak_jax_visualization",
+    "class": "software_defect",
+    "incident": 5,
+    "owner": "PyAutoLens",
+    "status": "established",
+    "covered": ["weak/modeling.py", "a2744.py"],
+    "culprits": ["PyAutoLens#894"],
+    "fixes": ["PyAutoLens#896", "autolens_workspace#692"]
+   }
+  ],
+  "reasons": ["validation_failed:"],
+  "known_repairs": {
+   "autolens_workspace#692": "merged"
+  },
+  "windows": {
+   "45805219063": {
+    "prs": 11,
+    "packages_changed": ["autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+   }
+  },
+  "pull_requests_sha256": "080e29d2928e864ea97066803a596a4878d5c0a89e33de2588589237a80eef08"
+ },
+ "hi12": {
+  "class": "local_checkout",
+  "incidents": 1,
+  "causes": [
+   {
+    "id": "main_checkouts_not_pulled",
+    "class": "local_checkout",
+    "incident": 1,
+    "owner": "the laptop",
+    "status": "established",
+    "covered": 4,
+    "culprits": [],
+    "fixes": []
+   }
+  ],
+  "reasons": ["lib_behind:PyAutoFit", "lib_behind:PyAutoArray", "lib_behind:PyAutoGalaxy", "lib_behind:PyAutoLens"],
+  "known_repairs": {},
+  "windows": {},
+  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+ },
+ "hi13": {
+  "class": "transient",
+  "incidents": 1,
+  "causes": [
+   {
+    "id": "one_second_clock_boundary",
+    "class": "transient",
+    "incident": 1,
+    "owner": "PyAutoFit",
+    "status": "established",
+    "covered": 1,
+    "culprits": ["PyAutoFit#1738"],
+    "fixes": ["PyAutoFit#1855"]
+   }
+  ],
+  "reasons": ["lib_ci:PyAutoFit"],
+  "known_repairs": {},
+  "windows": {
+   "48783577293": {
+    "prs": 1,
+    "packages_changed": ["idna"]
+   }
+  },
+  "pull_requests_sha256": "4ce3845dd7fc2ba22100e74a9e561e5ec0087caa64cfbd781329c3e16101be40"
+ },
+ "hi15": {
+  "class": "software_defect",
+  "incidents": 2,
+  "causes": [
+   {
+    "id": "adapt_images_child_without_model",
+    "class": "software_defect",
+    "incident": 1,
+    "owner": "PyAutoGalaxy",
+    "status": "established",
+    "covered": ["multi_analysis.py"],
+    "culprits": ["PyAutoGalaxy#852"],
+    "fixes": ["PyAutoGalaxy#854"]
+   },
+   {
+    "id": "check_f_old_workspace_tag",
+    "class": "release_integration",
+    "incident": 2,
+    "owner": "PyAutoHeart",
+    "status": "established",
+    "covered": ["verify_install:F"],
+    "culprits": ["PyAutoArray#746"],
+    "fixes": ["PyAutoHeart#401"]
+   }
+  ],
+  "reasons": ["ws_ci:autolens_workspace_test", "install_not_ready:", "validation_failed:"],
+  "known_repairs": {
+   "PyAutoGalaxy#854": "open",
+   "PyAutoHeart#401": "open"
+  },
+  "windows": {
+   "49297890372": {
+    "prs": 14,
+    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+   },
+   "49282781002": {
+    "prs": 16,
+    "packages_changed": ["astropy-iers-data", "tifffile"]
+   }
+  },
+  "pull_requests_sha256": "b6c6fef022caa31851320e2f639dcc7e4ed56bbe1d62f1fef4ebcf292f3fdf60"
+ },
+ "hi16": {
+  "class": "obsolete_validation",
+  "incidents": 1,
+  "causes": [
+   {
+    "id": "stale_known_failure",
+    "class": "obsolete_validation",
+    "incident": 1,
+    "owner": "autofit_workspace_test",
+    "status": "established",
+    "covered": ["ep_laplace.py"],
+    "culprits": ["PyAutoFit#1877"],
+    "fixes": ["autofit_workspace_test#131"]
+   }
+  ],
+  "reasons": ["validation_failed:"],
+  "known_repairs": {
+   "autofit_workspace_test#131": "open"
+  },
+  "windows": {
+   "50431550999": {
+    "prs": 19,
+    "packages_changed": ["autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+   }
+  },
+  "pull_requests_sha256": "c81675d5183d8f04670bf1f4c5180bd7af787436982394924b342dfcdea9dc28"
+ },
+ "hi17": {
+  "class": "obsolete_validation",
+  "incidents": 2,
+  "causes": [
+   {
+    "id": "guard_ring_repin",
+    "class": "obsolete_validation",
+    "incident": 1,
+    "owner": "autolens_workspace_test",
+    "status": "established",
+    "covered": 12,
+    "culprits": ["PyAutoArray#756"],
+    "fixes": ["autolens_workspace_test#399"]
+   },
+   {
+    "id": "jax_private_registry",
+    "class": "obsolete_validation",
+    "incident": 2,
+    "owner": "autofit_workspace_test",
+    "status": "established",
+    "covered": ["pytrees.py"],
+    "culprits": [],
+    "fixes": ["autofit_workspace_test#132"]
+   }
+  ],
+  "reasons": ["validation_failed:"],
+  "known_repairs": {},
+  "windows": {
+   "50714107706": {
+    "prs": 8,
+    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+   },
+   "50778088927": {
+    "prs": 8,
+    "packages_changed": ["astropy-iers-data", "imageio", "jax", "jaxlib"]
+   }
+  },
+  "pull_requests_sha256": "d81d4fbc44dab1de5d7808a401cd2e8d6f73562b16b71f12507051e94a0e96b9"
+ },
+ "hi18": {
+  "class": "software_defect",
+  "incidents": 1,
+  "causes": [
+   {
+    "id": "unguarded_coolest_import",
+    "class": "software_defect",
+    "incident": 1,
+    "owner": "PyAutoLens",
+    "status": "established",
+    "covered": ["verify_install:F"],
+    "culprits": ["PyAutoLens#951"],
+    "fixes": ["PyAutoLens#954"]
+   }
+  ],
+  "reasons": ["install_not_ready:", "validation_failed:"],
+  "known_repairs": {},
+  "windows": {
+   "50899300935": {
+    "prs": 23,
+    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves", "imageio", "jax", "jaxlib"]
+   }
+  },
+  "pull_requests_sha256": "3f27bc5b69d387abbbdef0b3ee613ad8ed06f0d51f9a071f56197f141dfd138f"
+ }
+}

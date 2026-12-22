@@ -45,7 +45,11 @@
     "PyAutoFit": "0cd42f74d9f0f2fa6e09a0d1a690cc50fcfabd39"
    },
    "commit_shas_from": "the run's head SHA",
-   "note": "1 failed, 4185 passed in the unittest-nojax job. The 3.12 and 3.13 jobs passed the same test at the same commit."
+   "note": "1 failed, 4185 passed in the unittest-nojax job. The 3.12 and 3.13 jobs passed the same test at the same commit.",
+   "environment": {
+    "idna": "3.22"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job nojax; 103 packages"
   },
   {
    "run_id": 48622166160,
@@ -63,7 +67,11 @@
    "commit_shas": {
     "PyAutoFit": "aee5e2d3b88b4f126a46dbaa82665c18468dac81"
    },
-   "commit_shas_from": "the run's head SHA"
+   "commit_shas_from": "the run's head SHA",
+   "environment": {
+    "idna": "3.21"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job nojax; 103 packages"
   }
  ],
  "failures": [

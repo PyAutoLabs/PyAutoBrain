@@ -58,9 +58,6 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -79,7 +76,24 @@
     "passed": 855,
     "skipped": 68,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "attrs": null,
+    "autoarray": "2026.12.21.1.dev94001",
+    "autofit": "2026.12.21.1.dev94001",
+    "autogalaxy": "2026.12.21.1.dev94001",
+    "autolens": "2026.12.21.1.dev94001",
+    "autonerves": "2026.12.21.1.dev94001",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, imaging); 113 packages"
   },
   {
    "run_id": 50778088927,
@@ -115,8 +129,22 @@
    },
    "commit_shas_from": "commit_shas input printed in the run log, plus the checkout step of each job",
    "environment": {
-    "jax": "0.12.2"
-   }
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "attrs": "26.1.0",
+    "autoarray": "2026.12.20.1",
+    "autofit": "2026.12.20.1",
+    "autogalaxy": "2026.12.20.1",
+    "autolens": "2026.12.20.1",
+    "autonerves": "2026.12.20.1",
+    "dm-tree": "0.1.10",
+    "gast": "0.7.0",
+    "imageio": "2.39.0",
+    "jax": "0.12.2",
+    "jaxlib": "0.12.2",
+    "tfp-nightly": "0.26.0.dev20260713",
+    "wrapt": "2.5.2"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, jax_assertions); 118 packages"
   },
   {
    "run_id": 50570731893,
@@ -148,9 +176,6 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -169,7 +194,24 @@
     "passed": 867,
     "skipped": 68,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "attrs": null,
+    "autoarray": "2026.12.20.1.dev93801",
+    "autofit": "2026.12.20.1.dev93801",
+    "autogalaxy": "2026.12.20.1.dev93801",
+    "autolens": "2026.12.20.1.dev93801",
+    "autonerves": "2026.12.20.1.dev93801",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, imaging); 113 packages"
   },
   {
    "run_id": 50605599099,
@@ -205,8 +247,22 @@
    },
    "commit_shas_from": "commit_shas input printed in the run log, plus the checkout step of each job",
    "environment": {
-    "jax": "0.12.1"
-   }
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "attrs": "26.1.0",
+    "autoarray": "2026.12.20.1",
+    "autofit": "2026.12.20.1",
+    "autogalaxy": "2026.12.20.1",
+    "autolens": "2026.12.20.1",
+    "autonerves": "2026.12.20.1",
+    "dm-tree": "0.1.10",
+    "gast": "0.7.0",
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": "0.26.0.dev20260713",
+    "wrapt": "2.5.2"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, jax_assertions); 118 packages"
   }
  ],
  "failures": [
@@ -889,7 +945,19 @@
    "id": "autofit_test:scripts/jax_assertions/pytrees.py",
    "run_id": 50714107706,
    "environment": {
-    "jax": "0.12.1"
+    "attrs": null,
+    "autoarray": "2026.12.21.1.dev94001",
+    "autofit": "2026.12.21.1.dev94001",
+    "autogalaxy": "2026.12.21.1.dev94001",
+    "autolens": "2026.12.21.1.dev94001",
+    "autonerves": "2026.12.21.1.dev94001",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
    },
    "read_from": "log of run 50714107706, job run_scripts (3.12, autofit_test, jax_assertions)"
   }

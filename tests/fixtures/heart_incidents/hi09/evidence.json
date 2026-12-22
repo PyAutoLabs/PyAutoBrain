@@ -57,9 +57,6 @@
     "autolens_workspace_test": "6a2e17dc08365d50163fa16ef181894d7bc91913"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -78,7 +75,15 @@
     "passed": 814,
     "skipped": 80,
     "timeout": 3
-   }
+   },
+   "environment": {
+    "autoarray": "2026.11.26.1.dev89801",
+    "autofit": "2026.11.26.1.dev89801",
+    "autogalaxy": "2026.11.26.1.dev89801",
+    "autolens": "2026.11.26.1.dev89801",
+    "autonerves": "2026.11.26.1.dev89801"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens, weak); 113 packages"
   },
   {
    "run_id": 45669536772,
@@ -110,15 +115,20 @@
     "autolens_workspace_test": "0e95008825633ce3450d68e199291ccc763ca5c8"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "totals": {
     "failed": 0,
     "passed": 824,
     "skipped": 80,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "autoarray": "2026.11.25.1.dev89601",
+    "autofit": "2026.11.25.1.dev89601",
+    "autogalaxy": "2026.11.25.1.dev89601",
+    "autolens": "2026.11.25.1.dev89601",
+    "autonerves": "2026.11.25.1.dev89601"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens, weak); 113 packages"
   }
  ],
  "failures": [

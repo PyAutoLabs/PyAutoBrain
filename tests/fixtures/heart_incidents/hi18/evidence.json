@@ -70,9 +70,6 @@
     "autolens_workspace_test": "73ce73e5ff9a2b8d04c6161f8f80eb3127c6dced"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.2"
-   },
    "verify_install": {
     "ready": false,
     "index": "testpypi",
@@ -96,7 +93,19 @@
     "passed": 868,
     "skipped": 67,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "autoarray": "2026.12.21.1.dev94101",
+    "autofit": "2026.12.21.1.dev94101",
+    "autogalaxy": "2026.12.21.1.dev94101",
+    "autolens": "2026.12.21.1.dev94101",
+    "autonerves": "2026.12.21.1.dev94101",
+    "imageio": "2.39.0",
+    "jax": "0.12.2",
+    "jaxlib": "0.12.2"
+   },
+   "environment_from": "the package list verify_install saved for check F; 100 packages"
   },
   {
    "run_id": 50570731893,
@@ -128,9 +137,6 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -149,7 +155,19 @@
     "passed": 867,
     "skipped": 68,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "autoarray": "2026.12.20.1.dev93801",
+    "autofit": "2026.12.20.1.dev93801",
+    "autogalaxy": "2026.12.20.1.dev93801",
+    "autolens": "2026.12.20.1.dev93801",
+    "autonerves": "2026.12.20.1.dev93801",
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1"
+   },
+   "environment_from": "the package list verify_install saved for check F; 100 packages"
   },
   {
    "run_id": 50714107706,
@@ -181,9 +199,6 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -203,7 +218,19 @@
     "passed": 855,
     "skipped": 68,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "autoarray": "2026.12.21.1.dev94001",
+    "autofit": "2026.12.21.1.dev94001",
+    "autogalaxy": "2026.12.21.1.dev94001",
+    "autolens": "2026.12.21.1.dev94001",
+    "autonerves": "2026.12.21.1.dev94001",
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 113 packages"
   }
  ],
  "failures": [

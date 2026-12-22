@@ -1,0 +1,22 @@
+{
+ "id": "hi15",
+ "as_of": "2026-12-14T14:17:08Z",
+ "pull_requests": [
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 854,
+   "title": "fix: aggregator adapt images of a database combined fit use the parent's model",
+   "opened_at": "2026-12-14T14:12:05Z",
+   "state": "open",
+   "url": "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+  },
+  {
+   "repo": "PyAutoHeart",
+   "number": 401,
+   "title": "fix(verify_install): check F runs the notebook cell on the candidate's workspace",
+   "opened_at": "2026-12-14T14:12:08Z",
+   "state": "open",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+  }
+ ]
+}

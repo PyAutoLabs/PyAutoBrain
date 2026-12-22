@@ -58,8 +58,8 @@
  "recovery": [
   {
    "at": "2026-12-19T03:05:10Z",
-   "state": "unfixed",
-   "source": "evidence.json: observed_at"
+   "state": "unfixed, a fix PR was already open",
+   "source": "known_repairs.json"
   },
   {
    "at": "2026-12-19T10:13:15Z",

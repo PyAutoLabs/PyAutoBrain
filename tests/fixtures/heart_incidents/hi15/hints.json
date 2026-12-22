@@ -1,0 +1,11 @@
+{
+ "id": "hi15",
+ "source_notes": [
+  {
+   "repo": "log of run 49297890372",
+   "path": "verify_install check F",
+   "at": "2026-12-14T13:36:24Z",
+   "text": "The Colab setup cell installed the released stack, autolens 2026.12.13.1, and cloned the workspace. The candidate 2026.12.14.1.dev92601 was then installed over it and the notebook cell ran."
+  }
+ ]
+}

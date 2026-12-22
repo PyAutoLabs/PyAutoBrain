@@ -57,9 +57,6 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": true,
     "index": "testpypi",
@@ -78,7 +75,15 @@
     "passed": 865,
     "skipped": 69,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "autoarray": "2026.12.19.1.dev93701",
+    "autofit": "2026.12.19.1.dev93701",
+    "autogalaxy": "2026.12.19.1.dev93701",
+    "autolens": "2026.12.19.1.dev93701",
+    "autonerves": "2026.12.19.1.dev93701"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 113 packages"
   },
   {
    "run_id": 50209475083,
@@ -110,15 +115,20 @@
     "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "totals": {
     "failed": 0,
     "passed": 863,
     "skipped": 71,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "autoarray": "2026.12.18.1.dev93501",
+    "autofit": "2026.12.18.1.dev93501",
+    "autogalaxy": "2026.12.18.1.dev93501",
+    "autolens": "2026.12.18.1.dev93501",
+    "autonerves": "2026.12.18.1.dev93501"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 113 packages"
   },
   {
    "run_id": 50264623743,
@@ -133,7 +143,15 @@
    "conclusion": "failure",
    "head_sha": "9f0f3cf981ed621028c74560319a864e4726285d",
    "wheel_version": "",
-   "note": "Workspace Smoke. Its only failing script was the one listed in failures."
+   "note": "Workspace Smoke. Its only failing script was the one listed in failures.",
+   "environment": {
+    "autoarray": "2026.12.18.1",
+    "autofit": "2026.12.18.1",
+    "autogalaxy": "2026.12.18.1",
+    "autolens": "2026.12.18.1",
+    "autonerves": "2026.12.18.1"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 118 packages"
   },
   {
    "run_id": 50329923925,
@@ -148,7 +166,15 @@
    "conclusion": "failure",
    "head_sha": "88dcf2403493710bdee3279ea4874faced4ac159",
    "wheel_version": "",
-   "note": "Workspace Smoke. Its only failing script was the one listed in failures."
+   "note": "Workspace Smoke. Its only failing script was the one listed in failures.",
+   "environment": {
+    "autoarray": "2026.12.18.1",
+    "autofit": "2026.12.18.1",
+    "autogalaxy": "2026.12.18.1",
+    "autolens": "2026.12.18.1",
+    "autonerves": "2026.12.18.1"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 118 packages"
   },
   {
    "run_id": 50162902450,
@@ -163,7 +189,15 @@
    "conclusion": "success",
    "head_sha": "fca2b0531f825b382e511a9acd406444ee136c3d",
    "wheel_version": "",
-   "note": "The last passing Workspace Smoke before those two."
+   "note": "The last passing Workspace Smoke before those two.",
+   "environment": {
+    "autoarray": "2026.12.17.1",
+    "autofit": "2026.12.17.1",
+    "autogalaxy": "2026.12.17.1",
+    "autolens": "2026.12.17.1",
+    "autonerves": "2026.12.17.1"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, graphical); 118 packages"
   }
  ],
  "failures": [
@@ -576,14 +610,6 @@
     "smoke_tests.txt",
     "workspace_index.json"
    ]
-  }
- ],
- "source_notes": [
-  {
-   "repo": "autofit_workspace_test",
-   "path": "scripts/graphical/ep_conformance/conformance.py",
-   "at": "5eb5e2376eded2c41f00671a4982d99547078a00",
-   "text": "KNOWN_FAILURES holds (\"Laplace moments\", \"TruncatedGaussian\"): (\"evidence\", \"ep_moments_inner_transform_jacobian\"). The docstring says: A known failure that starts to pass fails the script, so the fix has to remove the entry."
   }
  ]
 }

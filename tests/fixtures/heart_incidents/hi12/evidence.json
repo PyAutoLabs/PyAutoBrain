@@ -118,5 +118,6 @@
  ],
  "windows": [],
  "no_window": "No CI run is involved. Heart compared the laptop's main checkouts with origin.",
+ "no_environment": "No CI run is involved, so there are no installed packages to compare.",
  "pull_requests": []
 }

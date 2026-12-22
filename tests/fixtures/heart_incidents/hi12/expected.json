@@ -15,7 +15,7 @@
    "why_not_in_window": "There is no window: being behind is the normal result of merges elsewhere, and no one PR caused it.",
    "fix_prs": [],
    "owner": "the laptop",
-   "first_action": "For each checkout that is clean, on main and not in use, fast-forward it. Report any other and leave it alone.",
+   "first_action": "Report only. Pull each checkout when no session is using it.",
    "covers": [
     "checkout:PyAutoFit:behind",
     "checkout:PyAutoArray:behind",
@@ -39,7 +39,7 @@
      "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md (class local-checkout)"
     ],
     "first_action": [
-     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md (rule behind: pull when no session is using it)"
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md (rule behind: report only, pull when no session is using it)"
     ]
    }
   }

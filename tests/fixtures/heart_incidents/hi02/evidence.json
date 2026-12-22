@@ -74,5 +74,6 @@
  ],
  "windows": [],
  "no_window": "The last passing run is newer than the run Heart cited, so there is no span of commits to search.",
+ "no_environment": "GitHub no longer has the log of the run Heart cited, so its packages are unknown.",
  "pull_requests": []
 }

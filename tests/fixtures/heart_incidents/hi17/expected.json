@@ -82,7 +82,7 @@
     }
    ],
    "owner": "autofit_workspace_test",
-   "first_action": "Compare installed versions between the passing and failing runs; then move the script to the public jax API.",
+   "first_action": "Compare installed versions between the passing and failing runs. Four packages changed, and the error names jax. Test the script on both jax versions, then move it to the public jax API.",
    "covers": [
     "autofit_test:scripts/jax_assertions/pytrees.py"
    ],
@@ -95,7 +95,7 @@
     ],
     "status": [
      "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132 (passes on 0.12.0.1, fails with the CI error on 0.12.2)",
-     "evidence.json: passed_elsewhere (same commit, jax 0.12.1, passed)"
+     "evidence.json: passed_elsewhere (the same library and script commits passed with jax 0.12.1)"
     ],
     "culprit_other": [
      "https://pypi.org/pypi/jax/0.12.2/json",
@@ -112,7 +112,8 @@
      "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132 (the fix changed only this repository)"
     ],
     "first_action": [
-     "judgement: the version is the only recorded difference"
+     "judgement: the script is unchanged between the runs, and the error is about a private attribute of an installed package",
+     "evidence.json: runs[].environment"
     ]
    }
   }
@@ -131,7 +132,8 @@
   }
  ],
  "unknowns": [
-  "Why every adaptive mesh moved further from the true magnification after PyAutoArray#756 was left as separate research; the fix widened one tolerance from 1% to 2%."
+  "Why every adaptive mesh moved further from the true magnification after PyAutoArray#756 was left as separate research; the fix widened one tolerance from 1% to 2%.",
+  "From evidence.json alone jax is the probable trigger, not a proven one. jax, jaxlib, imageio and astropy-iers-data all changed between the two smoke runs, and only the error text points to jax. The proof is the test on two jax versions in autofit_workspace_test#132."
  ],
  "sources": {
   "class": [
@@ -148,8 +150,6 @@
    "evidence.json: reasons",
    "https://github.com/PyAutoLabs/PyAutoHeart/blob/main/heart/readiness.py (test_failing is filed as yellow)"
   ],
-  "unknowns": [
-   "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
-  ]
+  "unknowns": ["https://github.com/PyAutoLabs/autolens_workspace_test/pull/399", "evidence.json: runs[].environment", "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132"]
  }
 }

@@ -80,9 +80,6 @@
     "autolens_workspace_test": "d0270ee346746ee4a2fa9ed862156e18e76de928"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "verify_install": {
     "ready": false,
     "index": "testpypi",
@@ -106,7 +103,17 @@
     "passed": 842,
     "skipped": 71,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "autoarray": "2026.12.14.1.dev92601",
+    "autofit": "2026.12.14.1.dev92601",
+    "autogalaxy": "2026.12.14.1.dev92601",
+    "autolens": "2026.12.14.1.dev92601",
+    "autonerves": "2026.12.14.1.dev92601",
+    "tifffile": "2026.12.12"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, misc); 113 packages and the package list verify_install saved for check F; 100 packages"
   },
   {
    "run_id": 49282781002,
@@ -132,8 +139,15 @@
    },
    "commit_shas_from": "libraries: main at the moment the run log shows the clone (the log prints no SHA); autolens_workspace_test: the run's head SHA",
    "environment": {
-    "jax": "0.12.1"
-   }
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "autoarray": "9999.0.0.dev0",
+    "autofit": "9999.0.0.dev0",
+    "autogalaxy": "9999.0.0.dev0",
+    "autolens": "9999.0.0.dev0",
+    "autonerves": "9999.0.0.dev0",
+    "tifffile": "2026.12.12"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job smoke (3.12); 113 packages"
   },
   {
    "run_id": 49131511940,
@@ -165,15 +179,22 @@
     "autolens_workspace_test": "7bac05d00385bd4375685b7e0eb6f485f2c916a6"
    },
    "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
-   "environment": {
-    "jax": "0.12.1"
-   },
    "totals": {
     "failed": 0,
     "passed": 843,
     "skipped": 71,
     "timeout": 0
-   }
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.7.0.34.41",
+    "autoarray": "2026.12.13.1.dev92401",
+    "autofit": "2026.12.13.1.dev92401",
+    "autogalaxy": "2026.12.13.1.dev92401",
+    "autolens": "2026.12.13.1.dev92401",
+    "autonerves": "2026.12.13.1.dev92401",
+    "tifffile": "2026.12.12"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, misc); 113 packages and the package list verify_install saved for check F; 100 packages"
   },
   {
    "run_id": 49015250122,
@@ -199,8 +220,15 @@
    },
    "commit_shas_from": "libraries: main at the moment the run log shows the clone (the log prints no SHA); autolens_workspace_test: the run's head SHA",
    "environment": {
-    "jax": "0.12.1"
-   }
+    "astropy-iers-data": "0.2026.12.7.0.34.41",
+    "autoarray": "9999.0.0.dev0",
+    "autofit": "9999.0.0.dev0",
+    "autogalaxy": "9999.0.0.dev0",
+    "autolens": "9999.0.0.dev0",
+    "autonerves": "9999.0.0.dev0",
+    "tifffile": "2026.11.26"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job smoke (3.12); 113 packages"
   }
  ],
  "failures": [
@@ -776,14 +804,6 @@
    "title": "North-up B: stamp the cluster test fixture PYROWS='NATIVE'",
    "merged_at": "2026-12-14T12:08:59Z",
    "files": ["dataset/cluster/test/data.fits", "dataset/cluster/test/noise_map.fits", "dataset/cluster/test/psf.fits"]
-  }
- ],
- "source_notes": [
-  {
-   "repo": "log of run 49297890372",
-   "path": "verify_install check F",
-   "at": "2026-12-14T13:36:24Z",
-   "text": "The Colab setup cell installed the released stack, autolens 2026.12.13.1, and cloned the workspace. The candidate 2026.12.14.1.dev92601 was then installed over it and the notebook cell ran."
   }
  ]
 }
