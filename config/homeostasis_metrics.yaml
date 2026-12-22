@@ -165,7 +165,7 @@ maintenance_effectiveness:
     field: turns
     sources: any
     meaning: "For each kind of problem, how many shifts have put it off since one last named a task of that kind."
-    limits: "Only live shifts whose record is complete and has a limit on tasks that need a review are counted (from 2026-11-30). The fairer order is a replay that assumes the same problems were waiting; no shift uses it. Records before 2026-12-22 name only the problems the writer put off, not every open draft passed over."
+    limits: "Only live shifts whose record is complete and has a limit on tasks that need a review are counted (from 2026-11-30). The fairer order is a replay that assumes the same problems were waiting and leaves out the place kept for an urgent breakage; whether shifts choose by it is set in config/maintenance_order.yaml. Records before 2026-12-22 name only the problems the writer put off, not every open draft passed over."
     missing: "A dash means the last shift put none of that kind off: cleared, not read, or waiting for another reason. A shift whose record is incomplete is left out, and the number of shifts counted is shown."
   repeatedly_deferred_findings:
     status: measured

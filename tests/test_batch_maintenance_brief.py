@@ -1158,3 +1158,45 @@ def test_a_new_maintenance_brief_names_its_process(plain_mind, tmp_path):
     brief = _parsed(tmp_path / "brief.md")
     assert brief["process"]["value"] == "homeostasis"
     assert _brief.process_of(brief) == "homeostasis" and _brief.process_errors(brief) == []
+
+
+# --- the order in use (PyAutoBrain#915) -------------------------------------------
+
+def _two_kinds() -> dict:
+    board = _board()
+    board["monitoring"]["findings"].append(
+        {"id": "ci_status:liba/workflows/tests", "family": "ci_status", "subject": "liba/workflows/tests",
+         "status": "yellow", "summary": "failure", "observed_at": TS, "fresh": True,
+         "source": "snapshot", "evidence": {"repo": "liba", "workflow": "tests",
+                                            "conclusion": "failure"}})
+    return board
+
+
+@pytest.mark.parametrize("setting,kind,text", [
+    ("longest-waiting", "ci", "About what the fixed order would have named"),
+    ("fixed", "no_run", "with the longest-waiting kind first")])
+def test_the_brief_files_and_names_by_the_order_that_is_set(plain_mind, tmp_path, monkeypatch,
+                                                            setting, kind, text):
+    import _turns
+    monkeypatch.setattr(_turns, "setting", lambda path=None: setting)
+    monkeypatch.setattr(_turns, "read_records", lambda m: [
+        {"slot": f"2026-11-2{i}-am", "named": ["no_run:x/y.py"], "put_off": ["ci:liba:tests"]}
+        for i in range(3)])
+    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "glance 0, judge 1",
+                      board=_two_kinds())
+    assert rc == 0, err
+    keys = [_brief.source_key((plain_mind / t).read_text())
+            for t in _brief.tasks_of(_parsed(tmp_path / "brief.md"))]
+    assert [_turns.kind(k) for k in keys] == [kind]
+    assert len(list(plain_mind.glob("draft/**/*.md"))) == 1    # filed by the same order
+    # With every draft already open, picking alone decides, by the same order.
+    for cap, out in ((9, "all.md"), (1, "one.md")):
+        rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", f"glance 0, judge {cap}",
+                          board=_two_kinds(), out=out)
+        assert rc == 0, err
+    named = _brief.tasks_of(_parsed(tmp_path / "one.md"))
+    assert len(_brief.tasks_of(_parsed(tmp_path / "all.md"))) == 4
+    assert [_turns.kind(_brief.source_key((plain_mind / t).read_text())) for t in named] == [kind]
+    record = (tmp_path / "brief.md").read_text()
+    other = record.partition("### Shadow order (1, not used)")[2].partition("###")[0]
+    assert text in other and f"- {kind}:" not in other
