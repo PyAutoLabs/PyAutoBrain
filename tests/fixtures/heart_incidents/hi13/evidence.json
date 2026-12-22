@@ -1,0 +1,131 @@
+{
+ "id": "hi13",
+ "observed_at": "2026-12-11T12:41:29Z",
+ "vantage": {
+  "source": "published feed",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/9613d8e255401e9eb58b31213bd3a70a4887c4e4/README.md"
+ },
+ "reasons": [
+  "PyAutoFit: CI failure"
+ ],
+ "reasons_detail": [
+  {
+   "id": "lib_ci:PyAutoFit",
+   "key": "lib_ci",
+   "severity": "red",
+   "text": "PyAutoFit: CI failure",
+   "repo": "PyAutoFit",
+   "workflow": "Tests",
+   "run_url": "https://api.github.com/repos/PyAutoLabs/PyAutoFit/actions/runs/48783577293",
+   "wheel_version": "",
+   "evidence_ts": "2026-12-11T12:34:09Z",
+   "failure_signature": ""
+  }
+ ],
+ "other_checks": [
+  "✗ PyAutoFit FAILURE Tests @ 0cd42f7",
+  "✓ test_run ready 1607p/0f/107s @ cloud#48609466235"
+ ],
+ "runs": [
+  {
+   "run_id": 48783577293,
+   "role": "failing",
+   "repo": "PyAutoFit",
+   "workflow": "Tests",
+   "url": "https://github.com/PyAutoLabs/PyAutoFit/actions/runs/48783577293",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-12-11T12:34:09Z",
+   "completed_at": "2026-12-11T12:40:42Z",
+   "conclusion": "failure",
+   "head_sha": "0cd42f74d9f0f2fa6e09a0d1a690cc50fcfabd39",
+   "wheel_version": "",
+   "commit_shas": {
+    "PyAutoFit": "0cd42f74d9f0f2fa6e09a0d1a690cc50fcfabd39"
+   },
+   "commit_shas_from": "the run's head SHA",
+   "note": "1 failed, 4185 passed in the unittest-nojax job. The 3.12 and 3.13 jobs passed the same test at the same commit."
+  },
+  {
+   "run_id": 48622166160,
+   "role": "last_passing",
+   "repo": "PyAutoFit",
+   "workflow": "Tests",
+   "url": "https://github.com/PyAutoLabs/PyAutoFit/actions/runs/48622166160",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-12-10T18:56:25Z",
+   "completed_at": "2026-12-10T19:11:19Z",
+   "conclusion": "success",
+   "head_sha": "aee5e2d3b88b4f126a46dbaa82665c18468dac81",
+   "wheel_version": "",
+   "commit_shas": {
+    "PyAutoFit": "aee5e2d3b88b4f126a46dbaa82665c18468dac81"
+   },
+   "commit_shas_from": "the run's head SHA"
+  }
+ ],
+ "failures": [
+  {
+   "id": "PyAutoFit:test_autofit/non_linear/status/test_fit_status.py::test_update_takes_progress_and_a_signal_flushes_the_checkpoint",
+   "project": "PyAutoFit",
+   "script": "test_autofit/non_linear/status/test_fit_status.py::test_update_takes_progress_and_a_signal_flushes_the_checkpoint",
+   "job": "unittest / unittest-nojax",
+   "status": "failed",
+   "error": "AssertionError: {'time': '2026-12-11T12:38:13Z'} != {'time': '2026-12-11T12:38:12Z'}",
+   "traceback_tail": [
+    "            \"attempt\": 1,",
+    "            \"time\": document[\"updated\"],",
+    "            \"signal\": \"SIGUSR1\",",
+    "        }",
+    "E       AssertionError: assert {'event': 'ti...l': 'SIGUSR1'} == {'event': 'ti...l': 'SIGUSR1'}",
+    "E         Omitting 3 identical items, use -vv to show",
+    "E         Differing items:",
+    "E         {'time': '2026-12-11T12:38:13Z'} != {'time': '2026-12-11T12:38:12Z'}",
+    "E         Full diff: (-: missing in left side, +: extra in left side)",
+    "E           {",
+    "E               'event': 'timeout_pending',",
+    "E               'attempt': 1,",
+    "E         -     'time': '2026-12-11T12:38:12Z',",
+    "E         ?                                ^",
+    "E         +     'time': '2026-12-11T12:38:13Z',",
+    "E         ?                                ^",
+    "E               'signal': 'SIGUSR1',",
+    "E           }",
+    "test_autofit/non_linear/status/test_fit_status.py:194: AssertionError"
+   ],
+   "seen_in_runs": [
+    48783577293
+   ]
+  }
+ ],
+ "windows": [
+  {
+   "failing_run": 48783577293,
+   "last_passing_run": 48622166160,
+   "repos": {
+    "PyAutoFit": {
+     "from": "aee5e2d3b88b4f126a46dbaa82665c18468dac81",
+     "to": "0cd42f74d9f0f2fa6e09a0d1a690cc50fcfabd39",
+     "prs": [
+      1851
+     ],
+     "commits_without_pr": []
+    }
+   }
+  }
+ ],
+ "pull_requests": [
+  {
+   "repo": "PyAutoFit",
+   "number": 1851,
+   "title": "fix(export): results site for multi-lens projects: text paths, grid stages",
+   "merged_at": "2026-12-11T12:34:06Z",
+   "files": [
+    "autofit/export/site.py",
+    "test_autofit/export/test_site.py"
+   ]
+  }
+ ]
+}

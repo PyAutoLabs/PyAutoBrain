@@ -1,0 +1,96 @@
+{
+ "id": "hi15",
+ "fixes": [
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 854,
+   "title": "fix: aggregator adapt images of a database combined fit use the parent's model",
+   "opened_at": "2026-12-14T14:12:05Z",
+   "merged_at": "2026-12-14T14:23:39Z",
+   "merge_commit": "8f85c8fdf16c89320855f907446aae49e019bb89",
+   "url": "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+  },
+  {
+   "repo": "PyAutoHeart",
+   "number": 401,
+   "title": "fix(verify_install): check F runs the notebook cell on the candidate's workspace",
+   "opened_at": "2026-12-14T14:12:08Z",
+   "merged_at": "2026-12-14T14:23:44Z",
+   "merge_commit": "cc428ebbee91e75e4243bfc8a98695f0040b5a0e",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+  }
+ ],
+ "runs": [
+  {
+   "run_id": 49313418057,
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/49313418057",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-14T14:48:14Z",
+   "completed_at": "2026-12-14T15:24:03Z",
+   "conclusion": "success",
+   "head_sha": "fa07dfffd63a75c54e2e32f34e060799fe69df7d",
+   "commit_shas": {
+    "PyAutoArray": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "69e10466649447abbf7269f9964547126ab45dd9",
+    "PyAutoGalaxy": "8f85c8fdf16c89320855f907446aae49e019bb89",
+    "PyAutoHands": "14b268c3f877b49b17be20e954edcb8fdaa2a2e1",
+    "PyAutoHeart": "fa07dfffd63a75c54e2e32f34e060799fe69df7d",
+    "PyAutoLens": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "a55221110fd0818a3e8a4e669e96371b77dfa346",
+    "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+    "autogalaxy_workspace": "79d703ab132435019f69c2254003e3f5cb16fea4",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "5e96a1bde0d5e84d17269a47fc5815b1439992c1",
+    "autolens_workspace_test": "d0270ee346746ee4a2fa9ed862156e18e76de928"
+   },
+   "started_at": "2026-12-14T14:48:14Z",
+   "contains_fixes": true,
+   "shows": "Release Integrate passed: the script and check F both passed."
+  },
+  {
+   "run_id": 49282781002,
+   "repo": "autolens_workspace_test",
+   "workflow": "Smoke Tests",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace_test/actions/runs/49282781002",
+   "event": "push",
+   "attempt": 2,
+   "created_at": "2026-12-14T15:24:57Z",
+   "completed_at": "2026-12-14T15:34:24Z",
+   "conclusion": "success",
+   "head_sha": "d0270ee346746ee4a2fa9ed862156e18e76de928",
+   "commit_shas": {
+    "PyAutoArray": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+    "PyAutoFit": "69e10466649447abbf7269f9964547126ab45dd9",
+    "PyAutoGalaxy": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+    "PyAutoHands": "f4d21286b9bcc88de33f2ee302bf4e8fd8c21e22",
+    "PyAutoLens": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autolens_workspace_test": "d0270ee346746ee4a2fa9ed862156e18e76de928"
+   },
+   "started_at": "2026-12-14T15:24:52Z",
+   "contains_fixes": true,
+   "shows": "Smoke Tests re-run (attempt 2) passed on the libraries' new main."
+  }
+ ],
+ "verdicts": [
+  {
+   "at": "2026-12-14T15:24:56Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "autolens_workspace_test: Smoke Tests failure on main"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/ffcaaa63ed040614297ca32ae771bee63f82df53/README.md"
+  },
+  {
+   "at": "2026-12-14T15:41:20Z",
+   "verdict": "GREEN",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/7e48ff6ffb9b942bae9a4abb1d58135e3ef03f88/README.md"
+  }
+ ]
+}

@@ -1,0 +1,134 @@
+{
+ "id": "hi17",
+ "fixes": [
+  {
+   "repo": "autolens_workspace_test",
+   "number": 399,
+   "title": "fix: re-pin adaptive rectangular likelihoods after PyAutoArray#756 (workspace sweep red)",
+   "opened_at": "2026-12-21T14:26:24Z",
+   "merged_at": "2026-12-21T14:47:03Z",
+   "merge_commit": "73ce73e5ff9a2b8d04c6161f8f80eb3127c6dced",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
+  },
+  {
+   "repo": "autofit_workspace_test",
+   "number": 132,
+   "title": "fix: pytrees round-trip via public jax.tree_util (jax 0.12.2 removed _registry)",
+   "opened_at": "2026-12-21T14:26:35Z",
+   "merged_at": "2026-12-21T14:46:59Z",
+   "merge_commit": "5bba1df9000a0560536ac1fa097f7e153b3a14b1",
+   "url": "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132"
+  }
+ ],
+ "runs": [
+  {
+   "run_id": 50826177925,
+   "repo": "PyAutoHeart",
+   "workflow": "Workspace Smoke",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50826177925",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-21T14:48:03Z",
+   "completed_at": "2026-12-21T15:13:21Z",
+   "conclusion": "success",
+   "head_sha": "30ec3365d2b88fbb4e73d54f670173ab4c5bb2a6",
+   "started_at": "2026-12-21T14:48:03Z",
+   "contains_fixes": true,
+   "shows": "Workspace Smoke passed after both fixes merged."
+  },
+  {
+   "run_id": 50899300935,
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50899300935",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-21T21:07:26Z",
+   "completed_at": "2026-12-21T21:51:49Z",
+   "conclusion": "failure",
+   "head_sha": "dae3a90651b1bc7e6590ade24c07d18f17a6050d",
+   "commit_shas": {
+    "PyAutoArray": "79a6ff6dc7af0efe0c75e6d5e6bcc67e9332ef84",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "595baaab2ce1a10175f9dfc2321602edb30ad85f",
+    "PyAutoGalaxy": "4f46b013e41ae90c0b69e270558bcbf657852258",
+    "PyAutoHands": "84fc19a2b64470b0c7d638f60d68ef53d79d29b9",
+    "PyAutoHeart": "dae3a90651b1bc7e6590ade24c07d18f17a6050d",
+    "PyAutoLens": "af2a5cfac5af6a4f15107d85ae8de50813ba403b",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+    "autofit_workspace_test": "262dbdff6743788546bd0ec46728223c92b757d3",
+    "autogalaxy_workspace": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "16f3c48d2fff6b26a5545028317a3b18324acfdc",
+    "autolens_workspace_test": "73ce73e5ff9a2b8d04c6161f8f80eb3127c6dced"
+   },
+   "started_at": "2026-12-21T21:07:26Z",
+   "contains_fixes": true,
+   "shows": "The run failed for another cause (hi18), but all 13 scripts listed here passed in it."
+  },
+  {
+   "run_id": 50953703466,
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50953703466",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-22T02:24:56Z",
+   "completed_at": "2026-12-22T03:01:02Z",
+   "conclusion": "success",
+   "head_sha": "113c578e765af4be5e0ee1b4289e9923faabb797",
+   "commit_shas": {
+    "PyAutoArray": "79a6ff6dc7af0efe0c75e6d5e6bcc67e9332ef84",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "595baaab2ce1a10175f9dfc2321602edb30ad85f",
+    "PyAutoGalaxy": "4f46b013e41ae90c0b69e270558bcbf657852258",
+    "PyAutoHands": "8c0b82e5bd367331bebebd2dee07c73f85801a7e",
+    "PyAutoHeart": "113c578e765af4be5e0ee1b4289e9923faabb797",
+    "PyAutoLens": "65e2e3641f33d98f66f9b809517fbc56e1c91c93",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "PyAutoReduce": "3053dacd869f360c7abaf34af5c6d268176287e5",
+    "autofit_workspace": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+    "autofit_workspace_test": "262dbdff6743788546bd0ec46728223c92b757d3",
+    "autogalaxy_workspace": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "16f3c48d2fff6b26a5545028317a3b18324acfdc",
+    "autolens_workspace_test": "73ce73e5ff9a2b8d04c6161f8f80eb3127c6dced"
+   },
+   "started_at": "2026-12-22T02:24:56Z",
+   "contains_fixes": true,
+   "shows": "First Release Integrate after the fixes to pass outright."
+  }
+ ],
+ "verdicts": [
+  {
+   "at": "2026-12-21T20:50:49Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/dae3a90651b1bc7e6590ade24c07d18f17a6050d/README.md"
+  },
+  {
+   "at": "2026-12-21T21:51:28Z",
+   "verdict": "STALE",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/10b835b9fdbbddf5925e892470dc08fb6c2ad752/README.md"
+  },
+  {
+   "at": "2026-12-21T21:53:05Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "install verification FAILED (testpypi; checks F)",
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/ab01d2ad313797e6d3c4f09ec4b85bc279aecb86/README.md"
+  },
+  {
+   "at": "2026-12-22T03:01:42Z",
+   "verdict": "GREEN",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/35388d3c47c2370ef8724692c1944bd37b29e7ef/README.md"
+  }
+ ]
+}

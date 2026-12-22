@@ -1,0 +1,789 @@
+{
+ "id": "hi15",
+ "observed_at": "2026-12-14T14:17:08Z",
+ "first_red_at": "2026-12-14T12:19:52Z",
+ "vantage": {
+  "source": "published feed",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/9ed23ef7426a17efec51aa2d44ace7387da70e53/README.md"
+ },
+ "reasons": ["autolens_workspace_test: Smoke Tests failure on main", "install verification FAILED (testpypi; checks F)", "release validation FAILED (stage integrate)"],
+ "reasons_detail": [
+  {
+   "id": "ws_ci:autolens_workspace_test:Smoke Tests",
+   "key": "ws_ci",
+   "severity": "red",
+   "text": "autolens_workspace_test: Smoke Tests failure on main",
+   "repo": "autolens_workspace_test",
+   "workflow": "Smoke Tests",
+   "run_url": "https://api.github.com/repos/PyAutoLabs/autolens_workspace_test/actions/runs/49282781002",
+   "wheel_version": "",
+   "evidence_ts": "2026-12-14T12:09:03Z",
+   "failure_signature": ""
+  },
+  {
+   "id": "install_not_ready:testpypi:F",
+   "key": "install_not_ready",
+   "severity": "red",
+   "text": "install verification FAILED (testpypi; checks F)",
+   "repo": "",
+   "workflow": "",
+   "run_url": "",
+   "wheel_version": "2026.12.14.1.dev92601",
+   "evidence_ts": "2026-12-14T13:36:32.816052+00:00",
+   "failure_signature": ""
+  },
+  {
+   "id": "validation_failed:integrate",
+   "key": "validation_failed",
+   "severity": "red",
+   "text": "release validation FAILED (stage integrate)",
+   "repo": "",
+   "workflow": "",
+   "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/49297890372",
+   "wheel_version": "2026.12.14.1.dev92601",
+   "evidence_ts": "2026-12-14T12:25:31+00:00",
+   "failure_signature": "d9659f18db73a856"
+  }
+ ],
+ "other_checks": [
+  "✓ test_run ready 1609p/0f/108s @ cloud#49138917847"
+ ],
+ "runs": [
+  {
+   "run_id": 49297890372,
+   "role": "failing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/49297890372",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-14T13:31:23Z",
+   "completed_at": "2026-12-14T14:16:10Z",
+   "conclusion": "failure",
+   "head_sha": "b07b24fcd50fe014f5988059da04da81c3a5e457",
+   "wheel_version": "2026.12.14.1.dev92601",
+   "commit_shas": {
+    "PyAutoArray": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "69e10466649447abbf7269f9964547126ab45dd9",
+    "PyAutoGalaxy": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+    "PyAutoHands": "45ee6aff05ece8d56a6da29b84eab52dffde7c92",
+    "PyAutoHeart": "b07b24fcd50fe014f5988059da04da81c3a5e457",
+    "PyAutoLens": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "a55221110fd0818a3e8a4e669e96371b77dfa346",
+    "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+    "autogalaxy_workspace": "79d703ab132435019f69c2254003e3f5cb16fea4",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "5e96a1bde0d5e84d17269a47fc5815b1439992c1",
+    "autolens_workspace_test": "d0270ee346746ee4a2fa9ed862156e18e76de928"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "environment": {
+    "jax": "0.12.1"
+   },
+   "verify_install": {
+    "ready": false,
+    "index": "testpypi",
+    "version": "2026.12.14.1.dev92601",
+    "ts": "2026-12-14T13:36:32.816052+00:00",
+    "checks": [
+     {
+      "check": "C",
+      "status": "SKIP",
+      "detail": "conda not on PATH"
+     },
+     {
+      "check": "F",
+      "status": "FAIL",
+      "detail": "notebook cell rc=1"
+     }
+    ]
+   },
+   "totals": {
+    "failed": 1,
+    "passed": 842,
+    "skipped": 71,
+    "timeout": 0
+   }
+  },
+  {
+   "run_id": 49282781002,
+   "role": "failing",
+   "repo": "autolens_workspace_test",
+   "workflow": "Smoke Tests",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace_test/actions/runs/49282781002",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-12-14T12:09:03Z",
+   "completed_at": "2026-12-14T12:18:30Z",
+   "conclusion": "failure",
+   "head_sha": "d0270ee346746ee4a2fa9ed862156e18e76de928",
+   "wheel_version": "",
+   "commit_shas": {
+    "PyAutoArray": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+    "PyAutoFit": "69e10466649447abbf7269f9964547126ab45dd9",
+    "PyAutoGalaxy": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+    "PyAutoHands": "f4d21286b9bcc88de33f2ee302bf4e8fd8c21e22",
+    "PyAutoLens": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autolens_workspace_test": "d0270ee346746ee4a2fa9ed862156e18e76de928"
+   },
+   "commit_shas_from": "libraries: main at the moment the run log shows the clone (the log prints no SHA); autolens_workspace_test: the run's head SHA",
+   "environment": {
+    "jax": "0.12.1"
+   }
+  },
+  {
+   "run_id": 49131511940,
+   "role": "last_passing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/49131511940",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-13T16:02:49Z",
+   "completed_at": "2026-12-13T16:39:24Z",
+   "conclusion": "success",
+   "head_sha": "d695100b3cf9966fb2d9dab0c16aeb76fb7a7e94",
+   "wheel_version": "2026.12.13.1.dev92401",
+   "commit_shas": {
+    "PyAutoArray": "2d1a4db394bd19eaf769d910e82d587fc21348f3",
+    "PyAutoCTI": "65b1e7dd43537c18df85c2ebfccc32c4cff981b6",
+    "PyAutoFit": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+    "PyAutoGalaxy": "e546a3f0679f4e8585b7fc2847cb13e0b032bc71",
+    "PyAutoHands": "510b70098504f4bb9ce55fc01745e504760598da",
+    "PyAutoHeart": "d695100b3cf9966fb2d9dab0c16aeb76fb7a7e94",
+    "PyAutoLens": "16d9ac02043fb73ce9b11088c8d1bbef48334ade",
+    "PyAutoNerves": "05530bac8ee31c606489a9db1e100c5e1033ff42",
+    "autofit_workspace": "3e24dfb68ccc5c7c103775c5be4472e3b47afa67",
+    "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+    "autogalaxy_workspace": "b154e19eb9dc5488c0a75a0da61b5f25a8619261",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "10240c9436f7d081516a097a598b29446dd7bb07",
+    "autolens_workspace_test": "7bac05d00385bd4375685b7e0eb6f485f2c916a6"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "environment": {
+    "jax": "0.12.1"
+   },
+   "totals": {
+    "failed": 0,
+    "passed": 843,
+    "skipped": 71,
+    "timeout": 0
+   }
+  },
+  {
+   "run_id": 49015250122,
+   "role": "last_passing",
+   "repo": "autolens_workspace_test",
+   "workflow": "Smoke Tests",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace_test/actions/runs/49015250122",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-12-12T19:18:06Z",
+   "completed_at": "2026-12-12T19:25:05Z",
+   "conclusion": "success",
+   "head_sha": "7bac05d00385bd4375685b7e0eb6f485f2c916a6",
+   "wheel_version": "",
+   "commit_shas": {
+    "PyAutoArray": "88de3cbf97c4ea3501c0ffff920ded669b97ae0c",
+    "PyAutoFit": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+    "PyAutoGalaxy": "5519b8d06aaeedff77f83b213520ba6d03e931d3",
+    "PyAutoHands": "6bc52efac4300d79d8201d6dcb738cc0f08ae9db",
+    "PyAutoLens": "4f3f44ac601e3c26c079e1f232eeb94c0a5fbfe7",
+    "PyAutoNerves": "9eb9441c7011451d15b2735297cf49f972336b66",
+    "autolens_workspace_test": "7bac05d00385bd4375685b7e0eb6f485f2c916a6"
+   },
+   "commit_shas_from": "libraries: main at the moment the run log shows the clone (the log prints no SHA); autolens_workspace_test: the run's head SHA",
+   "environment": {
+    "jax": "0.12.1"
+   }
+  }
+ ],
+ "failures": [
+  {
+   "id": "autolens_test:scripts/misc/database/scrape/multi_analysis.py",
+   "project": "autolens_test",
+   "script": "scripts/misc/database/scrape/multi_analysis.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "AttributeError: 'NoneType' object has no attribute 'instance_from_prior_medians'",
+   "traceback_tail": [
+    "    for fit_list in fit_imaging_gen:",
+    "  File \"site-packages/autofit/database/aggregator/aggregator.py\", line 255, in map",
+    "    yield func(fit)",
+    "  File \"site-packages/autofit/aggregator/base.py\", line 67, in func_gen",
+    "    return self.object_via_gen_from(fit=fit)",
+    "  File \"site-packages/autolens/aggregator/fit_imaging.py\", line 173, in object_via_gen_from",
+    "    return _fit_imaging_from(",
+    "  File \"site-packages/autolens/aggregator/fit_imaging.py\", line 78, in _fit_imaging_from",
+    "    adapt_images_list = agg_util.adapt_images_from(fit=fit)",
+    "  File \"site-packages/autogalaxy/aggregator/agg_util.py\", line 271, in adapt_images_from",
+    "    instance = fit.model.instance_from_prior_medians(ignore_assertions=True)",
+    "AttributeError: 'NoneType' object has no attribute 'instance_from_prior_medians'"
+   ],
+   "seen_in_runs": [
+    49297890372,
+    49282781002
+   ]
+  },
+  {
+   "id": "verify_install:F",
+   "project": "verify_install",
+   "script": "",
+   "check": "F",
+   "check_name": "Colab gate",
+   "status": "failed",
+   "error": "notebook cell rc=1: autoarray.exc.OrientationException: This file has neither a WCS (no CTYPEi, CDi_j, PCi_j or CDELTi cards) nor the PYROWS = 'NATIVE' card PyAutoArray writes, so its row order cannot be resolved to north-up (+y north, +x west), the default orientation of every load. Load it with orientation=\"native\" to keep the rows as stored (the layout of earlier versions), or make that the default for every load ",
+   "traceback_tail": [
+    "Traceback (most recent call last):",
+    "  File \"F_driver_cell.py\", line 3, in <module>",
+    "    dataset = al.Imaging.from_fits(",
+    "  File \"site-packages/autoarray/dataset/imaging/dataset.py\", line 508, in from_fits",
+    "    data = Array2D.from_fits(",
+    "  File \"site-packages/autoarray/structures/arrays/uniform_2d.py\", line 980, in from_fits",
+    "    rows_flipped, sky_frame = orientation_util.rows_flipped_and_sky_frame_from(",
+    "  File \"site-packages/autoarray/structures/arrays/orientation.py\", line 708, in rows_flipped_and_sky_frame_from",
+    "    raise exc.OrientationException(",
+    "autoarray.exc.OrientationException: This file has neither a WCS (no CTYPEi, CDi_j, PCi_j or CDELTi cards) nor the PYROWS = 'NATIVE' card PyAutoArray writes, so its row order cannot be resolved to north-up (+y north, +x west), the default orientation of every l"
+   ],
+   "seen_in_runs": [
+    49297890372
+   ]
+  }
+ ],
+ "windows": [
+  {
+   "failing_run": 49297890372,
+   "last_passing_run": 49131511940,
+   "repos": {
+    "PyAutoArray": {
+     "from": "2d1a4db394bd19eaf769d910e82d587fc21348f3",
+     "to": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+     "prs": [
+      744,
+      746
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoCTI": {
+     "from": "65b1e7dd43537c18df85c2ebfccc32c4cff981b6",
+     "to": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+     "prs": [
+      135
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoFit": {
+     "from": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+     "to": "69e10466649447abbf7269f9964547126ab45dd9",
+     "prs": [
+      1857,
+      1858
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoGalaxy": {
+     "from": "e546a3f0679f4e8585b7fc2847cb13e0b032bc71",
+     "to": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+     "prs": [
+      850,
+      852,
+      853
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoHands": {
+     "from": "510b70098504f4bb9ce55fc01745e504760598da",
+     "to": "45ee6aff05ece8d56a6da29b84eab52dffde7c92",
+     "prs": [],
+     "commits_without_pr": [
+      ["45ee6aff05", "2026-12-14T12:48:08Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["f4d21286b9", "2026-12-13T20:12:17Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["6627586336", "2026-12-13T17:28:33Z", "docs(hands): auto-update release-board strip [skip ci]"]
+     ]
+    },
+    "PyAutoHeart": {
+     "from": "d695100b3cf9966fb2d9dab0c16aeb76fb7a7e94",
+     "to": "b07b24fcd50fe014f5988059da04da81c3a5e457",
+     "prs": [],
+     "commits_without_pr": [
+      ["b07b24fcd5", "2026-12-14T12:19:52Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["d768d2c728", "2026-12-14T12:16:29Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["708fd3bcd9", "2026-12-14T12:15:11Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["35dedab67d", "2026-12-14T12:11:51Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["65986c32b7", "2026-12-14T10:06:38Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["c9627e6a72", "2026-12-14T09:12:25Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["5b774483a1", "2026-12-13T23:07:01Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["1a1b6ea2f1", "2026-12-13T20:02:37Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["67006d38c5", "2026-12-13T19:25:53Z", "chore(heart): token push check sidecar [skip ci]"],
+      ["9eedc1ff6f", "2026-12-13T18:55:45Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["d18a6cdf07", "2026-12-13T18:51:29Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["8eb2f73e6b", "2026-12-13T18:49:08Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["824e66a1df", "2026-12-13T18:46:40Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["4d1ac6e1dc", "2026-12-13T18:04:36Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["bf43e0abab", "2026-12-13T17:30:01Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["9a6c77c3f9", "2026-12-13T16:40:01Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["2bd089c363", "2026-12-13T16:10:49Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["cab825f79c", "2026-12-13T16:03:27Z", "docs(heart): daily board block + timing record [skip ci]"]
+     ]
+    },
+    "PyAutoLens": {
+     "from": "16d9ac02043fb73ce9b11088c8d1bbef48334ade",
+     "to": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+     "prs": [
+      924,
+      926
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoNerves": {
+     "from": "05530bac8ee31c606489a9db1e100c5e1033ff42",
+     "to": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "prs": [
+      228
+     ],
+     "commits_without_pr": []
+    },
+    "autofit_workspace": {
+     "from": "3e24dfb68ccc5c7c103775c5be4472e3b47afa67",
+     "to": "a55221110fd0818a3e8a4e669e96371b77dfa346",
+     "prs": [],
+     "commits_without_pr": [
+      ["a55221110f", "2026-12-13T17:05:45Z", "Release 2026.12.13.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autofit_workspace_test": {
+     "from": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+     "to": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autogalaxy_workspace": {
+     "from": "b154e19eb9dc5488c0a75a0da61b5f25a8619261",
+     "to": "79d703ab132435019f69c2254003e3f5cb16fea4",
+     "prs": [],
+     "commits_without_pr": [
+      ["79d703ab13", "2026-12-13T17:05:54Z", "Release 2026.12.13.1: bump Colab URL tag refs"],
+      ["335b3a387a", "2026-12-13T17:05:53Z", "Release 2026.12.13.1: update notebooks and workspace catalogue"]
+     ]
+    },
+    "autogalaxy_workspace_test": {
+     "from": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "to": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autolens_workspace": {
+     "from": "10240c9436f7d081516a097a598b29446dd7bb07",
+     "to": "5e96a1bde0d5e84d17269a47fc5815b1439992c1",
+     "prs": [
+      746,
+      747
+     ],
+     "commits_without_pr": [
+      ["e0c306e5b0", "2026-12-13T17:06:17Z", "Release 2026.12.13.1: bump Colab URL tag refs"],
+      ["083062a600", "2026-12-13T17:06:17Z", "Release 2026.12.13.1: update notebooks and workspace catalogue"]
+     ]
+    },
+    "autolens_workspace_test": {
+     "from": "7bac05d00385bd4375685b7e0eb6f485f2c916a6",
+     "to": "d0270ee346746ee4a2fa9ed862156e18e76de928",
+     "prs": [
+      390
+     ],
+     "commits_without_pr": []
+    }
+   }
+  },
+  {
+   "failing_run": 49282781002,
+   "last_passing_run": 49015250122,
+   "repos": {
+    "PyAutoArray": {
+     "from": "88de3cbf97c4ea3501c0ffff920ded669b97ae0c",
+     "to": "98b299d3390f993a3aa446ff726bef5c79bb8113",
+     "prs": [
+      743,
+      744,
+      746
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoFit": {
+     "from": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+     "to": "69e10466649447abbf7269f9964547126ab45dd9",
+     "prs": [
+      1857,
+      1858
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoGalaxy": {
+     "from": "5519b8d06aaeedff77f83b213520ba6d03e931d3",
+     "to": "8d1988dc257a470b909cfaf8d4abfbe687b2b4db",
+     "prs": [
+      848,
+      850,
+      852,
+      853
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoHands": {
+     "from": "6bc52efac4300d79d8201d6dcb738cc0f08ae9db",
+     "to": "f4d21286b9bcc88de33f2ee302bf4e8fd8c21e22",
+     "prs": [],
+     "commits_without_pr": [
+      ["f4d21286b9", "2026-12-13T20:12:17Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["6627586336", "2026-12-13T17:28:33Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["510b700985", "2026-12-13T16:02:18Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["de1a159e87", "2026-12-12T20:02:47Z", "docs(hands): auto-update release-board strip [skip ci]"]
+     ]
+    },
+    "PyAutoLens": {
+     "from": "4f3f44ac601e3c26c079e1f232eeb94c0a5fbfe7",
+     "to": "0df06be2c25eceeebddae4aaaf6f795831a16c2d",
+     "prs": [
+      922,
+      923,
+      924,
+      926
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoNerves": {
+     "from": "9eb9441c7011451d15b2735297cf49f972336b66",
+     "to": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "prs": [
+      227,
+      228
+     ],
+     "commits_without_pr": []
+    },
+    "autolens_workspace_test": {
+     "from": "7bac05d00385bd4375685b7e0eb6f485f2c916a6",
+     "to": "d0270ee346746ee4a2fa9ed862156e18e76de928",
+     "prs": [
+      390
+     ],
+     "commits_without_pr": []
+    }
+   }
+  }
+ ],
+ "pull_requests": [
+  {
+   "repo": "PyAutoArray",
+   "number": 743,
+   "title": "feat: typed FITS writers declare their row order (#742)",
+   "merged_at": "2026-12-13T13:35:52Z",
+   "files": [
+    "autoarray/__init__.py",
+    "autoarray/dataset/imaging/dataset.py",
+    "autoarray/dataset/plot/imaging_plots.py",
+    "autoarray/mask/mask_2d.py",
+    "autoarray/structures/arrays/orientation.py",
+    "autoarray/structures/header.py",
+    "autoarray/util/dataset_util.py",
+    "pyproject.toml",
+    "test_autoarray/structures/arrays/test_orientation.py"
+   ]
+  },
+  {
+   "repo": "PyAutoArray",
+   "number": 744,
+   "title": "feat: sky frame on masks and datasets; PYFRAME card (north-up 2b)",
+   "merged_at": "2026-12-13T18:39:45Z",
+   "files": [
+    "autoarray/dataset/abstract/dataset.py",
+    "autoarray/dataset/imaging/dataset.py",
+    "autoarray/dataset/imaging/simulator.py",
+    "autoarray/dataset/interferometer/dataset.py",
+    "autoarray/mask/mask_2d.py",
+    "autoarray/structures/arrays/orientation.py",
+    "autoarray/structures/arrays/uniform_2d.py",
+    "autoarray/structures/grids/uniform_2d.py",
+    "autoarray/structures/header.py",
+    "test_autoarray/dataset/test_sky_frame.py",
+    "test_autoarray/structures/arrays/test_orientation.py"
+   ]
+  },
+  {
+   "repo": "PyAutoArray",
+   "number": 746,
+   "title": "North-up B: default .fits load is north-up (orientation=\"wcs\"), native escape hatch and config option",
+   "merged_at": "2026-12-14T12:09:13Z",
+   "files": [
+    "autoarray/config/general.yaml",
+    "autoarray/dataset/imaging/dataset.py",
+    "autoarray/dataset/interferometer/dataset.py",
+    "autoarray/mask/mask_2d.py",
+    "autoarray/operators/convolver.py",
+    "autoarray/structures/arrays/orientation.py",
+    "autoarray/structures/arrays/uniform_2d.py",
+    "autoarray/structures/header.py",
+    "test_autoarray/dataset/imaging/test_dataset.py",
+    "test_autoarray/dataset/interferometer/test_dataset.py",
+    "test_autoarray/dataset/test_sky_frame.py",
+    "test_autoarray/mask/test_mask_2d.py",
+    "test_autoarray/structures/arrays/test_orientation.py",
+    "test_autoarray/structures/arrays/test_uniform_2d.py"
+   ]
+  },
+  {
+   "repo": "PyAutoCTI",
+   "number": 135,
+   "title": "North-up B: pin charge-injection FITS loads to orientation=\"native\"",
+   "merged_at": "2026-12-14T09:07:15Z",
+   "files": [
+    "autocti/charge_injection/imaging/imaging.py"
+   ]
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1857,
+   "title": "feat: opt-in analysis tag in the fit identifier, checked on resume (north-up 2a, #1856)",
+   "merged_at": "2026-12-13T15:57:09Z",
+   "files": [
+    "autofit/aggregator/search_output.py",
+    "autofit/exc.py",
+    "autofit/graphical/declarative/collection.py",
+    "autofit/graphical/declarative/factor/analysis.py",
+    "autofit/mapper/identifier.py",
+    "autofit/non_linear/analysis/__init__.py",
+    "autofit/non_linear/analysis/analysis.py",
+    "autofit/non_linear/analysis/model_analysis.py",
+    "autofit/non_linear/grid/grid_search/__init__.py",
+    "autofit/non_linear/paths/abstract.py",
+    "autofit/non_linear/paths/database.py",
+    "autofit/non_linear/paths/directory.py",
+    "autofit/non_linear/paths/sub_directory_paths.py",
+    "autofit/non_linear/search/abstract_search.py",
+    "autofit/non_linear/search/runtime.py",
+    "autofit/non_linear/status/identity.py",
+    "autofit/non_linear/status/record.py",
+    "autofit/results/classify.py",
+    "test_autofit/non_linear/paths/test_analysis_tag.py"
+   ]
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1858,
+   "title": "feat: refuse a tagged resume of an untagged fit; custom identifier fix (north-up 2b)",
+   "merged_at": "2026-12-13T18:39:39Z",
+   "files": [
+    "autofit/aggregator/search_output.py",
+    "autofit/aggregator/summary/aggregate_csv/cache.py",
+    "autofit/database/aggregator/scrape.py",
+    "autofit/mapper/identifier.py",
+    "autofit/non_linear/paths/abstract.py",
+    "autofit/non_linear/paths/database.py",
+    "autofit/non_linear/paths/directory.py",
+    "autofit/results/classify.py",
+    "test_autofit/non_linear/paths/test_analysis_tag.py"
+   ]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 848,
+   "title": "feat: writers and adapt cache carry row-order provenance (PyAutoArray#742)",
+   "merged_at": "2026-12-13T13:35:58Z",
+   "files": [
+    "autogalaxy/__init__.py",
+    "autogalaxy/aggregator/agg_util.py",
+    "autogalaxy/aggregator/imaging/imaging.py",
+    "autogalaxy/analysis/adapt_images/adapt_images.py",
+    "autogalaxy/ellipse/model/plotter.py",
+    "autogalaxy/galaxy/plot/adapt_plots.py",
+    "autogalaxy/galaxy/plot/galaxies_plots.py",
+    "autogalaxy/imaging/model/analysis.py",
+    "autogalaxy/imaging/plot/fit_imaging_plots.py",
+    "autogalaxy/util/plot_utils.py",
+    "pyproject.toml",
+    "test_autogalaxy/analysis/test_north_up_typed_writers.py"
+   ]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 850,
+   "title": "fix: adapt-image cache hits under fits_are_zoomed (#849)",
+   "merged_at": "2026-12-13T15:57:13Z",
+   "files": ["autogalaxy/analysis/adapt_images/adapt_images.py", "test_autogalaxy/analysis/test_adapt_images.py", "test_autogalaxy/interferometer/test_fit_interferometer.py"]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 852,
+   "title": "feat: dataset sky frame in the fit identifier; aggregator restores it (#851)",
+   "merged_at": "2026-12-13T18:39:50Z",
+   "files": [
+    "autogalaxy/aggregator/agg_util.py",
+    "autogalaxy/aggregator/imaging/fit_imaging.py",
+    "autogalaxy/analysis/adapt_images/adapt_images.py",
+    "autogalaxy/analysis/analysis/dataset.py",
+    "autogalaxy/ellipse/model/analysis.py",
+    "autogalaxy/galaxy/plot/adapt_plots.py",
+    "autogalaxy/imaging/model/analysis.py",
+    "test_autogalaxy/analysis/test_sky_frame_identifier.py"
+   ]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 853,
+   "title": "North-up B: sky-frame convert helpers and north-up default load",
+   "merged_at": "2026-12-14T12:09:17Z",
+   "files": [
+    "autogalaxy/aggregator/agg_util.py",
+    "autogalaxy/analysis/analysis/dataset.py",
+    "autogalaxy/convert.py",
+    "autogalaxy/ellipse/model/analysis.py",
+    "test_autogalaxy/analysis/test_north_up_typed_writers.py",
+    "test_autogalaxy/analysis/test_sky_frame_identifier.py",
+    "test_autogalaxy/analysis/test_sky_frame_identifier_off.py",
+    "test_autogalaxy/test_convert.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 922,
+   "title": "perf: trace every point family through the lens model once (AnalysisPoint.list_from, cluster usability 3.8)",
+   "merged_at": "2026-12-12T20:58:21Z",
+   "files": [
+    "autolens/point/fit/abstract.py",
+    "autolens/point/fit/solved.py",
+    "autolens/point/model/analysis.py",
+    "autolens/point/model/family.py",
+    "test_autolens/point/model/test_analysis_point_family.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 923,
+   "title": "feat: writers and twins carry row-order provenance (PyAutoArray#742)",
+   "merged_at": "2026-12-13T13:36:03Z",
+   "files": [
+    "autolens/__init__.py",
+    "autolens/imaging/model/analysis.py",
+    "autolens/lens/plot/tracer_plots.py",
+    "autolens/twins/_util.py",
+    "autolens/twins/reference.py",
+    "autolens/twins/setup.py",
+    "autolens/twins/simulate.py",
+    "pyproject.toml",
+    "test_autolens/lens/plot/test_tracer_plots.py",
+    "test_autolens/twins/test_north_up_typed_writers.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 924,
+   "title": "feat: stamp PYFRAME on the Lens dataset writer (north-up 2b)",
+   "merged_at": "2026-12-13T18:39:55Z",
+   "files": [
+    "autolens/aggregator/fit_imaging.py",
+    "autolens/analysis/analysis/dataset.py",
+    "autolens/imaging/model/analysis.py",
+    "test_autolens/imaging/model/test_sky_frame_identifier.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 926,
+   "title": "North-up B: config docs for loading old datasets under the north-up default",
+   "merged_at": "2026-12-14T12:09:21Z",
+   "files": ["docs/general/configs.md", "test_autolens/imaging/model/test_sky_frame_identifier.py", "test_autolens/twins/test_north_up_typed_writers.py"]
+  },
+  {
+   "repo": "PyAutoNerves",
+   "number": 227,
+   "title": "feat: rows_native on the FITS builder; PYROWS reserved (PyAutoArray#742)",
+   "merged_at": "2026-12-13T13:35:48Z",
+   "files": [
+    "autonerves/fitsable.py",
+    "test_autonerves/test_fitsable.py"
+   ]
+  },
+  {
+   "repo": "PyAutoNerves",
+   "number": 228,
+   "title": "North-up B: fitsable docs for the north-up default load",
+   "merged_at": "2026-12-14T12:09:08Z",
+   "files": [
+    "autonerves/fitsable.py"
+   ]
+  },
+  {
+   "repo": "autolens_workspace",
+   "number": 746,
+   "title": "North-up A1: frame stamps and WCS on shipped datasets; smacs0723 and pixel-scale fixes",
+   "merged_at": "2026-12-13T20:40:58Z",
+   "files": [
+    "dataset/.gitignore",
+    "dataset/cluster/a2744/README.md",
+    "dataset/group/102021990_NEG650312660474055399/data.fits",
+    "dataset/group/102021990_NEG650312660474055399/mask_extra_galaxies.fits",
+    "dataset/group/102021990_NEG650312660474055399/noise_map.fits",
+    "dataset/group/102021990_NEG650312660474055399/psf.fits",
+    "dataset/imaging/cosmos_web_ring/README.md",
+    "dataset/imaging/cosmos_web_ring/data.fits",
+    "dataset/imaging/cosmos_web_ring/mask_extra_galaxies.fits",
+    "dataset/imaging/cosmos_web_ring/noise_map.fits",
+    "dataset/imaging/cosmos_web_ring/psf.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F115W/data.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F115W/mask_extra_galaxies.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F115W/noise_map.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F115W/psf.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F150W/data.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F150W/mask_extra_galaxies.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F150W/noise_map.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F150W/psf.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F277W/data.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F277W/mask_extra_galaxies.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F277W/noise_map.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F277W/psf.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F444W/data.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F444W/mask_extra_galaxies.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F444W/noise_map.fits",
+    "dataset/imaging/cosmos_web_ring/wavebands/F444W/psf.fits",
+    "dataset/imaging/slacs1430+4105/README.md",
+    "dataset/imaging/slacs1430+4105/data.fits",
+    "dataset/imaging/slacs1430+4105/noise_map.fits",
+    "dataset/imaging/slacs1430+4105/psf.fits",
+    "dataset/multi_galaxy/sdssj1011+0143/README.md",
+    "dataset/multi_galaxy/sdssj1011+0143/data.fits",
+    "dataset/multi_galaxy/sdssj1011+0143/noise_map.fits",
+    "dataset/multi_galaxy/sdssj1011+0143/psf.fits",
+    "scripts/cluster/lenstool/data.py",
+    "scripts/guides/plot/visuals.py"
+   ]
+  },
+  {
+   "repo": "autolens_workspace",
+   "number": 747,
+   "title": "fix: group 102021990 scaling galaxies match the north-up default load",
+   "merged_at": "2026-12-14T12:18:59Z",
+   "files": [
+    "dataset/group/102021990_NEG650312660474055399/scaling_galaxies.csv"
+   ]
+  },
+  {
+   "repo": "autolens_workspace_test",
+   "number": 390,
+   "title": "North-up B: stamp the cluster test fixture PYROWS='NATIVE'",
+   "merged_at": "2026-12-14T12:08:59Z",
+   "files": ["dataset/cluster/test/data.fits", "dataset/cluster/test/noise_map.fits", "dataset/cluster/test/psf.fits"]
+  }
+ ],
+ "source_notes": [
+  {
+   "repo": "log of run 49297890372",
+   "path": "verify_install check F",
+   "at": "2026-12-14T13:36:24Z",
+   "text": "The Colab setup cell installed the released stack, autolens 2026.12.13.1, and cloned the workspace. The candidate 2026.12.14.1.dev92601 was then installed over it and the notebook cell ran."
+  }
+ ]
+}

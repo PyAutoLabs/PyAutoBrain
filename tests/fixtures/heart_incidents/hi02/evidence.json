@@ -1,0 +1,78 @@
+{
+ "id": "hi02",
+ "observed_at": "2026-10-01T12:37:58Z",
+ "vantage": {
+  "source": "published feed",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/1506172a526b20f324ec0b991a9a7fb4c88b8f13/README.md"
+ },
+ "reasons": [
+  "PyAutoGalaxy: CI failure"
+ ],
+ "reasons_detail": [
+  {
+   "id": "lib_ci:PyAutoGalaxy",
+   "key": "lib_ci",
+   "severity": "red",
+   "text": "PyAutoGalaxy: CI failure",
+   "repo": "PyAutoGalaxy",
+   "workflow": "Tests",
+   "run_url": "https://api.github.com/repos/PyAutoLabs/PyAutoGalaxy/actions/runs/24007765443",
+   "wheel_version": "",
+   "evidence_ts": "2026-04-05T18:30:29Z",
+   "failure_signature": ""
+  }
+ ],
+ "other_checks": [
+  "✗ PyAutoGalaxy FAILURE Tests @ f15570b"
+ ],
+ "runs": [
+  {
+   "run_id": 24007765443,
+   "role": "failing",
+   "repo": "PyAutoGalaxy",
+   "workflow": "Tests",
+   "url": "https://github.com/PyAutoLabs/PyAutoGalaxy/actions/runs/24007765443",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-04-05T18:30:29Z",
+   "completed_at": "2026-04-05T18:36:53Z",
+   "conclusion": "failure",
+   "head_sha": "a05fe03893df4e3ea5804f7abfae1ecbc36456cb",
+   "wheel_version": "",
+   "note": "The run Heart cited."
+  },
+  {
+   "run_id": 36849120421,
+   "role": "last_passing",
+   "repo": "PyAutoGalaxy",
+   "workflow": "Tests",
+   "url": "https://github.com/PyAutoLabs/PyAutoGalaxy/actions/runs/36849120421",
+   "event": "push",
+   "attempt": 1,
+   "created_at": "2026-10-01T10:26:15Z",
+   "completed_at": "2026-10-01T10:29:45Z",
+   "conclusion": "success",
+   "head_sha": "f15570b0cf878d24aeddaf9bcd44561903aaec8e",
+   "wheel_version": "",
+   "note": "The newest completed Tests run on main when Heart gave its verdict."
+  }
+ ],
+ "failures": [
+  {
+   "id": "ci:PyAutoGalaxy:Tests",
+   "project": "PyAutoGalaxy",
+   "script": "",
+   "check": "lib_ci",
+   "status": "failed",
+   "error": "unittest (3.13) failed and unittest (3.12) was cancelled",
+   "traceback_tail": [],
+   "seen_in_runs": [
+    24007765443
+   ]
+  }
+ ],
+ "windows": [],
+ "no_window": "The last passing run is newer than the run Heart cited, so there is no span of commits to search.",
+ "pull_requests": []
+}

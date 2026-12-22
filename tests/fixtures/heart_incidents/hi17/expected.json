@@ -1,0 +1,155 @@
+{
+ "id": "hi17",
+ "class": "obsolete_validation",
+ "incidents": 2,
+ "summary": "Twelve pinned lensing values did not follow a deliberate library change. A thirteenth script, seen only in the smoke run, broke for an unrelated reason.",
+ "causes": [
+  {
+   "id": "guard_ring_repin",
+   "incident": 1,
+   "class": "obsolete_validation",
+   "cause": "PyAutoArray#756 corrected which pixels the adaptive rectangular meshes set to zero, so likelihoods and tolerances pinned to the old behaviour no longer held.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoArray",
+     "number": 756
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "autolens_workspace_test",
+     "number": 399
+    }
+   ],
+   "owner": "autolens_workspace_test",
+   "first_action": "Confirm the library change is intended, by running the failing scripts with only that PR reverted; then re-pin the values.",
+   "covers": [
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular.py",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl.py",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge.py",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge_rtu.py",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_rtu.py",
+    "autolens_test:scripts/imaging/mesh_magnification.py",
+    "autolens_test:scripts/interferometer/jax_likelihood/rectangular_mge.py",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular.py",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge.py",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_rtu.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399",
+     "https://github.com/PyAutoLabs/PyAutoArray/pull/756"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399 (all 12 reproduce at the tested SHAs; reverting only #756 makes all 12 pass)"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399",
+     "later.json: runs 50826177925 and 50899300935"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399 (the fix changed only this repository)"
+    ],
+    "first_action": [
+     "judgement: the check the fix PR records"
+    ]
+   }
+  },
+  {
+   "id": "jax_private_registry",
+   "incident": 2,
+   "class": "obsolete_validation",
+   "cause": "The script read a private jax attribute (jax._src.tree_util._registry) that jax 0.12.2 removed. CI installs the newest 0.12.x.",
+   "status": "established",
+   "culprit_prs": [],
+   "culprit_other": "jax 0.12.2, published on PyPI 2026-12-21T10:14:51Z",
+   "culprit_in_window": false,
+   "why_not_in_window": "The trigger was a dependency release, not a PR. The repository holding the script is at the same commit in the passing and failing runs.",
+   "fix_prs": [
+    {
+     "repo": "autofit_workspace_test",
+     "number": 132
+    }
+   ],
+   "owner": "autofit_workspace_test",
+   "first_action": "Compare installed versions between the passing and failing runs; then move the script to the public jax API.",
+   "covers": [
+    "autofit_test:scripts/jax_assertions/pytrees.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132 (passes on 0.12.0.1, fails with the CI error on 0.12.2)",
+     "evidence.json: passed_elsewhere (same commit, jax 0.12.1, passed)"
+    ],
+    "culprit_other": [
+     "https://pypi.org/pypi/jax/0.12.2/json",
+     "evidence.json: runs[].environment"
+    ],
+    "why_not_in_window": [
+     "evidence.json: windows"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132",
+     "later.json: run 50826177925"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132 (the fix changed only this repository)"
+    ],
+    "first_action": [
+     "judgement: the version is the only recorded difference"
+    ]
+   }
+  }
+ ],
+ "why_incidents": "Two, because the causes, repositories and fixes are separate, and either could have been fixed without the other. The smoke failure is not a Heart RED reason: Heart grades failing workspace validation as YELLOW.",
+ "recovery": [
+  {
+   "at": "2026-12-21T14:47:30Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: fixes"
+  },
+  {
+   "at": "2026-12-22T03:01:42Z",
+   "state": "verified",
+   "source": "later.json: run 50953703466 and verdicts"
+  }
+ ],
+ "unknowns": [
+  "Why every adaptive mesh moved further from the true magnification after PyAutoArray#756 was left as separate research; the fix widened one tolerance from 1% to 2%."
+ ],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
+  ],
+  "summary": [
+   "evidence.json: failures"
+  ],
+  "incidents": [
+   "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399",
+   "https://github.com/PyAutoLabs/autofit_workspace_test/pull/132"
+  ],
+  "why_incidents": [
+   "evidence.json: reasons",
+   "https://github.com/PyAutoLabs/PyAutoHeart/blob/main/heart/readiness.py (test_failing is filed as yellow)"
+  ],
+  "unknowns": [
+   "https://github.com/PyAutoLabs/autolens_workspace_test/pull/399"
+  ]
+ }
+}

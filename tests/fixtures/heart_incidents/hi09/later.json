@@ -1,0 +1,138 @@
+{
+ "id": "hi09",
+ "fixes": [
+  {
+   "repo": "autolens_workspace",
+   "number": 692,
+   "title": "feat: drop use_jax=True from analysis constructors; setup=\"auto\" prose (R6 phase B)",
+   "opened_at": "2026-11-26T10:58:42Z",
+   "merged_at": "2026-11-26T11:11:36Z",
+   "merge_commit": "d4b31250ee9be7af24516dbd7471c9113c9c2b8f",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace/pull/692"
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1801,
+   "title": "feat: factors left on the default setup adopt one shared backend in a FactorGraphModel",
+   "opened_at": "2026-11-26T12:12:32Z",
+   "merged_at": "2026-11-26T12:39:18Z",
+   "merge_commit": "68075ce485b930a2427e652b8ed33176256ed8e0",
+   "url": "https://github.com/PyAutoLabs/PyAutoFit/pull/1801"
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 761,
+   "title": "feat: AnalysisSetupMixin.adopt_backend; restore the dataset when a default setup is undone",
+   "opened_at": "2026-11-26T12:12:39Z",
+   "merged_at": "2026-11-26T12:39:23Z",
+   "merge_commit": "5bdbfcbd09d289e8ea6a2dc648c1efe9790fa228",
+   "url": "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/761"
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 896,
+   "title": "fix: JAX weak fits visualize (#614); mixed factor graphs under the default setup",
+   "opened_at": "2026-11-26T12:12:46Z",
+   "merged_at": "2026-11-26T12:39:29Z",
+   "merge_commit": "e318465de2009f70851d2b229cb698fa5fc4e145",
+   "url": "https://github.com/PyAutoLabs/PyAutoLens/pull/896"
+  },
+  {
+   "repo": "autogalaxy_workspace_test",
+   "number": 141,
+   "title": "fix: sparse-operator routing scripts keep a dense mapping leg under R6",
+   "opened_at": "2026-11-26T13:26:37Z",
+   "merged_at": "2026-11-26T13:39:48Z",
+   "merge_commit": "91b4f4eb9973d0cb8e524402424b9ebf6956d073",
+   "url": "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141"
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1803,
+   "title": "fix: Emcee and Zeus default to one core until their pooled path is fixed",
+   "opened_at": "2026-11-26T13:32:28Z",
+   "merged_at": "2026-11-26T13:41:43Z",
+   "merge_commit": "551f61756f2d1258736a3a2e4727011eaf2c81e2",
+   "url": "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+  }
+ ],
+ "runs": [
+  {
+   "run_id": 45815945322,
+   "repo": "PyAutoHeart",
+   "workflow": "Workspace Smoke",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/45815945322",
+   "event": "schedule",
+   "attempt": 1,
+   "created_at": "2026-11-26T12:02:25Z",
+   "completed_at": "2026-11-26T12:36:25Z",
+   "conclusion": "failure",
+   "head_sha": "eec151c6e72ef08f174c5faa192afb3e9265a6dd",
+   "started_at": "2026-11-26T12:02:25Z",
+   "contains_fixes": false,
+   "shows": "Workspace Smoke failed with 2 failures and 1 timeout: emcee_plotter.py and the two sparse-operator scripts. It ran before those fixes merged."
+  },
+  {
+   "run_id": 45853677796,
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/45853677796",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-11-26T15:54:27Z",
+   "completed_at": "2026-11-26T16:36:18Z",
+   "conclusion": "success",
+   "head_sha": "89acdb4ecba720b1416818f4368681d8d5ab9b70",
+   "commit_shas": {
+    "PyAutoArray": "86623611e608f66613014a490536775a3cc4aecb",
+    "PyAutoCTI": "8c3781da62d9804e49fc9ec192c10fdeb8cf3155",
+    "PyAutoFit": "551f61756f2d1258736a3a2e4727011eaf2c81e2",
+    "PyAutoGalaxy": "8eba02370e27a475727ec4018f86db8f8ea60425",
+    "PyAutoHands": "829e5689cde9de9dd178f7cd8219c792e3dead2f",
+    "PyAutoHeart": "89acdb4ecba720b1416818f4368681d8d5ab9b70",
+    "PyAutoLens": "903c081462a7ffcbe18df415b49e80a30b6417fb",
+    "PyAutoNerves": "3af6de8d6f9262289bd5e9dd2d78e191403332f1",
+    "autofit_workspace": "df15f7efbb2b4d8ac0958aa6f4095f09fcc80e87",
+    "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+    "autogalaxy_workspace": "4f6add0366f8064fbcb29a805163e8e45f4cd3b0",
+    "autogalaxy_workspace_test": "91b4f4eb9973d0cb8e524402424b9ebf6956d073",
+    "autolens_workspace": "4f213451a31b8d4a8f604f50d0e47aadd39866ff",
+    "autolens_workspace_test": "6a2e17dc08365d50163fa16ef181894d7bc91913"
+   },
+   "started_at": "2026-11-26T15:54:27Z",
+   "contains_fixes": true,
+   "shows": "Release Integrate passed; all 11 scripts passed in it."
+  }
+ ],
+ "verdicts": [
+  {
+   "at": "2026-11-26T12:44:29Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/080d2ec73bf3eb8e7757de0d739c9fccb8864ee2/README.md"
+  },
+  {
+   "at": "2026-11-26T12:50:14Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "PyAutoFit: CI failure",
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/153eda63a7edbf27f53ceb258a65c2628fb26d36/README.md"
+  },
+  {
+   "at": "2026-11-26T16:37:02Z",
+   "verdict": "YELLOW",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/b03486733ef879fb7e2bc0e2563b80206bcbc5e6/README.md"
+  },
+  {
+   "at": "2026-11-26T18:43:06Z",
+   "verdict": "GREEN",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/fd98723c1f17ccfa245e4cbd2b44ad3e2b63926f/README.md"
+  }
+ ]
+}

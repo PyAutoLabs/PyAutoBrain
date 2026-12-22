@@ -1,0 +1,90 @@
+{
+ "id": "hi13",
+ "class": "transient",
+ "incidents": 1,
+ "summary": "A test compared two separate one-second clock readings, and a second passed between them. The same commit passed when re-run.",
+ "causes": [
+  {
+   "id": "one_second_clock_boundary",
+   "incident": 1,
+   "class": "transient",
+   "cause": "The test asserts that a history event's time equals the document's updated time. Each is its own call to record._now(), so the test fails when a second boundary falls between them.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1738
+    }
+   ],
+   "culprit_in_window": false,
+   "why_not_in_window": "PyAutoFit#1738 added the test on 2026-10-29. It could have failed on any run since, so the PR merged just before the failure is not to blame.",
+   "fix_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1855
+    }
+   ],
+   "owner": "PyAutoFit",
+   "first_action": "Re-run the failed job once at the same commit; file a task to hold the clock still in the test.",
+   "covers": [
+    "PyAutoFit:test_autofit/non_linear/status/test_fit_status.py::test_update_takes_progress_and_a_signal_flushes_the_checkpoint"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1855 (a clock that ticks on every read fails the old test the same way)",
+     "later.json: attempt 2"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1738 (git log -S finds the test's first commit, 323f6d5cd)"
+    ],
+    "why_not_in_window": [
+     "evidence.json: windows"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+    ],
+    "first_action": [
+     "judgement: two jobs at the same commit passed the test"
+    ]
+   }
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-12-12T11:36:33Z",
+   "state": "cleared by a re-run; the test could still fail",
+   "source": "later.json: attempt 2 and verdicts"
+  },
+  {
+   "at": "2026-12-12T11:58:36Z",
+   "state": "fixed",
+   "source": "later.json: fixes"
+  }
+ ],
+ "unknowns": [
+  "A later main run containing the fix passing does not prove much by itself, because the test passed most of the time anyway."
+ ],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1855"
+  ],
+  "incidents": [
+   "evidence.json: failures (one test)"
+  ],
+  "unknowns": [
+   "judgement: follows from the cause"
+  ]
+ }
+}

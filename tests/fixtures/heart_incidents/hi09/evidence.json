@@ -1,0 +1,818 @@
+{
+ "id": "hi09",
+ "observed_at": "2026-11-26T11:37:02Z",
+ "vantage": {
+  "source": "published feed",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/86958ca04f5a0b48ff81f092e2a29a413e932b68/README.md"
+ },
+ "reasons": [
+  "release validation FAILED (stage integrate)"
+ ],
+ "reasons_detail": [
+  {
+   "id": "validation_failed:integrate",
+   "key": "validation_failed",
+   "severity": "red",
+   "text": "release validation FAILED (stage integrate)",
+   "repo": "",
+   "workflow": "",
+   "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/45805219063",
+   "wheel_version": "2026.11.26.1.dev89801",
+   "evidence_ts": "2026-11-26T10:32:12+00:00",
+   "failure_signature": "ceefaa702e360874"
+  }
+ ],
+ "other_checks": [
+  "✓ test_run ready 1582p/0f/120s @ cloud#45612645238"
+ ],
+ "runs": [
+  {
+   "run_id": 45805219063,
+   "role": "failing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/45805219063",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-11-26T10:51:37Z",
+   "completed_at": "2026-11-26T11:36:18Z",
+   "conclusion": "failure",
+   "head_sha": "6db3634504767dddb53d803415a0eca8916299ee",
+   "wheel_version": "2026.11.26.1.dev89801",
+   "commit_shas": {
+    "PyAutoArray": "e261e6d6f9894ef50d4302f4fc63482b5a989acd",
+    "PyAutoCTI": "3776013c4c82f7dcc04ef60ef1ecdda6c169dc0f",
+    "PyAutoFit": "67164d229030bc8dbfc27ab68e5bf2fbfbf1f1cb",
+    "PyAutoGalaxy": "9c3916391d76bd9c68db3a1bdd29b567386ad621",
+    "PyAutoHands": "55737476584e41e75b3a95a3cc8cb1cb3c566a06",
+    "PyAutoHeart": "6db3634504767dddb53d803415a0eca8916299ee",
+    "PyAutoLens": "cf591d0e0bf05de65c9967c3bfd411a03e28e156",
+    "PyAutoNerves": "3af6de8d6f9262289bd5e9dd2d78e191403332f1",
+    "autofit_workspace": "df15f7efbb2b4d8ac0958aa6f4095f09fcc80e87",
+    "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+    "autogalaxy_workspace": "ccbcd4cfc37aa6488f23c57e34df55869ef7a000",
+    "autogalaxy_workspace_test": "83296adf4cf77e5b392398e7393821e3e21d8bb7",
+    "autolens_workspace": "c1f140afa52b4ed12e560369a14d5ce2ccb236f9",
+    "autolens_workspace_test": "6a2e17dc08365d50163fa16ef181894d7bc91913"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "environment": {
+    "jax": "0.12.1"
+   },
+   "verify_install": {
+    "ready": true,
+    "index": "testpypi",
+    "version": "2026.11.26.1.dev89801",
+    "ts": "2026-11-26T10:58:14.010008+00:00",
+    "checks": [
+     {
+      "check": "C",
+      "status": "SKIP",
+      "detail": "conda not on PATH"
+     }
+    ]
+   },
+   "totals": {
+    "failed": 8,
+    "passed": 814,
+    "skipped": 80,
+    "timeout": 3
+   }
+  },
+  {
+   "run_id": 45669536772,
+   "role": "last_passing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/45669536772",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-11-25T17:53:52Z",
+   "completed_at": "2026-11-25T18:47:41Z",
+   "conclusion": "success",
+   "head_sha": "bc6f9f77848fb283343edcf45a05d95e4c097264",
+   "wheel_version": "2026.11.25.1.dev89601",
+   "commit_shas": {
+    "PyAutoArray": "5240c7e88618d4bb0d9845e07e3ddf4e18bef1d7",
+    "PyAutoCTI": "3776013c4c82f7dcc04ef60ef1ecdda6c169dc0f",
+    "PyAutoFit": "14c172ea6360e6398b4125136867f95f8e995d47",
+    "PyAutoGalaxy": "d703fd11d96965447855005007fd0524daa883fd",
+    "PyAutoHands": "191c5929dcfb8f2064f6055eb91fbb662e5d15e3",
+    "PyAutoHeart": "bc6f9f77848fb283343edcf45a05d95e4c097264",
+    "PyAutoLens": "404f34036ad0e22cdd248c381d1ea2645690af7e",
+    "PyAutoNerves": "3af6de8d6f9262289bd5e9dd2d78e191403332f1",
+    "autofit_workspace": "0185a8e050a2bdac86aef5fe6823435853fb41d7",
+    "autofit_workspace_test": "f45443563fbfa0be43600a206597d352a48fadfc",
+    "autogalaxy_workspace": "c694bbdf0335d89f7f6406a8f4a82adc48058c2b",
+    "autogalaxy_workspace_test": "83296adf4cf77e5b392398e7393821e3e21d8bb7",
+    "autolens_workspace": "50a892f0e8dc4d70dbfa8e72bd8808d2fbe68394",
+    "autolens_workspace_test": "0e95008825633ce3450d68e199291ccc763ca5c8"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "environment": {
+    "jax": "0.12.1"
+   },
+   "totals": {
+    "failed": 0,
+    "passed": 824,
+    "skipped": 80,
+    "timeout": 0
+   }
+  }
+ ],
+ "failures": [
+  {
+   "id": "autofit:scripts/cookbooks/search.py",
+   "project": "autofit",
+   "script": "scripts/cookbooks/search.py",
+   "status": "timeout",
+   "heart_label": "timeout",
+   "attempts": null,
+   "error": "Timed out after 1800s (cap 1800s)",
+   "traceback_tail": [
+    "  0%|          | 0/10 [00:00<?, ?it/s]",
+    "100%|██████████| 10/10 [00:00<00:00, 304.27it/s]",
+    "site-packages/emcee/autocorr.py:38: RuntimeWarning: invalid value encountered in divide",
+    "  acf /= acf[0]",
+    "site-packages/autofit/non_linear/search/runtime.py:114: SearchWarning:",
+    "  warnings.warn(exc.SearchWarning(\"\"))",
+    "Fatal Python error: Aborted",
+    "Current thread 0x00007454aecdcbc0 (most recent call first):",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 27 in poll",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 43 in wait",
+    "  File \"python3.12/multiprocessing/process.py\", line 149 in join",
+    "  File \"python3.12/multiprocessing/util.py\", line 360 in _exit_function"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autofit:scripts/plot/emcee_plotter.py",
+   "project": "autofit",
+   "script": "scripts/plot/emcee_plotter.py",
+   "status": "timeout",
+   "heart_label": "timeout",
+   "attempts": null,
+   "error": "Timed out after 1800s (cap 1800s)",
+   "traceback_tail": [
+    "site-packages/autofit/non_linear/search/runtime.py:114: SearchWarning:",
+    "  warnings.warn(exc.SearchWarning(\"\"))",
+    "  0%|          | 0/10 [00:00<?, ?it/s]",
+    "100%|██████████| 10/10 [00:00<00:00, 155.24it/s]",
+    "site-packages/emcee/autocorr.py:38: RuntimeWarning: invalid value encountered in divide",
+    "  acf /= acf[0]",
+    "Fatal Python error: Aborted",
+    "Current thread 0x00007358e1af5bc0 (most recent call first):",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 27 in poll",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 43 in wait",
+    "  File \"python3.12/multiprocessing/process.py\", line 149 in join",
+    "  File \"python3.12/multiprocessing/util.py\", line 360 in _exit_function"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autofit_test:scripts/searches/Emcee.py",
+   "project": "autofit_test",
+   "script": "scripts/searches/Emcee.py",
+   "status": "timeout",
+   "heart_label": "timeout",
+   "attempts": null,
+   "error": "Timed out after 1800s (cap 1800s)",
+   "traceback_tail": [
+    " 90%|█████████ | 901/1000 [00:03<00:00, 239.68it/s]",
+    " 93%|█████████▎| 926/1000 [00:03<00:00, 238.58it/s]",
+    " 95%|█████████▌| 950/1000 [00:03<00:00, 236.24it/s]",
+    " 97%|█████████▋| 974/1000 [00:04<00:00, 234.50it/s]",
+    "100%|█████████▉| 999/1000 [00:04<00:00, 236.57it/s]",
+    "100%|██████████| 1000/1000 [00:04<00:00, 239.98it/s]",
+    "Fatal Python error: Aborted",
+    "Current thread 0x000079dcfc53cbc0 (most recent call first):",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 27 in poll",
+    "  File \"python3.12/multiprocessing/popen_fork.py\", line 43 in wait",
+    "  File \"python3.12/multiprocessing/process.py\", line 149 in join",
+    "  File \"python3.12/multiprocessing/util.py\", line 360 in _exit_function"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autofit_test:scripts/searches/Zeus.py",
+   "project": "autofit_test",
+   "script": "scripts/searches/Zeus.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "RuntimeError: Number of contractions exceeded maximum limit!",
+   "traceback_tail": [
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 592, in _fit",
+    "    return self._run_bridge(model=model, analysis=analysis)",
+    "  File \"site-packages/autofit/non_linear/search/execution.py\", line 113, in _run_bridge",
+    "    search_internal = self.run(ctx)",
+    "  File \"site-packages/autofit/non_linear/search/mcmc/zeus/search.py\", line 245, in run",
+    "    for sample in search_internal.sample(",
+    "  File \"site-packages/zeus/ensemble.py\", line 675, in sample",
+    "    raise RuntimeError('Number of contractions exceeded maximum limit! \\n' +",
+    "RuntimeError: Number of contractions exceeded maximum limit!",
+    "Make sure that the pdf is well-defined.",
+    "Otherwise increase the maximum limit (maxiter=10^4 by default).",
+    "Sampling progress :   0%|          | 0/1000 [00:10<?, ?it/s]"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autogalaxy_test:scripts/misc/jax_assertions/fit_imaging_sparse_operator.py",
+   "project": "autogalaxy_test",
+   "script": "scripts/misc/jax_assertions/fit_imaging_sparse_operator.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "AssertionError: expected the un-operated dataset to route to InversionImagingMapping, got InversionImagingSparseNumba",
+   "traceback_tail": [
+    "site-packages/autoarray/operators/convolver.py:1545: UserWarning: No blurring_image provided. Only the direct image will be convolved. This may change the correctness of the PSF convolution.",
+    "  warnings.warn(",
+    "Traceback (most recent call last):",
+    "  File \"scripts/misc/jax_assertions/fit_imaging_sparse_operator.py\", line 129, in <module>",
+    "    assert isinstance(inversion_mapping, aa.InversionImagingMapping), (",
+    "AssertionError: expected the un-operated dataset to route to InversionImagingMapping, got InversionImagingSparseNumba"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autogalaxy_test:scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py",
+   "project": "autogalaxy_test",
+   "script": "scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: linear light + one mapper: expected the un-operated dataset to route to InversionInterferometerMapping, got InversionInterferometerSparse",
+   "traceback_tail": [
+    "Traceback (most recent call last):",
+    "  File \"scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py\", line 285, in <module>",
+    "    assert_parity(",
+    "  File \"scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py\", line 163, in assert_parity",
+    "    assert isinstance(inversion_mapping, aa.InversionInterferometerMapping), (",
+    "AssertionError: linear light + one mapper: expected the un-operated dataset to route to InversionInterferometerMapping, got InversionInterferometerSparse"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autolens:scripts/multi_dataset/features/imaging_and_interferometer/modeling.py",
+   "project": "autolens",
+   "script": "scripts/multi_dataset/features/imaging_and_interferometer/modeling.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis, but its factors resolved different compute setups (jax_cpu_dense_fp64: AnalysisFactor0; jax_cpu_dense_fp64_nufft: AnalysisFactor1). Whole-graph fitting evaluates eve",
+   "traceback_tail": [
+    "Traceback (most recent call last):",
+    "  File \"scripts/multi_dataset/features/imaging_and_interferometer/modeling.py\", line 280, in <module>",
+    "    result_list = search.fit(model=factor_graph.global_prior_model, analysis=factor_graph)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 299, in fit",
+    "    return self._fit_and_output(model=model, analysis=analysis, info=info)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 318, in _fit_and_output",
+    "    analysis = analysis.modify_before_fit(paths=self.paths, model=model)",
+    "  File \"site-packages/autofit/graphical/declarative/collection.py\", line 170, in modify_before_fit",
+    "    self.check_setup_agreement()",
+    "  File \"site-packages/autofit/graphical/declarative/collection.py\", line 221, in check_setup_agreement",
+    "    raise exc.SearchException(",
+    "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis, but its factors resolved different compute setups (jax_cpu_dense_fp64: AnalysisFactor0; jax_cpu_dense_fp64_nufft: AnalysisFactor1). Whole-graph fitting evaluates eve"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autolens:scripts/multi_dataset/features/pixelization/modeling.py",
+   "project": "autolens",
+   "script": "scripts/multi_dataset/features/pixelization/modeling.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis with is_jax=True, but these factors have is_jax=False: AnalysisFactor0, AnalysisFactor1. Whole-graph fitting requires every factor to use the same backend: build ever",
+   "traceback_tail": [
+    "    return self._fit_and_output(model=model, analysis=analysis, info=info)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 336, in _fit_and_output",
+    "    result = self.start_resume_fit(analysis=analysis, model=model)",
+    "  File \"site-packages/autofit/non_linear/search/runtime.py\", line 237, in decorated",
+    "    return func(self, *args, **kwargs)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 422, in start_resume_fit",
+    "    preflight.check_runtime_gates(self, analysis, model)",
+    "  File \"site-packages/autofit/non_linear/search/preflight.py\", line 352, in check_runtime_gates",
+    "    inner.check_backend_agreement()",
+    "  File \"site-packages/autofit/graphical/declarative/collection.py\", line 134, in check_backend_agreement",
+    "    raise exc.SearchException(",
+    "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis with is_jax=True, but these factors have is_jax=False: AnalysisFactor0, AnalysisFactor1. Whole-graph fitting requires every factor to use the same backend: build ever"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autolens:scripts/weak/features/strong_lensing/modeling.py",
+   "project": "autolens",
+   "script": "scripts/weak/features/strong_lensing/modeling.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis with is_jax=False, but these factors have is_jax=True: AnalysisFactor1. Whole-graph fitting requires every factor to use the same backend: build every factor's analys",
+   "traceback_tail": [
+    "    return self._fit_and_output(model=model, analysis=analysis, info=info)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 336, in _fit_and_output",
+    "    result = self.start_resume_fit(analysis=analysis, model=model)",
+    "  File \"site-packages/autofit/non_linear/search/runtime.py\", line 237, in decorated",
+    "    return func(self, *args, **kwargs)",
+    "  File \"site-packages/autofit/non_linear/search/abstract_search.py\", line 422, in start_resume_fit",
+    "    preflight.check_runtime_gates(self, analysis, model)",
+    "  File \"site-packages/autofit/non_linear/search/preflight.py\", line 352, in check_runtime_gates",
+    "    inner.check_backend_agreement()",
+    "  File \"site-packages/autofit/graphical/declarative/collection.py\", line 134, in check_backend_agreement",
+    "    raise exc.SearchException(",
+    "autofit.exc.SearchException: The FactorGraphModel FactorGraphModel0 is fitted as one analysis with is_jax=False, but these factors have is_jax=True: AnalysisFactor1. Whole-graph fitting requires every factor to use the same backend: build every factor's analys"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autolens:scripts/weak/modeling.py",
+   "project": "autolens",
+   "script": "scripts/weak/modeling.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "AttributeError: 'jaxlib._jax.ArrayImpl' object has no attribute 'grid'",
+   "traceback_tail": [
+    "    return _method(self, *args, **kwargs)",
+    "  File \"site-packages/autolens/weak/model/visualizer.py\", line 73, in visualize",
+    "    plotter.fit_weak(fit=fit, quick_update=quick_update)",
+    "  File \"site-packages/autolens/weak/model/plotter.py\", line 63, in fit_weak",
+    "    subplot_fit_weak(",
+    "  File \"site-packages/autolens/weak/plot/fit_weak_plots.py\", line 190, in subplot_fit_weak",
+    "    plot_shear_yx_2d(",
+    "  File \"site-packages/autolens/weak/plot/weak_dataset_plots.py\", line 66, in plot_shear_yx_2d",
+    "    positions = _positions_yx(shear_yx)",
+    "  File \"site-packages/autolens/weak/plot/weak_dataset_plots.py\", line 34, in _positions_yx",
+    "    grid = shear_yx.grid",
+    "AttributeError: 'jaxlib._jax.ArrayImpl' object has no attribute 'grid'"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  },
+  {
+   "id": "autolens:scripts/weak/real_data/a2744.py",
+   "project": "autolens",
+   "script": "scripts/weak/real_data/a2744.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "AttributeError: 'jaxlib._jax.ArrayImpl' object has no attribute 'grid'",
+   "traceback_tail": [
+    "    return _method(self, *args, **kwargs)",
+    "  File \"site-packages/autolens/weak/model/visualizer.py\", line 73, in visualize",
+    "    plotter.fit_weak(fit=fit, quick_update=quick_update)",
+    "  File \"site-packages/autolens/weak/model/plotter.py\", line 63, in fit_weak",
+    "    subplot_fit_weak(",
+    "  File \"site-packages/autolens/weak/plot/fit_weak_plots.py\", line 190, in subplot_fit_weak",
+    "    plot_shear_yx_2d(",
+    "  File \"site-packages/autolens/weak/plot/weak_dataset_plots.py\", line 66, in plot_shear_yx_2d",
+    "    positions = _positions_yx(shear_yx)",
+    "  File \"site-packages/autolens/weak/plot/weak_dataset_plots.py\", line 34, in _positions_yx",
+    "    grid = shear_yx.grid",
+    "AttributeError: 'jaxlib._jax.ArrayImpl' object has no attribute 'grid'"
+   ],
+   "seen_in_runs": [
+    45805219063
+   ]
+  }
+ ],
+ "windows": [
+  {
+   "failing_run": 45805219063,
+   "last_passing_run": 45669536772,
+   "repos": {
+    "PyAutoArray": {
+     "from": "5240c7e88618d4bb0d9845e07e3ddf4e18bef1d7",
+     "to": "e261e6d6f9894ef50d4302f4fc63482b5a989acd",
+     "prs": [
+      715
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoCTI": {
+     "from": "3776013c4c82f7dcc04ef60ef1ecdda6c169dc0f",
+     "to": "3776013c4c82f7dcc04ef60ef1ecdda6c169dc0f",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoFit": {
+     "from": "14c172ea6360e6398b4125136867f95f8e995d47",
+     "to": "67164d229030bc8dbfc27ab68e5bf2fbfbf1f1cb",
+     "prs": [
+      1799,
+      1800
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoGalaxy": {
+     "from": "d703fd11d96965447855005007fd0524daa883fd",
+     "to": "9c3916391d76bd9c68db3a1bdd29b567386ad621",
+     "prs": [
+      758,
+      760
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoHands": {
+     "from": "191c5929dcfb8f2064f6055eb91fbb662e5d15e3",
+     "to": "55737476584e41e75b3a95a3cc8cb1cb3c566a06",
+     "prs": [],
+     "commits_without_pr": [
+      ["5573747658", "2026-11-26T10:51:24Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["53761e3fc8", "2026-11-25T19:34:27Z", "docs(hands): auto-update release-board strip [skip ci]"]
+     ]
+    },
+    "PyAutoHeart": {
+     "from": "bc6f9f77848fb283343edcf45a05d95e4c097264",
+     "to": "6db3634504767dddb53d803415a0eca8916299ee",
+     "prs": [],
+     "commits_without_pr": [
+      ["6db3634504", "2026-11-26T10:48:25Z", "heart: publish dev-box board (local-only check families)"],
+      ["72df0d4555", "2026-11-26T10:27:44Z", "heart: publish dev-box board (local-only check families)"],
+      ["b35134dde8", "2026-11-26T09:56:05Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["b29c9a99b9", "2026-11-26T09:53:52Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["9eeff2d58c", "2026-11-26T09:51:20Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["e29554dcca", "2026-11-26T09:47:45Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["0714427b54", "2026-11-25T22:58:38Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["a0ad2e6f8f", "2026-11-25T22:57:09Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["d44d6572d4", "2026-11-25T22:52:45Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["d46e3bd389", "2026-11-25T18:50:04Z", "chore(heart): token push check sidecar [skip ci]"]
+     ]
+    },
+    "PyAutoLens": {
+     "from": "404f34036ad0e22cdd248c381d1ea2645690af7e",
+     "to": "cf591d0e0bf05de65c9967c3bfd411a03e28e156",
+     "prs": [
+      893,
+      894
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoNerves": {
+     "from": "3af6de8d6f9262289bd5e9dd2d78e191403332f1",
+     "to": "3af6de8d6f9262289bd5e9dd2d78e191403332f1",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autofit_workspace": {
+     "from": "0185a8e050a2bdac86aef5fe6823435853fb41d7",
+     "to": "df15f7efbb2b4d8ac0958aa6f4095f09fcc80e87",
+     "prs": [
+      186
+     ],
+     "commits_without_pr": [
+      ["d76be05ad3", "2026-11-25T19:18:36Z", "Release 2026.11.25.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autofit_workspace_test": {
+     "from": "f45443563fbfa0be43600a206597d352a48fadfc",
+     "to": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+     "prs": [],
+     "commits_without_pr": [
+      ["00fc0e50d2", "2026-11-25T18:58:22Z", "pre build"]
+     ]
+    },
+    "autogalaxy_workspace": {
+     "from": "c694bbdf0335d89f7f6406a8f4a82adc48058c2b",
+     "to": "ccbcd4cfc37aa6488f23c57e34df55869ef7a000",
+     "prs": [],
+     "commits_without_pr": [
+      ["ccbcd4cfc3", "2026-11-25T19:18:42Z", "Release 2026.11.25.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autogalaxy_workspace_test": {
+     "from": "83296adf4cf77e5b392398e7393821e3e21d8bb7",
+     "to": "83296adf4cf77e5b392398e7393821e3e21d8bb7",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autolens_workspace": {
+     "from": "50a892f0e8dc4d70dbfa8e72bd8808d2fbe68394",
+     "to": "c1f140afa52b4ed12e560369a14d5ce2ccb236f9",
+     "prs": [
+      689,
+      690
+     ],
+     "commits_without_pr": [
+      ["ae57478932", "2026-11-25T19:19:10Z", "Release 2026.11.25.1: bump Colab URL tag refs"],
+      ["b4ef6e2e48", "2026-11-25T18:58:18Z", "pre build"]
+     ]
+    },
+    "autolens_workspace_test": {
+     "from": "0e95008825633ce3450d68e199291ccc763ca5c8",
+     "to": "6a2e17dc08365d50163fa16ef181894d7bc91913",
+     "prs": [
+      373
+     ],
+     "commits_without_pr": []
+    }
+   }
+  }
+ ],
+ "pull_requests": [
+  {
+   "repo": "PyAutoArray",
+   "number": 715,
+   "title": "feat: lazy_sparse_operator defaults to auto (R6); fix numba multi-mapper sparse data vector",
+   "merged_at": "2026-11-26T09:42:16Z",
+   "files": [
+    "autoarray/config/general.yaml",
+    "autoarray/dataset/imaging/dataset.py",
+    "autoarray/dataset/interferometer/dataset.py",
+    "autoarray/dataset/lazy_operator.py",
+    "autoarray/inversion/inversion/imaging_numba/sparse.py",
+    "autoarray/settings.py",
+    "test_autoarray/inversion/inversion/test_lazy_operator.py"
+   ]
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1799,
+   "title": "release 2026.11.25.1: Colab URL bump",
+   "merged_at": "2026-11-25T22:48:23Z",
+   "files": [
+    "README.md",
+    "docs/index.md",
+    "docs/overview/python_api.md",
+    "paper/paper.md"
+   ]
+  },
+  {
+   "repo": "PyAutoFit",
+   "number": 1800,
+   "title": "feat: searches default to number_of_cores=\"auto\" (R6)",
+   "merged_at": "2026-11-26T09:45:44Z",
+   "files": [
+    "autofit/interpolator/covariance.py",
+    "autofit/non_linear/grid/grid_search/__init__.py",
+    "autofit/non_linear/search/_template/search.py",
+    "autofit/non_linear/search/abstract_search.py",
+    "autofit/non_linear/search/mcmc/abstract_mcmc.py",
+    "autofit/non_linear/search/mcmc/blackjax/nuts/search.py",
+    "autofit/non_linear/search/mcmc/blackjax/smc/search.py",
+    "autofit/non_linear/search/mcmc/emcee/search.py",
+    "autofit/non_linear/search/mcmc/zeus/search.py",
+    "autofit/non_linear/search/nest/abstract_nest.py",
+    "autofit/non_linear/search/nest/dynesty/search/abstract.py",
+    "autofit/non_linear/search/nest/dynesty/search/dynamic.py",
+    "autofit/non_linear/search/nest/dynesty/search/static.py",
+    "autofit/non_linear/search/nest/nautilus/search.py",
+    "autofit/non_linear/search/nest/nss/search.py",
+    "autofit/non_linear/settings.py",
+    "test_autofit/non_linear/search/mcmc/test_emcee.py",
+    "test_autofit/non_linear/search/mcmc/test_zeus.py",
+    "test_autofit/non_linear/search/nest/test_dynesty.py",
+    "test_autofit/non_linear/search/nest/test_nautilus.py",
+    "test_autofit/non_linear/search/template_toy_search.py",
+    "test_autofit/non_linear/test_dict.py"
+   ]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 758,
+   "title": "release 2026.11.25.1: Colab URL bump",
+   "merged_at": "2026-11-25T22:48:28Z",
+   "files": [
+    "README.md",
+    "docs/howtogalaxy/howtogalaxy.md",
+    "docs/index.md",
+    "docs/overview/overview_1_start_here.md",
+    "docs/overview/overview_2_new_user_guide.md",
+    "paper/paper.md"
+   ]
+  },
+  {
+   "repo": "PyAutoGalaxy",
+   "number": 760,
+   "title": "feat: analyses default to setup=\"auto\"; explicit use_jax opts out (R6)",
+   "merged_at": "2026-11-26T09:45:49Z",
+   "files": [
+    "autogalaxy/abstract_fit.py",
+    "autogalaxy/analysis/analysis/dataset.py",
+    "autogalaxy/analysis/analysis/setup.py",
+    "autogalaxy/analysis/setup_util.py",
+    "autogalaxy/imaging/model/analysis.py",
+    "autogalaxy/interferometer/model/analysis.py",
+    "test_autogalaxy/analysis/analysis/test_analysis_dataset.py",
+    "test_autogalaxy/imaging/test_fit_imaging.py",
+    "test_autogalaxy/interferometer/test_fit_interferometer.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 893,
+   "title": "release 2026.11.25.1: Colab URL bump",
+   "merged_at": "2026-11-25T22:48:34Z",
+   "files": [
+    "README.md",
+    "docs/howtolens/howtolens.md",
+    "docs/index.md",
+    "docs/overview/overview_1_start_here.md",
+    "docs/overview/overview_2_new_user_guide.md",
+    "paper/paper.md"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 894,
+   "title": "feat: lens analyses default to setup=\"auto\"; explicit use_jax opts out (R6)",
+   "merged_at": "2026-11-26T09:45:54Z",
+   "files": [
+    "autolens/analysis/analysis/dataset.py",
+    "autolens/analysis/analysis/setup.py",
+    "autolens/imaging/model/analysis.py",
+    "autolens/interferometer/model/analysis.py",
+    "autolens/point/model/analysis.py",
+    "autolens/weak/model/analysis.py",
+    "test_autolens/aggregator/test_fit_dataset_setup.py",
+    "test_autolens/imaging/model/test_analysis_imaging_setup.py",
+    "test_autolens/imaging/test_fit_imaging.py",
+    "test_autolens/interferometer/model/test_analysis_interferometer.py",
+    "test_autolens/interferometer/test_fit_interferometer.py",
+    "test_autolens/interferometer/test_simulate_and_fit_interferometer.py",
+    "test_autolens/point/model/test_analysis_point_setup.py",
+    "test_autolens/weak/test_analysis.py"
+   ]
+  },
+  {
+   "repo": "autofit_workspace",
+   "number": 186,
+   "title": "scripts: refresh model/jsons/collection.json for compound-prior serialisation",
+   "merged_at": "2026-11-26T10:50:54Z",
+   "files": [
+    "scripts/model/jsons/collection.json"
+   ]
+  },
+  {
+   "repo": "autolens_workspace",
+   "number": 689,
+   "title": "docs: auto compute-setup guide, cpu_fast override example, HPC fix (5F PR1)",
+   "merged_at": "2026-11-25T20:14:50Z",
+   "files": [
+    "llms-full.txt",
+    "notebooks/group/features/pixelization/cpu_fast_modeling.ipynb",
+    "notebooks/guides/README.md",
+    "notebooks/guides/advanced/README.md",
+    "notebooks/guides/advanced/auto_setup.ipynb",
+    "notebooks/guides/hpc/README.md",
+    "notebooks/guides/hpc/example_cpu_and_gpu.ipynb",
+    "notebooks/guides/using_jax.ipynb",
+    "notebooks/imaging/features/pixelization/cpu_fast_modeling.ipynb",
+    "notebooks/imaging/features/pixelization/fit.ipynb",
+    "notebooks/imaging/features/pixelization/modeling.ipynb",
+    "notebooks/imaging/modeling.ipynb",
+    "notebooks/imaging/start_here.ipynb",
+    "notebooks/interferometer/features/datacube/delaunay.ipynb",
+    "notebooks/interferometer/features/datacube/modeling.ipynb",
+    "notebooks/interferometer/features/datacube/start_here.ipynb",
+    "notebooks/interferometer/features/pixelization/delaunay.ipynb",
+    "notebooks/interferometer/features/pixelization/fit.ipynb",
+    "notebooks/interferometer/features/pixelization/modeling.ipynb",
+    "notebooks/interferometer/features/pixelization/source_science.ipynb",
+    "notebooks/interferometer/modeling.ipynb",
+    "notebooks/multi_galaxy/features/pixelization/cpu_fast_modeling.ipynb",
+    "scripts/group/features/pixelization/cpu_fast_modeling.py",
+    "scripts/guides/README.md",
+    "scripts/guides/advanced/README.md",
+    "scripts/guides/advanced/auto_setup.py",
+    "scripts/guides/hpc/README.md",
+    "scripts/guides/hpc/batch_cpu/submit",
+    "scripts/guides/hpc/batch_gpu/submit",
+    "scripts/guides/hpc/example_cpu_and_gpu.py",
+    "scripts/guides/using_jax.py",
+    "scripts/imaging/features/pixelization/cpu_fast_modeling.py",
+    "scripts/imaging/features/pixelization/fit.py",
+    "scripts/imaging/features/pixelization/modeling.py",
+    "scripts/imaging/modeling.py",
+    "scripts/imaging/start_here.py",
+    "scripts/interferometer/features/datacube/delaunay.py",
+    "scripts/interferometer/features/datacube/modeling.py",
+    "scripts/interferometer/features/datacube/start_here.py",
+    "scripts/interferometer/features/pixelization/delaunay.py",
+    "scripts/interferometer/features/pixelization/fit.py",
+    "scripts/interferometer/features/pixelization/modeling.py",
+    "scripts/interferometer/features/pixelization/source_science.py",
+    "scripts/interferometer/modeling.py",
+    "scripts/multi_galaxy/features/pixelization/cpu_fast_modeling.py",
+    "smoke_tests.txt",
+    "start_here.ipynb",
+    "start_here.py",
+    "workspace_index.json"
+   ]
+  },
+  {
+   "repo": "autolens_workspace",
+   "number": 690,
+   "title": "docs: SLaM scripts pass one setup=\"auto\" to every stage (5F PR2)",
+   "merged_at": "2026-11-25T20:14:54Z",
+   "files": [
+    "llms-full.txt",
+    "notebooks/group/features/advanced/double_source_plane_lens/slam.ipynb",
+    "notebooks/group/features/advanced/mass_stellar_dark/slam.ipynb",
+    "notebooks/group/features/advanced/subhalo/detect/start_here.ipynb",
+    "notebooks/group/features/linear_light_profiles/slam.ipynb",
+    "notebooks/group/features/multi_gaussian_expansion/slam.ipynb",
+    "notebooks/group/features/no_lens_light/slam.ipynb",
+    "notebooks/group/features/pixelization/slam.ipynb",
+    "notebooks/group/slam.ipynb",
+    "notebooks/guides/modeling/slam_start_here.ipynb",
+    "notebooks/imaging/features/advanced/double_source_plane_lens/slam.ipynb",
+    "notebooks/imaging/features/advanced/mass_stellar_dark/slam.ipynb",
+    "notebooks/imaging/features/advanced/subhalo/detect/start_here.ipynb",
+    "notebooks/imaging/features/advanced/subhalo/sensitivity/slam_source_parametric.ipynb",
+    "notebooks/imaging/features/extra_galaxies/slam.ipynb",
+    "notebooks/imaging/features/linear_light_profiles/slam.ipynb",
+    "notebooks/imaging/features/multi_gaussian_expansion/slam.ipynb",
+    "notebooks/imaging/features/no_lens_light/slam.ipynb",
+    "notebooks/imaging/features/pixelization/slam.ipynb",
+    "notebooks/imaging/features/scaling_relation/slam.ipynb",
+    "notebooks/interferometer/features/advanced/subhalo/detect/start_here.ipynb",
+    "notebooks/interferometer/features/extra_galaxies/slam.ipynb",
+    "notebooks/interferometer/features/linear_light_profiles/slam.ipynb",
+    "notebooks/interferometer/features/multi_gaussian_expansion/slam.ipynb",
+    "notebooks/interferometer/features/pixelization/slam.ipynb",
+    "notebooks/interferometer/features/scaling_relation/slam.ipynb",
+    "notebooks/multi_dataset/features/slam/independent.ipynb",
+    "notebooks/multi_dataset/features/slam/simultaneous.ipynb",
+    "notebooks/multi_galaxy/features/advanced/double_source_plane_lens/slam.ipynb",
+    "notebooks/multi_galaxy/features/advanced/mass_stellar_dark/slam.ipynb",
+    "notebooks/multi_galaxy/features/advanced/subhalo/detect/start_here.ipynb",
+    "notebooks/multi_galaxy/features/extra_galaxies/slam.ipynb",
+    "notebooks/multi_galaxy/features/linear_light_profiles/slam.ipynb",
+    "notebooks/multi_galaxy/features/multi_gaussian_expansion/slam.ipynb",
+    "notebooks/multi_galaxy/features/no_lens_light/slam.ipynb",
+    "notebooks/multi_galaxy/features/pixelization/slam.ipynb",
+    "notebooks/multi_galaxy/features/scaling_relation/slam.ipynb",
+    "notebooks/multi_galaxy/slam.ipynb",
+    "scripts/group/features/advanced/double_source_plane_lens/slam.py",
+    "scripts/group/features/advanced/mass_stellar_dark/slam.py",
+    "scripts/group/features/advanced/subhalo/detect/start_here.py",
+    "scripts/group/features/linear_light_profiles/slam.py",
+    "scripts/group/features/multi_gaussian_expansion/slam.py",
+    "scripts/group/features/no_lens_light/slam.py",
+    "scripts/group/features/pixelization/slam.py",
+    "scripts/group/slam.py",
+    "scripts/guides/modeling/slam_start_here.py",
+    "scripts/imaging/features/advanced/double_source_plane_lens/slam.py",
+    "scripts/imaging/features/advanced/mass_stellar_dark/slam.py",
+    "scripts/imaging/features/advanced/subhalo/detect/start_here.py",
+    "scripts/imaging/features/advanced/subhalo/sensitivity/slam_source_parametric.py",
+    "scripts/imaging/features/extra_galaxies/slam.py",
+    "scripts/imaging/features/linear_light_profiles/slam.py",
+    "scripts/imaging/features/multi_gaussian_expansion/slam.py",
+    "scripts/imaging/features/no_lens_light/slam.py",
+    "scripts/imaging/features/pixelization/slam.py",
+    "scripts/imaging/features/scaling_relation/slam.py",
+    "scripts/interferometer/features/advanced/subhalo/detect/start_here.py",
+    "scripts/interferometer/features/extra_galaxies/slam.py",
+    "scripts/interferometer/features/linear_light_profiles/slam.py",
+    "scripts/interferometer/features/multi_gaussian_expansion/slam.py",
+    "scripts/interferometer/features/pixelization/slam.py",
+    "scripts/interferometer/features/scaling_relation/slam.py",
+    "scripts/multi_dataset/features/slam/independent.py",
+    "scripts/multi_dataset/features/slam/simultaneous.py",
+    "scripts/multi_galaxy/features/advanced/double_source_plane_lens/slam.py",
+    "scripts/multi_galaxy/features/advanced/mass_stellar_dark/slam.py",
+    "scripts/multi_galaxy/features/advanced/subhalo/detect/start_here.py",
+    "scripts/multi_galaxy/features/extra_galaxies/slam.py",
+    "scripts/multi_galaxy/features/linear_light_profiles/slam.py",
+    "scripts/multi_galaxy/features/multi_gaussian_expansion/slam.py",
+    "scripts/multi_galaxy/features/no_lens_light/slam.py",
+    "scripts/multi_galaxy/features/pixelization/slam.py",
+    "scripts/multi_galaxy/features/scaling_relation/slam.py",
+    "scripts/multi_galaxy/slam.py",
+    "workspace_index.json"
+   ]
+  },
+  {
+   "repo": "autolens_workspace_test",
+   "number": 373,
+   "title": "test: pin lazy_sparse_operator off on the interferometer mapping reference fit (R6)",
+   "merged_at": "2026-11-26T09:45:58Z",
+   "files": [
+    "scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py"
+   ]
+  }
+ ]
+}
