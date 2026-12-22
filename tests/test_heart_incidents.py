@@ -840,7 +840,8 @@ def test_a_reading_without_reasons_detail_opens_and_clears_nothing(old):
     rec = one_failure()
     for records in ([], [rec]):
         res = see(records, old, now=t(9))
-        assert "no reasons_detail" in only(res["actions"])["detail"]
+        said = str(old.get("verdict") or old.get("status") or "no verdict").upper()
+        assert f"({said})" in only(res["actions"])["detail"]
         assert res["records"] == records and res["changed"] == []
     with pytest.raises(inc.IncidentError, match="could not be read whole"):
         inc.move(rec, "verified", t(12), "p", runs=[GOOD], reading=inc.read(old, t(9)))
@@ -1130,6 +1131,28 @@ def test_evidence_against_a_check_that_has_no_place_in_time_refuses(lost, bad):
             inc.move(kept, "verified", t(16), "p", runs=runs)
 
 
+LATER = {**run(3, t(13)), "checks": {SCRIPT: "failed"}}
+UNFINISHED = {**run(4, t(13, minute=30), ""), "completed_at": "", "checks": {SCRIPT: "failed"}}
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("extra, kept", [
+    ([LATER], t(13)), ([UNFINISHED], t(13, minute=30)), ([LATER, UNFINISHED], t(13, minute=30)),
+    ([LATER, {**UNFINISHED, "created_at": ""}], t(13))])
+def test_a_reading_keeps_its_newest_evidence_for_a_new_incident_too(held, extra, kept):
+    """The runs were fetched after the 09:30 reading was made. What they show
+    still counts when a later call passes in only the 11:00 pass."""
+    text = failing(t(9, minute=30), 1, t(8), fail("scripts/a.py", ATTR, 1))
+    before = [one_failure()] if held else []
+    rec = only(see(before, {**text, "runs": text["runs"] + extra})["records"])
+    entry = only(rec["failures"].values())
+    assert max(entry["last_failed"], entry["doubted"]) == inc._stamp(kept)
+    rec = rec if held else awaiting(rec, t(14))
+    with pytest.raises(inc.IncidentError, match="not verified"):
+        inc.move(rec, "verified", t(16), "p", runs=[GOOD])
+    assert inc.move(rec, "verified", t(16), "p", runs=[GOOD, ok(5, t(15))])["stage"] == "verified"
+
+
 def test_whatever_cannot_be_read_and_could_be_a_failure_refuses():
     rec = one_failure()
     for junk in (None, "x", 3):
@@ -1247,6 +1270,9 @@ def test_a_named_human_can_retire_an_incident_and_it_is_no_recovery():
             inc.move(held, "retired", t(13), "the script was deleted", **who)
     with pytest.raises(inc.IncidentError, match="in words"):
         inc.move(held, "retired", t(13), " ", retired_by="Ada")
+    named = {**held, "retired_by": "Ada"}  # a name from before is not this decision
+    with pytest.raises(inc.IncidentError, match="needs retired_by"):
+        inc.move(named, "retired", t(13), "the script was deleted")
     done = inc.move(held, "retired", t(13), "the script was deleted", retired_by="Ada")
     assert not inc.is_open(done) and done["resolved_at"] == "" and done["retired_by"] == "Ada"
     assert inc.parse(json.dumps(done)) == ([done], [])
@@ -1258,6 +1284,14 @@ def test_a_named_human_can_retire_an_incident_and_it_is_no_recovery():
     new = see([done], failing(t(21), 5, t(20), fail("scripts/a.py", ATTR, 5)))["records"][1]
     assert (new["episode_of"], new["marks"]["recurring"]) == ("", False)
     assert new["links"] == [{"incident": done["incident"], "why": "same failure, retired"}]
+
+
+def test_a_checkout_retired_and_behind_again_the_same_day_opens_again():
+    first = only(see([], doc(t(9), behind(), vantage="laptop"))["records"])
+    done = inc.move(first, "retired", t(10), "that checkout is gone", retired_by="Ada")
+    res = see([done], doc(t(12), behind(), vantage="laptop"))
+    assert [a["action"] for a in res["actions"]] == ["open", "linked"]
+    assert res["records"][1]["incident"] != done["incident"]
 
 
 @pytest.mark.parametrize("spoil", [

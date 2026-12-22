@@ -118,6 +118,7 @@ NOT_RUN = {"skipped", "skip", "absent", "quarantined", "removed"}
 #: Later than any run: evidence against a check that cannot be placed in time.
 NEVER = "9999"
 #: Why failures with different messages opened as one incident.
+RETIRED = "same failure, retired"
 PROBABLE = {"stack": "hung in one call, probable", "weak": "moved numbers, probable"}
 
 
@@ -428,7 +429,8 @@ def read(doc: dict, now) -> dict:
     reasons = _reasons(_rows(doc, "reasons_detail", problems), place, problems)
     failures = _rows(doc, "failures", problems)
     if not isinstance(doc.get("reasons_detail"), list):
-        problems.append("no reasons_detail: not a Heart reading, or an older one")
+        said = str(doc.get("verdict") or doc.get("status") or "no verdict").upper()[:20]
+        problems.append(f"no reasons_detail: not a Heart reading, or an older one ({said})")
         failures = []
     out = {"at": _stamp(at or now), "vantage": place or FEED, "reasons": reasons,
            "attempts": attempts,
@@ -668,9 +670,11 @@ def _open(units: list[dict], reading: dict, previous: dict | None, links: dict) 
     evidence = sorted({e for u in units for e in u["evidence"]})
     day = max(u["failed_at"] for u in units)[:10]
     # From the evidence alone, so two writers of one reading agree. The previous
-    # episode is in it because a checkout can fall behind twice in a day.
+    # episode, verified or retired, is in it because a checkout can fall behind
+    # twice in a day.
     ident = _hash(sorted(u["key"] for u in units), evidence or [day],
-                  previous["incident"] if previous else "")
+                  previous["incident"] if previous else "",
+                  sorted(i for i, why in links.items() if why == RETIRED))
     rec = {KEY: f"hi-{day}-{ident}", "schema": SCHEMA, "stage": "detected", "owner": OWNER,
            "opened_at": reading["at"], "last_observed": reading["at"], "resolved_at": "",
            "vantages": [], "repos": [], "failures": {}, "reasons": {}, "unjudged": [],
@@ -734,6 +738,7 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
     actions: list[dict] = []
     matched: dict[str, list[dict]] = {}   # incident id → the failures it took
     left: list[dict] = []
+    fresh: list[dict] = []                # the incidents this reading opened
     kin: dict[str, str] = {}              # new failure → the incident it may not join
 
     def act(what, rec, detail=""):
@@ -843,13 +848,14 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
                  if any(e["check"] == u["check"] and not _is_bare(u) for u in units)}
         links.update({kin[u["key"]]: "same error, after its repair was recorded"
                       for u in units if u["key"] in kin})
-        links.update({r[KEY]: "same failure, retired" for r in recs for u in units
+        links.update({r[KEY]: RETIRED for r in recs for u in units
                       if r["stage"] == "retired" and u["key"] in r["failures"]})
         rec = _open(units, reading, _previous(units, recs), links)
         if rec[KEY] in blocked_ids or rec[KEY] in before:
             act("refused", rec, "that id is already in the record and cannot be updated")
             continue
         recs.append(rec)
+        fresh.append(rec)
         matched[rec[KEY]] = units
         act("open", rec, summary(rec)["failing"])
         for link in rec["links"]:
@@ -863,6 +869,7 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
         else:
             _absence(rec, reading, act)
         _coverage(rec, reading, act)
+    for rec in live + fresh:  # a new incident too: its reading may hold a later failure
         for e in rec["failures"].values():  # a cited run may be described only now
             e["cited"] = _add([], [flows.get(c, c) for c in e["cited"]])
             e["flows"] = _add(e["flows"], [c for c in e["cited"] if "/" in c])
@@ -1011,11 +1018,12 @@ def _said(run: dict, check: str) -> str:
          and bare(check) in (k, check)), said)
 
 
-def _against(e: dict, runs: list[dict], reading: dict | None) -> tuple[str, str]:
-    """(time, in words) of the newest evidence against a held failure, from all
-    there is: what the record holds, every run, and what the reading lists. What
-    cannot be placed in time counts as newer than any pass (`NEVER`)."""
-    found = [(e["last_failed"], ""), (e["doubted"], "")]
+def _against(e: dict, runs: list[dict], reading: dict | None) -> tuple[str, str, str]:
+    """(time, in words, last known time) of the newest evidence against a held
+    failure, from all there is: what the record holds, every run, and what the
+    reading lists. What cannot be placed in time counts as newer than any pass
+    (`NEVER`); the last known time is the newest that any of it does give."""
+    found, known = [(e["last_failed"], ""), (e["doubted"], "")], []
     for run in runs:
         said, flow = _said(run, e["check"]), _flow(run)
         ended = run["conclusion"] != "success" and (run["conclusion"] or run["completed_at"])
@@ -1029,11 +1037,13 @@ def _against(e: dict, runs: list[dict], reading: dict | None) -> tuple[str, str]
         found.append((run["created_at"] if placed else NEVER,
                       f"run {run['run'] or 'unknown'} {what}"
                       + ("" if placed else ", and its id or times are missing")))
+        known += [run["created_at"], run["completed_at"]] if not placed else []
     for u in reading["failures"] if reading else []:
         if (u["check"] == e["check"] or (_is_bare(u) and _related(u, e))) and _is_news(u, e):
             found.append((u["failed_at"],
                           f"the reading of {reading['at']} lists it with newer evidence"))
-    return max(found, key=lambda f: f[0])
+    known += [when for when, _ in found if when != NEVER]
+    return *max(found, key=lambda f: f[0]), max(known)
 
 
 def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None) -> dict:
@@ -1048,7 +1058,8 @@ def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None
             out["missing"] = (f"{key}: needs a newer full reading from "
                               f"{'/'.join(rec['vantages'])} without it")
         return out
-    out["against"], out["why"] = against, _ = _against(e, runs, reading)
+    against, out["why"], _ = _against(e, runs, reading)
+    out["against"] = against
     out["passes"] = {f: p for f, p in e["passes"].items()
                      if p["created_at"] > against and not _fix_problem(rec, p)}
     for run in sorted(runs, key=lambda r: r["created_at"]):
@@ -1087,8 +1098,8 @@ def _doubt(rec: dict, runs: list[dict], reading: dict | None, at: str) -> dict[s
     for k, e in rec["failures"].items():
         if e["kind"] in BY_READING:
             continue
-        against, why = _against(e, runs, reading)
-        against = at if against == NEVER else against
+        against, why, known = _against(e, runs, reading)
+        against = max(at, known) if against == NEVER else against
         if against > max(e["last_failed"], e["doubted"]):
             e["doubted"], new[k] = against, why
             if e["state"] == "passed":
@@ -1175,7 +1186,7 @@ def move(rec: dict, to: str, now, why: str, *, runs=(), reading: dict | None = N
         _check_field(name, value)
         rec[name] = value
     need = NEEDS.get(to)
-    if need and not rec[need]:
+    if need and not (fields if to == "retired" else rec).get(need):
         raise IncidentError(f"{rec[KEY]}: {to} needs {need}")
     if to in ("awaiting-validation", "verified"):
         waiting = [_name(f) for f in rec["fixes"] if not _stamp(f.get("merged_at"))]
