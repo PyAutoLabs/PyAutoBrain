@@ -255,18 +255,26 @@ def _suspects(fails: list[_Failure], ev: _Evidence) -> list[dict]:
             for r, o in zip(rows, order)]
 
 
-def _blind(fails: list[_Failure], ev: _Evidence, suspect: str, others: list[str]) -> str:
-    """Why a package whose symbol is missing is still not probable, or "". `others`
-    are the other packages that changed: one may ask for what never existed."""
+def _known(path: str, f: _Failure, ev: _Evidence, suspect: str) -> bool:
+    """Is this file ours, the script's, the suspect's or Python's own?"""
+    top = path.split("/")[0]
+    return bool(f._own(path) or top in ("scripts", *ev.repos) or ev.library(top)
+                or _key(top) == _key(suspect) or path.startswith("<frozen ")
+                or re.match(r"python3\.\d+/(?!dist-packages/)", path))
+
+
+def _blind(fails: list[_Failure], ev: _Evidence, suspect: str) -> str:
+    """Why a package whose symbol is missing is still not probable, or ""."""
     for f in fails:
-        tops = [p.split("/")[0] for p, _ in f.frames]
-        via = next((o for o in others if _key(o) in map(_key, tops)), "")
-        if via:
-            return f"{via} changed too, and the error came through it"
-        # A module can be named unlike its package, so code of neither side is a rival.
-        if others and tops and not (f._own(f.frames[-1][0]) or ev.library(tops[-1])
-                                    or _key(tops[-1]) == _key(suspect)):
-            return f"other packages changed too, and the error was raised inside {tops[-1]}"
+        # Another package that changed may ask for what never existed. A module can be
+        # named unlike its package, so every step of the traceback must be accounted for.
+        others = [p for n in f.runs for old, new in [ev.compared(n) or ({}, {})]
+                  for p in sorted(old.keys() | new.keys())
+                  if old.get(p) != new.get(p) and _key(p) != _key(suspect) and not ev.library(p)]
+        odd = next((p for p, _ in f.frames if not _known(p, f, ev, suspect)), "")
+        if others and (odd or not f.frames):
+            return (f"{others[0]} changed too, and " + (f"the error came through {odd}" if odd
+                    else "no traceback shows where the error came from"))
         for n in f.runs:
             said = _map(ev.last_pass(n).get("checks")).get(f.check)
             if n in ev.unread_runs:
@@ -487,10 +495,8 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
     elif added:
         d["notes"].append(f"the check is new since the last pass: {' and '.join(added)} added it")
     elif gone:
-        packages = [s["suspect"].split()[0] for s in suspects if s["kind"] == "package"]
         name = gone[0]["suspect"].split()[0]
-        others = [p for p in packages if p != name]
-        blind = _blind(fails, ev, name, others) if len(gone) == 1 and gone[0]["explains"] == len(fails) else (
+        blind = _blind(fails, ev, name) if len(gone) == 1 and gone[0]["explains"] == len(fails) else (
             "it does not explain every failure alone")
         if blind:
             d["notes"].append(f"{gone[0]['suspect']} is not called probable: {blind}")

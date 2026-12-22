@@ -465,8 +465,8 @@ repeats a diagnosis from that output, offline. **No live shift calls it yet.**
 - **A PR is only ever a suspect**, listed with what was seen ("changed the file
   where the error was raised"); that does not show it caused the error. `probable`
   is for a package alone: its version changed, the error says a name of it is gone,
-  the check passed in the last passing run, nothing relevant is unread and the error
-  did not come through another package that changed. It stays at `diagnosing`.
+  the check passed in the last passing run, nothing relevant is unread and, if
+  other packages changed, the whole traceback is our code or that package's. It stays at `diagnosing`.
 - **Every change in the window is in `--json`**, ranked by its best clue, never by a
   sum; `=` marks a tie. The text lists those with a clue and counts the others.
 - **A run that tested nothing is no pass** (Workspace Smoke skips when nothing

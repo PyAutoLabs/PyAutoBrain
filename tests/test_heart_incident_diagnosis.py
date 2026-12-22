@@ -334,15 +334,26 @@ def test_a_package_whose_own_name_is_gone_is_probable_and_never_more():
     assert one(package(pr(1, "alpha/x.py"), new={"numpkg": "1.0"}))["status"] == "unknown"
 
 
-@pytest.mark.parametrize("folder, new, status", [
-    ("wrap", {"numpkg": "1.1", "wrap": "2.1"}, "unknown"),      # it changed too
-    ("wrap", {"numpkg": "1.1", "wrap": "2.0"}, "probable"),     # it did not
-    ("skwrap", {"numpkg": "1.1", "wrap": "2.1"}, "unknown"),    # not named like its package
-    ("numpkg", {"numpkg": "1.1", "wrap": "2.1"}, "probable"),
-    ("", {"numpkg": "1.1", "wrap": "2.1"}, "probable")])        # raised in the script
-def test_another_changed_package_on_the_traceback_stops_a_probable(folder, new, status):
-    inside = [f'  File "site-packages/{folder}/core.py", line 3, in use', "    numpkg.tree.thing"]
-    d = one(package(tail=[*MISSING[:3], *(inside if folder else []), MISSING[-1]],
+BOTH = {"numpkg": "1.1", "wrap": "2.1"}
+
+
+@pytest.mark.parametrize("folders, new, status", [
+    (["wrap"], BOTH, "unknown"),
+    (["wrap", "numpkg"], BOTH, "unknown"),                       # only passed through
+    (["wrap", "alpha"], BOTH, "unknown"),
+    (["skwrap"], BOTH, "unknown"),                               # not named like its package
+    (["wrap"], {"numpkg": "1.1", "wrap": "2.0"}, "probable"),    # it did not change
+    (["wrap"], {**BOTH, "wrap": "2.0", "extra": "1"}, "unknown"),  # one was added
+    (["wrap"], {"numpkg": "1.1"}, "unknown"),                    # one was removed
+    (["numpkg"], BOTH, "probable"),
+    (["alpha", "numpkg"], BOTH, "probable"),
+    ([], BOTH, "probable"),                                      # raised in the script
+    (None, BOTH, "unknown"),                                     # no traceback at all
+    (None, {"numpkg": "1.1", "wrap": "2.0"}, "probable")])
+def test_a_probable_package_accounts_for_every_step_when_others_changed(folders, new, status):
+    steps = [x for folder in folders or [] for x in (
+        f'  File "site-packages/{folder}/core.py", line 3, in use', "    numpkg.tree.thing")]
+    d = one(package(tail=[*(MISSING[:3] if folders is not None else []), *steps, MISSING[-1]],
                     old={"numpkg": "1.0", "wrap": "2.0"}, new=new))
     assert d["status"] == status
 
