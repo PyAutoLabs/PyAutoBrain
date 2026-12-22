@@ -1,0 +1,123 @@
+{
+ "id": "hi12",
+ "observed_at": "2026-12-10T12:53:04Z",
+ "vantage": {
+  "source": "laptop",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md",
+  "other_vantage": {
+   "source": "published feed",
+   "verdict": "YELLOW",
+   "published_at": "2026-12-09T19:17:19Z",
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/224948d9a13115c468f778becaf1aa9a27d94b4f/README.md"
+  }
+ },
+ "reasons": [
+  "PyAutoFit: 13 commit(s) behind origin",
+  "PyAutoArray: 5 commit(s) behind origin",
+  "PyAutoGalaxy: 4 commit(s) behind origin",
+  "PyAutoLens: 2 commit(s) behind origin"
+ ],
+ "reasons_detail": [
+  {
+   "id": "lib_behind:PyAutoFit",
+   "key": "lib_behind",
+   "severity": "red",
+   "text": "PyAutoFit: 13 commit(s) behind origin",
+   "repo": "PyAutoFit",
+   "workflow": "",
+   "run_url": "",
+   "wheel_version": "",
+   "evidence_ts": "",
+   "failure_signature": ""
+  },
+  {
+   "id": "lib_behind:PyAutoArray",
+   "key": "lib_behind",
+   "severity": "red",
+   "text": "PyAutoArray: 5 commit(s) behind origin",
+   "repo": "PyAutoArray",
+   "workflow": "",
+   "run_url": "",
+   "wheel_version": "",
+   "evidence_ts": "",
+   "failure_signature": ""
+  },
+  {
+   "id": "lib_behind:PyAutoGalaxy",
+   "key": "lib_behind",
+   "severity": "red",
+   "text": "PyAutoGalaxy: 4 commit(s) behind origin",
+   "repo": "PyAutoGalaxy",
+   "workflow": "",
+   "run_url": "",
+   "wheel_version": "",
+   "evidence_ts": "",
+   "failure_signature": ""
+  },
+  {
+   "id": "lib_behind:PyAutoLens",
+   "key": "lib_behind",
+   "severity": "red",
+   "text": "PyAutoLens: 2 commit(s) behind origin",
+   "repo": "PyAutoLens",
+   "workflow": "",
+   "run_url": "",
+   "wheel_version": "",
+   "evidence_ts": "",
+   "failure_signature": ""
+  }
+ ],
+ "other_checks": ["[stale] release validation incomplete: no rehearsal for current source", "[stale] release push credential check stale (pyautolabs-bot, 68h old)", "[yellow] euclid_strong_lens_modeling_pipeline: open PR 8d old"],
+ "runs": [],
+ "failures": [
+  {
+   "id": "checkout:PyAutoFit:behind",
+   "project": "PyAutoFit",
+   "script": "",
+   "check": "lib_behind",
+   "status": "behind",
+   "commits_behind": 13,
+   "error": "PyAutoFit: 13 commit(s) behind origin",
+   "traceback_tail": [],
+   "seen_in_runs": []
+  },
+  {
+   "id": "checkout:PyAutoArray:behind",
+   "project": "PyAutoArray",
+   "script": "",
+   "check": "lib_behind",
+   "status": "behind",
+   "commits_behind": 5,
+   "error": "PyAutoArray: 5 commit(s) behind origin",
+   "traceback_tail": [],
+   "seen_in_runs": []
+  },
+  {
+   "id": "checkout:PyAutoGalaxy:behind",
+   "project": "PyAutoGalaxy",
+   "script": "",
+   "check": "lib_behind",
+   "status": "behind",
+   "commits_behind": 4,
+   "error": "PyAutoGalaxy: 4 commit(s) behind origin",
+   "traceback_tail": [],
+   "seen_in_runs": []
+  },
+  {
+   "id": "checkout:PyAutoLens:behind",
+   "project": "PyAutoLens",
+   "script": "",
+   "check": "lib_behind",
+   "status": "behind",
+   "commits_behind": 2,
+   "error": "PyAutoLens: 2 commit(s) behind origin",
+   "traceback_tail": [],
+   "seen_in_runs": []
+  }
+ ],
+ "windows": [],
+ "no_window": "No CI run is involved. Heart compared the laptop's main checkouts with origin.",
+ "no_environment": "No CI run is involved, so there are no installed packages to compare.",
+ "pull_requests": []
+}

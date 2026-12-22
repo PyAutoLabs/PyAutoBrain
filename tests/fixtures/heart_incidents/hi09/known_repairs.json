@@ -1,0 +1,16 @@
+{
+ "id": "hi09",
+ "as_of": "2026-11-26T11:37:02Z",
+ "pull_requests": [
+  {
+   "repo": "autolens_workspace",
+   "number": 692,
+   "title": "feat: drop use_jax=True from analysis constructors; setup=\"auto\" prose (R6 phase B)",
+   "opened_at": "2026-11-26T10:58:42Z",
+   "state": "merged",
+   "merged_at": "2026-11-26T11:11:36Z",
+   "merge_commit": "d4b31250ee9be7af24516dbd7471c9113c9c2b8f",
+   "url": "https://github.com/PyAutoLabs/autolens_workspace/pull/692"
+  }
+ ]
+}

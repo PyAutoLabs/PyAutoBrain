@@ -1,0 +1,145 @@
+{
+ "id": "hi15",
+ "class": "software_defect",
+ "incidents": 2,
+ "summary": "Three Heart reasons, two causes. A library regression broke one database script in both runs. Separately, the Colab check paired new wheels with an old workspace.",
+ "causes": [
+  {
+   "id": "adapt_images_child_without_model",
+   "incident": 1,
+   "class": "software_defect",
+   "cause": "Since PyAutoGalaxy#852 each child of a combined fit reloads its own adapt images, and a child read from the database has no model of its own.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoGalaxy",
+     "number": 852
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoGalaxy",
+     "number": 854
+    }
+   ],
+   "owner": "PyAutoGalaxy",
+   "first_action": "Follow the traceback to agg_util.adapt_images_from and fix the library; the script is right.",
+   "covers": [
+    "autolens_test:scripts/misc/database/scrape/multi_analysis.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854 (new test fails without the fix; the script failed on main and passes with it)",
+     "later.json: runs"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854"
+    ],
+    "first_action": [
+     "judgement: the traceback names the library function"
+    ]
+   }
+  },
+  {
+   "id": "check_f_old_workspace_tag",
+   "incident": 2,
+   "class": "release_integration",
+   "cause": "In a rehearsal, check F ran its notebook cell in the workspace of the last release. The candidate's new north-up default load (PyAutoArray#746) refuses that workspace's .fits files, which predate the PYROWS card.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoArray",
+     "number": 746
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoHeart",
+     "number": 401
+    }
+   ],
+   "owner": "PyAutoHeart",
+   "first_action": "Check which workspace version the check cloned; make a rehearsal use the workspace that ships with the candidate.",
+   "covers": [
+    "verify_install:F"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401",
+     "judgement: the library change was deliberate; the pairing of candidate and workspace was wrong"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401",
+     "https://github.com/PyAutoLabs/PyAutoArray/pull/746"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401",
+     "later.json: run 49313418057"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401 (names the north-up default load, issue PyAutoArray#745)",
+     "https://github.com/PyAutoLabs/PyAutoArray/pull/746 (the PR that made it the default)"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+    ],
+    "first_action": [
+     "judgement: the wheel versions in the log differ from the workspace version"
+    ]
+   }
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-12-14T14:23:50Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: fixes"
+  },
+  {
+   "at": "2026-12-14T15:24:56Z",
+   "state": "partly verified: the release reasons cleared, the Smoke Tests reason had not",
+   "source": "later.json: verdicts"
+  },
+  {
+   "at": "2026-12-14T15:41:20Z",
+   "state": "verified",
+   "source": "later.json: attempt 2 of run 49282781002 and verdicts"
+  }
+ ],
+ "why_incidents": "Two, because the owners and fixes are separate. The Smoke Tests reason and the release reason share the first cause: same script, same error.",
+ "unknowns": [],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854",
+   "judgement: two of the three reasons include this cause"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854",
+   "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+  ],
+  "incidents": [
+   "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/854",
+   "https://github.com/PyAutoLabs/PyAutoHeart/pull/401"
+  ],
+  "why_incidents": [
+   "evidence.json: failures[0].seen_in_runs"
+  ]
+ }
+}

@@ -1,0 +1,97 @@
+{
+ "id": "hi16",
+ "class": "obsolete_validation",
+ "incidents": 1,
+ "summary": "A library fix made a listed known failure pass, and the script treats that as a failure until the entry is removed.",
+ "causes": [
+  {
+   "id": "stale_known_failure",
+   "incident": 1,
+   "class": "obsolete_validation",
+   "cause": "PyAutoFit#1877 fixed the bug behind the KNOWN_FAILURES entry for Laplace moments with a TruncatedGaussian prior, so ep_laplace.py reported 18/20.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1877
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "autofit_workspace_test",
+     "number": 131
+    }
+   ],
+   "owner": "autofit_workspace_test",
+   "first_action": "Run the script on current main, confirm the listed failure now passes, and remove the entry.",
+   "covers": [
+    "autofit_test:scripts/graphical/ep_conformance/ep_laplace.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131",
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1877"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131 (reproduced on main with #1877; 20/20 with the entry removed)",
+     "later.json: run 50570731893"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131 (the fix changed only this repository)"
+    ],
+    "first_action": [
+     "judgement: the steps the fix PR records"
+    ]
+   }
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-12-19T03:05:10Z",
+   "state": "unfixed, a fix PR was already open",
+   "source": "known_repairs.json"
+  },
+  {
+   "at": "2026-12-19T10:13:15Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: fixes (merged 09:59:55Z) and verdicts (still RED)"
+  },
+  {
+   "at": "2026-12-20T02:45:00Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: run 50570731893 was still in progress, so it proves nothing yet"
+  },
+  {
+   "at": "2026-12-20T03:19:44Z",
+   "state": "verified",
+   "source": "later.json: run 50570731893 and verdicts"
+  }
+ ],
+ "unknowns": [
+  "The run recorded no output for the failing script, only its exit code. The reason it failed comes from the fix PR."
+ ],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+  ],
+  "incidents": [
+   "evidence.json: failures (one script)"
+  ],
+  "unknowns": [
+   "evidence.json: failures[0]"
+  ]
+ }
+}

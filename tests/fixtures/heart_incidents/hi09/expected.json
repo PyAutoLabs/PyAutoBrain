@@ -1,0 +1,316 @@
+{
+ "id": "hi09",
+ "class": "software_defect",
+ "incidents": 5,
+ "summary": "Eleven failures the morning after a set of library defaults changed to \"auto\". Each default broke something different, so there are five causes, with three owners.",
+ "causes": [
+  {
+   "id": "pooled_emcee_hang",
+   "incident": 1,
+   "class": "software_defect",
+   "cause": "PyAutoFit#1800 made searches use every core by default. A pooled Emcee fit never tells its worker processes to stop, so the script hangs when Python exits. The bug was older; the new default exposed it.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1800
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1803
+    }
+   ],
+   "owner": "PyAutoFit",
+   "first_action": "Run one script with number_of_cores=1 and with 2; then restore one core as the default.",
+   "covers": ["autofit:scripts/cookbooks/search.py", "autofit:scripts/plot/emcee_plotter.py", "autofit_test:scripts/searches/Emcee.py"],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803",
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1800"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803 (emcee_plotter.py hangs on main, finishes in 15s with the fix)",
+     "later.json: run 45853677796 (all three scripts passed)"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "first_action": [
+     "judgement: the comparison the fix PR records"
+    ]
+   }
+  },
+  {
+   "id": "pooled_zeus",
+   "incident": 2,
+   "class": "software_defect",
+   "cause": "With the same new default, a pooled Zeus fit gets wrong log probabilities and stops with \"Number of contractions exceeded maximum limit\".",
+   "status": "probable",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1800
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1803
+    }
+   ],
+   "owner": "PyAutoFit",
+   "first_action": "Run the script with one core. If it passes, restore one core as the default.",
+   "covers": [
+    "autofit_test:scripts/searches/Zeus.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803 (the author could not reproduce the same error in the Zeus conformance tests)",
+     "later.json: run 45853677796 (the script passed)"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+    ],
+    "first_action": [
+     "judgement: the default core count is what changed"
+    ]
+   }
+  },
+  {
+   "id": "sparse_route_assertions",
+   "incident": 3,
+   "class": "obsolete_validation",
+   "cause": "PyAutoArray#715 made lazy_sparse_operator default to \"auto\", so a dataset with no operator now takes the sparse route on purpose. Two scripts still asserted the old route.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoArray",
+     "number": 715
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "autogalaxy_workspace_test",
+     "number": 141
+    }
+   ],
+   "owner": "autogalaxy_workspace_test",
+   "first_action": "Confirm the new route is intended; then turn the lazy operator off in the leg that is meant to be dense.",
+   "covers": [
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_imaging_sparse_operator.py",
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141",
+     "https://github.com/PyAutoLabs/PyAutoArray/pull/715"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141 (both fail on main with the CI assertions and pass on the branch)",
+     "later.json: run 45853677796"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/complete/2026/11/sparse-routing-assertions-r6.md"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141"
+    ],
+    "first_action": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/complete/2026/11/sparse-routing-assertions-r6.md"
+    ]
+   }
+  },
+  {
+   "id": "mixed_factor_setups",
+   "incident": 4,
+   "class": "software_defect",
+   "cause": "PyAutoGalaxy#760 and PyAutoLens#894 made analyses default to setup=\"auto\". Each factor of a graph then chose its own setup or backend, and a graph fitted as one analysis refuses a mixture.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoGalaxy",
+     "number": 760
+    },
+    {
+     "repo": "PyAutoLens",
+     "number": 894
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoFit",
+     "number": 1801
+    },
+    {
+     "repo": "PyAutoGalaxy",
+     "number": 761
+    },
+    {
+     "repo": "PyAutoLens",
+     "number": 896
+    },
+    {
+     "repo": "autolens_workspace",
+     "number": 692
+    }
+   ],
+   "owner": "PyAutoFit",
+   "first_action": "Decide whether defaulted factors should share one backend (a human ruled that they should), then implement it in the graph.",
+   "covers": ["autolens:scripts/multi_dataset/features/imaging_and_interferometer/modeling.py", "autolens:scripts/multi_dataset/features/pixelization/modeling.py", "autolens:scripts/weak/features/strong_lensing/modeling.py"],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1801"
+    ],
+    "cause": ["https://github.com/PyAutoLabs/PyAutoFit/pull/1801", "https://github.com/PyAutoLabs/PyAutoLens/pull/894", "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/760"],
+    "status": ["https://github.com/PyAutoLabs/PyAutoFit/pull/1801", "https://github.com/PyAutoLabs/PyAutoLens/pull/896 (new default-setup graph tests fail without the change)", "later.json: run 45853677796 (all three scripts passed)"],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1801 (names the setup=\"auto\" default)",
+     "https://github.com/PyAutoLabs/autolens_workspace/pull/692 (names both PRs)"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1801",
+     "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/761",
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896",
+     "https://github.com/PyAutoLabs/autolens_workspace/pull/692 (pins the backend in two of the three scripts)"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1801 (adoption lives in FactorGraphModel)"
+    ],
+    "first_action": [
+     "https://github.com/PyAutoLabs/PyAutoFit/pull/1801"
+    ]
+   }
+  },
+  {
+   "id": "weak_jax_visualization",
+   "incident": 5,
+   "class": "software_defect",
+   "cause": "setup=\"auto\" makes weak-lensing analyses use JAX, and plotting a JAX weak fit crashed because the model shear was a raw array. The bug was already known (PyAutoLens#614).",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoLens",
+     "number": 894
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoLens",
+     "number": 896
+    },
+    {
+     "repo": "autolens_workspace",
+     "number": 692
+    }
+   ],
+   "owner": "PyAutoLens",
+   "first_action": "Match the error to the open issue, then build the fit used for plots with NumPy.",
+   "covers": [
+    "autolens:scripts/weak/modeling.py",
+    "autolens:scripts/weak/real_data/a2744.py"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896",
+     "https://github.com/PyAutoLabs/autolens_workspace/pull/692"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896 (a control reproduced the crash)",
+     "later.json: run 45853677796"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/autolens_workspace/pull/692",
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/894"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896",
+     "https://github.com/PyAutoLabs/autolens_workspace/pull/692"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/896"
+    ],
+    "first_action": [
+     "https://github.com/PyAutoLabs/PyAutoLens/issues/614"
+    ]
+   }
+  }
+ ],
+ "why_incidents": "Five, one per cause. Emcee and Zeus share a trigger and a fix, but they fail in different ways and only the first was reproduced.",
+ "recovery": [
+  {
+   "at": "2026-11-26T13:41:50Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: fixes"
+  },
+  {
+   "at": "2026-11-26T16:37:02Z",
+   "state": "verified by Release Integrate; the older Workspace Smoke result still showed YELLOW",
+   "source": "later.json: run 45853677796 and verdicts"
+  }
+ ],
+ "unknowns": [
+  "autolens_workspace#692 pinned the backend in four of the five autolens scripts before the library fix merged, so the passing run does not show which of the two fixes cleared them.",
+  "The pooled Emcee and Zeus paths were switched off by default, not repaired."
+ ],
+ "sources": {
+  "class": [
+   "judgement: four of the five causes"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1800",
+   "https://github.com/PyAutoLabs/PyAutoArray/pull/715",
+   "https://github.com/PyAutoLabs/PyAutoGalaxy/pull/760",
+   "https://github.com/PyAutoLabs/PyAutoLens/pull/894"
+  ],
+  "incidents": [
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1803",
+   "https://github.com/PyAutoLabs/autogalaxy_workspace_test/pull/141",
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1801",
+   "https://github.com/PyAutoLabs/PyAutoLens/pull/896"
+  ],
+  "why_incidents": [
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+  ],
+  "unknowns": [
+   "https://github.com/PyAutoLabs/autolens_workspace/pull/692",
+   "https://github.com/PyAutoLabs/PyAutoFit/pull/1803"
+  ]
+ }
+}

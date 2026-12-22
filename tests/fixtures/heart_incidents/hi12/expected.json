@@ -1,0 +1,62 @@
+{
+ "id": "hi12",
+ "class": "local_checkout",
+ "incidents": 1,
+ "summary": "Four main checkouts on the laptop had not been pulled. Nothing was wrong with the code or its CI.",
+ "causes": [
+  {
+   "id": "main_checkouts_not_pulled",
+   "incident": 1,
+   "class": "local_checkout",
+   "cause": "Commits had merged to origin/main since the laptop last pulled these four repositories.",
+   "status": "established",
+   "culprit_prs": [],
+   "culprit_in_window": false,
+   "why_not_in_window": "There is no window: being behind is the normal result of merges elsewhere, and no one PR caused it.",
+   "fix_prs": [],
+   "owner": "the laptop",
+   "first_action": "Report only. Pull each checkout when no session is using it.",
+   "covers": [
+    "checkout:PyAutoFit:behind",
+    "checkout:PyAutoArray:behind",
+    "checkout:PyAutoGalaxy:behind",
+    "checkout:PyAutoLens:behind"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md"
+    ],
+    "status": [
+     "evidence.json: reasons (each reason states the condition it found)"
+    ],
+    "why_not_in_window": [
+     "evidence.json: no_window"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md (class local-checkout)"
+    ],
+    "first_action": [
+     "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md (rule behind: report only, pull when no session is using it)"
+    ]
+   }
+  }
+ ],
+ "unknowns": ["When the checkouts were pulled: no record found.", "Which commit each checkout was at; only the counts were kept.", "Whether any checkout was dirty or in use. Heart gave no such reason."],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md"
+  ],
+  "incidents": [
+   "judgement: one missed pull across four repositories"
+  ],
+  "unknowns": [
+   "https://github.com/PyAutoLabs/PyAutoMind/blob/main/batches/2026-12-10-pm.md"
+  ]
+ }
+}

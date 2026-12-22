@@ -1,0 +1,14 @@
+{
+ "id": "hi16",
+ "as_of": "2026-12-19T03:05:10Z",
+ "pull_requests": [
+  {
+   "repo": "autofit_workspace_test",
+   "number": 131,
+   "title": "fix: remove stale Laplace moments / TruncatedGaussian EP known failure",
+   "opened_at": "2026-12-18T14:35:35Z",
+   "state": "open",
+   "url": "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+  }
+ ]
+}

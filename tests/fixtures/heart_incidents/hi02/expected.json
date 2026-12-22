@@ -1,0 +1,70 @@
+{
+ "id": "hi02",
+ "class": "stale_evidence",
+ "incidents": 1,
+ "summary": "Heart reported a CI failure from an April run, although main had passed two hours earlier.",
+ "causes": [
+  {
+   "id": "april_run_cited_as_current",
+   "incident": 1,
+   "class": "stale_evidence",
+   "cause": "Heart's CI reading for PyAutoGalaxy returned a run from 2026-04-05 as the current one. The newest run on main had passed.",
+   "status": "established",
+   "culprit_prs": [],
+   "culprit_in_window": false,
+   "why_not_in_window": "There is no window, and nothing in PyAutoGalaxy caused this.",
+   "fix_prs": [],
+   "owner": "PyAutoHeart",
+   "first_action": "Compare the cited run's date and commit with the newest run on main, then refresh Heart's feed. Do not open work on PyAutoGalaxy.",
+   "covers": [
+    "ci:PyAutoGalaxy:Tests"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/issues/258"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoHeart/issues/258",
+     "evidence.json: runs"
+    ],
+    "status": [
+     "evidence.json: runs (dates and conclusions of both runs)"
+    ],
+    "why_not_in_window": [
+     "evidence.json: no_window"
+    ],
+    "owner": [
+     "judgement: the wrong reading was Heart's"
+    ],
+    "first_action": [
+     "judgement: the dates alone settle it",
+     "later.json: verdicts (the next reading no longer had the reason)"
+    ]
+   }
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-10-01T15:31:26Z",
+   "state": "cleared by a fresh reading",
+   "source": "later.json: verdicts"
+  }
+ ],
+ "unknowns": ["What failed in April: GitHub no longer has the log.", "Why the reading returned an April run. The query asked GitHub for the newest 30 runs on main. No Heart PR says it fixed this, and the CI check did not change between the bad reading and the next good one.", "The same thing may have happened earlier that day: at 11:22Z the same issue cited a PyAutoHands run from 2026-06-30."],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/PyAutoHeart/issues/258"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoHeart/issues/258",
+   "evidence.json: runs"
+  ],
+  "incidents": [
+   "evidence.json: failures (one reason)"
+  ],
+  "unknowns": [
+   "https://github.com/PyAutoLabs/PyAutoHeart/issues/258",
+   "git diff 650905698..ff7003f18 -- heart/checks in PyAutoHeart (empty)"
+  ]
+ }
+}

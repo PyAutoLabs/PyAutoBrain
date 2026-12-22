@@ -1,0 +1,11 @@
+{
+ "id": "hi16",
+ "source_notes": [
+  {
+   "repo": "autofit_workspace_test",
+   "path": "scripts/graphical/ep_conformance/conformance.py",
+   "commit": "5eb5e2376eded2c41f00671a4982d99547078a00",
+   "text": "KNOWN_FAILURES holds (\"Laplace moments\", \"TruncatedGaussian\"): (\"evidence\", \"ep_moments_inner_transform_jacobian\"). The docstring says: A known failure that starts to pass fails the script, so the fix has to remove the entry."
+  }
+ ]
+}

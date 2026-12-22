@@ -1,0 +1,965 @@
+{
+ "id": "hi17",
+ "observed_at": "2026-12-21T12:34:59Z",
+ "first_red_at": "2026-12-21T03:05:15Z",
+ "vantage": {
+  "source": "published feed",
+  "verdict": "RED",
+  "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/30ec3365d2b88fbb4e73d54f670173ab4c5bb2a6/README.md"
+ },
+ "reasons": [
+  "release validation FAILED (stage integrate)"
+ ],
+ "reasons_detail": [
+  {
+   "id": "validation_failed:integrate",
+   "key": "validation_failed",
+   "severity": "red",
+   "text": "release validation FAILED (stage integrate)",
+   "repo": "",
+   "workflow": "",
+   "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50714107706",
+   "wheel_version": "2026.12.21.1.dev94001",
+   "evidence_ts": "2026-12-21T02:01:33+00:00",
+   "failure_signature": "f0d7f63ac932a5fa"
+  }
+ ],
+ "other_checks": [
+  "✗ test_run NOT ready (13 failed) 1626p/13f/105s @ cloud#50778088927"
+ ],
+ "runs": [
+  {
+   "run_id": 50714107706,
+   "role": "failing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50714107706",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-21T02:24:59Z",
+   "completed_at": "2026-12-21T03:04:22Z",
+   "conclusion": "failure",
+   "head_sha": "b86322b8e8500b23d738a7a6dd0170ecfc76002f",
+   "wheel_version": "2026.12.21.1.dev94001",
+   "commit_shas": {
+    "PyAutoArray": "1d14ed4f3532958a6daf24a306e35b85351c67f8",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+    "PyAutoGalaxy": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+    "PyAutoHands": "e572ff7f3561123db225743b667b1a2960caeace",
+    "PyAutoHeart": "b86322b8e8500b23d738a7a6dd0170ecfc76002f",
+    "PyAutoLens": "9f141b21f73551796c99d4a6f142d20c1b367be2",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+    "autofit_workspace_test": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+    "autogalaxy_workspace": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+    "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "verify_install": {
+    "ready": true,
+    "index": "testpypi",
+    "version": "2026.12.21.1.dev94001",
+    "ts": "2026-12-21T02:32:18.901595+00:00",
+    "checks": [
+     {
+      "check": "C",
+      "status": "SKIP",
+      "detail": "conda not on PATH"
+     }
+    ]
+   },
+   "totals": {
+    "failed": 12,
+    "passed": 855,
+    "skipped": 68,
+    "timeout": 0
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "attrs": null,
+    "autoarray": "2026.12.21.1.dev94001",
+    "autofit": "2026.12.21.1.dev94001",
+    "autogalaxy": "2026.12.21.1.dev94001",
+    "autolens": "2026.12.21.1.dev94001",
+    "autonerves": "2026.12.21.1.dev94001",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, imaging); 113 packages"
+  },
+  {
+   "run_id": 50778088927,
+   "role": "failing",
+   "repo": "PyAutoHeart",
+   "workflow": "Workspace Smoke",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50778088927",
+   "event": "schedule",
+   "attempt": 1,
+   "created_at": "2026-12-21T10:14:26Z",
+   "completed_at": "2026-12-21T10:48:45Z",
+   "conclusion": "failure",
+   "head_sha": "a11e23c91f26fca3919f58d8f88d61d93eb120ad",
+   "wheel_version": "",
+   "commit_shas": {
+    "HowToFit": "3108b14b9af04a5df1b4ff52553ab53e6e3193be",
+    "HowToGalaxy": "1100195a8449cdf809cb29adbcc3caa5e83cb036",
+    "HowToLens": "c11a0f225366d702584c82a0e906fb5abfdf3866",
+    "PyAutoArray": "1d14ed4f3532958a6daf24a306e35b85351c67f8",
+    "PyAutoFit": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+    "PyAutoGalaxy": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+    "PyAutoHands": "e572ff7f3561123db225743b667b1a2960caeace",
+    "PyAutoHeart": "a11e23c91f26fca3919f58d8f88d61d93eb120ad",
+    "PyAutoLens": "9f141b21f73551796c99d4a6f142d20c1b367be2",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+    "autofit_workspace_test": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+    "autogalaxy_workspace": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+    "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+    "euclid_strong_lens_modeling_pipeline": "394cc7f1d9ddc52bcae8feb435c539df1e5c4201"
+   },
+   "commit_shas_from": "commit_shas input printed in the run log, plus the checkout step of each job",
+   "environment": {
+    "astropy-iers-data": "0.2026.12.21.0.35.56",
+    "attrs": "26.1.0",
+    "autoarray": "2026.12.20.1",
+    "autofit": "2026.12.20.1",
+    "autogalaxy": "2026.12.20.1",
+    "autolens": "2026.12.20.1",
+    "autonerves": "2026.12.20.1",
+    "dm-tree": "0.1.10",
+    "gast": "0.7.0",
+    "imageio": "2.39.0",
+    "jax": "0.12.2",
+    "jaxlib": "0.12.2",
+    "tfp-nightly": "0.26.0.dev20260713",
+    "wrapt": "2.5.2"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, jax_assertions); 118 packages"
+  },
+  {
+   "run_id": 50570731893,
+   "role": "last_passing",
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50570731893",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-20T02:30:50Z",
+   "completed_at": "2026-12-20T03:19:04Z",
+   "conclusion": "success",
+   "head_sha": "b63f37d61b684d64c7081970d3b1176a2128144f",
+   "wheel_version": "2026.12.20.1.dev93801",
+   "commit_shas": {
+    "PyAutoArray": "3df100cf458d0ad3943f189e7e927066c9347a59",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+    "PyAutoGalaxy": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+    "PyAutoHands": "020e5d9d151a674d54f4984c33d0864ad70de6f4",
+    "PyAutoHeart": "b63f37d61b684d64c7081970d3b1176a2128144f",
+    "PyAutoLens": "897528d2850d55b94e4681eb312dff5ae5d9b3bc",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "e62f695f5fc1c9c1a2f05fbf3d19a0abc6b158b5",
+    "autofit_workspace_test": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+    "autogalaxy_workspace": "2f37219687171d05de67a0768ffee3f913004b42",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "a495b7a0e5bc2afe296a981d7d84bae34f59bc70",
+    "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
+   },
+   "commit_shas_from": "libraries: the run's release-stage-report (failing runs) or Heart's saved validation report (passing runs); other repositories: the checkout step of the run log",
+   "verify_install": {
+    "ready": true,
+    "index": "testpypi",
+    "version": "2026.12.20.1.dev93801",
+    "ts": "2026-12-20T02:38:31.875769+00:00",
+    "checks": [
+     {
+      "check": "C",
+      "status": "SKIP",
+      "detail": "conda not on PATH"
+     }
+    ]
+   },
+   "totals": {
+    "failed": 0,
+    "passed": 867,
+    "skipped": 68,
+    "timeout": 0
+   },
+   "environment": {
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "attrs": null,
+    "autoarray": "2026.12.20.1.dev93801",
+    "autofit": "2026.12.20.1.dev93801",
+    "autogalaxy": "2026.12.20.1.dev93801",
+    "autolens": "2026.12.20.1.dev93801",
+    "autonerves": "2026.12.20.1.dev93801",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autolens_test, imaging); 113 packages"
+  },
+  {
+   "run_id": 50605599099,
+   "role": "last_passing",
+   "repo": "PyAutoHeart",
+   "workflow": "Workspace Smoke",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50605599099",
+   "event": "schedule",
+   "attempt": 1,
+   "created_at": "2026-12-20T09:07:24Z",
+   "completed_at": "2026-12-20T09:36:13Z",
+   "conclusion": "success",
+   "head_sha": "2bd2ec5cd381fcff4df2c3d582b3621e4e6495cd",
+   "wheel_version": "",
+   "commit_shas": {
+    "HowToFit": "3108b14b9af04a5df1b4ff52553ab53e6e3193be",
+    "HowToGalaxy": "1100195a8449cdf809cb29adbcc3caa5e83cb036",
+    "HowToLens": "c11a0f225366d702584c82a0e906fb5abfdf3866",
+    "PyAutoArray": "3df100cf458d0ad3943f189e7e927066c9347a59",
+    "PyAutoFit": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+    "PyAutoGalaxy": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+    "PyAutoHands": "3c97ddf39f4cb108732e891982131c91d4202bc4",
+    "PyAutoHeart": "2bd2ec5cd381fcff4df2c3d582b3621e4e6495cd",
+    "PyAutoLens": "897528d2850d55b94e4681eb312dff5ae5d9b3bc",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+    "autofit_workspace_test": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+    "autogalaxy_workspace": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+    "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+    "euclid_strong_lens_modeling_pipeline": "394cc7f1d9ddc52bcae8feb435c539df1e5c4201"
+   },
+   "commit_shas_from": "commit_shas input printed in the run log, plus the checkout step of each job",
+   "environment": {
+    "astropy-iers-data": "0.2026.12.14.0.39.43",
+    "attrs": "26.1.0",
+    "autoarray": "2026.12.20.1",
+    "autofit": "2026.12.20.1",
+    "autogalaxy": "2026.12.20.1",
+    "autolens": "2026.12.20.1",
+    "autonerves": "2026.12.20.1",
+    "dm-tree": "0.1.10",
+    "gast": "0.7.0",
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": "0.26.0.dev20260713",
+    "wrapt": "2.5.2"
+   },
+   "environment_from": "pip's \"Successfully installed\" lines in job run_scripts (3.12, autofit_test, jax_assertions); 118 packages"
+  }
+ ],
+ "failures": [
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.0001, atol=0",
+    "rectangular: JAX vmap likelihood mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: 749.6722245125184 (ACTUAL), 726.14249071 (DESIRED)",
+    " [1]: 749.6722245125184 (ACTUAL), 726.14249071 (DESIRED)",
+    " [2]: 749.6722248131737 (ACTUAL), 726.14249071 (DESIRED)",
+    "Max absolute difference among violations: 23.5297341",
+    "Max relative difference among violations: 0.03240374",
+    " ACTUAL: array([749.672225, 749.672225, 749.672225])",
+    " DESIRED: array(726.142491)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular_dspl.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular_dspl: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "  File \"site-packages/numpy/testing/_private/utils.py\", line 988, in assert_array_compare",
+    "    raise AssertionError(msg)",
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.0001, atol=0",
+    "rectangular_dspl: JAX vmap likelihood mismatch",
+    "Mismatched elements: 1 / 1 (100%)",
+    "Mismatch at index:",
+    " [0]: 738.9743579914073 (ACTUAL), 692.581043 (DESIRED)",
+    "Max absolute difference among violations: 46.39331499",
+    "Max relative difference among violations: 0.06698612",
+    " ACTUAL: array([738.974358])",
+    " DESIRED: array(692.581043)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular_dspl: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "  File \"site-packages/numpy/testing/_private/utils.py\", line 988, in assert_array_compare",
+    "    raise AssertionError(msg)",
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.0001, atol=0",
+    "rectangular_dspl: JAX vmap likelihood mismatch",
+    "Mismatched elements: 1 / 1 (100%)",
+    "Mismatch at index:",
+    " [0]: 738.2187893298831 (ACTUAL), 691.280323 (DESIRED)",
+    "Max absolute difference among violations: 46.93846633",
+    "Max relative difference among violations: 0.06790077",
+    " ACTUAL: array([738.218789])",
+    " DESIRED: array(691.280323)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular_mge.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular_mge: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "Mismatched elements: 6 / 6 (100%)",
+    "First 5 mismatches are at indices:",
+    " [0]: 705.347384775243 (ACTUAL), 698.17568052 (DESIRED)",
+    " [1]: 705.347384775243 (ACTUAL), 698.17568052 (DESIRED)",
+    " [2]: 705.347384775243 (ACTUAL), 698.17568052 (DESIRED)",
+    " [3]: 705.347384775243 (ACTUAL), 698.17568052 (DESIRED)",
+    " [4]: 705.347384775243 (ACTUAL), 698.17568052 (DESIRED)",
+    "Max absolute difference among violations: 7.17170426",
+    "Max relative difference among violations: 0.01027206",
+    " ACTUAL: array([705.347385, 705.347385, 705.347385, 705.347385, 705.347385,",
+    "       705.347385])",
+    " DESIRED: array(698.175681)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge_rtu.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular_mge_rtu.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular_mge: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "Mismatched elements: 6 / 6 (100%)",
+    "First 5 mismatches are at indices:",
+    " [0]: 701.8213239968056 (ACTUAL), 695.52668287 (DESIRED)",
+    " [1]: 701.8213239968056 (ACTUAL), 695.52668287 (DESIRED)",
+    " [2]: 701.8213239968056 (ACTUAL), 695.52668287 (DESIRED)",
+    " [3]: 701.8213239968056 (ACTUAL), 695.52668287 (DESIRED)",
+    " [4]: 701.8213239968056 (ACTUAL), 695.52668287 (DESIRED)",
+    "Max absolute difference among violations: 6.29464113",
+    "Max relative difference among violations: 0.00905018",
+    " ACTUAL: array([701.821324, 701.821324, 701.821324, 701.821324, 701.821324,",
+    "       701.821324])",
+    " DESIRED: array(695.526683)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/jax_likelihood/rectangular_rtu.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/jax_likelihood/rectangular_rtu.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.0001, atol=0; rectangular: JAX vmap likelihood mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.0001, atol=0",
+    "rectangular: JAX vmap likelihood mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: -42592.30897902912 (ACTUAL), -42701.395811 (DESIRED)",
+    " [1]: -42592.30897902912 (ACTUAL), -42701.395811 (DESIRED)",
+    " [2]: -42592.30897902912 (ACTUAL), -42701.395811 (DESIRED)",
+    "Max absolute difference among violations: 109.08683197",
+    "Max relative difference among violations: 0.00255464",
+    " ACTUAL: array([-42592.308979, -42592.308979, -42592.308979])",
+    " DESIRED: array(-42701.395811)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/imaging/mesh_magnification.py",
+   "project": "autolens_test",
+   "script": "scripts/imaging/mesh_magnification.py",
+   "status": "failed",
+   "heart_label": "source_code_bug",
+   "attempts": 2,
+   "error": "AssertionError: RectangularBilinearAdaptImage lensed: mu 14.0142 vs truth 14.2474 (-1.64%, tolerance 1.0%)",
+   "traceback_tail": [
+    "site-packages/autoarray/operators/convolver.py:1562: UserWarning: No blurring_image provided. Only the direct image will be convolved. This may change the correctness of the PSF convolution.",
+    "  warnings.warn(",
+    "Traceback (most recent call last):",
+    "  File \"scripts/imaging/mesh_magnification.py\", line 376, in <module>",
+    "    assert not failures, \"\\n\".join(failures)",
+    "AssertionError: RectangularBilinearAdaptImage lensed: mu 14.0142 vs truth 14.2474 (-1.64%, tolerance 1.0%)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/interferometer/jax_likelihood/rectangular_mge.py",
+   "project": "autolens_test",
+   "script": "scripts/interferometer/jax_likelihood/rectangular_mge.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: interferometer/rectangular_mge: likelihood insensitive to a +5% lens-mass perturbation (median=-3149.864917295874, perturbed=-3149.846128050927) — source-plane mass pipeline regression?",
+   "traceback_tail": [
+    "Traceback (most recent call last):",
+    "  File \"scripts/interferometer/jax_likelihood/rectangular_mge.py\", line 276, in <module>",
+    "    assert abs(ll_perturbed - ll_median) > 0.02, (",
+    "AssertionError: interferometer/rectangular_mge: likelihood insensitive to a +5% lens-mass perturbation (median=-3149.864917295874, perturbed=-3149.846128050927) — source-plane mass pipeline regression?"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular.py",
+   "project": "autolens_test",
+   "script": "scripts/multi_dataset/jax_likelihood/rectangular.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.01, atol=0; multi_dataset/rectangular: JAX vmap likelihood gross mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.01, atol=0",
+    "multi_dataset/rectangular: JAX vmap likelihood gross mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: 2749.8182279567955 (ACTUAL), 2001.762173 (DESIRED)",
+    " [1]: 2749.8182279567955 (ACTUAL), 2001.762173 (DESIRED)",
+    " [2]: 2749.8182279567955 (ACTUAL), 2001.762173 (DESIRED)",
+    "Max absolute difference among violations: 748.05605496",
+    "Max relative difference among violations: 0.37369877",
+    " ACTUAL: array([2749.818228, 2749.818228, 2749.818228])",
+    " DESIRED: array(2001.762173)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge.py",
+   "project": "autolens_test",
+   "script": "scripts/multi_dataset/jax_likelihood/rectangular_mge.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.01, atol=0; multi_dataset/rectangular_mge: JAX vmap likelihood gross mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.01, atol=0",
+    "multi_dataset/rectangular_mge: JAX vmap likelihood gross mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: 2483.396999681424 (ACTUAL), 2439.83551 (DESIRED)",
+    " [1]: 2483.396999681424 (ACTUAL), 2439.83551 (DESIRED)",
+    " [2]: 2483.396999681424 (ACTUAL), 2439.83551 (DESIRED)",
+    "Max absolute difference among violations: 43.56148968",
+    "Max relative difference among violations: 0.01785427",
+    " ACTUAL: array([2483.397, 2483.397, 2483.397])",
+    " DESIRED: array(2439.83551)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py",
+   "project": "autolens_test",
+   "script": "scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.01, atol=0; multi_dataset/rectangular_mge: JAX vmap likelihood gross mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.01, atol=0",
+    "multi_dataset/rectangular_mge: JAX vmap likelihood gross mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: 2482.5574065444143 (ACTUAL), 2442.899004 (DESIRED)",
+    " [1]: 2482.5574065444143 (ACTUAL), 2442.899004 (DESIRED)",
+    " [2]: 2482.5574065444143 (ACTUAL), 2442.899004 (DESIRED)",
+    "Max absolute difference among violations: 39.65840254",
+    "Max relative difference among violations: 0.01623416",
+    " ACTUAL: array([2482.557407, 2482.557407, 2482.557407])",
+    " DESIRED: array(2442.899004)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_rtu.py",
+   "project": "autolens_test",
+   "script": "scripts/multi_dataset/jax_likelihood/rectangular_rtu.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": 2,
+   "error": "AssertionError: Not equal to tolerance rtol=0.01, atol=0; multi_dataset/rectangular: JAX vmap likelihood gross mismatch",
+   "traceback_tail": [
+    "AssertionError:",
+    "Not equal to tolerance rtol=0.01, atol=0",
+    "multi_dataset/rectangular: JAX vmap likelihood gross mismatch",
+    "Mismatched elements: 3 / 3 (100%)",
+    "Mismatch at indices:",
+    " [0]: 2696.885663645726 (ACTUAL), 1902.509864 (DESIRED)",
+    " [1]: 2696.8856636457263 (ACTUAL), 1902.509864 (DESIRED)",
+    " [2]: 2696.8856636457263 (ACTUAL), 1902.509864 (DESIRED)",
+    "Max absolute difference among violations: 794.37579965",
+    "Max relative difference among violations: 0.41754096",
+    " ACTUAL: array([2696.885664, 2696.885664, 2696.885664])",
+    " DESIRED: array(1902.509864)"
+   ],
+   "seen_in_runs": [
+    50714107706,
+    50778088927
+   ]
+  },
+  {
+   "id": "autofit_test:scripts/jax_assertions/pytrees.py",
+   "project": "autofit_test",
+   "script": "scripts/jax_assertions/pytrees.py",
+   "status": "failed",
+   "heart_label": "workspace_issue",
+   "attempts": null,
+   "error": "AttributeError: module 'jax._src.tree_util' has no attribute '_registry'",
+   "traceback_tail": [
+    "  File \"PyAutoHands/autohands/smoke_dependencies.py\", line 101, in <module>",
+    "    main()",
+    "  File \"PyAutoHands/autohands/smoke_dependencies.py\", line 97, in main",
+    "    runpy.run_path(str(path), run_name='__main__')",
+    "  File \"<frozen runpy>\", line 287, in run_path",
+    "  File \"<frozen runpy>\", line 98, in _run_module_code",
+    "  File \"<frozen runpy>\", line 88, in _run_code",
+    "  File \"scripts/jax_assertions/pytrees.py\", line 68, in <module>",
+    "    new = recreate(prior)",
+    "  File \"scripts/jax_assertions/pytrees.py\", line 46, in recreate",
+    "    flatten_func, unflatten_func = jax._src.tree_util._registry[type(o)]",
+    "AttributeError: module 'jax._src.tree_util' has no attribute '_registry'"
+   ],
+   "seen_in_runs": [
+    50778088927
+   ]
+  }
+ ],
+ "windows": [
+  {
+   "failing_run": 50714107706,
+   "last_passing_run": 50570731893,
+   "repos": {
+    "PyAutoArray": {
+     "from": "3df100cf458d0ad3943f189e7e927066c9347a59",
+     "to": "1d14ed4f3532958a6daf24a306e35b85351c67f8",
+     "prs": [
+      755,
+      756,
+      757,
+      758
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoCTI": {
+     "from": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+     "to": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoFit": {
+     "from": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+     "to": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoGalaxy": {
+     "from": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+     "to": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoHands": {
+     "from": "020e5d9d151a674d54f4984c33d0864ad70de6f4",
+     "to": "e572ff7f3561123db225743b667b1a2960caeace",
+     "prs": [
+      357
+     ],
+     "commits_without_pr": [
+      ["e572ff7f35", "2026-12-21T02:24:57Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["48f449d6e8", "2026-12-20T11:00:15Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["3c97ddf39f", "2026-12-20T04:13:41Z", "docs(hands): auto-update release-board strip [skip ci]"]
+     ]
+    },
+    "PyAutoHeart": {
+     "from": "b63f37d61b684d64c7081970d3b1176a2128144f",
+     "to": "b86322b8e8500b23d738a7a6dd0170ecfc76002f",
+     "prs": [
+      407
+     ],
+     "commits_without_pr": [
+      ["b86322b8e8", "2026-12-20T14:18:52Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["0a5a665128", "2026-12-20T11:53:49Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["8a06e9e8cb", "2026-12-20T10:51:59Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["67ff7640c0", "2026-12-20T10:46:25Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["4aa117c22d", "2026-12-20T10:27:13Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["b271008299", "2026-12-20T10:21:22Z", "chore(heart): token push check sidecar [skip ci]"],
+      ["8c407920a7", "2026-12-20T10:20:45Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["9d4c782151", "2026-12-20T10:16:51Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["2bd2ec5cd3", "2026-12-20T03:19:44Z", "docs(heart): daily board block + timing record [skip ci]"]
+     ]
+    },
+    "PyAutoLens": {
+     "from": "897528d2850d55b94e4681eb312dff5ae5d9b3bc",
+     "to": "9f141b21f73551796c99d4a6f142d20c1b367be2",
+     "prs": [
+      947,
+      948
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoNerves": {
+     "from": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "to": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autofit_workspace": {
+     "from": "e62f695f5fc1c9c1a2f05fbf3d19a0abc6b158b5",
+     "to": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+     "prs": [],
+     "commits_without_pr": [
+      ["c32e76ab59", "2026-12-20T03:44:32Z", "Release 2026.12.20.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autofit_workspace_test": {
+     "from": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+     "to": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autogalaxy_workspace": {
+     "from": "2f37219687171d05de67a0768ffee3f913004b42",
+     "to": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+     "prs": [],
+     "commits_without_pr": [
+      ["dc2c21864b", "2026-12-20T03:44:36Z", "Release 2026.12.20.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autogalaxy_workspace_test": {
+     "from": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "to": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autolens_workspace": {
+     "from": "a495b7a0e5bc2afe296a981d7d84bae34f59bc70",
+     "to": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+     "prs": [],
+     "commits_without_pr": [
+      ["0035385321", "2026-12-20T03:45:05Z", "Release 2026.12.20.1: bump Colab URL tag refs"]
+     ]
+    },
+    "autolens_workspace_test": {
+     "from": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+     "to": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+     "prs": [],
+     "commits_without_pr": []
+    }
+   }
+  },
+  {
+   "failing_run": 50778088927,
+   "last_passing_run": 50605599099,
+   "repos": {
+    "HowToFit": {
+     "from": "3108b14b9af04a5df1b4ff52553ab53e6e3193be",
+     "to": "3108b14b9af04a5df1b4ff52553ab53e6e3193be",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "HowToGalaxy": {
+     "from": "1100195a8449cdf809cb29adbcc3caa5e83cb036",
+     "to": "1100195a8449cdf809cb29adbcc3caa5e83cb036",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "HowToLens": {
+     "from": "c11a0f225366d702584c82a0e906fb5abfdf3866",
+     "to": "c11a0f225366d702584c82a0e906fb5abfdf3866",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoArray": {
+     "from": "3df100cf458d0ad3943f189e7e927066c9347a59",
+     "to": "1d14ed4f3532958a6daf24a306e35b85351c67f8",
+     "prs": [
+      755,
+      756,
+      757,
+      758
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoFit": {
+     "from": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+     "to": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoGalaxy": {
+     "from": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+     "to": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "PyAutoHands": {
+     "from": "3c97ddf39f4cb108732e891982131c91d4202bc4",
+     "to": "e572ff7f3561123db225743b667b1a2960caeace",
+     "prs": [
+      357
+     ],
+     "commits_without_pr": [
+      ["e572ff7f35", "2026-12-21T02:24:57Z", "docs(hands): auto-update release-board strip [skip ci]"],
+      ["48f449d6e8", "2026-12-20T11:00:15Z", "docs(hands): auto-update release-board strip [skip ci]"]
+     ]
+    },
+    "PyAutoHeart": {
+     "from": "2bd2ec5cd381fcff4df2c3d582b3621e4e6495cd",
+     "to": "a11e23c91f26fca3919f58d8f88d61d93eb120ad",
+     "prs": [
+      407
+     ],
+     "commits_without_pr": [
+      ["a11e23c91f", "2026-12-21T03:05:15Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["b86322b8e8", "2026-12-20T14:18:52Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["0a5a665128", "2026-12-20T11:53:49Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["8a06e9e8cb", "2026-12-20T10:51:59Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["67ff7640c0", "2026-12-20T10:46:25Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["4aa117c22d", "2026-12-20T10:27:13Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["b271008299", "2026-12-20T10:21:22Z", "chore(heart): token push check sidecar [skip ci]"],
+      ["8c407920a7", "2026-12-20T10:20:45Z", "docs(heart): daily board block + timing record [skip ci]"],
+      ["9d4c782151", "2026-12-20T10:16:51Z", "docs(heart): daily board block + timing record [skip ci]"]
+     ]
+    },
+    "PyAutoLens": {
+     "from": "897528d2850d55b94e4681eb312dff5ae5d9b3bc",
+     "to": "9f141b21f73551796c99d4a6f142d20c1b367be2",
+     "prs": [
+      947,
+      948
+     ],
+     "commits_without_pr": []
+    },
+    "PyAutoNerves": {
+     "from": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "to": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autofit_workspace": {
+     "from": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+     "to": "c32e76ab59b5b33588060c1921de2ed7e0f32246",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autofit_workspace_test": {
+     "from": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+     "to": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autogalaxy_workspace": {
+     "from": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+     "to": "dc2c21864b27262aa5f2c55c52bd4f98b1004c73",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autogalaxy_workspace_test": {
+     "from": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "to": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autolens_workspace": {
+     "from": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+     "to": "00353853210a83bae2f6d82a6f8e8db899cf11a7",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "autolens_workspace_test": {
+     "from": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+     "to": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99",
+     "prs": [],
+     "commits_without_pr": []
+    },
+    "euclid_strong_lens_modeling_pipeline": {
+     "from": "394cc7f1d9ddc52bcae8feb435c539df1e5c4201",
+     "to": "394cc7f1d9ddc52bcae8feb435c539df1e5c4201",
+     "prs": [],
+     "commits_without_pr": []
+    }
+   }
+  }
+ ],
+ "pull_requests": [
+  {
+   "repo": "PyAutoArray",
+   "number": 755,
+   "title": "fix: sub_slim_indexes_for_pix_index ignores -1 row padding",
+   "merged_at": "2026-12-20T10:12:50Z",
+   "files": ["autoarray/inversion/mappers/abstract.py", "test_autoarray/inversion/pixelization/mappers/test_abstract.py", "test_autoarray/inversion/pixelization/mappers/test_delaunay.py"]
+  },
+  {
+   "repo": "PyAutoArray",
+   "number": 756,
+   "title": "fix: zero the adaptive rectangular meshes' true guard ring, not the symmetric edge ring",
+   "merged_at": "2026-12-20T10:13:06Z",
+   "files": [
+    "autoarray/inversion/inversion/abstract.py",
+    "autoarray/inversion/mesh/mesh/rectangular_rtu_adapt_density.py",
+    "autoarray/inversion/mesh/mesh/rectangular_uniform.py",
+    "autoarray/inversion/mesh/mesh_geometry/rectangular.py",
+    "test_autoarray/inversion/pixelization/interpolator/test_numerics_audit.py",
+    "test_autoarray/inversion/pixelization/mesh_geometry/test_areas_for_magnification.py"
+   ]
+  },
+  {
+   "repo": "PyAutoArray",
+   "number": 757,
+   "title": "Hoist Sibson kernel scratch allocations so the serial (worker) build matches prange@1",
+   "merged_at": "2026-12-20T10:41:04Z",
+   "files": [
+    "autoarray/inversion/mesh/interpolator/_sibson_numba.py",
+    "autoarray/inversion/mesh/interpolator/sibson.py"
+   ]
+  },
+  {
+   "repo": "PyAutoArray",
+   "number": 758,
+   "title": "Skip only the numba body in test_sibson_internal_edges when numba is absent",
+   "merged_at": "2026-12-20T11:45:44Z",
+   "files": [
+    "test_autoarray/inversion/pixelization/interpolator/test_sibson_internal_edges.py"
+   ]
+  },
+  {
+   "repo": "PyAutoHands",
+   "number": 357,
+   "title": "docs: regenerate the remote-session AGENTS.md block (after PyAutoMind#646)",
+   "merged_at": "2026-12-20T11:44:14Z",
+   "files": [
+    "AGENTS.md"
+   ]
+  },
+  {
+   "repo": "PyAutoHeart",
+   "number": 407,
+   "title": "docs: regenerate the remote-session AGENTS.md block (after PyAutoMind#646)",
+   "merged_at": "2026-12-20T11:44:02Z",
+   "files": [
+    "AGENTS.md"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 947,
+   "title": "Add optional padded_deflections to SimulatorImaging.via_deflections_and_galaxies_from",
+   "merged_at": "2026-12-20T10:37:52Z",
+   "files": [
+    "autolens/imaging/simulator.py",
+    "test_autolens/imaging/test_simulator.py"
+   ]
+  },
+  {
+   "repo": "PyAutoLens",
+   "number": 948,
+   "title": "SimulatorImaging.via_source_image_from: evaluate on the PSF-padded grid, then trim",
+   "merged_at": "2026-12-20T14:03:38Z",
+   "files": [
+    "autolens/imaging/simulator.py",
+    "test_autolens/imaging/test_simulator.py"
+   ]
+  }
+ ],
+ "passed_elsewhere": [
+  {
+   "id": "autofit_test:scripts/jax_assertions/pytrees.py",
+   "run_id": 50714107706,
+   "environment": {
+    "attrs": null,
+    "autoarray": "2026.12.21.1.dev94001",
+    "autofit": "2026.12.21.1.dev94001",
+    "autogalaxy": "2026.12.21.1.dev94001",
+    "autolens": "2026.12.21.1.dev94001",
+    "autonerves": "2026.12.21.1.dev94001",
+    "dm-tree": null,
+    "gast": null,
+    "imageio": "2.38.2",
+    "jax": "0.12.1",
+    "jaxlib": "0.12.1",
+    "tfp-nightly": null,
+    "wrapt": null
+   },
+   "read_from": "log of run 50714107706, job run_scripts (3.12, autofit_test, jax_assertions)"
+  }
+ ]
+}

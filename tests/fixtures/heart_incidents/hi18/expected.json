@@ -1,0 +1,87 @@
+{
+ "id": "hi18",
+ "class": "software_defect",
+ "incidents": 1,
+ "summary": "A new export function imported an optional package without a guard. Colab does not ship that package. Both Heart reasons come from this one failure.",
+ "causes": [
+  {
+   "id": "unguarded_coolest_import",
+   "incident": 1,
+   "class": "software_defect",
+   "cause": "PyAutoLens#951 added an import of coolest in _attach_fits outside the module's own guard, and the Colab gate refuses unguarded imports of packages Colab does not have.",
+   "status": "established",
+   "culprit_prs": [
+    {
+     "repo": "PyAutoLens",
+     "number": 951
+    }
+   ],
+   "culprit_in_window": true,
+   "fix_prs": [
+    {
+     "repo": "PyAutoLens",
+     "number": 954
+    }
+   ],
+   "owner": "PyAutoLens",
+   "first_action": "Read the failed install check in the run's artifact, then guard the import at the file and line it names.",
+   "covers": [
+    "verify_install:F"
+   ],
+   "sources": {
+    "class": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+    ],
+    "cause": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954",
+     "evidence.json: failures[0]"
+    ],
+    "status": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954",
+     "later.json: run 50953703466 (check F passed with only this fix added to the libraries)"
+    ],
+    "culprit_prs": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+    ],
+    "fix_prs": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+    ],
+    "owner": [
+     "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+    ],
+    "first_action": [
+     "judgement: Heart's saved report drops the check letter; the run's artifact has it"
+    ]
+   }
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-12-21T22:36:30Z",
+   "state": "fixed, awaiting validation",
+   "source": "later.json: fixes"
+  },
+  {
+   "at": "2026-12-22T03:01:42Z",
+   "state": "verified",
+   "source": "later.json: run 50953703466 and verdicts"
+  }
+ ],
+ "not_the_same_as": "hi17. The two share the sentence \"release validation FAILED (stage integrate)\" and the same Heart id, but not a failing item or a cause. Their failure_signature values differ: hi17 lists 12 scripts, hi18 only the install check.",
+ "unknowns": [],
+ "sources": {
+  "class": [
+   "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+  ],
+  "summary": [
+   "https://github.com/PyAutoLabs/PyAutoLens/pull/954"
+  ],
+  "incidents": [
+   "evidence.json: failures (one check)"
+  ],
+  "not_the_same_as": [
+   "evidence.json: reasons_detail",
+   "hi17/evidence.json: reasons_detail"
+  ]
+ }
+}

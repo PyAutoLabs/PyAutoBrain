@@ -1,0 +1,92 @@
+{
+ "id": "hi16",
+ "fixes": [
+  {
+   "repo": "autofit_workspace_test",
+   "number": 131,
+   "title": "fix: remove stale Laplace moments / TruncatedGaussian EP known failure",
+   "opened_at": "2026-12-18T14:35:35Z",
+   "merged_at": "2026-12-19T09:59:55Z",
+   "merge_commit": "9633c900c9f656d53d87f8d57fd5f7b41921552e",
+   "url": "https://github.com/PyAutoLabs/autofit_workspace_test/pull/131"
+  }
+ ],
+ "runs": [
+  {
+   "run_id": 50467987151,
+   "repo": "PyAutoHeart",
+   "workflow": "Workspace Smoke",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50467987151",
+   "event": "schedule",
+   "attempt": 1,
+   "created_at": "2026-12-19T08:57:50Z",
+   "completed_at": "2026-12-19T09:25:53Z",
+   "conclusion": "failure",
+   "head_sha": "681b58acd0620cb957aeb94d1a0d19c006c76051",
+   "started_at": "2026-12-19T08:57:50Z",
+   "contains_fixes": false,
+   "shows": "Workspace Smoke failed again on the same script. It started before the fix merged."
+  },
+  {
+   "run_id": 50570731893,
+   "repo": "PyAutoHeart",
+   "workflow": "Release Integrate",
+   "url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50570731893",
+   "event": "workflow_dispatch",
+   "attempt": 1,
+   "created_at": "2026-12-20T02:30:50Z",
+   "completed_at": "2026-12-20T03:19:04Z",
+   "conclusion": "success",
+   "head_sha": "b63f37d61b684d64c7081970d3b1176a2128144f",
+   "commit_shas": {
+    "PyAutoArray": "3df100cf458d0ad3943f189e7e927066c9347a59",
+    "PyAutoCTI": "7e9aaff39cbb1009e8a5ba330616814ecfbf5922",
+    "PyAutoFit": "6bbd287fd52761bb9584f5df5962a8b500c69048",
+    "PyAutoGalaxy": "d8ec5306e51dfea5a0a0a0cb4e7bbec7a7302445",
+    "PyAutoHands": "020e5d9d151a674d54f4984c33d0864ad70de6f4",
+    "PyAutoHeart": "b63f37d61b684d64c7081970d3b1176a2128144f",
+    "PyAutoLens": "897528d2850d55b94e4681eb312dff5ae5d9b3bc",
+    "PyAutoNerves": "9df7b749dd4eaba948f9a92582c85c321ecea3b3",
+    "autofit_workspace": "e62f695f5fc1c9c1a2f05fbf3d19a0abc6b158b5",
+    "autofit_workspace_test": "4814137dee6ed173c52e7716ee41214c9c7769b5",
+    "autogalaxy_workspace": "2f37219687171d05de67a0768ffee3f913004b42",
+    "autogalaxy_workspace_test": "ac80e7102fed3dcbb2b3ebee20b21d7b62ee1c13",
+    "autolens_workspace": "a495b7a0e5bc2afe296a981d7d84bae34f59bc70",
+    "autolens_workspace_test": "4828c6fbfbc1ba009277f8775e8b4e78e9c34a99"
+   },
+   "started_at": "2026-12-20T02:30:50Z",
+   "contains_fixes": true,
+   "shows": "The next Release Integrate. In progress from 02:30:50Z to 03:19:04Z on 2026-12-20, then passed, with the script passing."
+  }
+ ],
+ "verdicts": [
+  {
+   "at": "2026-12-19T10:10:36Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/843b6e17701d6decf3315d8c7b8783e044371392/README.md"
+  },
+  {
+   "at": "2026-12-19T10:13:15Z",
+   "verdict": "RED",
+   "red_reasons": [
+    "release validation FAILED (stage integrate)"
+   ],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/460d685a2d9454adf2f1e352619fd855bbdfc053/README.md"
+  },
+  {
+   "at": "2026-12-20T03:19:44Z",
+   "verdict": "YELLOW",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/2bd2ec5cd381fcff4df2c3d582b3621e4e6495cd/README.md"
+  },
+  {
+   "at": "2026-12-20T14:18:52Z",
+   "verdict": "GREEN",
+   "red_reasons": [],
+   "read_from": "https://github.com/PyAutoLabs/PyAutoHeart/blob/b86322b8e8500b23d738a7a6dd0170ecfc76002f/README.md"
+  }
+ ]
+}
