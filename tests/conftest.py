@@ -60,6 +60,14 @@ def _no_real_launch_probes(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_board_dispatch(monkeypatch):
+    """A closing shift starts the board workflow on GitHub (PyAutoBrain#914).
+    Off in tests, subprocesses included; a test that wants it deletes the
+    variable and fakes `_sweep.run_gh`."""
+    monkeypatch.setenv("PYAUTO_BOARD_DISPATCH", "off")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_github(monkeypatch):
     """The shift watcher's GitHub seams never reach GitHub from a test
     (PyAutoBrain#610 Witness 5: the suite passes offline). A test that passes

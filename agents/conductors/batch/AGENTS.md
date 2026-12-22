@@ -1216,7 +1216,10 @@ close, `finish_shift` dispatches the Workspace Smoke workflow once
 (`gh workflow run`, no inputs, marker `sweep.dispatched`) when GitHub
 confirmed a merge this shift on a library, workspace or Heart chain repo.
 `late_sweep` makes it instead when a close-out merged after the close. A
-shadow shift never dispatches, and a failed dispatch is not retried. Each shift tick makes one
+shadow shift never dispatches, and a failed dispatch is not retried. Separately,
+`_board_dispatch` starts the board workflow (`config/shift_board.yaml`) once the
+closed shift's record is pushed, and at most once more for late arrivals
+(PyAutoBrain#914). Each shift tick makes one
 `gh run list` of the workflow on `main`, before steering. Each run's
 artifacts are downloaded once per run id, at most 3 tries, into
 `<home>/sweep/`, which every shift shares. When the latest completed run (a

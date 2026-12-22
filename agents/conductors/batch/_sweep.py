@@ -180,10 +180,11 @@ def _call(argv: list[str], timeout: int = 120) -> tuple[int, str, str]:
     return res.returncode, res.stdout or "", res.stderr or ""
 
 
-def dispatch(cfg: dict) -> dict:
+def dispatch(cfg: dict, timeout: int = 120) -> dict:
     """The one `gh workflow run` at shift close, with no inputs: the workflow's
     own SHA gate decides whether to sweep. Never retried by the caller."""
-    rc, out, err = _call(["gh", "workflow", "run", cfg["workflow"], "-R", cfg["repo"]])
+    rc, out, err = _call(["gh", "workflow", "run", cfg["workflow"], "-R", cfg["repo"]],
+                         timeout=timeout)
     if rc == 0:
         return {"ok": True}
     return {"ok": False, "error": _first_line(err or out) or f"exit {rc}"}

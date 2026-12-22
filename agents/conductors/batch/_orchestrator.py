@@ -2044,7 +2044,8 @@ def _tick(brief_path: Path, mind: Path, *, home: Path | None = None,
                                  pr_state=(pr_state or getattr(spawner, "pr_state", None)
                                            or _default_pr_state()))
             result["closed_early"] = _iso(now)
-            result["digest"] = {k: closed.get(k) for k in ("post", "ledger", "packet")}
+            result["digest"] = {k: closed.get(k) for k in ("post", "ledger", "packet", "board")
+                                if k in closed or k != "board"}
     finally:
         _drop_lock(slot)
     _log(slot, now, result)
@@ -4653,6 +4654,52 @@ def _sweep_dispatch(slot: Path, counters: dict, now: _dt.datetime,
     return True
 
 
+#: Where the board rebuild is configured, its off switch, and its two markers:
+#: one start at the close, at most one more for late arrivals.
+BOARD_CONFIG = Path(__file__).resolve().parents[3] / "config" / "shift_board.yaml"
+BOARD_ENV = "PYAUTO_BOARD_DISPATCH"
+BOARD_MARKER, BOARD_LATE_MARKER = "board.dispatched", "board-late.dispatched"
+#: The start is one short call at the end of a tick: a hung `gh` must not hold it.
+BOARD_TIMEOUT_S = 30
+
+
+def _board_cfg() -> dict:
+    """The board workflow (`config/shift_board.yaml`); empty: off, as always in
+    fake mode, or when the file cannot be read."""
+    if (os.environ.get(FAKE_ENV) in (FAKE_DRY, FAKE_LIVE_ATTENTION)
+            or os.environ.get(BOARD_ENV) == "off"):
+        return {}
+    try:
+        import yaml
+        cfg = yaml.safe_load(BOARD_CONFIG.read_text(encoding="utf-8")) or {}
+        repo, workflow = str(cfg.get("repo") or ""), str(cfg.get("workflow") or "")
+    except Exception:  # noqa: BLE001 — no config, no rebuild; the schedule remains
+        return {}
+    ok = re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[\w.-]+", workflow)
+    return {"repo": repo, "workflow": workflow} if ok else {}
+
+
+def _board_dispatch(slot: Path, brief: dict, ledger: dict | None, now: _dt.datetime,
+                    marker: str = BOARD_MARKER) -> dict | None:
+    """Start the page rebuild once a commit of this shift's Mind ops is on Mind's
+    `main` (PyAutoBrain#914), under the human's own `gh` login and with no inputs.
+    Never for a shadow shift, nor when nothing was pushed. The marker is
+    claimed first, so it never starts twice; it then holds the answer. A
+    failure is never retried and never reaches the caller: the page's own
+    schedule catches up."""
+    try:
+        if not (ledger or {}).get("committed") or _brief.is_shadow(brief):
+            return None
+        cfg = _board_cfg()
+        if not cfg or not _create_exclusive(slot / marker, {"at": _iso(now)}):
+            return None
+        res = _sweep.dispatch(cfg, timeout=BOARD_TIMEOUT_S)
+        (slot / marker).write_text(json.dumps({"at": _iso(now), **res}), encoding="utf-8")
+        return res
+    except Exception as e:  # noqa: BLE001 — a page rebuild never costs a shift its close
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:200]}
+
+
 def _sweep_tick(slot: Path, counters: dict, now: _dt.datetime) -> None:
     """The sweep this tick: the one run-list read (skipped when this tick has
     made it), the block (an unreadable run list, or the latest red run not
@@ -5106,6 +5153,12 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     out = {"action": "late", "reaped": reaped, "late": lines, "ledger": ledger}
     if posts:
         out["posts"] = posts
+    # Only when this sweep amended the record, or its push failed at the close:
+    # an unrelated op must not use up the one late start.
+    board = (_board_dispatch(slot, brief, ledger, now, BOARD_LATE_MARKER)
+             if lines or not (slot / BOARD_MARKER).exists() else None)
+    if board:
+        out["board"] = board
     _note_auth_file(slot, now)
     return out
 
@@ -5986,6 +6039,10 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     closing = _close_status(brief_path, slot, issue, now, agents, github, mind=mind)
     if closing:
         result["status"] = closing
+    # Last, so a slow GitHub holds up neither the digest nor the status.
+    board = _board_dispatch(slot, brief, result["ledger"], now)
+    if board:
+        result["board"] = board
     return result
 
 
