@@ -785,12 +785,16 @@ def campaign_duplicates(camps: dict[str, dict], names: list[str]) -> list[str]:
     return out
 
 
-def campaign_errors(brief: dict, mind: Path, eligibility: bool = True) -> list[str]:
+def campaign_errors(brief: dict, mind: Path, eligibility: bool = True,
+                    holds: bool = True) -> list[str]:
     """`check`'s refusals for the campaigns an Adaptation block names, read
     from the Pulse and Insight boards beside `mind` (`process_adaptation`):
     a campaign on neither board, one named twice under two spellings, or —
     with `eligibility`, the Go-time check — one with no eligible task, with
-    why (`campaign_refusal`). The watcher's tick passes `eligibility=False`:
+    why (`campaign_refusal`). With `holds` too, a task whose card a shift
+    under this brief cannot run (`process_adaptation.shift_reason`) is not
+    eligible either; the composer's `--campaigns` has no brief yet and does
+    not see that. The watcher's tick passes `eligibility=False`:
     mid-shift a campaign Adaptation parked only removes its own picks (the
     digest says why), never the whole brief."""
     names = campaigns_of(brief)
@@ -798,6 +802,10 @@ def campaign_errors(brief: dict, mind: Path, eligibility: bool = True) -> list[s
         return []
     import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
     camps = process_adaptation.board(mind)
+    if eligibility and holds:
+        at = process_adaptation.board_roots(mind)
+        camps = {k: process_adaptation.for_shift(c, brief, at[c["organ"]])
+                 for k, c in camps.items()}
     whys = [campaign_refusal(camps, c, eligibility) for c in names]
     whys += campaign_duplicates(camps, names)
     return [f"brief.processes.{ADAPTATION}.campaigns: {why}" for why in whys if why]
@@ -1014,11 +1022,15 @@ def check(path: Path, mind: Path, record: str | None = None,
     record. `campaign_eligibility=False` (the watcher's tick, mid-shift)
     skips whether each named campaign still has an eligible task: that is a
     Go-time check (`brief --check`), and a campaign Adaptation parks during
-    the shift only removes Adaptation's picks."""
+    the shift only removes Adaptation's picks. A record that already has its
+    digest is a shift that ran: its brief is not refused for a step its card
+    holds (`campaign_errors`' `holds`)."""
+    import _digest  # noqa: E402 — deferred: _digest imports this module
     errors: list[str] = []
     warnings: list[str] = []
     try:
-        rec = parse(path.read_text(encoding="utf-8", errors="replace"))
+        text = path.read_text(encoding="utf-8", errors="replace")
+        rec = parse(text)
     except (OSError, BriefError) as e:
         return {"ok": False, "errors": [f"{path}: {e}"], "warnings": []}
     top, brief = rec["top"], rec["brief"]
@@ -1062,7 +1074,8 @@ def check(path: Path, mind: Path, record: str | None = None,
             errors.extend(pre + e[len("brief."):] if e.startswith("brief.maintenance")
                           else e for e in maintenance_errors(view))
         if not block_errors:
-            errors.extend(campaign_errors(brief, mind, campaign_eligibility))
+            errors.extend(campaign_errors(brief, mind, campaign_eligibility,
+                                          holds=_digest.DIGEST_HEADING not in text.splitlines()))
     else:
         views = {process_of(brief): brief}
         errors.extend(processes_errors(brief))   # only a top-level `campaigns:`
@@ -1151,7 +1164,6 @@ def check(path: Path, mind: Path, record: str | None = None,
                                     path.read_text(encoding="utf-8", errors="replace")))
 
     # The digest, once collect has appended one.
-    import _digest  # noqa: E402 — deferred: _digest imports this module
     errors += _digest.validate(path.read_text(encoding="utf-8", errors="replace"))
 
     return {"ok": not errors, "errors": errors, "warnings": warnings}

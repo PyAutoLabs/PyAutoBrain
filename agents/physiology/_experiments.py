@@ -14,7 +14,8 @@ row (`ops`, called by `_orchestrator._queue_pilot`).
 
 Unknown is null (an empty list for the link lists), never 0 or "". A later
 write names only what it adds (`amend`), so it never erases a known value or
-the human's ruling. The worker's report (`report_path`) is a proposal and is
+the human's ruling. `depends_on` joins the card's `depends-on` with what the
+worker reports. The worker's report (`report_path`) is a proposal and is
 untrusted: each field is checked, and a refused one stays null with a note.
 Only `process_adaptation.rule` records a ruling and `withdraw` clears it. A
 row that cannot be built or would not validate is left out alone and named.
@@ -65,12 +66,9 @@ REPORT_BYTES = 64_000
 MAX_TEXT = {"finding": 500, "machine": 100}
 MAX_QUESTION = 2000
 #: Links in one report field (a row's list only grows), and one link's length.
-MAX_LINKS, MAX_LINK = 20, 300
+MAX_LINKS, MAX_LINK = 20, pa.MAX_LINK
 MAX_FIGURE = 1e12
 
-#: What a link may not hold: a `..` segment, or a character that could end the
-#: HTML attribute or Markdown link it is rendered in.
-_UNSAFE_LINK = re.compile(r"""(?:^|[/?#])\.\.(?:[/?#]|$)|[<>"'()\[\]`\\]""")
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _DIGEST_LINE = re.compile(r"(?m)^- Adaptation: (\S+) \((pulse|insight)\) — (.+)$")
 
@@ -94,9 +92,7 @@ def _figure(value) -> bool:
 
 
 def _links(value) -> bool:
-    return (isinstance(value, list)
-            and all(_text(v, MAX_LINK) and pa._EVIDENCE.fullmatch(v)
-                    and not _UNSAFE_LINK.search(v) for v in value))
+    return isinstance(value, list) and all(pa.link_ok(v) for v in value)
 
 
 def _choice(value, choices) -> bool:
@@ -286,14 +282,19 @@ def _tokens(counters: dict, step: str) -> tuple[int | None, str]:
     return sum(int(u["total"]) for u in used), ""
 
 
-def _question(pick: dict, mind: Path | None) -> tuple[str | None, str | None]:
-    """(the question, `card` or `title`): the card's hypothesis as the board
-    holds it now, else the pick's title."""
+def _card(pick: dict, mind: Path | None) -> dict:
+    """The pick's card as the board holds it now, {} when it has none."""
     organ, rel = pick.get("organ"), str(pick.get("task_path") or "")
     if organ in pa.BOARDS and rel.startswith(pa.BOARDS[organ] + "/"):
-        card = pa.card_of(pa.board_roots(mind)[organ] / pa._board_rel(rel))
-        if card:
-            return _line(card["hypothesis"]), "card"
+        return pa.card_of(pa.board_roots(mind)[organ] / pa._board_rel(rel)) or {}
+    return {}
+
+
+def _question(pick: dict, card: dict) -> tuple[str | None, str | None]:
+    """(the question, `card` or `title`): the card's hypothesis, else the
+    pick's title."""
+    if card:
+        return _line(card["hypothesis"]), "card"
     title = _line(pick.get("title"))
     return (title, "title") if title else (None, None)
 
@@ -320,7 +321,10 @@ def _experiment(slot: Path, mind: Path | None, counters: dict, step: str, pick: 
         notes.append(why)
     elif state == "still-running":
         notes.append("tokens: read while the worker was still running")
-    question, source = _question(pick, mind)
+    card = _card(pick, mind)
+    if not card:
+        notes.append("card not read: any depends-on link it names may be missing here")
+    question, source = _question(pick, card)
     started = min((w["spawned"] for w in workers if w.get("spawned")), default=None)
     figures = {"tokens": tokens, **{k: report.get(k) for k in FIGURES[1:]}}
     areas = AREAS.get(programme, ())
@@ -339,8 +343,9 @@ def _experiment(slot: Path, mind: Path | None, counters: dict, step: str, pick: 
         "state": state, "proposed_outcome": report.get("proposed_outcome"),
         "finding": report.get("finding"),
         "evidence": list(dict.fromkeys(urls + report.get("evidence", []))),
-        "depends_on": report.get("depends_on", []), "also_used_by": None, "ruling": None,
-        "changes": [], "notes": notes,
+        "depends_on": list(dict.fromkeys(card.get("depends-on", [])
+                                         + report.get("depends_on", []))),
+        "also_used_by": None, "ruling": None, "changes": [], "notes": notes,
     }
 
 
