@@ -10,15 +10,48 @@ Names no repository and no owner (the tenant firewall reads this file too).
 
 from __future__ import annotations
 
+import datetime as _dt
 import importlib.util
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 BRAIN_HOME = Path(__file__).resolve().parents[1]
 BRAIN = BRAIN_HOME / "bin" / "pyauto-brain"
 WORKTREE_SH = BRAIN_HOME / "bin" / "worktree.sh"
+
+
+def hold_clock(monkeypatch) -> _dt.datetime:
+    """Stop the clock at the present moment for every loaded conductor and
+    board module, and return it. For a test that composes the same output twice
+    and compares it: otherwise it fails when a minute ticks over in between
+    (PyAutoBrain#920). Those modules all read the time through their `_dt`."""
+    held = _dt.datetime.now(_dt.timezone.utc)
+
+    class _Real(type(_dt.datetime)):
+        def __instancecheck__(cls, obj):          # times made before this still count
+            return isinstance(obj, _dt.datetime)
+
+    class Held(_dt.datetime, metaclass=_Real):
+        @classmethod
+        def now(cls, tz=None):
+            return held.astimezone(tz) if tz else held.astimezone().replace(tzinfo=None)
+
+    class HeldDate(_dt.date, metaclass=type("_RealDate", (type(_dt.date),), {
+            "__instancecheck__": lambda cls, obj: isinstance(obj, _dt.date)})):
+        @classmethod
+        def today(cls):
+            return held.astimezone().date()
+
+    clock = types.SimpleNamespace(**{**vars(_dt), "datetime": Held, "date": HeldDate})
+    roots = tuple(str(BRAIN_HOME / d) + os.sep for d in ("agents", "board"))
+    for mod in list(sys.modules.values()):
+        if (getattr(mod, "_dt", None) is not None
+                and str(getattr(mod, "__file__", "") or "").startswith(roots)):
+            monkeypatch.setattr(mod, "_dt", clock)
+    return held
 
 
 def load_module(name: str, path, *, register: bool = True):

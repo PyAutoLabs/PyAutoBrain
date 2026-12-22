@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from _helpers import git_in as _git, load_module
+from _helpers import git_in as _git, hold_clock, load_module
 
 BRAIN_HOME = Path(__file__).resolve().parents[1]
 CONDUCTOR = BRAIN_HOME / "agents" / "conductors" / "cortex" / "_cortex.py"
@@ -1771,7 +1771,9 @@ def test_the_card_links_the_results_site_when_set(tmp_skeleton, skeleton):
 
 
 @pytest.mark.parametrize("value", [None, "none"])
-def test_the_cards_are_unchanged_without_a_results_site(tmp_skeleton, skeleton, value):
+def test_the_cards_are_unchanged_without_a_results_site(tmp_skeleton, skeleton, value,
+                                                        monkeypatch):
+    hold_clock(monkeypatch)
     before = _cortex.census(tmp_skeleton)
     md, html = _cortex.render_dashboard(before), _cortex.render_dashboard_html(before)
     assert "results site" not in md + html

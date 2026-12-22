@@ -39,6 +39,7 @@ from pathlib import Path
 import pytest
 
 import _shift_fixtures as sf
+from _helpers import hold_clock
 from _shift_fixtures import NOW, git, _batch  # noqa: F401
 import _brief  # noqa: E402
 import _mind_writer as mw  # noqa: E402
@@ -757,6 +758,7 @@ def test_the_two_process_write_path_and_printed_lines_match_main(tmp_path, monke
                                                                  extra):
     import test_batch_maintenance_brief as mb
     import test_batch_process_brief as pb
+    hold_clock(monkeypatch)
     monkeypatch.setattr(mb._maintain, "ledger_url", lambda: (None, "tests: no ledger URL"))
     monkeypatch.setenv("PYAUTO_BRIEF_ISSUE", "off")
     monkeypatch.setenv("PYAUTO_HOST_PROBE", "off")
