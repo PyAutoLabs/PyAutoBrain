@@ -323,6 +323,17 @@ def glance_organs() -> set:
         return set()
 
 
+def cause_of(key: str) -> str:
+    """The cause a key belongs to: the one rule the maintenance writer files
+    by and the Homeostasis history counts by (its `CAUSE_VERSION` 1). It joins
+    only what is certainly one message (human ruling 2026-12-21): the same
+    `noise:` text reported by several repos. Every other key is its own."""
+    kind, _sep, rest = str(key).partition(":")
+    if kind == "noise" and ":" in rest:
+        return "noise:*:" + rest.partition(":")[2]
+    return str(key)
+
+
 def _ci_key(repo: str, wf: str = "") -> str:
     repo, wf = str(repo).strip(), str(wf or "").strip()
     return f"ci:{repo}:{wf}" if wf else f"ci:{repo}"

@@ -1165,6 +1165,25 @@ def _deferral_summary(record: str) -> str:
                     for tier, count in reasons.items())
 
 
+_KNOWN_RX = re.compile(r"^- (\S+): (\d+) finding\(s\) wait for it; met in (\d+) shift", re.M)
+
+
+def _known_causes(record: str) -> list[str]:
+    """One line per cause a draft already covers (the writer's `### Known
+    causes`), with how many shifts have met it; [] when there are none."""
+    report = record.partition("\n## Digest")[0].partition("## Maintenance\n")[2]
+    body = report.partition("\n### Known causes (")[2].split("\n#", 1)[0]
+    out = []
+    for path, n, shifts in _KNOWN_RX.findall(body):
+        if n == "0":
+            continue
+        met = f" Met in {shifts} shift{'' if shifts == '1' else 's'} so far." \
+            if shifts != "0" else ""
+        out.append(f"Known cause: {n} finding{'' if n == '1' else 's'} "
+                   f"wait{'s' if n == '1' else ''} for `{path}`.{met}")
+    return out
+
+
 def _maintenance_evidence(packet: str) -> str:
     """Use explicit worker evidence, never infer recovery from a merge."""
     if not packet or "the worker wrote no proof packet" in packet:
@@ -1251,7 +1270,8 @@ def homeostasis_lines(brief, counters, rows, states, packets, record, issue):
             cost += f" of {limit:,} ({totals['tokens'] / limit:.1%})"
     forecast = process_forecast(counters, brief)["homeostasis"]
     estimate = f"{forecast} min" if isinstance(forecast, (float, int)) else "unavailable"
-    lines += ["", _deferral_summary(record), "",
+    known = [x for line in _known_causes(record) for x in (line, "")]
+    lines += ["", _deferral_summary(record), "", *known,
               f"{cost} · Review estimate: {estimate}. Actual review time unavailable.", ""]
     links = ["[Proof packets](#proof-packets)"]
     if _GH_URL_RE.fullmatch(issue or ""):

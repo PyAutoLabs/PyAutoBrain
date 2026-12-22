@@ -3593,7 +3593,11 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     or a human (`ral`: key → `_maintain.needs_ral_reason`), or past its
     tier's cap. Order: cheapest tier first (glance before judge, so one shift
     takes both); inside a tier the sources round-robin in `SOURCES` order,
-    each by priority, then path (M1, PyAutoBrain#770)."""
+    each by priority, then path (M1, PyAutoBrain#770).
+
+    One task per cause (PyAutoBrain#908): a prompt whose every listed key
+    another prompt's `Covers-keys:` names is a known cause and waits for it,
+    and of two open prompts for one message only the first is named."""
     import _maintain  # noqa: E402
     import _maintain_write  # noqa: E402 — Phase 14.2; never from the tick
     caps = _maintain_write.caps_of(cap)
@@ -3601,6 +3605,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     claimed = _claimed_in_active(mind)
     sections = _active_claims(mind)
     cands, passed = [], []
+    covers = _maintain_write.covering(_maintain_write.corpus(mind)[0])
     for f in sorted(mind.glob("draft/**/*.md")):
         text = f.read_text(encoding="utf-8", errors="replace")
         key = _brief.source_key(text)
@@ -3615,9 +3620,18 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         if why:
             passed.append((rel, f"{src}: {why} — nothing named from it"))
             continue
-        if key not in present:
+        # A task for one message in several repos carries every key: it is live
+        # while any of them is still listed.
+        # So is a draft a human made the home of a cause (`Covers-keys:`).
+        home = _maintain_write.covers_keys(text)
+        keys = [k for k in [*_maintain_write.source_keys_of(text), *home] if k in present]
+        if not keys:
             passed.append((rel, f"the fresh {src} read no longer lists {key} — its "
                                 "re-check would close it"))
+            continue
+        by = {_maintain_write.known_cause(k, covers) for k in keys}
+        if not home and "" not in by:
+            passed.append((rel, "known cause, waits for " + ", ".join(sorted(by))))
             continue
         if f.stem in claimed:
             passed.append((rel, "claimed in active.md"))
@@ -3638,13 +3652,19 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             passed.append((rel, f"tier {g['consequence']} not in the brief's tiers "
                                 f"({', '.join(tiers)})"))
             continue
+        if home and g["consequence"] != "judge":
+            # What it covers may need a review: never through the glance tier.
+            passed.append((rel, "covers other findings, so it needs `Consequence: judge`"))
+            continue
         if not g.get("witness"):
             passed.append((rel, "no Witness"))
             continue
-        if ral.get(key):
-            passed.append((rel, f"needs RAL or a human: {ral[key]}"))
+        heavy = next((ral[k] for k in keys if ral.get(k)), "")
+        if heavy:
+            passed.append((rel, f"needs RAL or a human: {heavy}"))
             continue
-        cands.append({"path": rel, "key": key, "source": src, "tier": g["consequence"],
+        cands.append({"path": rel, "key": key, "source": src,
+                      "causes": {_maintain.cause_of(k) for k in keys}, "tier": g["consequence"],
                       "witness": g["witness"], "unattended": g["unattended"],
                       "difficulty": g["difficulty"], "priority": g["priority"]})
     order = {t: i for i, t in enumerate(_brief.CONSEQUENCE_TIERS)}
@@ -3658,9 +3678,17 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         ranked = _maintain_write.round_robin([
             sorted(by_src[s], key=lambda r: (priority_rank(r), r["path"]))
             for s in sorted(by_src, key=lambda s: (srcs.index(s) if s in srcs else 99, s))])
-        n = caps.get(tier, 0)
-        named += ranked[:n]
-        passed += [(r["path"], f"over the {tier} cap ({n})") for r in ranked[n:]]
+        n, taken, first = caps.get(tier, 0), 0, {}
+        for r in ranked:
+            twin = next((first[c] for c in sorted(r["causes"]) if c in first), "")
+            if twin:
+                passed.append((r["path"], f"same cause as {twin}"))
+            elif taken >= n:
+                passed.append((r["path"], f"over the {tier} cap ({n})"))
+            else:
+                named.append(r)
+                taken += 1
+                first.update({c: r["path"] for c in r["causes"]})
     return named, passed
 
 
@@ -3736,6 +3764,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
             now=now, present=present, carried=carried, only=in_tiers,
+            shift=getattr(a, "new", "") or "",
             needles=_maintain.fold_needles(found))
     # A finding that needs RAL or a human is never named: it is listed under
     # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
@@ -3772,7 +3801,9 @@ def maintenance_section(res: dict) -> str:
         if why:
             L.append(f"  - nothing filed or named from {name}: {why}")
     L += ["", f"### Filed ({len(w['filed'])}, cap {w.get('cap')})", ""]
-    L += [f"- {r['path']} [{r['tier']}] {r['key']}" for r in w["filed"]] or ["- none"]
+    L += [f"- {r['path']} [{r['tier']}] {r['key']}"
+          + (f" (+{len(r['also'])} with the same message)" if r.get("also") else "")
+          for r in w["filed"]] or ["- none"]
     if w.get("hold"):
         L.append(f"- write held: {w['hold']}")
     # Stale generated drafts closed with a complete/ record (M8, PyAutoBrain#772).
@@ -3782,6 +3813,11 @@ def maintenance_section(res: dict) -> str:
           f"{r['key']}: {r['reason']}" for r in closed] or ["- none"]
     L += ["", f"### Skipped by the writer ({len(w['skipped'])})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in w["skipped"]] or ["- none"]
+    # Causes a human's draft already covers (PyAutoBrain#908): the digest counts
+    # them, so a cause nobody fixes stays visible.
+    if w.get("known"):
+        L += ["", f"### Known causes ({len(w['known'])})", ""]
+        L += ["- " + _maintain_write.known_line(r) for r in w["known"]]
     oot = res.get("out_of_tier") or []
     L += ["", f"### Out of tier ({len(oot)})", ""]
     L += [f"- {r['key']} ({r['source']}): {r['reason']}" for r in oot] or ["- none"]

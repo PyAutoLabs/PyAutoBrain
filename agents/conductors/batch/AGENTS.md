@@ -645,6 +645,36 @@ call the same `file_findings` for the release source.
   `ci:X:wf`), or a state row that already filed it.
   At most `--cap` new files per tier per run (default `glance 5, judge 3`;
   a bare number sets every tier); the rest wait.
+- **One task per cause (PyAutoBrain#908).** `_maintain.cause_of` says which
+  findings are one problem, and the Homeostasis history counts by the same
+  rule: the same `noise:` text in several repos (human ruling 2026-12-21),
+  nothing else. Such a group is one prompt in one slot, with a `Source-key:`
+  and a mark per key. `Repos:` names the lead key's repo and where the fix lands
+  (the owning library when known), never every repo that shows it, the witness needs every key gone, and it closes only then.
+  While any key of the group has a prompt (a mark, never a bare mention) the
+  rest are skipped as "same message as"; those left when that prompt closes
+  are filed as a group. A fix needed in several repos is sized by that count.
+- **Known causes (PyAutoBrain#908).** `ci:` keys carry no failure signature, so
+  a human ties them once, in the header of the draft that fixes their cause:
+
+  ```
+  Covers-keys:
+  - ci:PyAutoEyes:Pages Dashboard
+  - ci:PyAutoMemory:Dashboard
+  ```
+
+  One key per line, only in the header block of a `draft/` or `active/` prompt.
+  The writer skips them as "known cause, waits for", spends no slot and never
+  edits the draft; a brief passes over a generated prompt whose keys are all
+  covered. `maintain.json` `causes` counts the shifts that met each cause (once
+  per slot), the record lists them under `### Known causes (N)` and the digest
+  says how many shifts have met each. That line also names covered keys no
+  source lists now, so a mistyped key shows (and says so only when every
+  source was read). A draft with the header is the
+  home of its cause, generated or not: a brief may name it while any of its own
+  or covered keys is listed, only as `Consequence: judge`, and the writer never
+  closes it. When it leaves
+  `draft/` and `active/`, keys still listed are filed after the usual 24 h.
 - **State.** `maintain.json` in the orchestrator home (beside
   `heart_green.json`, whose rows it migrates once, as `release` keys, then
   renames it `heart_green.json.migrated`; a rename that fails is a printed

@@ -270,13 +270,10 @@ def _blind(obs: dict) -> set:
 
 
 def cause_of(key: str) -> str:
-    """The cause a raw key belongs to, under `CAUSE_VERSION`. Version 1 joins
-    only what is certainly one message: the same noise text reported by several
-    repos. Every other key is its own cause."""
-    kind, _sep, rest = str(key).partition(":")
-    if kind == "noise" and ":" in rest:
-        return "noise:*:" + rest.partition(":")[2]
-    return str(key)
+    """The cause a raw key belongs to, under `CAUSE_VERSION`: the maintenance
+    writer's own rule (`_maintain.cause_of`), so a task and a count never
+    disagree on what one problem is. Change the version when that rule changes."""
+    return _maintain().cause_of(key)
 
 
 # --- the file --------------------------------------------------------------------
