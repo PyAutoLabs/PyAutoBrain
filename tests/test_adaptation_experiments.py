@@ -163,9 +163,7 @@ def test_a_late_arrival_amends_the_row_and_a_ruling_survives_it(tmp_path, monkey
 
 @sf.needs_ledger_merge
 def test_a_mixed_shift_records_only_the_adaptation_step(tmp_path, monkeypatch):
-    s = Shift(tmp_path, monkeypatch, tse.BRIEF.format(half="am", issue=tse.ISSUE).replace(
-        "    - adaptation:\n      - share: 100\n", GROWTH + "    - adaptation:\n      - share: 30\n")
-        .replace("token-budget: 1000", "token-budget: 100000000"))
+    s = Shift(tmp_path, monkeypatch, _mixed())
     s.tick()
     assert set(orch.read_counters(s.slot)["picks"]) == {"t1", STEP}
     s.end()
@@ -185,6 +183,111 @@ def test_a_shift_that_runs_no_step_records_why(tmp_path, monkeypatch):
         "campaigns": ["hard"], "reason": "hard: not eligible: no ready task"}}
 
 
+def _mixed(campaigns="hard", minutes=45):
+    """A Growth and Adaptation brief whose one Growth task costs 3 review
+    minutes and whose campaign steps cost 30 each."""
+    return (tse.BRIEF.format(half="am", issue=tse.ISSUE)
+            .replace("    - adaptation:\n      - share: 100\n",
+                     GROWTH + "    - adaptation:\n      - share: 30\n")
+            .replace("        - hard\n", "".join(f"        - {c}\n" for c in campaigns.split()))
+            .replace("review-minutes: 45", f"review-minutes: {minutes}")
+            .replace("token-budget: 1000", "token-budget: 100000000"))
+
+
+@sf.needs_ledger_merge
+def test_an_eligible_step_passed_over_records_the_planners_reason(tmp_path, monkeypatch):
+    """The 2026-12-21-pm case: the named work leaves too few review minutes."""
+    s = Shift(tmp_path, monkeypatch, _mixed(minutes=32))
+    assert [x["task"] for x in s.tick()["spawned"]] == ["t1"]
+    at = NOW + _dt.timedelta(minutes=5)
+    s.tick(at)
+    want = {"why": "30 min would exceed the budget", "at": "2026-11-04T09:05:00Z"}
+    assert orch.read_counters(s.slot)["passed_over"] == {STEP: want}
+    s.tick(AFTER)
+    assert "phase1 ready; runs" in (s.slot / "digest.md").read_text()
+    [row] = s.rows().values()
+    assert row["id"] == f"{SLOT}/insight"
+    assert row["reason"] == f"{STEP}: 30 min would exceed the budget (last at {want['at']})"
+
+
+@sf.needs_ledger_merge
+def test_a_step_picked_later_is_no_longer_passed_over(tmp_path, monkeypatch):
+    s = Shift(tmp_path, monkeypatch, _mixed().replace("max-workers: 3", "max-workers: 1"))
+    r = s.tick()
+    [first] = [x["task"] for x in r["spawned"]]
+    assert first == "t1"
+    assert orch.read_counters(s.slot)["passed_over"][STEP]["why"] == "max-workers 1 reached"
+    s.end(report=None, step="t1")
+    r = s.tick(NOW + _dt.timedelta(minutes=5))
+    assert [x["task"] for x in r["spawned"]] == [STEP], r
+    assert orch.read_counters(s.slot)["passed_over"] == {}
+
+
+@sf.needs_ledger_merge
+def test_the_programme_that_ran_nothing_gets_its_own_row(tmp_path, monkeypatch):
+    """Both programmes named; the review budget holds one step."""
+    s = Shift(tmp_path, monkeypatch, _mixed("hard tools"))
+    s.tick()
+    [step] = [t for t in orch.read_counters(s.slot)["picks"] if t != "t1"]
+    ran, quiet = (("insight", "pulse-tools-measure") if step == STEP
+                  else ("pulse", STEP))
+    s.end(step=step, report=None)
+    s.tick(AFTER)
+    rows = s.rows()
+    other = "pulse" if ran == "insight" else "insight"
+    assert set(rows) == {f"{SLOT}/{step}", f"{SLOT}/{other}"}
+    row = rows[f"{SLOT}/{other}"]
+    assert row["programme"] == other
+    assert row["reason"].startswith(f"{quiet}: 30 min would exceed the budget (last at ")
+    assert step not in row["reason"]
+
+
+@sf.needs_ledger_merge
+def test_two_quiet_programmes_get_two_rows(tmp_path, monkeypatch):
+    s = Shift(tmp_path, monkeypatch, _mixed("hard tools", minutes=10))
+    s.tick()
+    r = s.tick(AFTER)
+    assert r["action"] == "digest" and "experiments_error" not in r, r
+    rows = s.rows()
+    assert {k: r["campaigns"] for k, r in rows.items()} == {
+        f"{SLOT}/insight": ["hard"], f"{SLOT}/pulse": ["tools"]}
+    assert STEP in rows[f"{SLOT}/insight"]["reason"]
+    assert STEP not in rows[f"{SLOT}/pulse"]["reason"]
+
+
+def test_the_programme_comes_from_the_prefix_then_the_board_then_the_digest(tmp_path):
+    mind = tse._scratch_mind(tmp_path)
+    slot = tmp_path / SLOT
+    slot.mkdir()
+    (slot / "digest.md").write_text("- Adaptation: gone (pulse) — not eligible: no tasks\n")
+    names = ["insight:any", "tools", "gone", "nowhere"]
+    assert ex._programmes(slot, mind, names) == {
+        "insight:any": "insight", "tools": "pulse", "gone": "pulse", "nowhere": None}
+    rows = ex.rows(slot, mind, tse._named(*names), {})
+    assert [r["id"] for r in rows] == [
+        f"{SLOT}/insight", f"{SLOT}/pulse", f"{SLOT}/adaptation"]
+    assert [e for r in rows for e in ex.validate(r)] == []
+
+
+@sf.needs_ledger_merge
+def test_a_failed_launch_beside_a_step_that_ran_leaves_a_row(tmp_path, monkeypatch):
+    s = Shift(tmp_path, monkeypatch, _mixed("hard tools", minutes=90))
+    spawn = s.spawn
+
+    def flaky(task, *a, **kw):
+        if task == "pulse-tools-measure":
+            raise RuntimeError("no session")
+        return spawn(task, *a, **kw)
+    s.spawn = flaky
+    s.tick()
+    s.end()
+    s.tick(AFTER)
+    rows = s.rows()
+    assert set(rows) == {ROW, f"{SLOT}/pulse"}
+    assert rows[f"{SLOT}/pulse"]["reason"].startswith(
+        "pulse-tools-measure: spawn failed: no session")
+
+
 @sf.needs_ledger_merge
 def test_no_adaptation_block_queues_what_it_always_did(tmp_path, monkeypatch):
     s = Shift(tmp_path, monkeypatch, tse.BRIEF.format(half="am", issue=tse.ISSUE).split(
@@ -196,6 +299,7 @@ def test_no_adaptation_block_queues_what_it_always_did(tmp_path, monkeypatch):
     r = s.tick(AFTER)
     assert r["action"] == "digest" and "experiments_error" not in r
     assert s.text() is None
+    assert "passed_over" not in orch.read_counters(s.slot)
     assert [o["path"] for o in mw.committed_ops(s.slot) if o["op"] == "jsonl-upsert"] \
         == [_digest.PILOT_JSONL]
 
@@ -368,6 +472,35 @@ def test_rule_adds_the_ruling_to_the_latest_row_of_its_step(tmp_path, recorded):
     assert [r["ruling"] for r in rows] == [
         {"ruling": "I accept them.", "source": "chat 2026-11-02", "day": "2026-11-02"},
         None, None]
+
+
+@tav.needs_organs
+@pytest.mark.parametrize("kind", ["verdict", "proposal"])
+def test_only_withdrawing_a_verdict_clears_the_ruling(tmp_path, kind):
+    mind, _ = tav._ruled_p6(tmp_path)
+    [base] = _rows_of(_real(tmp_path, "2026-12-21-am"), mind)
+    row = {**base, "id": f"2026-11-02-pm/{tav.P6_STEP}", "slot": "2026-11-02-pm",
+           "step": tav.P6_STEP, "programme": "pulse", "area": None, "ruling": RULING}
+    path = _seed(mind, row)
+    closed = tse.FakeGh({"state": "CLOSED", "mergedAt": None})
+    if kind == "proposal":
+        board = tmp_path / "PyAutoPulse" / "campaigns.yaml"      # it never reached main
+        board.write_text(board.read_text().replace("awaiting-ruling", "active"))
+        out = pa.withdraw(tav.P6_STEP, mind, gh=closed, body_dir=tmp_path / "b")
+        assert out["ok"] and out["ops"] == [] and out["experiment"] == "", out
+        return
+    wt = tav._copy(tmp_path / "PyAutoPulse", tmp_path / "wt")
+    ruled = pa.rule(tav.P6_STEP, "I accept them.", "chat 2026-11-02", mind=mind, worktree=wt,
+                    status="complete", gh=tse.FakeGh(tse.MERGED), fake=True)
+    tav._apply(mind, ruled["ops"][:1])
+    out = pa.withdraw(tav.P6_STEP, mind, gh=closed)
+    assert out["ok"] and len(out["ops"]) == 2, out
+    op = out["ops"][1]
+    rows, errs = ex.read(mw.jsonl_upsert(path.read_text(), op["key"], op["row"]))
+    assert errs == [] and rows == [{**row, "ruling": None}]
+    path.write_text(json.dumps(rows[0]) + "\n")
+    again = pa.withdraw(tav.P6_STEP, mind, gh=closed)
+    assert len(again["ops"]) == 1 and again["experiment"].endswith("holds no ruling")
 
 
 # --- the two past shifts, and the CLI -----------------------------------------------------------

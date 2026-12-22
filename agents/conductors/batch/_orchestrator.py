@@ -3084,6 +3084,25 @@ def _tick_locked(slot, brief, mind, now, spawner, grace_s, records, agents,
     return out
 
 
+def _note_passed_over(counters: dict, steps: list[str], turned_down: list[tuple[str, str]],
+                      refused: list[dict], held: str, now: _dt.datetime) -> None:
+    """Keep why each planned campaign step was not picked this tick, latest
+    only, in `counters["passed_over"]` ({step: {why, at}}): the planner's or
+    the claim gate's words (`turned_down`), the spawn loop's (`refused`), or
+    what `held` every spawn. Read by the experiment record at the close;
+    it decides nothing."""
+    why = {task_id(p): w for p, w in turned_down}
+    why.update({r["task"]: r["why"] for r in refused})
+    kept = counters.setdefault("passed_over", {})
+    for step in steps:
+        if step in counters["picks"]:
+            kept.pop(step, None)
+            continue
+        reason = "dropped by /drop" if step in counters["dropped"] else why.get(step) or held
+        if reason:
+            kept[step] = {"why": reason, "at": _iso(now)}
+
+
 #: A named task the plan never saw: not in the survey of `draft/`.
 NAMED_NO_DRAFT = "no draft prompt for it (already issued to active/, retired or never pushed)"
 
@@ -3170,7 +3189,9 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
             # Adaptation's campaign steps (phase 15d), only when the brief has
             # an Adaptation block: the claim gate below reads their step rows.
             have = {r["path"] for r in recs}
-            recs += [r for r in campaign_steps(mind, brief) if r["path"] not in have]
+            steps = [r for r in campaign_steps(mind, brief) if r["path"] not in have]
+            planned["steps"] = [task_id(r["path"]) for r in steps]
+            recs += steps
             # A pick whose worker has ended frees its library for a start;
             # its PR's merge waits in order at the close-out.
             freed = released_picks(counters, live=set(active_leases(slot)), now=now) - carried
@@ -3653,6 +3674,11 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         counters["processes"] = _allocate.annotate(
             counters.get("processes") or {}, base, counters.get("reallocations") or [])
     _digest.note_refusals(counters, refused, _iso(now))
+    if planned.get("steps"):
+        _note_passed_over(counters, planned["steps"],
+                          [*(planned.get("claimed") or {}).items(), *d["rejected"]], refused,
+                          "" if not hold else "the shift was paused" if paused else
+                          "the CLI login had expired", now)
     _write_counters(slot, counters)
     # A re-dispatch still owed holds the shift open unless a cap refused it.
     startable += [t for t in counters["pending_redispatch"]

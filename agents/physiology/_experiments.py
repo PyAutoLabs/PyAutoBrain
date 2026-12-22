@@ -4,8 +4,9 @@ One JSON line per experiment in the Mind's `batches/experiments/experiments.json
 keyed by `id` and written through the one Mind writer (`jsonl-upsert`). Two kinds:
 
 - `experiment`, id `<slot>/<step id>`: one campaign step a worker ran.
-- `nothing-ran`, id `<slot>/<pulse|insight|adaptation>`: the brief had an
-  Adaptation block and no step ran, with the reason.
+- `nothing-ran`, id `<slot>/<pulse|insight>`: the brief's Adaptation block
+  named that programme's campaigns and none of their steps ran, with the
+  reason (`<slot>/adaptation` when no board says whose campaign it is).
 
 A shift without an Adaptation block has no row. The rows are built when a
 shift closes, early or not, and again when the late sweep amends its pilot
@@ -15,7 +16,7 @@ Unknown is null (an empty list for the link lists), never 0 or "". A later
 write names only what it adds (`amend`), so it never erases a known value or
 the human's ruling. The worker's report (`report_path`) is a proposal and is
 untrusted: each field is checked, and a refused one stays null with a note.
-Only `process_adaptation.rule` records a ruling (`ruling_op`).
+Only `process_adaptation.rule` records a ruling and `withdraw` clears it.
 
 Reads files only: no network, no subprocess, no write.
 """
@@ -313,32 +314,56 @@ def _urls(counters: dict, step: str) -> list[str]:
     return [u for u in [*(out.get("prs") or []), *(out.get("issues") or [])] if _links([u])]
 
 
-def _nothing_ran(slot: Path, brief: dict, counters: dict) -> dict:
-    """The row of a shift whose Adaptation block ran no step. The reason is
-    what the shift recorded: a step's gate, refusal or failed launch, else its
-    campaign's line in the digest (`PROCESS.digest_line`, read at the close)."""
-    names = pa.named(brief)
+def _programmes(slot: Path, mind: Path | None, names: list[str]) -> dict[str, str | None]:
+    """{campaign as the brief names it: its programme}: from its `<organ>:`
+    prefix, else the board that holds it, else its line in the digest."""
+    out = {n: next((o for o in AREAS if n.startswith(f"{o}:")), None) for n in names}
+    if None in out.values():
+        camps, said = pa.board(mind), _digest_said(slot)
+        for n in [n for n, o in out.items() if o is None]:
+            camp = pa.resolve(camps, n)
+            out[n] = camp["organ"] if camp else said.get(n, (None,))[0]
+    return out
+
+
+def _digest_said(slot: Path) -> dict[str, tuple[str, str]]:
+    """{campaign: (programme, state)} from the shift's own digest, which read
+    the boards at the close (`PROCESS.digest_line`)."""
     try:
         digest = (Path(slot) / "digest.md").read_text(encoding="utf-8")
     except OSError:
-        digest = ""
-    said = {n: (organ, state) for n, organ, state in _DIGEST_LINE.findall(digest)}
-    gates = {Path(p).stem: str(why) for p, why in
-             ((counters.get("backlog_gates") or {}).get("origin") or {}).items()}
-    gates |= {r.get("task"): str(r.get("why") or r.get("class"))
-              for r in counters.get("refusals") or []}
-    for w in counters.get("workers") or []:
-        if w.get("exits") == ["launch-failed"]:
-            gates.setdefault(w.get("task"), "launch failed")
+        return {}
+    return {n: (organ, state) for n, organ, state in _DIGEST_LINE.findall(digest)}
+
+
+def _held_steps(counters: dict) -> dict[str, str]:
+    """{step: why it did not start}, the surest record last: a claim gate, a
+    failed launch, a refusal, then what the last tick that planned it said."""
+    out = {Path(p).stem: str(why) for p, why in
+           ((counters.get("backlog_gates") or {}).get("origin") or {}).items()}
+    out |= {w.get("task"): "launch failed" for w in counters.get("workers") or []
+            if w.get("exits") == ["launch-failed"]}
+    out |= {r.get("task"): str(r.get("why") or r.get("class"))
+            for r in counters.get("refusals") or []}
+    out |= {t: f"{r['why']} (last at {r['at']})"
+            for t, r in (counters.get("passed_over") or {}).items()}
+    return out
+
+
+def _nothing_ran(slot: Path, brief: dict, counters: dict, programme: str | None,
+                 names: list[str]) -> dict:
+    """The row of one programme that ran no step: why each campaign the brief
+    names for it ran none, from what the shift recorded (`_held_steps`), else
+    the campaign's line in the digest."""
+    said, held = _digest_said(slot), _held_steps(counters)
     why = []
     for n in names:
-        organ, state = said.get(n, (None, ""))
-        prefix = pa.step_id(organ or "", n.split(":")[-1], "")
-        held = [f"{t}: {w}" for t, w in gates.items() if t and t.startswith(prefix)] \
-            if organ else []
+        prefix = pa.step_id(programme or "", n.split(":")[-1], "")
+        mine = [f"{t}: {w}" for t, w in held.items() if t and t.startswith(prefix)]
+        state = said.get(n, (None, ""))[1]
         ready = re.match(r"(\S+) ready; runs;", state)
-        if held:
-            why += held
+        if mine:
+            why += mine
         elif ready:
             why.append(f"{n}: {ready.group(1)} was eligible when the shift closed but was never "
                        "picked; the reason was not saved")
@@ -346,8 +371,6 @@ def _nothing_ran(slot: Path, brief: dict, counters: dict) -> dict:
             why.append(f"{n}: {state or 'the reason was not saved'}")
     if pa.brief_module().is_shadow(brief):
         why = ["shadow shift: steps are proposed, never run"]
-    organs = {said.get(n, (None,))[0] for n in names}
-    programme = organs.pop() if len(organs) == 1 else None
     return {"id": f"{Path(slot).name}/{programme or pa.PROCESS.NAME}", "slot": Path(slot).name,
             "kind": NOTHING_RAN, "programme": programme, "campaigns": names,
             "reason": _line("; ".join(why))}
@@ -355,14 +378,19 @@ def _nothing_ran(slot: Path, brief: dict, counters: dict) -> dict:
 
 def rows(slot: Path, mind: Path | None, brief: dict, counters: dict,
          report_file: Path | None = None) -> list[dict]:
-    """The shift's whole rows, [] for a brief without an Adaptation block.
-    `report_file` stands in for the worker's report (a backfill)."""
-    if not pa.named(brief):
+    """The shift's whole rows, [] for a brief without an Adaptation block:
+    one per step that ran, then one per programme the brief names that ran
+    none. `report_file` stands in for the worker's report (a backfill)."""
+    names = pa.named(brief)
+    if not names:
         return []
     out = [_experiment(slot, mind, counters, step, pick, workers, report_file)
            for step, pick in (counters.get("picks") or {}).items()
            if pick.get("step") and (workers := _workers(counters, step))]
-    return out or [_nothing_ran(slot, brief, counters)]
+    ran = {r["programme"] for r in out}
+    of = _programmes(slot, mind, names)
+    return out + [_nothing_ran(slot, brief, counters, p, [n for n in names if of[n] == p])
+                  for p in dict.fromkeys(of.values()) if p not in ran]
 
 
 # --- writing ------------------------------------------------------------------------------
@@ -420,16 +448,34 @@ def ops(slot: Path, mind: Path, brief: dict, counters: dict) -> list[dict]:
     return [_op(r) for r in updates(new, stored)]
 
 
+def _latest(mind: Path, step: str) -> tuple[dict | None, str]:
+    """(the step's latest experiment row, ""), or (None, why)."""
+    found = [r for r in read(mind_text(mind))[0]
+             if r.get("kind") == EXPERIMENT and r.get("step") == step]
+    if not found:
+        return None, f"no experiment row for {step} in {EXPERIMENTS_JSONL}"
+    return max(found, key=lambda r: (str(r.get("slot"))[:10], r.get("started") or "",
+                                     str(r.get("slot")))), ""
+
+
 def ruling_op(mind: Path, step: str, ruling: str, source: str,
               day: str) -> tuple[dict | None, str]:
     """(the op that records the human's ruling on the step's latest row, what
     it does); (None, why) when the Mind holds no row of the step."""
-    found = [r for r in read(mind_text(mind))[0]
-             if r.get("kind") == EXPERIMENT and r.get("step") == step]
-    if not found:
-        return None, f"no experiment row for {step} in {EXPERIMENTS_JSONL}: ruling not added there"
-    row = max(found, key=lambda r: (str(r.get("slot"))[:10], r.get("started") or "",
-                                    str(r.get("slot"))))
+    row, why = _latest(mind, step)
+    if row is None:
+        return None, f"{why}: ruling not added there"
     return (_op({KEY: row[KEY], "ruling": {"ruling": ruling.strip(), "source": source.strip(),
                                            "day": day}}),
             f"ruling added to experiment row {row[KEY]}")
+
+
+def unruling_op(mind: Path, step: str) -> tuple[dict | None, str]:
+    """(the op that clears the ruling of a withdrawn verdict from the step's
+    latest row, what it does); (None, why) when there is none to clear."""
+    row, why = _latest(mind, step)
+    if row is None:
+        return None, f"{why}: no ruling to clear"
+    if not row.get("ruling"):
+        return None, f"experiment row {row[KEY]} holds no ruling"
+    return _op({KEY: row[KEY], "ruling": None}), f"ruling cleared from experiment row {row[KEY]}"

@@ -60,7 +60,8 @@ re-run after a failed PR reuses the files and finds the open PR by branch.
 `withdraw` (the human, after closing a proposal or verdict PR unmerged)
 returns the row to where it was: a withdrawn proposal closes the row (the
 `lifecycle.py close` line), so the campaign is eligible again; a withdrawn
-verdict puts the row back at `awaiting-ruling`. The board needs no change: a
+verdict puts the row back at `awaiting-ruling` and clears the ruling on the
+step's experiment row. The board needs no change: a
 closed-unmerged PR never reached its main.
 
 `experiments` lists the Mind's record of every experiment
@@ -247,6 +248,8 @@ def main(argv=None) -> int:
             return 0 if res["ok"] else 1
         print(f"adaptation withdraw {res['step']}: " + ("ok" if res["ok"] else "refused")
               + (f" — {res['why']}" if res["why"] else ""))
+        if res.get("experiment"):
+            print(f"  {res['experiment']}")
         if res["close"]:
             print(f"  close-out (run from a Mind worktree on origin/main): {res['close']}")
         if res["ops"]:

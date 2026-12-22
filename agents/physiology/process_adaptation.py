@@ -1799,16 +1799,17 @@ def withdraw(step: str, mind: Path, *, gh=None, day: str | None = None,
       cross-link PR are closed unmerged, the board's main still holding the
       campaign at `awaiting-ruling`: one Mind `edit` op puts the row back at
       `awaiting-ruling` without its verdict and PR lines, so the human can
-      rule again.
+      rule again, and a second clears the ruling on the step's experiment
+      row (`experiment` says so, or that there was none).
 
     An open PR refuses (close it first), a merged one too (a merged proposal
     is read: rule it; a merged verdict resumes at /prm). The op or close
     line is RETURNED: the human's session applies it through a temporary
     Mind worktree on origin/main. Returns {ok, why, step, slug, kind, prs,
-    ops, close, body}."""
+    ops, close, body, experiment}."""
     gh = gh or _gh_run
     out = {"ok": False, "why": "", "step": step, "slug": "", "kind": "", "prs": [],
-           "ops": [], "close": "", "body": ""}
+           "ops": [], "close": "", "body": "", "experiment": ""}
     refused = _human_only("withdraw")
     if refused:
         out["why"] = refused
@@ -1862,6 +1863,10 @@ def withdraw(step: str, mind: Path, *, gh=None, day: str | None = None,
         out["ops"] = [{"op": "edit", "path": "active.md", "task": row["step"],
                        "old": row["section"],
                        "new": _row_with(keep, AWAITING_RULING, "", [])}]
+        import _experiments  # noqa: E402 — it imports this module
+        op, out["experiment"] = _experiments.unruling_op(mind, row["step"])
+        if op:
+            out["ops"].append(op)
         out["ok"] = True
         return out
     day = day or _today()

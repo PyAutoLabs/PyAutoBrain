@@ -749,7 +749,9 @@ call the same `file_findings` for the release source.
 `_queue_pilot` also queues an Adaptation block's experiment rows
 (`agents/physiology/_experiments.py`), at the close, an early close and the late
 sweep. A failure there is `experiments_error` in the tick log and never stops a
-close. A shift without the block queues what it always did.
+close. Each tick keeps why a planned campaign step was not picked
+(`counters["passed_over"]`, latest only), so a quiet shift's row gives the real
+reason. A shift without the block queues and counts what it always did.
 
 ## Homeostasis (maintenance orchestrator) on the Brain board (PyAutoBrain#747)
 
