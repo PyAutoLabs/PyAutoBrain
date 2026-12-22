@@ -393,6 +393,36 @@ propose one). `_green.py` imports no process or network module itself (the
 writer, loaded lazily, reads no network and the lane never asks it to run
 git); the tests pin that and record every process a full brief run starts.
 
+## Heart incidents (`_incidents.py`, PyAutoBrain#923)
+
+A record of each failure Heart was RED for, kept across shifts: one row per
+incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
+`incidents.md` beside it. **No live shift calls it yet** (heart-recovery phase
+5). `pyauto-brain batch incidents [--json]` lists the record, and `--replay
+<reading.json>` prints what a saved reading would do. Neither writes.
+
+- **Which failure.** The key is the script or check plus its error, with
+  versions, numbers, times, paths and line numbers removed. Heart's sentence is
+  never the key. An error that says nothing (`exit status 1`) identifies its own
+  check only and never joins two checks.
+- **What one incident holds.** Failures of one run and project family that share
+  an error, a library call stack, or a moved pinned number. An open incident
+  keeps its own keys; only what nothing explains opens a new one.
+- **Stages.** `STAGES` lists every allowed move; any other raises. `recurring`
+  (back within 30 days) and `escalated` are marks, not stages. A repair already
+  under way is linked with its owner (`record_fixes`) and moves straight to
+  `pr-open`.
+- **Closing.** Only `verified`, and only on a completed passing run newer than
+  the last failure, in every workflow Heart cited, containing each recorded fix.
+  A checkout failure needs a newer reading from the same machine instead. A
+  missing, stale, pending or unobserved reading closes nothing.
+- **Coming back.** A verified failure that returns is a new incident linked by
+  `episode_of`.
+- **Rows it cannot read** are reported and left as they are.
+
+An incident is not an acknowledgement: it changes no permission, `heart-ack`,
+RED override or release gate.
+
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
 The Brain board publishes `hygiene_ledger.jsonl` beside its board.json (spec in
@@ -1883,6 +1913,7 @@ pyauto-brain batch plan --awaiting-review 6  # backpressure input
 pyauto-brain batch plan --json
 pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
 pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
+pyauto-brain batch incidents                 # the Heart incident record; read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

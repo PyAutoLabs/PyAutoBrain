@@ -1609,6 +1609,9 @@ def main(argv=None) -> int:
     if argv[:1] == ["maintain"]:
         import _maintain  # noqa: E402 — Phase 14.1/14.2; never from the tick
         return _maintain.main(argv[1:])
+    if argv[:1] == ["incidents"]:
+        import _incidents  # noqa: E402 — heart-recovery phase 3; read-only
+        return _incidents.main(argv[1:], BODY_MAP_PATH.parent)
     ap = argparse.ArgumentParser(
         prog="batch",
         epilog="batch maintain --dry-run | --file --mind DIR [--cap 'glance 5, judge 3'] "
