@@ -83,6 +83,8 @@ memory_wikis:
                  regularis]
   galaxies: [galaxy formation, bulge, disk, morphology, mge, stellar halo,
                   ifu, kinematic, elliptical, cosmos]
+  reduction: [data reduction, drizzl, pixfrac, cosmic ray, correlated noise,
+              effective psf, undersampl]
 
 # Intake keyword -> target repo routing signals.
 target_signals:
@@ -105,6 +107,7 @@ target_signals:
 target_default_wiki:
   autolens: lensing
   autogalaxy: galaxies
+  autoreduce: reduction
   autofit: methods
   autoarray: methods
   autonerves: methods   # the PyAutoConf/autoconf spellings alias here

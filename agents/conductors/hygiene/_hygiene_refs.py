@@ -197,6 +197,7 @@ LIBRARY_REPOSITORIES = {
         ("autogalaxy", "PyAutoGalaxy"),
         ("autolens", "PyAutoLens"),
         ("autocti", "PyAutoCTI"),
+        ("autoreduce", "PyAutoReduce"),
     )
     for package in (package, f"test_{package}")
 }

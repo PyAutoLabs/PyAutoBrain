@@ -71,9 +71,10 @@ context when memory has material. Sub-wikis (source: `PyAutoMemory/index.md`):
 | `wiki/cti/` | charge-transfer inefficiency | CTI, trap, arctic, VIS calibration |
 | `wiki/methods/` | statistical / computational methods | Bayesian, sampler, JAX, NUFFT, SBI, graphical models, deep learning |
 | `wiki/galaxies/` | galaxy formation & evolution | bulge/disk, MGE, morphology, IFU, kinematics |
+| `wiki/reduction/` | data reduction | drizzle, correlated noise, effective PSF, cosmic rays |
 
 Library targets also pull a default sub-wiki (`autolens`→lensing,
-`autogalaxy`→galaxies, `autofit`/`autoarray`/`autonerves`→methods). PyAutoMemory is
+`autogalaxy`→galaxies, `autoreduce`→reduction, `autofit`/`autoarray`/`autonerves`→methods). PyAutoMemory is
 **optional**: if the checkout is absent the agent still names the sub-wikis to
 read, degrading gracefully rather than failing.
 
