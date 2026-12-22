@@ -6,6 +6,7 @@
 #   status       measured      `calculation` names a function in that module, or
 #                              `measure` one in `board/_homeostasis_recovery.py`
 #                              or `trend` one in `board/_homeostasis_trends.py`
+#                              or `capacity` one in `board/_homeostasis_capacity.py`
 #                not-measured  `needs` says what is missing; show "not known",
 #                              never zero
 #   calculation  one of `_homeostasis_history.CALCULATIONS`
@@ -14,7 +15,7 @@
 #
 # There is no overall health score on purpose. Bump `version` when a
 # definition changes meaning.
-version: 4
+version: 5
 
 shared_limits:
   - "Counts are of findings the boards report, not of every problem that exists."
@@ -157,7 +158,7 @@ maintenance_effectiveness:
   obsolete_tasks_dispatched:
     status: not-measured
     meaning: "Tasks started on a problem that was already gone."
-    needs: "Task outcomes joined to the reading each task was filed from (Phase 10). Since Phase 9 a shift no longer names a problem closed after its reading."
+    needs: "Task outcomes joined to the reading each task was filed from (no reader yet). Since Phase 9 a shift no longer names a problem closed after its reading."
   kinds_without_a_turn:
     status: measured
     trend: build
@@ -190,24 +191,30 @@ operational_efficiency:
   tokens_per_resolution:
     status: not-measured
     meaning: "Tokens spent for each verified fix."
-    needs: "Tokens per task joined to confirmed fixes (Phase 10). Shift records already hold the tokens."
+    needs: "Tokens for each task. Shift records hold them only for each shift."
   tasks_without_intervention:
     status: not-measured
     meaning: "Tasks finished without a human stepping in."
-    needs: "A reliable reading of Mind's autonomy log for Homeostasis tasks (Phase 10)."
+    needs: "A reliable reading of Mind's autonomy log for Homeostasis tasks (no reader yet)."
   prs_merged_unchanged:
     status: not-measured
     meaning: "Pull requests merged as the worker opened them."
-    needs: "The same reading of the autonomy log (Phase 10)."
+    needs: "The same reading of the autonomy log (no reader yet)."
   useful_worker_sessions:
     status: not-measured
     meaning: "Worker sessions that ended in a merged change or a sound finding."
-    needs: "Session outcomes joined to the results of fixes (Phase 10)."
+    needs: "Session outcomes joined to the results of fixes (no reader yet)."
   resource_utilisation:
-    status: not-measured
-    meaning: "How much of a shift's allowance was used."
-    needs: "Phase 10. Shift records already hold spend and ceilings."
+    status: measured
+    capacity: row
+    sources: any
+    meaning: "How much of a shift's review time and token allowance was forecast or used."
+    limits: "Only completed shifts with a limit on tasks that need a review are counted (from 2026-11-30). In a shared shift the review forecast covers all its work, and the tokens only maintenance's part."
+    missing: "Shown as not known. A missing number is never counted as room."
   tasks_blocked_by_limits:
-    status: not-measured
-    meaning: "Tasks kept from running by caps or repository conflicts."
-    needs: "Repository conflicts joined across shift records (Phase 10). Kinds passed over because of a cap are in kinds_without_a_turn."
+    status: measured
+    capacity: stopped
+    sources: any
+    meaning: "What the record says stopped one more task in each shift: the limit on tasks, picked tasks that never ran, the review budget, the token allowance or the end of the shift."
+    limits: "The review budget counts only when a picked task was refused for it; a forecast above the budget is not a refusal. Picked tasks that never ran are counted by reason in trends.json (capacity.rows.blocked)."
+    missing: "Shown as not known when the record does not say."

@@ -521,6 +521,99 @@ def _cost(t: dict) -> str:
             f'<div class="organ-grid">{"".join(cards)}</div>')
 
 
+STOPPED = {"cap": "the limit on tasks", "unfilled": "picked tasks that never ran",
+           "review": "the review budget", "tokens": "the token allowance",
+           "time": "the end of the shift", "work": "nothing was left waiting",
+           "unknown": "not known"}
+
+
+def limits_sentence(c: dict) -> str:
+    """What stopped the shifts and what more slots could have added."""
+    rows = c["rows"]
+    why = [r["stopped"] for r in rows]
+    parts = [f"{STOPPED[w]} in {why.count(w)}" for w in
+             sorted(set(why), key=lambda w: (-why.count(w), w)) if w not in ("work", "unknown")]
+    text = f"This covers {_n(len(rows), 'shift')}. "
+    if parts:
+        text += f"What stopped another task was {_join(parts)}. "
+    early = [r for r in rows if r["ran_out"] and r["waiting"]]
+    if early:
+        text += (f"{_n(len(early), 'shift')} finished early while problems were still waiting: allowing "
+                 f"{c['trial']} tasks that need your review could have started up to "
+                 f"{sum(r['at_most'] or 0 for r in early)} more there. ")
+    return text + ("The evidence is enough to try a higher limit: that is your decision."
+                   if c["ready"] else "The evidence is not enough yet to change the limit.")
+
+
+def _need(t: dict, c: dict) -> str:
+    if t["met"] is None:
+        have = "not known at this refresh"
+    elif t["id"] == "share":
+        have = "none judged yet" if t["have"] is None else f"{round(100 * t['have'])}% so far"
+    else:
+        have = f"{t['have']} so far"
+    need = {"held": f"{t['need']} shifts that used every slot and finished early with problems waiting",
+            "timed": f"{t['need']} maintenance-only shifts with your review time recorded",
+            "judged": f"{t['need']} maintenance fixes that later checks could judge",
+            "share": f"At least {round(100 * t['need'])}% of those fixes confirmed"}[t["id"]]
+    return f"<li><b>{'Met' if t['met'] else 'Not met'}:</b> {_e(need)} ({_e(have)}).</li>"
+
+
+def _limits(c: dict | None) -> str:
+    if not c or c.get("error"):
+        return '<p class="say">Not known: the shift records could not be read at this refresh.</p>'
+    if not c["rows"]:
+        return '<p class="say">No completed shift has recorded its limits yet.</p>'
+
+    def of(used, total, unit=""):
+        shown = ["not known" if v is None else f"{v:,}" for v in (used, total)]
+        return f"{shown[0]} of {shown[1]}{unit}"
+
+    def share(r):
+        return "not known" if r["tokens"] is None or not r["token_limit"] \
+            else f"{round(100 * r['tokens'] / r['token_limit'])}%"
+    def early(r):
+        return "no" if r["to_the_end"] else "not known" if r["early_minutes"] is None \
+            else f"{r['early_minutes']} min"
+    rows = "".join(
+        f'<tr><th scope="row">{_e(r["slot"])}</th><td>{_e(STOPPED[r["stopped"]])}</td>'
+        f'<td>{early(r)}</td><td>{"not known" if r["at_most"] is None else r["at_most"]}</td>'
+        f'<td>{of(r["review_forecast"], r["review_budget"], " min")}</td>'
+        f'<td>{"not known" if r["review_actual"] is None else str(r["review_actual"]) + " min"}</td>'
+        f'<td>{share(r)}</td></tr>' for r in reversed(c["rows"]))
+    full = sum(r["workers_full"] for r in c["rows"])
+    names = {"reactive": "New breakages", "debt": "Older problems"}
+    dash = lambda v: "not known" if v is None else f"{v:,}"  # noqa: E731
+    kinds = "".join(
+        f'<tr><th scope="row">{names[w["group"]]}</th><td>{w["picked"]:,}</td>'
+        f'<td>{dash(w["merged"])}</td><td>{dash(w["confirmed"])}</td><td>{dash(w["elsewhere"])}</td><td>{w["waiting"]:,}</td></tr>'
+        for w in c["work"])
+
+    def table(label, heads, body):
+        return (f'<div class="scroll" tabindex="0" role="region" aria-label="{label}">'
+                '<table class="days"><thead><tr>'
+                + "".join(f'<th scope="col">{h}</th>' for h in heads)
+                + f"</tr></thead><tbody>{body}</tbody></table></div>")
+    return (f'<p class="say">{_e(limits_sentence(c))}</p>'
+            + table("Limits by shift", ("Shift", "What stopped another task", "Finished early",
+                                        f"Most more tasks if {c['trial']} were allowed",
+                                        "Review time forecast", "Review time you recorded",
+                                        "Token allowance used"), rows)
+            + '<p class="say muted">The most more tasks is an upper bound: some might have been refused, and '
+            "starting a task does not mean fixing a problem. The review forecast is not a fixed limit, so a "
+            f"shift can pass it. It allows {c['minutes']} minutes for most tasks that need your review, and "
+            "covers the whole shift, with work carried in. Your recorded time is for the whole shift too."
+            + (f" All worker places were in use at some point in {_n(full, 'shift')}." if full else "")
+            + "</p>"
+            + "<h3>What the work went on</h3>"
+            + table("Work by kind", ("Kind of work", "Problems picked", "Maintenance fix merged",
+                                     "Of those, confirmed", "Fixed by other work", "Put off by the last shift"), kinds)
+            + '<p class="say muted">Tokens are recorded for each shift, not each task, so the cost of each '
+            "kind is not known. Work to prevent problems is not marked in shift records.</p>"
+            "<h3>Before trying a higher limit</h3>"
+            f'<ul class="work">{"".join(_need(t, c) for t in c["tests"])}</ul>')
+
+
 def _achieved(rows: list | None, title, where, link) -> str:
     if rows is None:
         return '<p class="say">Not known: the results of past fixes could not be read.</p>'
@@ -590,6 +683,7 @@ def analysis(t: dict | None, title, where, link) -> list[str]:
             '<h2 id="waiting">What keeps waiting?</h2>',
             _waiting(t["waiting"], title, where), _turns(t.get("turns")),
             '<h2 id="cost">What does it cost?</h2>', _cost(t),
+            '<h2 id="limits">Do shifts have the right limits?</h2>', _limits(t.get("capacity")),
             '<h2 id="achieved">What was achieved?</h2>',
             _achieved(t["achievements"], title, where, link), "</div>"]
 
