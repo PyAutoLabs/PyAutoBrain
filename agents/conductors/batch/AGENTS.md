@@ -449,7 +449,7 @@ RED override or release gate.
 ### First-pass diagnosis (`_diagnose.py`, PyAutoBrain#926)
 
 `pyauto-brain batch incidents --diagnose` reads the evidence behind Heart's
-published RED and says, for each incident, what probably broke it, who should
+published RED and says, for each incident, what failed, what changed, who should
 look first and whether a repair is under way. It prints only: no record, dispatch
 or re-run. `--json` prints the evidence too, and `--diagnose --reading <file>`
 repeats a diagnosis from that output, offline. **No live shift calls it yet.**
@@ -462,13 +462,15 @@ repeats a diagnosis from that output, offline. **No live shift calls it yet.**
   checkout behind origin, a cited run that a newer pass replaced, and one commit
   that failed and later passed with the same packages. The last proves that the
   check can do both, not why. **Only a proof moves an incident on.**
-- **`probable` is the most a PR or package can get**, and it stays at
-  `diagnosing`: the check passed in the last passing run, this suspect alone
-  changed the function that raised (or the error says a name of the package is
-  gone), no other PR changed the script, and nothing relevant is unread.
-- **A check that is new since the last pass** points to the PR that added it.
-- **Every PR in the window is listed**, ranked by its best clue and never by a
-  sum. `=` marks a tie, which a shared name does not break.
+- **A PR is only ever a suspect**, listed with what was seen ("changed the file
+  where the error was raised"); that does not show it caused the error. `probable`
+  is for a package alone: its version changed, the error says a name of it is gone,
+  the check passed in the last passing run and nothing relevant is unread. It stays
+  at `diagnosing`.
+- **Every change in the window is in `--json`**, ranked by its best clue, never by a
+  sum; `=` marks a tie. The text lists those with a clue and counts the others.
+- **A run that tested nothing is no pass** (Workspace Smoke skips when nothing
+  moved): the full run it names is read instead, or it is `unread`.
 - **Class and owner are guesses** unless a proof gives them. Where a library
   raises on purpose, the class is blank and both sides are named.
 - **Unit tests** are never confirmed as passed: a pytest log does not name the
@@ -476,7 +478,8 @@ repeats a diagnosis from that output, offline. **No live shift calls it yet.**
 - **Repairs** are `known` when they name the failing check or run and came
   after it, `possible` (three at most) for a shared file or distinctive name.
   They never affect the cause. A fix that was reverted may still be reported as
-  contained in a run, unless a merged PR says `Reverts #<number>`.
+  contained in a run, unless a merged PR says `Reverts #<number>`; if that search
+  fails, no run is said to contain the fix.
 - `fields` is what `move` accepts, with a probable cause marked as such.
 
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)

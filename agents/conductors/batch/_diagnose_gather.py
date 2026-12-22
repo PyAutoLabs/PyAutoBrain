@@ -3,18 +3,16 @@
 The only half that starts a process: read-only `gh` calls, all through
 `_sweep.run_gh` (the human's own login), plus a read of the Mind checkout's
 prompts. It never dispatches, re-runs or posts, and writes nothing. What it
-downloads is parsed in memory as JSON, text or Python syntax and never run.
+downloads is parsed in memory as JSON or text and never run.
 
-BOUNDS. At most `MAX_CALLS` calls, `WORKERS` at once, and none started after
-`DEADLINE_S`; one call can last `CALL_S`, so the longest gather is about
-`DEADLINE_S` + `CALL_S`. A part that fails, times out, is refused, is too large or
+BOUNDS. At most `MAX_CALLS` calls, `WORKERS` at once, none started after `DEADLINE_S`;
+one call can last `CALL_S`. A part that fails, times out, is refused, is too large or
 falls outside a bound is a row of `unread` with its reason. Nothing raises, and an
 unread part is never filled in by a guess.
 """
 
 from __future__ import annotations
 
-import ast
 import concurrent.futures
 import datetime as _dt
 import io
@@ -29,13 +27,13 @@ from pathlib import Path
 
 import _incidents as inc
 import _sweep
-from _diagnose import _FRAME, _PYTEST_FRAME, _map, _rows
+from _diagnose import _FRAME, _map, _rows
 
 MAX_CALLS, DEADLINE_S, CALL_S, WORKERS = 240, 300, 90, 8
-#: Runs Heart cites, attempts of one, newer runs listed, shards and job logs read in one.
-MAX_CITED, MAX_ATTEMPTS, MAX_NEWER, MAX_SHARDS, MAX_LOGS = 4, 3, 30, 8, 3
-#: Pages of 100 jobs or artifacts, PRs and file versions in one query, search results.
-MAX_PAGES, PRS_A_CALL, FILES_A_CALL, SEARCHED, PAGES = 10, 25, 10, 50, 6
+#: Runs Heart cites, attempts of one, newer runs listed, job logs read in one.
+MAX_CITED, MAX_ATTEMPTS, MAX_NEWER, MAX_LOGS = 4, 3, 30, 3
+#: Pages of 100 jobs or artifacts, PRs in one query, search results and their pages.
+MAX_PAGES, PRS_A_CALL, SEARCHED, PAGES = 10, 25, 50, 6
 #: The largest artifact, and the largest file in one or job log, that is read.
 MAX_ZIP, MAX_TEXT = 20_000_000, 40_000_000
 TAIL_LINES, TAIL_CHARS, ERROR_CHARS = 30, 300, 1000
@@ -117,10 +115,10 @@ class _Reads:
                 return rows
             new = _rows(got.get("rows"))
             rows, total = rows + new, got.get("total")
-            if not new or len(rows) >= total:
+            if not new or isinstance(total, int) and len(rows) >= total:
                 break
         if total != len(rows):
-            self.miss(part, f"{len(rows)} of {total} listed", run)
+            self.miss(part, f"{len(rows)} of {total or 'an unknown number'} listed", run)
         return rows
 
     def query(self, part: str, body: str) -> dict:
@@ -145,8 +143,11 @@ class _Reads:
                 raise ValueError(bytes(res.stderr or b"").decode("utf-8", "replace")
                                  or f"exit {res.returncode}")
             with zipfile.ZipFile(io.BytesIO(res.stdout)) as z:
+                names = z.namelist()
+                if len(set(names)) < len(names):
+                    raise ValueError("two files in the archive have one name")
                 if any(x.startswith(("/", "\\")) or ".." in re.split(r"[/\\]", x)
-                       for x in z.namelist()):
+                       for x in names):
                     raise ValueError("a name in the archive leaves its folder")
                 with z.open(file) as f:  # what the archive says of its size is not trusted
                     data = f.read(MAX_TEXT + 1)
@@ -186,9 +187,9 @@ def last_error(lines: list[str], otherwise: str = "") -> str:
     lines = [re.sub(r"^E\s+", "", x) for x in lines]
     at = _verdict_line(lines)
     if at is None:
-        at = next((i for i in range(len(lines) - 1, -1, -1)
-                   if (m := inc._EXCEPTION.match(lines[i])) and not m.group(1).endswith("Warning")),
-                  None)
+        named = [i for i, x in enumerate(lines)
+                 if (m := inc._EXCEPTION.match(x)) and not m.group(1).endswith("Warning")]
+        at = named[-1] if named else None
     if at is None:
         return _tidy(_sweep._first_line(otherwise), ERROR_CHARS)
     name, _, said = lines[at].partition(":")
@@ -196,18 +197,21 @@ def last_error(lines: list[str], otherwise: str = "") -> str:
         f"{name.strip()}: " + "; ".join(x.strip() for x in lines[at + 1:at + 3])).rstrip(": ")
 
 
+def _failure(run_id: str, project, script: str, error: str, tail=(), **more) -> dict:
+    return {"project": str(project), "script": script, "status": "failed", "error": error,
+            "traceback_tail": list(tail), "seen_in_runs": [run_id], **more}
+
+
 def report_failures(report: dict, run_id: str) -> list[dict]:
     """The failing scripts of a workspace-validation report."""
     out = []
     for f in _rows(report.get("failures")):
-        trace = str(f.get("traceback") or "")
-        said = str(f.get("error_message") or "")
-        out.append({"project": str(f.get("project") or ""), "script": _sweep._script_name(
-            str(f.get("file") or ""), str(f.get("directory") or "").strip("/")),
-            "status": str(f.get("status") or "failed"),
-            "error": last_error([] if f.get("status") == "timeout" else
-                                _tail(trace, ERROR_CHARS), said),
-            "traceback_tail": _tail(trace), "seen_in_runs": [run_id]})
+        trace, status = str(f.get("traceback") or ""), str(f.get("status") or "failed")
+        out.append(_failure(
+            run_id, f.get("project") or "", _sweep._script_name(
+                str(f.get("file") or ""), str(f.get("directory") or "").strip("/")),
+            last_error([] if status == "timeout" else _tail(trace, ERROR_CHARS),
+                       str(f.get("error_message") or "")), _tail(trace), status=status))
     return out
 
 
@@ -271,9 +275,7 @@ def pytest_failures(lines: list[str], project: str, run_id: str) -> list[dict]:
         at = next((k for k, i in enumerate(heads) if name in lines[i]), None)
         tail = [] if at is None else _tail("\n".join(
             lines[heads[at] + 1:heads[at + 1] if at + 1 < len(heads) else None]))
-        out.append({"project": project, "script": m.group(1), "status": "failed",
-                    "error": last_error(tail, m.group(2) or ""), "traceback_tail": tail,
-                    "seen_in_runs": [run_id]})
+        out.append(_failure(run_id, project, m.group(1), last_error(tail, m.group(2) or ""), tail))
     return out
 
 
@@ -362,9 +364,10 @@ def _describe(reads: _Reads, repo: str, row: dict, role: str, wanted: list[dict]
     for j in chosen[:MAX_LOGS]:
         text = reads.text(f"log of job {j.get('name')} in run {run_id}",
                           f"repos/{reads.owner}/{repo}/actions/jobs/{j.get('id')}/logs", run_id)
-        if text is not None:
-            logs[str(j.get("name"))] = read_log(text)
-    for name, log in logs.items():
+        if text is None:
+            continue
+        name = str(j.get("name"))
+        log = logs[name] = read_log(text)
         out["commit_shas"] = {**log["commit_shas"], **out["commit_shas"]}
         if len(log["environment"]) > len(out["environment"]):
             out["environment"], out["environment_from"] = log["environment"], f"log of job {name}"
@@ -387,16 +390,15 @@ def _describe(reads: _Reads, repo: str, row: dict, role: str, wanted: list[dict]
         tail = next((_after_verdict(log["lines"]) for n, log in logs.items()
                      if "verify_install" in n), [])
         detail = _tidy(str(c.get("detail") or ""))
-        failures.append({"project": "verify_install", "script": "", "check": str(c.get("check")),
-                         "status": "failed", "error": last_error(tail, detail) if "rc=" in detail
-                         else detail, "traceback_tail": tail if "rc=" in detail else [detail],
-                         "seen_in_runs": [run_id]})
+        ran_it = "rc=" in detail  # it gives an exit code only, so the log has the error
+        failures.append(_failure(
+            run_id, "verify_install", "", last_error(tail, detail) if ran_it else detail,
+            tail if ran_it else [detail], check=str(c.get("check"))))
     if red and not failures and failed:
         steps = [f"{j.get('name')} at step {(j.get('failed') or ['unknown'])[0]}" for j in failed]
-        failures.append({"project": repo, "script": "", "check": ctx["keys"].get(run_id, ""),
-                         "status": "failed", "error": _tidy("failed: " + "; ".join(steps[:3]) + (
-                             f" and {len(steps) - 3} more jobs" if len(steps) > 3 else "")),
-                         "traceback_tail": [], "seen_in_runs": [run_id]})
+        more = f" and {len(steps) - 3} more jobs" if len(steps) > 3 else ""
+        failures.append(_failure(run_id, repo, "", _tidy("failed: " + "; ".join(steps[:3]) + more),
+                                 check=ctx["keys"].get(run_id, "")))
     for f in failures:
         if f["script"]:
             out["checks"][inc._check(f"{f['project']}:{f['script']}")] = f["status"]
@@ -406,7 +408,7 @@ def _describe(reads: _Reads, repo: str, row: dict, role: str, wanted: list[dict]
 
     # What this run says of the failures of other runs. Of several Python versions the
     # worst counts, and one that could not be read leaves the result blank.
-    for project, kind, folder in shards[:MAX_SHARDS] if not red else ():
+    for project, kind, folder in shards if not red else ():
         shard = f"smoke-timings-{kind}-{project}-{folder}"
         said = [{str(e.get("entry")): str(e.get("status")) for e in _rows(
             fetch((name, TIMINGS)).get("entries"))} for name in
@@ -418,9 +420,6 @@ def _describe(reads: _Reads, repo: str, row: dict, role: str, wanted: list[dict]
                     (x for x in sorted(each) if x not in inc.PASSED), "passed" if each else "")
                 if worst:
                     out["checks"][inc._check(f"{project}:{f['script']}")] = worst
-    if len(shards) > MAX_SHARDS:
-        reads.miss(f"results of run {run_id}", f"{len(shards)} shards, only {MAX_SHARDS} read",
-                   run_id)
     _infer_shas(reads, out, ran, ctx)
     return out, failures
 
@@ -439,8 +438,7 @@ def _infer_shas(reads: _Reads, run: dict, projects: set, ctx: dict) -> None:
     """The commits of the repositories the run used and does not name, taken from main:
     for a pass as it was when the run started, for a failure `CLONE_S` later. The
     jobs clone somewhere between the two, so the window can hold a PR too many and
-    not one too few. Marked as inferred: they never prove anything. `commits_complete`
-    says that every commit was read, and that the map knows what the run used."""
+    not one too few. Marked as inferred: they never prove anything."""
     hmap, repo = ctx["map"], run["repo"]
     own = {v: k for k, v in {**hmap["dirs"], **hmap["projects"]}.items()}
     used = {hmap["projects"].get(p) or hmap["dirs"].get(p) for p in projects} - {None}
@@ -461,6 +459,7 @@ def _infer_shas(reads: _Reads, run: dict, projects: set, ctx: dict) -> None:
         if sha and _SHA.fullmatch(str(sha[0])):
             run["commit_shas"][name] = sha[0]
             run["shas_inferred"].append(name)
+    # Every commit was read, and the map knows what the run used.
     run["commits_complete"] = bool(used) and used <= run["commit_shas"].keys() and not (
         run["shas_inferred"] or [u for u in reads.unread if u["run"] == str(run["run_id"])])
 
@@ -499,86 +498,30 @@ def _changes(reads: _Reads, repo: str, base: str, head: str, run_id) -> dict:
 
 
 def _details(reads: _Reads, wanted: list[tuple[str, int]]) -> list[dict]:
-    """Title, merge time, merge commit and files of each PR."""
+    """Title, merge time and files of each PR."""
     def ask(chunk):
         body = " ".join(
             f'p{i}: repository(owner:"{reads.owner}",name:"{repo}"){{pullRequest(number:{n})'
-            '{title mergedAt mergeCommit{oid} files(first:100){totalCount nodes{path changeType}}}}'
+            '{title mergedAt files(first:100){totalCount nodes{path changeType}}}}'
             for i, (repo, n) in enumerate(chunk))
         data = reads.query(f"details of {len(chunk)} PRs", "{%s}" % body)
         out = []
         for i, (repo, n) in enumerate(chunk):
             pr = (data.get(f"p{i}") or {}).get("pullRequest") or {}
             out.append({"repo": repo, "number": n, "title": str(pr.get("title") or ""),
-                        "merged_at": str(pr.get("mergedAt") or ""), **_file_list(pr),
-                        "commit": str((pr.get("mergeCommit") or {}).get("oid") or ""),
-                        "added": [str(x.get("path")) for x in _rows((pr.get("files") or {}).get(
-                            "nodes")) if x.get("changeType") == "ADDED"], "functions": {}})
+                        "merged_at": str(pr.get("mergedAt") or ""), **_file_list(pr)})
         return out
     return [r for part in _each(
         reads, "details of PRs", ask,
         [wanted[i:i + PRS_A_CALL] for i in range(0, len(wanted), PRS_A_CALL)],
-        lambda chunk: [{"repo": repo, "number": n, "files": []} for repo, n in chunk])
+        lambda chunk: [])
         for r in part]
 
 
-def changed_functions(old: str, new: str) -> list[str]:
-    """The names of the functions that differ between two versions of a Python file,
-    comments and docstrings aside. Parsed, never run."""
-    def bodies(text):
-        out = {}
-
-        def walk(node, prefix):
-            for x in ast.iter_child_nodes(node):
-                name = f"{prefix}.{getattr(x, 'name', '')}".rstrip(".")
-                if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    if ast.get_docstring(x, clean=False) is not None:
-                        x.body = x.body[1:]
-                    out[name] = ast.dump(x)
-                walk(x, name)
-        walk(ast.parse(text), "")
-        return out
-    was, now = bodies(old), bodies(new)
-    return sorted({k.rsplit(".", 1)[-1] for k in was.keys() | now.keys()
-                   if was.get(k) != now.get(k)})
-
-
-def _touched(reads: _Reads, prs: list[dict], failures: list[dict]) -> None:
-    """Set `functions` of each PR that changed a file on a traceback: {file: the
-    functions it changed}. A file left out could not be compared."""
-    seen = {m.group(1) for f in failures for x in f["traceback_tail"]
-            if (m := _FRAME.search(x) or _PYTEST_FRAME.match(x))}
-    pairs = [(p, x) for p in prs for x in p["files"] if _SHA.fullmatch(p["commit"])
-             and re.fullmatch(r"[\w./-]+\.py", x)
-             and any(y == x or y.endswith("/" + x) for y in seen)]
-
-    def ask(chunk):
-        blob = "{... on Blob{text isTruncated}}"
-        data = reads.query("versions of changed files", "{%s}" % " ".join(
-            f'f{i}: repository(owner:"{reads.owner}",name:"{p["repo"]}"){{old: object(expression:'
-            f'"{p["commit"]}^:{x}"){blob} new: object(expression:"{p["commit"]}:{x}"){blob}}}'
-            for i, (p, x) in enumerate(chunk)))
-        for i, (p, x) in enumerate(chunk):
-            got = data.get(f"f{i}") or {}
-            old, new = (got.get(k) or {} for k in ("old", "new"))
-            if x in p["added"]:
-                old = {"text": ""}
-            if all(isinstance(v.get("text"), str) and not v.get("isTruncated")
-                   for v in (old, new)):
-                try:
-                    p["functions"][x] = changed_functions(old["text"], new["text"])
-                except (SyntaxError, ValueError, RecursionError, MemoryError):
-                    pass  # left out: not comparable
-    _each(reads, "versions of changed files", ask,
-          [pairs[i:i + FILES_A_CALL] for i in range(0, len(pairs), FILES_A_CALL)],
-          lambda chunk: None)
-
-
 def _file_list(pr: dict) -> dict:
-    files = pr.get("files") or {}
-    paths = [str(x.get("path")) for x in _rows(files.get("nodes"))]
-    return {"files": paths, **({"files_cut": True} if files.get("totalCount", 0) > len(paths)
-                               else {})}
+    rows, total = _rows(_map(pr.get("files")).get("nodes")), _map(pr.get("files")).get("totalCount")
+    return {"files": [str(x.get("path")) for x in rows], "files_cut": total != len(rows),
+            "added": [str(x.get("path")) for x in rows if x.get("changeType") == "ADDED"]}
 
 
 def _each(reads: _Reads, part: str, fn, items, otherwise) -> list:
@@ -591,9 +534,6 @@ def _each(reads: _Reads, part: str, fn, items, otherwise) -> list:
             run = item if isinstance(item, str) and item.isdigit() else ""
             reads.miss(part, f"an answer of an unexpected shape ({type(exc).__name__}: {exc})", run)
             return otherwise(item)
-    items = list(items)
-    if not items:
-        return []
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         return list(pool.map(one, items))
 
@@ -654,11 +594,9 @@ def _tasks(mind: Path | None, failures: list[dict], reads: _Reads) -> list[dict]
         except OSError:
             continue
         if any(n in text for n in names):
-            title = next((x.lstrip("# ") for x in text.splitlines() if x.startswith("#")),
-                         path.stem)
             # A prompt has a date and no time: any repair filed that day is after the failure.
             day = re.search(r"^Issued:\s*(\d{4}-\d\d-\d\d)\s*$", text, re.M)
-            out.append({"path": path.relative_to(mind).as_posix(), "title": title,
+            out.append({"path": path.relative_to(mind).as_posix(), "title": text.partition("\n")[0],
                         "opened_at": f"{day.group(1)}T23:59:59Z" if day else "",
                         "body": text[:20000], "state": path.relative_to(mind).parts[0]})
     return out
@@ -678,32 +616,34 @@ def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
     body = " ".join(f'f{i}: repository(owner:"{reads.owner}",name:"{repo}"){{pullRequest(number:'
                     f'{n}){{mergeCommit{{oid}}}}}} r{i}: search(type:ISSUE,first:10,query:"repo:'
                     f'{reads.owner}/{repo} is:pr is:merged in:body Reverts {n}")'
-                    '{nodes{... on PullRequest{bodyText}}}'
+                    '{issueCount nodes{... on PullRequest{bodyText}}}'
                     for i, (repo, n) in enumerate(fixes.values())
                     if re.fullmatch(r"[\w.-]+", repo))
     data = reads.query("merge commits of the recorded fixes", "{%s}" % body)
-    pairs = []
+    sound = {}
     for i, (name, (repo, n)) in enumerate(fixes.items()):
         undone = rf"(?i)\breverts (?:{re.escape(reads.owner)}/{re.escape(repo)})?#{n}\b"
-        if any(re.search(undone, str(x.get("bodyText")))
-               for x in _rows(_map(data.get(f"r{i}")).get("nodes"))):
+        found = _map(data.get(f"r{i}"))
+        rows = _rows(found.get("nodes"))
+        oid = _map(_map(_map(data.get(f"f{i}")).get("pullRequest")).get("mergeCommit")).get("oid")
+        if not oid or found.get("nodes") is None or found.get("issueCount") != len(rows):
+            reads.miss(f"whether any run has {name}",
+                       "its merge commit, or the search for a revert, was not answered in full")
+        elif any(re.search(undone, str(x.get("bodyText"))) for x in rows):
             reads.miss(f"whether any run has {name}", "a later PR says it reverts it")
-            continue
-        merged = (data.get(f"f{i}") or {}).get("pullRequest") or {}
-        oid = (merged.get("mergeCommit") or {}).get("oid")
-        for run in runs:
-            sha = run["commit_shas"].get(repo) if repo not in run["shas_inferred"] else None
-            if oid and sha and run["conclusion"] == "success":
-                pairs.append((name, repo, oid, sha, run))
+        else:
+            sound[name] = (repo, oid)
 
-    def prove(p):
-        name, repo, oid, sha, run = p
-        said = reads.api(f"whether run {run['run_id']} has {name}",
-                         f"repos/{reads.owner}/{repo}/compare/{oid}...{sha}", "{status}")
-        return bool(said) and said.get("status") in ("ahead", "identical")
-    for p, yes in zip(pairs, _each(reads, "recorded fixes", prove, pairs, lambda p: False)):
-        if yes:
-            p[4]["contains_fixes"].append(p[0])
+    def prove(run):
+        for name, (repo, oid) in sound.items():
+            sha = run["commit_shas"].get(repo) if repo not in run["shas_inferred"] else None
+            said = sha and reads.api(
+                f"whether run {run['run_id']} has {name}",
+                f"repos/{reads.owner}/{repo}/compare/{oid}...{sha}", "{status}")
+            if said and said.get("status") in ("ahead", "identical"):
+                run["contains_fixes"].append(name)
+    _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] == "success"],
+          lambda run: None)
 
 
 # --- gather -----------------------------------------------------------------------------------
@@ -728,9 +668,7 @@ def gather(doc: dict, now, cfg: dict, *, mind: Path | None = None, records=(),
     hmap = hmap if hmap is not None else _sweep.heart_map()
     evidence["projects"] = {**hmap["dirs"], **hmap["projects"]}
     cited, keys = {}, {}
-    for r in _rows(doc.get("reasons_detail")):
-        if r.get("severity") != "red":
-            continue
+    for r in [x for x in _rows(doc.get("reasons_detail")) if x.get("severity") == "red"]:
         m = re.fullmatch(r"https://(?:api\.github\.com/repos|github\.com)/([\w.-]+)/([\w.-]+)"
                          r"/actions/runs/(\d{1,20})(?:/.*)?", str(r.get("run_url") or ""))
         if m and m.group(1).lower() == owner.lower():
@@ -738,16 +676,17 @@ def gather(doc: dict, now, cfg: dict, *, mind: Path | None = None, records=(),
             keys.setdefault(m.group(3), str(r.get("key") or ""))
         elif r.get("run_url"):
             reads.miss(f"the run of {r.get('id')}", "its address is not in this organisation")
-    for n in list(cited)[MAX_CITED:]:
-        reads.miss(f"run {n}", f"Heart cites {len(cited)} runs, only {MAX_CITED} are read", n)
     ctx = {"map": hmap, "cfg": cfg, "keys": keys}
 
     def unread_run(n):
-        url = f"https://github.com/{owner}/{cited[n]}/actions/runs/{n}"
-        return [_run(cited[n], {"id": n, "url": url}, "failing")], [], None
+        return [_run(cited[n], {"id": n, "url": f"https://github.com/{owner}/{cited[n]}/actions/"
+                                f"runs/{n}"}, "failing")], [], None
 
     def cite(n):
         """Every attempt of a run Heart cites: described even when it cannot be read."""
+        if list(cited).index(n) >= MAX_CITED:
+            reads.miss(f"run {n}", f"Heart cites {len(cited)} runs, only {MAX_CITED} are read", n)
+            return unread_run(n)
         repo, base = cited[n], f"repos/{owner}/{cited[n]}/actions/runs/{n}"
         newest = reads.api(f"run {n}", base, RUN_FIELDS, n)
         if not isinstance(newest, dict) or not str(newest.get("id") or "").isdigit():
@@ -766,8 +705,7 @@ def gather(doc: dict, now, cfg: dict, *, mind: Path | None = None, records=(),
             failures += found
         return runs, failures, newest
 
-    first = _each(reads, "a run Heart cites", cite, list(cited)[:MAX_CITED], unread_run)
-    first += [unread_run(n) for n in list(cited)[MAX_CITED:]]
+    first = _each(reads, "a run Heart cites", cite, cited, unread_run)
     evidence["failures"] = [f for _, found, _ in first for f in found]
 
     def around(item):
@@ -790,86 +728,86 @@ def gather(doc: dict, now, cfg: dict, *, mind: Path | None = None, records=(),
             MAX_NEWER, urllib.parse.quote(f"{start}..{now}"), ""), jq, n)
         if len(_rows(new)) >= MAX_NEWER:
             reads.miss(f"runs newer than {n}", f"only the newest {MAX_NEWER} were asked for")
-        out = []
+
+        def passing(r, role):
+            """The pass `r`, or the full one it relied on if it tested nothing itself."""
+            for _ in range(2):
+                run = _describe(reads, repo, r, role, failures, ctx)[0]
+                if not (full := run.get("swept")):
+                    return run
+                r = full.isdigit() and reads.api(
+                    f"run {full}", f"repos/{owner}/{repo}/actions/runs/{full}", RUN_FIELDS, n)
+                if not r or r.get("conclusion") != "success" or r.get("head_branch") != "main" \
+                        or role == "newer" and inc._stamp(r.get("run_started_at")) <= start:
+                    break
+            reads.miss(f"a pass {'after' if role == 'newer' else 'before'} run {n}",
+                       "the one found tested nothing, and no full run it relied on was found", n)
+            return None
+
         good = [r for r in _rows(old) if inc._stamp(r.get("run_started_at")) < start
                 and r.get("status") == "completed"]
-        if good:
-            run, _ = _describe(reads, repo, max(good, key=lambda r: r["run_started_at"]),
-                               "last_passing", failures, ctx)
-            if run.get("swept"):  # it tested nothing: go back to the pass it relied on
-                full = run["swept"].isdigit() and reads.api(
-                    f"run {run['swept']}", f"repos/{owner}/{repo}/actions/runs/{run['swept']}",
-                    RUN_FIELDS, n)
-                run = _describe(reads, repo, full, "last_passing", failures, ctx)[0] \
-                    if full and full.get("conclusion") == "success" \
-                    and full.get("head_branch") == "main" else None
-            if run:
-                out.append(run)
-            else:
-                reads.miss(f"the last pass before run {n}", "the newest tested nothing", n)
-        elif old is not None:
+        if old is not None and not good:
             reads.miss(f"the last pass before run {n}", "GitHub lists none", n)
+        last = good and passing(max(good, key=lambda r: r["run_started_at"]), "last_passing")
         since = sorted((r for r in _rows(new) if str(r.get("id")) != n and r.get("status")
                         == "completed" and inc._stamp(r.get("updated_at")) <= now),
                        key=lambda r: r["run_started_at"])
-        newest = next((r for r in since[::-1] if r.get("conclusion") == "success"), None)
-        out += [_describe(reads, repo, r, "newer", failures, ctx)[0] if r is newest else
-                {**_run(repo, r, "newer"), "commit_shas": {}} for r in since]
-        return out
+        green = [r for r in since if r.get("conclusion") == "success"]
+        latest = green and passing(green[-1], "newer")
+        if latest:  # a pass after the last full one tested nothing: it is no evidence
+            green = [r for r in green if r["run_started_at"] < latest["created_at"]]
+        out = [x for x in (last, latest) if x and str(x["run_id"]) != n]
+        return sorted(out + [{**_run(repo, r, "newer"), "commit_shas": {}} for r in since
+                             if r["id"] not in [x["run_id"] for x in out] and (
+                                 r.get("conclusion") != "success" or latest and r in green)],
+                      key=lambda r: r["created_at"])
 
     pairs = []
     for (runs, _, _), others in zip(
             first, _each(reads, "the runs around a cited run", around, first, lambda item: [])):
         evidence["runs"] += [r for r in runs + others if r not in evidence["runs"]]
-        red = next((r for r in runs if r["conclusion"] != "success"), None)
-        good = next((r for r in others if r["role"] == "last_passing"), None)
-        if red and good:
-            pairs.append((red, good))
-    spans = [(red, good, repo) for red, good in pairs
-             for repo in sorted(red["commit_shas"].keys() & good["commit_shas"].keys())
-             if re.fullmatch(r"[\w.-]+", repo)]
+        good = [r for r in others if r["role"] == "last_passing"]  # so one attempt failed
+        pairs += [(next(r for r in runs if r["conclusion"] != "success"), r) for r in good]
+    spans = []
     for red, good in pairs:
-        for repo in sorted(red["commit_shas"].keys() ^ good["commit_shas"].keys()):
+        a, b = red["commit_shas"], good["commit_shas"]
+        spans += [(red, good, x) for x in sorted(a.keys() & b.keys())
+                  if re.fullmatch(r"[\w.-]+", x)]
+        for repo in sorted(a.keys() ^ b.keys()):
             reads.miss(f"changes of {repo} before run {red['run_id']}",
                        "its commit is known for one of the two runs only", red["run_id"])
     changed = _each(reads, "changes of a repository", lambda s: _changes(
         reads, s[2], s[1]["commit_shas"][s[2]], s[0]["commit_shas"][s[2]], s[0]["run_id"]), spans,
         # Kept as a commit without a PR, so that no PR of this repository is singled out.
         lambda s: {"prs": [], "commits_without_pr": [["", "", "not read"]]})
-    for red, good in pairs:
-        evidence["windows"].append({
-            "failing_run": red["run_id"], "last_passing_run": good["run_id"],
-            "repos": {s[2]: c for s, c in zip(spans, changed) if s[0] is red}})
-    prs = sorted({(s[2], n) for s, c in zip(spans, changed) for n in c["prs"]})
-    evidence["pull_requests"] = _details(reads, prs)
-    _touched(reads, evidence["pull_requests"], evidence["failures"])
+    evidence["windows"] = [{
+        "failing_run": red["run_id"], "last_passing_run": good["run_id"],
+        "repos": {s[2]: c for s, c in zip(spans, changed) if s[0] is red}} for red, good in pairs]
+    evidence["pull_requests"] = _details(
+        reads, sorted({(s[2], n) for s, c in zip(spans, changed) for n in c["prs"]}))
     _prove_fixes(reads, evidence["runs"], records)
-    starts = [inc._stamp(r["created_at"]) for r in evidence["runs"] if r["role"] == "failing"]
-    since = min(filter(None, starts), default=now)
+    since = min((x for r in evidence["runs"] if r["role"] == "failing"
+                 and (x := inc._stamp(r["created_at"]))), default=now)
     known = _known(reads, since, now, evidence["failures"], mind)
     evidence["calls"] = reads.calls
     return inc._clean(evidence), inc._clean(known)
 
 
-def live_reading() -> tuple[dict | None, str]:
-    """(Heart's published verdict, "") or (None, why). It is `board.json`, beside the
-    `state.json` that `_green` reads, which does not say which failure it means."""
+def live(mind: Path, records) -> tuple[dict, dict, str]:
+    """`gather` for Heart's published verdict, or why that could not be read. It is
+    `board.json`, beside the `state.json` that `_green` reads, which does not say
+    which failure it means."""
     import _green
     url, why = _green._hf().feed_url()
     if not url:
-        return None, why
+        return {}, {}, why
     try:
         with urllib.request.urlopen(url.rsplit("/", 1)[0] + "/board.json", timeout=CALL_S) as r:
             doc = json.loads(r.read().decode("utf-8"))
-    except (OSError, ValueError) as exc:
-        return None, f"board.json: {type(exc).__name__}"
-    if not isinstance(doc, dict) or not isinstance(doc.get("reasons_detail"), list):
-        return None, "board.json has no `reasons_detail`"
-    return doc, ""
-
-
-def now_evidence(doc: dict, mind: Path, records) -> tuple[dict, dict]:
-    """`gather` for a document read just now, with the Brain's own configuration."""
+        if not isinstance(doc["reasons_detail"], list):
+            raise TypeError
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return {}, {}, f"board.json cannot be used: {type(exc).__name__}"
     policy = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
-    now = _dt.datetime.now(_dt.timezone.utc)
-    return gather(doc, now, _sweep.config(policy), mind=mind, records=records)
+    return *gather(doc, _dt.datetime.now(_dt.timezone.utc), _sweep.config(policy), mind=mind,
+                   records=records), ""
