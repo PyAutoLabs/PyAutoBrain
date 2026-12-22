@@ -142,6 +142,10 @@ RECHECK = {
                "as already back under its threshold and stop. Then confirm the slowdown "
                "is real (compare several post-merge runs, not one) before changing "
                "anything."),
+    # Filed by the recovery pass (`_recovery`), one per Heart incident.
+    "incident": ("run `batch incidents`: if the incident is `verified` or `retired`, close "
+                 "this draft and stop. If it names a pull request that is under way, stop too. "
+                 "The cause below is a first pass, not a finding: confirm it yourself."),
     # A `ci:` key the timing source files is a FAILING gate no ci_status row
     # covers (M8 rule (c)), never a slowdown: its own re-check.
     "gate": ("re-read the Heart board (`batch maintain --dry-run --sources "
@@ -378,6 +382,58 @@ def present_keys(raw: dict, reads: dict) -> set:
     return {f.key for s, fs in raw.items() if not unusable(reads.get(s)) for f in fs}
 
 
+def of_incident(text: str) -> bool:
+    """A Heart incident's draft (`_recovery`). It quotes checks and scripts, and
+    never stops another finding being filed by that: once started it holds its
+    failing checks alone (`held_checks`)."""
+    return source_key_of(text).startswith("incident:")
+
+
+def active_text(mind: Path) -> str:
+    path = Path(mind) / "active.md"
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def started(path: str, active: str) -> bool:
+    """Someone works on this prompt: it is in `active/`, or `active.md` claims it."""
+    return path.startswith("active/") or bool(path) and re.search(
+        rf"(?m)^## {re.escape(Path(path).stem)}\s*$|/{re.escape(Path(path).name)}\b",
+        active) is not None
+
+
+def key_check(key: str) -> str:
+    """The failing check that a finding's key names, as an incident's record spells
+    it (`<project>:<script>`), or ""."""
+    import _incidents  # noqa: E402 - it imports _green, which imports this module
+    m = re.fullmatch(r"(?:script|test):([^/]+)/(.+)", key)
+    return _incidents._check(f"{m[1]}:{m[2]}").partition("::")[0] if m else ""
+
+
+def held_checks(mind: Path, docs: dict) -> dict[str, str]:
+    """{failing check: prompt} of each open Heart incident whose own task is started.
+    From the record and not the prompt: that is cut short, and an incident grows."""
+    active = active_text(mind)
+    own = {source_key_of(t).partition(":")[2]: p for p, t in docs.items()
+           if of_incident(t) and started(p, active)}
+    if not own:
+        return {}
+    import _incidents as inc  # noqa: E402
+    out: dict[str, str] = {}
+    try:
+        records = {r[inc.KEY]: r for r in inc.parse(
+            (Path(mind) / inc.JSONL).read_text(encoding="utf-8", errors="replace"))[0]}
+    except OSError:
+        return out
+    for rec in filter(inc.is_open, records.values()):
+        seen, r = [], rec
+        while r and r[inc.KEY] not in seen:   # a failure that returned keeps its first task
+            seen.append(r[inc.KEY])
+            r = records.get(r["episode_of"])
+        path = next((own[i] for i in seen if i in own), "")
+        out |= {e["check"].partition("::")[0]: path for e in rec["failures"].values() if path}
+    return out
+
+
 def match(key: str, needles, docs: dict, queue: str) -> tuple[str, str]:
     """(how, path): `exact` (a key mark), `mentions` (a needle in a prompt),
     `queued` (the key or a needle in queue.md), or ("", "")."""
@@ -385,7 +441,7 @@ def match(key: str, needles, docs: dict, queue: str) -> tuple[str, str]:
         if key_marked(text, key):
             return "exact", path
     for path, text in docs.items():
-        if any(mentions(n, text) for n in needles):
+        if any(mentions(n, text) for n in needles) and not of_incident(text):
             return "mentions", path
     if any(mentions(n, queue) for n in [key, *needles]):
         return "queued", "queue.md"
@@ -974,6 +1030,7 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         shut = close_stale(mind, reads, present | (carried or set()), state, now)
         res["closed"], res["skipped"] = shut["closed"], res["skipped"] + shut["kept"]
     docs, queue = corpus(mind)
+    started_for = held_checks(mind, docs)
     records = None   # complete_keys(mind), built on the run's first filing
     covers = covering(docs)
     if settled is None:
@@ -1008,6 +1065,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             row = state["keys"].setdefault(f.key, {"first_seen": stamp})
             row.update(last_seen=stamp, source=f.source, summary=f.summary[:160])
             how, path = match(f.key, (needles or {}).get(f.key) or [f.key], docs, queue)
+            if key_check(f.key) in started_for:
+                how, path = "held", started_for[key_check(f.key)]
             if how == "" and row.get("known") and not known_cause(f.key, covers):
                 # Its draft has just gone, most likely fixed: the same `GRACE`.
                 row.setdefault("filed", row["known"])
@@ -1031,7 +1090,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                 met.setdefault(cause, []).append(f.key)
                 skip(f, f"known cause, waits for {cause}")
                 continue
-            if how == "exact":
+            if how == "held":
+                reason = f"held by {path}, which is under way — not filed"
+            elif how == "exact":
                 reason = f"existing {path}"
             elif how == "mentions":
                 reason = f"mentioned by {path} — not filed (check it covers this)"

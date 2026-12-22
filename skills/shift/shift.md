@@ -19,6 +19,12 @@ model selection. Show both providers and the dispatch budget before Go.
 [Run the matching prerequisite check](../../docs/codex_orchestrator.md).
 The chat client does not change an existing brief.
 
+**`/shift --recovery`** composes and launches nothing. It gives each reason Heart is
+RED for an owner and a next step. Preview it with `bin/pyauto-brain batch recovery`,
+with `timeout: 600000`, and relay it as step 3 says. If they want it kept, run it from a temporary Mind
+worktree on `origin/main` with `--write --mind <mind-worktree>`, commit the files it
+names, push them to Mind `main`, and stop. That push launches nothing.
+
 ## 1. Ask for what only the human decides
 
 - **The shares.** `growth=N,homeostasis=M`, whole percents that sum to at most
@@ -43,6 +49,12 @@ bin/pyauto-brain batch brief --new <slot> --processes growth=N,homeostasis=M \
   --review-at <ISO> --mind <mind-worktree> --home "$PYAUTO_ORCHESTRATOR_HOME" \
   --out <mind-worktree>/batches/<slot>.md [--shadow]
 ```
+
+First it runs the same recovery pass, whatever the shares. When Heart is RED this takes
+about a minute and can take 7, so give the command the longest limit, `timeout: 600000`
+(10 minutes). It ends the brief with `## Recovery` and prints it. The incident record,
+tasks and questions it names are in the worktree: push them with the brief. A compose
+with `--shadow` files them too, as it does the maintenance drafts.
 
 It writes one brief: goals.md's goals then the maintenance goal, Growth's block
 (the dev composer's named tasks, `backlog: scoped` and the keep-Heart-green
@@ -82,6 +94,10 @@ holds and the action that clears it. The rows with the most drafts held come
 first. If a `brief.goals:` warning says a goal has nothing this shift can do
 for it, say so beside the table. Neither one changes the check's result; the
 human decides whether to clear anything before Go.
+
+Then relay `## Recovery` in plain words: what is failing, who has it, what happens
+next, and any question for them. Say if Heart, GitHub or the record could not be read,
+or if the pass failed. It acknowledges nothing: step 4 is the same with or without it.
 
 ## 4. Heart, in the human's words
 

@@ -5,8 +5,8 @@ An incident is one failure Heart reported RED for, kept across shifts in
 it). This module works out which failure a reading shows, matches it to the
 record, moves incidents through their stages, and returns Mind-writer ops. It
 reads no network, starts no process and never reads the clock: callers pass
-`now` and the reading. Nothing calls it in a live shift yet (phase 5), and it
-writes nothing itself.
+`now` and the reading. The recovery pass (`_recovery`) calls it when a shift is
+composed, and it writes nothing itself.
 
 An incident is never an acknowledgement: it grants nothing, changes no gate,
 and no string it stores can be read as a `heart-ack` line (`_clean`).
@@ -1047,6 +1047,21 @@ def _against(e: dict, runs: list[dict], reading: dict | None) -> tuple[str, str,
     return *max(found, key=lambda f: f[0]), max(known)
 
 
+def _not_clear(rec: dict, e: dict, reading: dict | None) -> list[str]:
+    """The places that saw this incident and do not show failure `e` gone, with why.
+    One place speaks for itself only, so each needs a reading: `reading`, or one of
+    its `others`, which are readings of other places made for the same pass."""
+    found, out = [reading, *reading.get("others", [])] if reading else [], []
+    for place in rec["vantages"]:
+        r = next((r for r in found if r["vantage"] == place), None)
+        says = _heart_says(rec, r)[0] if r else ""
+        if not r or says != "clear" or r["at"] <= e["last_failed"]:
+            out.append(f"the {place} (" + (
+                "not read" if not r else "it still lists it" if says == "listed" else
+                "its reading is stale" if r["stale"] else "its reading does not answer") + ")")
+    return out
+
+
 def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None) -> dict:
     """Is this failure shown to be gone? One rule: take the newest evidence against
     it, and require a named pass, in every workflow Heart cites it in, that
@@ -1054,10 +1069,10 @@ def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None
     e = rec["failures"][key]
     out = {"passes": {}, "against": "", "why": "", "unconfirmed": "", "missing": ""}
     if e["kind"] in BY_READING:
-        if not (reading and reading["at"] > e["last_failed"]
-                and _heart_says(rec, reading)[0] == "clear"):
-            out["missing"] = (f"{key}: needs a newer full reading from "
-                              f"{'/'.join(rec['vantages'])} without it")
+        lacking = _not_clear(rec, e, reading)
+        if lacking:
+            out["missing"] = (f"{key}: needs a newer full reading without it from "
+                              + " and from ".join(lacking))
         return out
     against, out["why"], _ = _against(e, runs, reading)
     out["against"] = against
@@ -1216,7 +1231,8 @@ def record_fixes(rec: dict, fixes: list[dict], now, owner: str = "") -> dict:
     nothing moved. `owner` names whoever already has the repair in hand. The
     caller decides which PR repairs which incident; nothing here guesses it."""
     rec, fixes = copy.deepcopy(rec), _clean(fixes)
-    _check_field("fixes", fixes)
+    if fixes or not rec["fixes"]:  # the last one may be taken away: closed unmerged
+        _check_field("fixes", fixes)
     rec["fixes"], rec["owner"] = fixes, _clean(owner.strip()) or rec["owner"]
     for e in rec["failures"].values():  # a pass that did not test this list is no pass
         kept = {f: p for f, p in e["passes"].items() if not _fix_problem(rec, p)}
@@ -1224,6 +1240,21 @@ def record_fixes(rec: dict, fixes: list[dict], now, owner: str = "") -> dict:
             e["state"] = "failing"
         e["passes"] = kept
     _log(rec, _stamp(now), "fixes", fixes=fixes, owner=owner and rec["owner"])
+    return rec
+
+
+def annotate(rec: dict, now, **fields) -> dict:
+    """`rec` with its owner, tasks, issues or cause brought up to date, and nothing
+    moved. An empty value, or one it has already, changes nothing."""
+    rec, fields = copy.deepcopy(rec), _clean(fields)
+    new = {k: v for k, v in fields.items() if v and v != rec.get(k)}
+    for name, value in new.items():
+        if name not in ("owner", "tasks", "issues", "cause"):
+            raise IncidentError(f"{name}: not a field that can be noted")
+        _check_field(name, value)
+        rec[name] = value
+    if new:
+        _log(rec, _stamp(now), "noted", **new)
     return rec
 
 

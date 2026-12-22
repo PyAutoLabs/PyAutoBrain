@@ -180,6 +180,22 @@ def from_doc(doc: dict) -> dict:
             "reasons": [r for r in reasons if r["severity"] in ("red", "yellow", "stale")]}
 
 
+def local_or_feed(hf, fetch, now) -> tuple[dict | None, str, str]:
+    """(document, source, why there is none): the local readiness, or what `fetch`
+    reads when the local one is missing, or over the age rule and older. The
+    recovery pass (`_recovery`) chooses with it too, over `board.json`."""
+    doc, why = hf.local_readiness()
+    age = hf.age_hours(from_doc(doc)["updated"], now) if doc else None
+    if doc is not None and age is not None and age <= MAX_AGE_HOURS:
+        return doc, "local readiness", why
+    feed, fwhy = fetch()
+    fage = hf.age_hours(from_doc(feed)["updated"], now) if feed else None
+    if feed and (doc is None or (fage is not None and (age is None or fage < age))):
+        return feed, "published feed", ""
+    return (doc, "local readiness", why) if doc is not None else (
+        None, "none", f"{why}; {fwhy}")
+
+
 def read_heart(heart_json: str = "", now=None, local: bool = True) -> dict:
     """Heart's release verdict: a saved document, else the local
     `pyauto-heart readiness --json` (it carries the per-repo keys), else the
@@ -203,18 +219,10 @@ def read_heart(heart_json: str = "", now=None, local: bool = True) -> dict:
         else:
             why = f"{why}; {fwhy}"
     else:
-        doc, why = hf.local_readiness()
-        source = "local readiness"
-        age = hf.age_hours(from_doc(doc)["updated"], now) if doc else None
-        if doc is None or age is None or age > MAX_AGE_HOURS:
+        def feed():
             url, uwhy = hf.feed_url()
-            feed, fwhy = hf.fetch_feed(url) if url else (None, uwhy)
-            fage = hf.age_hours(feed.get("updated"), now) if feed else None
-            if feed and (doc is None or (fage is not None
-                                         and (age is None or fage < age))):
-                doc, source, why = feed, "published feed", ""
-            elif doc is None:
-                source, why = "none", f"{why}; {fwhy}"
+            return hf.fetch_feed(url) if url else (None, uwhy)
+        doc, source, why = local_or_feed(hf, feed, now)
     if not isinstance(doc, dict):
         return {"status": "grey", "source": "none", "why": why, "reasons": [],
                 "updated": None, "age_hours": None}
@@ -302,7 +310,7 @@ def _match(f: dict, corpus: dict, queue: str) -> tuple[str, str]:
     if not f["file"]:
         return "", ""
     for path, text in corpus.items():
-        if any(n and n in text for n in f["needles"]):
+        if any(n and n in text for n in f["needles"]) and not _writer().of_incident(text):
             return "mentions", path
     if any(n and n in queue for n in [f["key"], *f["needles"]]):
         return "queued", "queue.md"
@@ -405,6 +413,7 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         return res
     corpus, queue = _corpus(mind), ""
     covers = w.covering(corpus)
+    held = w.held_checks(mind, corpus)
     try:
         queue = (mind / "queue.md").read_text(encoding="utf-8")
     except OSError:
@@ -422,7 +431,10 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         row = state["keys"].get(finding.key) or {}
         how, path = _match(f, corpus, queue)
         cause = w.known_cause(finding.key, covers)
-        if cause and not (how == "exact" and w.covers_keys(corpus[path])):
+        holder = held.get(w.key_check(finding.key), "")
+        if holder:
+            f["outcome"] = f"held by {holder}, which is under way — not filed"
+        elif cause and not (how == "exact" and w.covers_keys(corpus[path])):
             f["outcome"] = f"known cause, waits for {cause}"   # PyAutoBrain#908
             to_file[finding.key] = f   # the writer skips it and notes the cover
         elif how == "queued":

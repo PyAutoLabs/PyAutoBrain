@@ -595,7 +595,10 @@ def _tasks(mind: Path | None, failures: list[dict], reads: _Reads) -> list[dict]
             continue
         if any(n in text for n in names):
             # A prompt has a date and no time: any repair filed that day is after the failure.
-            day = re.search(r"^Issued:\s*(\d{4}-\d\d-\d\d)\s*$", text, re.M)
+            # `Filed:` counts in a person's prompt only. A generated one names the script for
+            # its own reason, such as a slow test, and repairs nothing.
+            dated = "Issued" if re.search(r"^Source-key:", text, re.M) else "Issued|Filed"
+            day = re.search(rf"^(?:{dated}):\s*(\d{{4}}-\d\d-\d\d)\s*$", text, re.M)
             out.append({"path": path.relative_to(mind).as_posix(), "title": text.partition("\n")[0],
                         "opened_at": f"{day.group(1)}T23:59:59Z" if day else "",
                         "body": text[:20000], "state": path.relative_to(mind).parts[0]})
@@ -793,21 +796,29 @@ def gather(doc: dict, now, cfg: dict, *, mind: Path | None = None, records=(),
     return inc._clean(evidence), inc._clean(known)
 
 
-def live(mind: Path, records) -> tuple[dict, dict, str]:
-    """`gather` for Heart's published verdict, or why that could not be read. It is
-    `board.json`, beside the `state.json` that `_green` reads, which does not say
-    which failure it means."""
+def published() -> tuple[dict, str]:
+    """(Heart's published verdict, why it could not be read). It is `board.json`,
+    beside the `state.json` that `_green` reads, which does not say which failure
+    it means."""
     import _green
     url, why = _green._hf().feed_url()
     if not url:
-        return {}, {}, why
+        return {}, why
     try:
         with urllib.request.urlopen(url.rsplit("/", 1)[0] + "/board.json", timeout=CALL_S) as r:
             doc = json.loads(r.read().decode("utf-8"))
         if not isinstance(doc["reasons_detail"], list):
             raise TypeError
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        return {}, {}, f"board.json cannot be used: {type(exc).__name__}"
+        return {}, f"board.json cannot be used: {type(exc).__name__}"
+    return doc, ""
+
+
+def live(mind: Path, records) -> tuple[dict, dict, str]:
+    """`gather` for Heart's published verdict, or why that could not be read."""
+    doc, why = published()
+    if why:
+        return {}, {}, why
     policy = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
     return *gather(doc, _dt.datetime.now(_dt.timezone.utc), _sweep.config(policy), mind=mind,
                    records=records), ""

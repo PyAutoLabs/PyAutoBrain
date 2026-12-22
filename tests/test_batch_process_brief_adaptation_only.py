@@ -215,6 +215,8 @@ def test_an_unknown_or_ineligible_campaign_is_refused_and_nothing_written(
 def test_other_shapes_compose_byte_identically_to_main(tmp_path, monkeypatch, shares,
                                                        campaigns, extra, out):
     hold_clock(monkeypatch)
+    # `## Recovery` came later (#932) and is tested in test_heart_recovery.py.
+    monkeypatch.setattr(_batch, "recovery_pass", lambda *a: ("", ""))
     runs = {}
     for name in ("main", "branch"):
         root = tmp_path / name
