@@ -1,0 +1,103 @@
+{
+ "backlog_gates": {
+  "origin": {
+   "active/jax_enable_x64_env_ignored_and_fp32_leg_runs_fp64.md": "repo PyAutoFit claimed by `prior-exit-sampler-coverage` in active.md on Mind origin/main",
+   "active/numba_wtilde_validation_legs_stall_nautilus.md": "repo autolens_inference claimed by `fixed-stage-problems-2b` in active.md on Mind origin/main"
+  }
+ },
+ "late": [],
+ "outcomes": {
+  "adaptive_mesh_degenerate_pixel_pair": {
+   "issues": [
+    "https://github.com/PyAutoLabs/PyAutoArray/issues/759"
+   ],
+   "merged": [],
+   "prs": [],
+   "questions": [
+    "https://github.com/PyAutoLabs/PyAutoArray/issues/759"
+   ]
+  }
+ },
+ "picks": {
+  "adaptive_mesh_degenerate_pixel_pair": {
+   "process": "growth",
+   "prompt": "draft/bug/autoarray/adaptive_mesh_degenerate_pixel_pair.md",
+   "repos": [
+    "autoarray"
+   ],
+   "review_minutes": 3,
+   "size": "medium",
+   "tier": "glance",
+   "title": "Adaptive Delaunay mesh places two mesh pixels 0.001\" apart \u2014 a degenerate pair carrying a 58.7 reconstruction spike on a real DR1 lens",
+   "why": "named task"
+  }
+ },
+ "processes": {
+  "adaptation": {
+   "ceiling": {
+    "merges": 0,
+    "sessions": 13,
+    "tokens": 1800000
+   },
+   "merges": 0,
+   "moved_in": {
+    "merges": 0,
+    "sessions": 0,
+    "tokens": 0
+   },
+   "moved_out": {
+    "merges": 0,
+    "sessions": 0,
+    "tokens": 0
+   },
+   "picks": 0,
+   "sessions": 0,
+   "share": 10,
+   "tokens": 0
+  }
+ },
+ "refusals": [
+  {
+   "at": "2026-12-21T15:45:40Z",
+   "class": "max-workers 4 reached",
+   "count": 3,
+   "last": "2026-12-21T15:48:55Z",
+   "task": "smoke_env_rebuild_and_output_wipe_under_running_run",
+   "why": "max-workers 4 reached"
+  },
+  {
+   "at": "2026-12-21T15:45:40Z",
+   "class": "max-workers 4 reached",
+   "count": 4,
+   "last": "2026-12-21T16:32:58Z",
+   "task": "fix_subhalo_detect_example_false_detections",
+   "why": "max-workers 4 reached"
+  }
+ ],
+ "usage": {
+  "7969a873": {
+   "cache_creation": 66765,
+   "cache_read": 1789207,
+   "final": true,
+   "input": 45,
+   "kind": "worker",
+   "output": 11946,
+   "reserve": 188755,
+   "subagents": 0,
+   "task": "adaptive_mesh_degenerate_pixel_pair",
+   "total": 78756
+  }
+ },
+ "workers": [
+  {
+   "blocked_seen": "2026-12-21T15:51:06Z",
+   "exits": [
+    "spawned",
+    "finished"
+   ],
+   "key": "7969a873",
+   "spawned": "2026-12-21T15:45:40Z",
+   "task": "adaptive_mesh_degenerate_pixel_pair"
+  }
+ ]
+}

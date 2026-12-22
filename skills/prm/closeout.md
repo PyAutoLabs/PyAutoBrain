@@ -40,7 +40,10 @@ in step 6. Order is forced by the tooling, so do not reorder:
    PR (row `- verdict:`) resumes the same way; a proposal PR (row
    `awaiting-ruling`) is read, not ruled: resume refuses and the row stays.
    A proposal or verdict PR the human closed unmerged: `pyauto-brain
-   adaptation withdraw <slug>`, then apply the close line or op it prints.
+   adaptation withdraw <slug>`, then apply the close line and every op it
+   prints. A `jsonl-upsert` op clears a ruling from the experiment record: apply
+   it with `jsonl_upsert(text, key, row)` from Brain's
+   `agents/conductors/batch/_mind_writer.py`.
 
    Read the dry run before `--apply`: it names the record path, the file it
    removes, the entry it drops and every cross-reference you must repoint
