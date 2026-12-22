@@ -21,7 +21,7 @@ The chat client does not change an existing brief.
 
 **`/shift --recovery`** composes and launches nothing. It gives each reason Heart is
 RED for an owner and a next step. Preview it with `bin/pyauto-brain batch recovery`,
-and relay it as step 3 says. If they want it kept, run it from a temporary Mind
+with `timeout: 600000`, and relay it as step 3 says. If they want it kept, run it from a temporary Mind
 worktree on `origin/main` with `--write --mind <mind-worktree>`, commit the files it
 names, push them to Mind `main`, and stop. That push launches nothing.
 
@@ -50,9 +50,11 @@ bin/pyauto-brain batch brief --new <slot> --processes growth=N,homeostasis=M \
   --out <mind-worktree>/batches/<slot>.md [--shadow]
 ```
 
-First it runs the same recovery pass, whatever the shares (about a minute when Heart
-is RED). It ends the brief with `## Recovery` and prints it. The incident record, tasks
-and questions it names are in the worktree: push them with the brief.
+First it runs the same recovery pass, whatever the shares. When Heart is RED this takes
+about a minute and can take 7, so give the command the longest limit, `timeout: 600000`
+(10 minutes). It ends the brief with `## Recovery` and prints it. The incident record,
+tasks and questions it names are in the worktree: push them with the brief. A compose
+with `--shadow` files them too, as it does the maintenance drafts.
 
 It writes one brief: goals.md's goals then the maintenance goal, Growth's block
 (the dev composer's named tasks, `backlog: scoped` and the keep-Heart-green

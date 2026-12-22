@@ -443,6 +443,9 @@ def _match(item: dict, f: _Failure, ev: _Evidence) -> tuple[str, str] | None:
 
 # --- the diagnosis ---------------------------------------------------------------------
 
+NO_RUN = "Heart cites no run"  # then this is no instruction: `_recovery` gives another
+
+
 def _first_action(d: dict, fails: list[_Failure], check: str) -> str:
     fixed = {"local_checkout": "Report only. Pull each checkout, fast-forward, when no session "
                                "is using it.",
@@ -452,7 +455,7 @@ def _first_action(d: dict, fails: list[_Failure], check: str) -> str:
         return fixed[d["class"]]
     if fails[0].kind != "check" and not fails[0].script:  # only a workflow is named
         job = d["error"][8:] if d["error"].startswith("failed: ") else "the failed job"
-        return f"Read the log of {job}: {d['run_url'] or 'Heart cites no run'}"
+        return f"Read the log of {job}: {d['run_url'] or NO_RUN}"
     top = [s for s in d["suspects"] if s["clue"] < USED and s["rank"] == 1]
     names = [s["suspect"].split(" ")[0] for s in top][:3]
     if top and top[0]["kind"] == "package":

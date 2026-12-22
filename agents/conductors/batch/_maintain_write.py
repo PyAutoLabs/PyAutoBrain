@@ -525,6 +525,8 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
              f"Witness: {GROUP_WITNESS if also else f.witness}",
              f"Review-minutes: {review_minutes}", f"Lane: {lane}",
              f"Unattended: {unattended}", f"Source-key: {f.key}"]
+    if ev.get("covers"):   # an incident: the lane then files no second task for it
+        head += ["Covers-keys:", *(f"- {k}" for k in ev["covers"])]
     if also:   # the long lists last: header readers stop after 30 lines
         head += repos + [f"Source-key: {g.key}" for g in also]
     when = read.get("age_hours")

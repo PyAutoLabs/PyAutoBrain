@@ -3237,7 +3237,7 @@ def _main_brief(mind: Path, a) -> int:
                   "(uncommitted — commit them with the record): "
                   + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
                   file=sys.stderr)
-        recovery, said = recovery_pass(mind, a)
+        recovery, said = recovery_pass(mind, a, heart)
         for line in goals_report(mind):
             print(line, file=sys.stderr)
         # The shift issue is made last, just before the write, so nothing that
@@ -3452,15 +3452,17 @@ def write_hold(mind: Path, a, preview: bool) -> str:
     return ""
 
 
-def recovery_pass(mind: Path, a) -> tuple[str, str]:
+def recovery_pass(mind: Path, a, lane: dict | None = None) -> tuple[str, str]:
     """(the brief's `## Recovery` section, what to print) of the recovery pass
     (`_recovery.run`), which `brief --new` runs before it allocates tasks. It
-    writes only where `write_hold` allows. A failure is text in the section."""
+    writes only where `write_hold` allows, on a shadow compose too, as the
+    maintenance writer does. `lane` is what the keep-Heart-green lane did just
+    before. A failure is text in the section."""
     try:
         import _recovery  # noqa: E402 — heart-recovery phase 5; never from the tick
         text = _recovery.section(_recovery.run(
             mind, heart_json=a.heart_json, now=_brief._iso(a.at) if a.at else None,
-            hold=write_hold(mind, a, preview=not a.out), shift=a.new,
+            hold=write_hold(mind, a, preview=not a.out), shift=a.new, lane=lane,
             probe=os.environ.get(HEART_PROBE_ENV, "").lower() != "off"))
     except Exception as e:  # noqa: BLE001 — never stops a compose
         text = f"## Recovery\n\n**The recovery pass failed** ({type(e).__name__}).\n"
@@ -4434,7 +4436,7 @@ def _main_process_brief(mind: Path, a) -> int:
               "(uncommitted — commit them with the record): "
               + ", ".join(f"{r['path']} → {r['record']}" for r in heart["closed"]),
               file=sys.stderr)
-    recovery, said = recovery_pass(mind, a)
+    recovery, said = recovery_pass(mind, a, heart)
     res = _maintenance_run(mind, a, *args) if homeostasis else None
     for line in goals_report(mind):
         print(line, file=sys.stderr)

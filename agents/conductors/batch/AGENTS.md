@@ -491,26 +491,34 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 
 - **Every RED reason gets an owner and a next step**, even with no diagnosis: then
   the owner is the repository holding the failing check, and the gap is said.
-- **Which Heart.** The local reading if it is at most 6 h old and is GREEN or has
-  reason ids, else the published `board.json` as well. GREEN with nothing open costs
-  that one read. A reason without an id is shown but cannot be recorded.
-- **What it writes:** the record and its page, one draft per incident
-  (`Source-key: incident:<id>`), one question per decision. Only with `--out` or
-  `--write`, and only into a linked Mind worktree. Otherwise it says what it would do.
+- **Which Heart.** The choice the launch check makes (`_green.local_or_feed`): the
+  laptop's reading if it is at most 6 h old, else the fresher of it and the published
+  `board.json`. It says when the published one was not read. GREEN with nothing open
+  costs that one read. A reason without an id is shown but cannot be recorded.
+- **What it writes:** the record and its page, drafts (`Source-key: incident:<id>`)
+  and questions. Only with `--out` or `--write`, and only into a linked Mind worktree
+  that is not behind `origin/main` and has no uncommitted record. `--shadow --out` writes
+  them too, as the maintenance writer does. Otherwise it says what it would do.
 - **Who owns it**, first match: a pull request that names the failure, by an owner,
-  member or collaborator; a Mind task that names it; the keep-Heart-green lane, for
-  a RED it files itself; the diagnosis. The first three get no second draft. Issues
-  and outsiders' pull requests are only listed as related.
-- **No draft either** for a laptop checkout, for stale evidence, from a stale
-  reading, or when the open pull requests could not be read. An incident gets one
-  draft ever. Homeostasis never names it by itself: a human does.
-- **One question per decision**, in `questions.md`, `gate: heart-incident-<id>-<hash>`.
-  The hash is of the failures, so it is asked again only when they change.
-- **Closing** is `move(…, "verified")` only: Heart no longer lists it, nothing is
-  unread or stale, and a named later run passed. The runs an open incident cites are
-  read again, so a pass is seen after Heart has dropped the reason.
-- **The record on main.** Read fresh before, and again at the write. If a row
-  changed between them the pass is redone once, then reported and not written.
+  member or collaborator; a Mind task that names it; a prompt that exists for the
+  keep-Heart-green lane's key; the diagnosis. The first three get no second draft. A
+  prompt generated for another reason, such as a slow test, never counts.
+- **When the lane filed nothing** (off, at its cap, held, or `batch recovery`), the
+  incident gets its own draft. Its `Covers-keys:` stops the lane filing a second one.
+- **Drafts:** 3 per compose, those with a question first. One per incident, and a
+  failure that returns reuses the draft of its last time while that is still there. None
+  for a laptop checkout, for stale evidence, from a stale reading, or when the open pull
+  requests could not be read. Homeostasis never names them by itself: a human does.
+- **Questions**, in `questions.md`, `gate: heart-incident-<id>-<failures>-<hash>`. While
+  one is open or deferred no other is added, and the section says how the failures have
+  grown. Another comes only after an answer or a drop, and only if they changed since.
+- **Closing** is `move(…, "verified")` only: Heart no longer lists it, in a reading from
+  a place that saw it (laptop or published feed), nothing is unread or stale, and a named
+  later run passed. The runs an open incident cites are read again for this.
+- **The record on main.** Main is fetched before the pass and again at the write, 30 s
+  at most each. If a row changed between them the pass is redone once, then reported and
+  not written. Every op is checked before any is applied.
+- **Shown:** ten incidents, then a count. `batch recovery --json` lists them all.
 - **A failure of the pass** is said in the section and never stops the brief.
 
 An incident, a question or this section is never a `heart-ack:`, and `brief --check`

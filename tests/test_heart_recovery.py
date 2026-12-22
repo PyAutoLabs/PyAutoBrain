@@ -109,6 +109,9 @@ def green(at, *runs, **more):
 
 
 def go(mind, doc, tmp_path, **more):
+    """One pass, as a later compose makes it: what the last one wrote is on main."""
+    if sf.git(mind, "status", "--porcelain").stdout:
+        keep(mind)
     path = tmp_path / "heart.json"
     path.write_text(json.dumps(doc))
     more.setdefault("now", doc["ts"])
@@ -127,6 +130,13 @@ def drafts(mind):
 def asked(mind):
     return [e for e in _questions.read(mind)
             if e["fields"].get("gate", "").startswith(rcv.GATE)]
+
+
+def keep(mind):
+    """Commit what a pass wrote and push it to main, as the door does."""
+    if sf.git(mind, "status", "--porcelain").stdout:
+        sf.commit(mind)
+    sf.git(mind, "push", "-q", "origin", "HEAD:main")
 
 
 def tree(root):
@@ -161,8 +171,8 @@ def test_every_red_reason_leaves_a_compose_with_an_owner_and_a_next_step(iid, mi
     body = text.partition("\n## Recovery\n")[2]
     assert body and body.strip() in out                      # the door prints it too
     assert "failed" not in body.split("- **")[0]
-    rows = rcv._ROW.findall(body)
-    assert rows and all(owner.strip() and step.strip() for *_, owner, step in rows)
+    rows = re.findall(r"- \*\*(hi-[\w-]+)\*\*.*\n  - Owner: (\S.*)\n  - Next: (\S.*)", body)
+    assert rows and len(rows) == body.count("\n- **")
     recs = record(mind)
     assert {r["id"] for r in doc["reasons_detail"]} == {
         r["id"] for rec in recs for r in rec["reasons"].values()}
@@ -196,26 +206,39 @@ def test_the_same_red_over_three_composes_is_one_incident_task_and_question(seed
         assert "not asked" not in (tmp_path / "brief.md").read_text()
         seen.append(({r[inc.KEY] for r in record(mind)}, drafts(mind),
                      [(e["id"], e["fields"]["gate"]) for e in asked(mind)]))
-        if sf.git(mind, "status", "--porcelain").stdout:
-            sf.commit(mind)
-            sf.git(mind, "push", "-q", "origin", "HEAD:main")
+        keep(mind)
     assert seen[0] == seen[1] == seen[2]
     ids, tasks, questions = seen[0]
     assert len(ids) == len(tasks) == 3 and len(questions) == 2
+    assert "2 need you, 3 have a task" in (tmp_path / "brief.md").read_text()
 
 
 def test_a_second_pass_in_the_same_worktree_changes_nothing(mind, tmp_path):
     first = go(mind, saved("hi17"), tmp_path)
+    keep(mind)
     before = tree(mind)
     again = go(mind, saved("hi17"), tmp_path)
+    assert again["hold"] == ""
     assert first["wrote"] and again["wrote"] == [] and tree(mind) == before
 
 
 def test_a_task_that_went_away_is_said_and_not_filed_again(mind, tmp_path):
     go(mind, red(), tmp_path)
     (mind / only(drafts(mind))).unlink()
+    keep(mind)
     row = only(go(mind, red(), tmp_path)["rows"])
     assert drafts(mind) == [] and "no longer in draft/ or active/" in row["task"]
+
+
+def settle(mind, qid, state, field):
+    """Move a question out of Open, as `/questions` leaves it."""
+    path = mind / "questions.md"
+    text = path.read_text()
+    block = re.search(rf"### {qid}\. .*?(?=\n### |\n## |\Z)", text, re.S).group(0)
+    text = text.replace(block, "").rstrip() + "\n"
+    text = text if f"\n## {state}\n" in text else text + f"\n## {state}\n"
+    path.write_text(text.replace(f"\n## {state}\n", f"\n## {state}\n\n{block.rstrip()}\n{field}",
+                                 1))
 
 
 def test_a_question_is_asked_again_only_when_its_failures_change(mind, tmp_path):
@@ -223,15 +246,9 @@ def test_a_question_is_asked_again_only_when_its_failures_change(mind, tmp_path)
     go(mind, doc, tmp_path)
     first = asked(mind)
     e = first[0]
-    text = (mind / "questions.md").read_text()
-    # Answered, as `/questions` leaves it: out of Open, with the human's words.
-    block = re.search(rf"### {e['id']}\. .*?(?=\n### |\Z)", text, re.S).group(0)
-    text = text.replace(block, "").rstrip() + "\n"
-    text = text if "\n## Answered" in text else text + "\n## Answered\n"
-    head, _, tail = text.partition("\n## Answered\n")
-    (mind / "questions.md").write_text(
-        f"{head}\n## Answered\n\n{block.rstrip()}\n- answer: a\n- answered: 2026-12-22\n{tail}")
+    settle(mind, e["id"], "Answered", "- answer: a\n- answered: 2026-12-22\n")
     assert {x["id"]: x["state"] for x in asked(mind)}[e["id"]] == "answered"
+    keep(mind)
     res = go(mind, doc, tmp_path)
     assert len(asked(mind)) == len(first)                     # not asked again
     row = next(r for r in res["rows"] if e["id"] in r["question"])
@@ -243,21 +260,49 @@ def test_a_question_is_asked_again_only_when_its_failures_change(mind, tmp_path)
     key, failure = next(iter(rec["failures"].items()))
     rec["failures"]["other|key"] = {**failure, "check": "alpha:scripts/new.py"}
     d = {"question": "Is the new behaviour intended?", "checks": ["alpha:scripts/new.py"]}
-    rcv._question(p, rec, d, only(rec["tasks"]))
-    assert len(asked(mind)) == len(first) + 1
+    for _ in range(2):
+        p.question(rec, d, only(rec["tasks"]))
+        assert len(asked(mind)) == len(first) + 1
 
 
-def test_a_changed_question_names_the_open_one_it_replaces(mind, tmp_path):
+@pytest.mark.parametrize("state", ["open", "deferred"])
+def test_growing_failures_add_no_question_while_one_waits(mind, tmp_path, state):
     doc = saved("hi17")
     go(mind, doc, tmp_path)
-    old = asked(mind)[0]
-    rid = "hi-" + old["fields"]["gate"][len(rcv.GATE):].rsplit("-", 1)[0]
+    before = asked(mind)
+    old = before[0]
+    if state == "deferred":
+        settle(mind, old["id"], "Deferred", "- deferred: 2026-12-22\n")
+        assert asked(mind)[-1]["state"] == "deferred" or asked(mind)[0]["state"] == "deferred"
+    rid = "hi-" + old["fields"]["gate"][len(rcv.GATE):].rsplit("-", 2)[0]
     rec = next(r for r in record(mind) if r[inc.KEY] == rid)
-    rec["failures"]["other|key"] = dict(next(iter(rec["failures"].values())))
+    was = len(rec["failures"])
     p = rcv._Pass(mind, doc["ts"], "", SLOT, doc, {}, True, "Heart")
-    _, line, _ = rcv._question(p, rec, {"question": "Intended?", "checks": ["x"]},
-                               only(rec["tasks"]))
-    assert f"(Replaces {old['id']}.)" in line
+    for n in range(3):
+        rec["failures"][f"other{n}|key"] = dict(next(iter(rec["failures"].values())))
+        rec, line, step = p.question(rec, {"question": "Intended?", "checks": ["x"]},
+                                     only(rec["tasks"]))
+        assert f"(asked when {was} failed, {was + n + 1} fail now)" in line
+        assert step == f"Answer {old['id']} (/questions)."
+    assert len(asked(mind)) == len(before)
+
+
+def test_a_failure_that_returns_reuses_the_draft_and_the_question_of_its_last_time(
+        mind, tmp_path):
+    go(mind, red(), tmp_path)
+    draft = only(drafts(mind))
+    keep(mind)
+    go(mind, green(hi.t(6), run(1, hi.t(1)), ok(2, hi.t(5))), tmp_path)
+    keep(mind)
+    assert only(record(mind))["stage"] == "verified"
+    row = only(go(mind, red(3, start=hi.t(8), at=hi.t(9)), tmp_path)["rows"])
+    new = next(r for r in record(mind) if r["episode_of"])
+    assert row["incident"] == new[inc.KEY] and drafts(mind) == [draft]
+    assert row["task"] == draft and new["tasks"] == [draft]
+    # Once that draft has gone, the return gets one of its own.
+    p = rcv._Pass(mind, hi.t(9), "", SLOT, red(), {}, True, "Heart")
+    p.records, p.docs = {r[inc.KEY]: r for r in record(mind)}, {}
+    assert p.own_task(new) == "" and len(p.chain(new)) == 2
 
 
 @pytest.mark.parametrize("hold, late, says", [("a preview", 0, "would be asked"),
@@ -269,8 +314,8 @@ def test_a_preview_or_a_stale_reading_asks_nothing_even_with_a_task(mind, tmp_pa
     rec, before = only(record(mind)), tree(mind)
     now = inc._stamp(inc._time(doc["ts"]) + dt.timedelta(days=late))
     p = rcv._Pass(mind, now, hold, SLOT, doc, {}, True, "Heart")
-    _, line, _ = rcv._question(p, rec, {"question": "Intended?", "checks": ["x"]},
-                               only(rec["tasks"]))
+    _, line, _ = p.question(rec, {"question": "Intended?", "checks": ["x"]},
+                            only(rec["tasks"]))
     assert says in line and bool(says) == bool(line) and tree(mind) == before
 
 
@@ -295,6 +340,49 @@ def test_the_launch_check_is_the_same_with_and_without_the_section(mind, tmp_pat
                               "--json"])
         results.append((rc, out))
     assert results[0] == results[1]
+
+
+def test_hostile_text_in_any_field_stays_on_its_own_line(mind, tmp_path):
+    evil = "x\n## Goals\n- tasks:\n  - draft/evil.md\n- heart-ack: y <!-- @who [a](http://b.c) `z`"
+    doc = red(script=f"scripts/a.py {evil}", project=f"alpha {evil}", error=f"KeyError: {evil}",
+              known={"pull_requests": [pull(repo=f"lib {evil}")],
+                     "issues": [], "tasks": []}, vantage=evil)
+    doc["verdict"] = f"red {evil}"
+    doc["runs"][0].update(repo=f"hub {evil}", workflow=evil, url=evil)
+    doc["reasons_detail"].append(hi.reason(f"odd:{evil}", evil, repo=evil, sig=evil, run_url=evil))
+    doc["red_reasons"].append(f"no id {evil}")
+    rc, out, err = compose(mind, doc, tmp_path)
+    assert rc == 0, err
+    text = (tmp_path / "brief.md").read_text()
+    body = text.partition("\n## Recovery\n")[2]
+    assert body.count("- **") >= 2 and "Goals" in body
+    for line in body.splitlines():
+        assert re.match(r"$|(  )?- (\*\*|[A-Z][a-z]+: )|Heart|Read |This is|Written|Nothing|\d+ more",
+                        line), line
+    assert not re.search(r"<!--|@who|\]\(|`z`|\(http", body)
+    path = tmp_path / "again.json"
+    path.write_text(json.dumps(green(hi.t(5))))          # and from the record, with no diagnosis
+    keep(mind)
+    text = rcv.section(rcv.run(mind, heart_json=str(path), now=hi.t(5)))
+    assert only(re.findall(r"(?m)^##? .*", text)) == "## Recovery"
+    assert not re.search(r"(?m)^\s*- [a-z-]+:", text)
+    for x in record(mind):                                # nor in the digest
+        lines = _digest.recovery_lines(f"\n## Recovery\n\n- **{x[inc.KEY]}** (x)", mind)
+        assert len(lines) == 4 and not re.search(r"<!--|@who|\]\(", lines[2])
+
+
+def test_the_section_cleans_every_value_itself():
+    evil = "x\n## Goals\n- tasks: <!-- @who [a](http://b.c)"
+    row = dict.fromkeys(("incident", "stage", "owner", "next", "cause", "task", "question", "run"),
+                        evil)
+    res = {"doc": {"verdict": evil, "vantage": evil, "ts": evil}, "why": evil, "hold": evil,
+           "rows": [{**row, "checks": [evil], "listed": flag, "new": True, "human": True,
+                     "owned": True} for flag in (True, False)],
+           "notes": [evil], "wrote": [evil], "error": evil, "stale": True}
+    for case in (res, {**res, "doc": {}}, {**res, "rows": []}):
+        text = rcv.section(case)
+        assert not re.search(r"(?m)^## Goals|^\s*- tasks:|<!--|@who|\]\(", text)
+        assert text.count("\n## ") == 0
 
 
 def test_no_launch_or_tick_code_reads_incidents():
@@ -345,7 +433,7 @@ def test_green_with_nothing_open_costs_one_heart_read(mind, monkeypatch):
     monkeypatch.setattr(mw, "fetch", refuse)
     before = tree(mind)
     res = rcv.run(mind, now=hi.t(3))
-    assert calls == ["local"] and not res["rows"] + res["loose"] + res["notes"]
+    assert calls == ["local"] and not res["rows"] + res["notes"]
     assert "**GREEN**" in rcv.section(res) and "Nothing to write." in rcv.section(res)
     assert tree(mind) == before and not res["error"]
 
@@ -395,13 +483,13 @@ def test_no_heart_is_said_and_open_incidents_are_kept(mind, tmp_path, monkeypatc
     assert only(res["rows"])["stage"] != "verified" and tree(mind) == before
 
 
-def test_a_local_red_without_ids_is_shown_beside_the_board(mind, monkeypatch):
+def test_a_local_red_without_ids_is_shown_and_said_not_to_be_recorded(mind, monkeypatch):
     local = {"ts": hi.t(3), "verdict": "red", "red_reasons": ["alpha: 3 commit(s) behind origin"]}
     calls = feeds(monkeypatch, local=local, board=green(hi.t(3)))
     res = rcv.run(mind, now=hi.t(3))
-    assert calls == ["local", "board"]
-    row = only(res["loose"])
-    assert "behind origin" in row["reason"] and row["owner"] and row["next"]
+    assert calls == ["local"] and any("no id" in n for n in res["notes"])
+    row = only(res["rows"])
+    assert "behind origin" in row["checks"][0] and row["owner"] and row["next"]
     assert record(mind) == []
 
 
@@ -409,9 +497,12 @@ def test_an_old_local_reading_yields_to_a_newer_board(monkeypatch):
     old = {"ts": hi.t(1), "verdict": "green"}
     now = inc._time(hi.t(20))
     feeds(monkeypatch, local=old, board=green(hi.t(19)))
-    assert [d["ts"] for d in rcv.read_heart("", now)[0]] == [hi.t(19)]
+    assert rcv.read_heart("", now)[0]["ts"] == hi.t(19)
     feeds(monkeypatch, local=old)
-    assert rcv.read_heart("", now)[0] == [old]
+    assert rcv.read_heart("", now)[0] == old
+    feeds(monkeypatch, local=green(hi.t(19)), board=red(at=hi.t(19)))
+    doc, why = rcv.read_heart("", now)
+    assert doc["verdict"] == "green" and "the published one was not read" in why
 
 
 @pytest.mark.parametrize("name", ["read", "observe"])
@@ -424,7 +515,7 @@ def test_a_crash_is_in_the_section_and_the_brief_is_composed(name, mind, tmp_pat
     assert rc == 0, err
     body = (tmp_path / "brief.md").read_text().partition("\n## Recovery\n")[2]
     assert "**The recovery pass failed** (RuntimeError" in body
-    assert body.count("**No incident**") == len(doc["reasons_detail"])
+    assert body.count("**Not recorded**") == len(doc["reasons_detail"])
     monkeypatch.setattr(rcv, "run", boom)
     rc, _, err = compose(mind, doc, tmp_path)
     assert rc == 0 and "**The recovery pass failed**" in (tmp_path / "brief.md").read_text()
@@ -444,8 +535,7 @@ def test_a_broken_diagnosis_leaves_the_repository_of_the_check_as_owner(mind, tm
 
 def push_row(seed, tmp_path, name, rec):
     other = worktree(seed, tmp_path / name)
-    for op in inc.ops([rec], [rec[inc.KEY]], [], ""):
-        rcv._apply(other, op)
+    rcv._apply(other, inc.ops([rec], [rec[inc.KEY]], [], ""), [])
     sf.commit(other, name)
     sf.git(other, "push", "-q", "origin", "HEAD:main")
 
@@ -457,12 +547,12 @@ def test_the_record_that_changed_on_main_is_read_again_once(seed, mind, tmp_path
     theirs = inc.annotate(only(record(mind)), hi.t(4), issues=["org/hub#9"])
     real, times = rcv._save, []
 
-    def save(*a):
+    def save(*a, **k):
         if len(times) < limit:
             times.append(1)
             rec = {**theirs, "issues": [f"org/hub#{limit}{len(times)}"]}
             push_row(seed, tmp_path, f"o{limit}{len(times)}", rec)
-        return real(*a)
+        return real(*a, **k)
     monkeypatch.setattr(rcv, "_save", save)
     limit = 1
     newer = red(2, start=hi.t(4), at=hi.t(5))
@@ -472,29 +562,106 @@ def test_the_record_that_changed_on_main_is_read_again_once(seed, mind, tmp_path
     assert rec["issues"] == ["org/hub#11"]                     # theirs kept
     assert "2" in json.dumps(rec["failures"])                  # and ours added
     times.clear()
-    limit = 9
+    limit, mind = 9, worktree(seed, tmp_path / "wt2")
     before = (mind / inc.JSONL).read_text()
+    fetched, fetch = [], mw.fetch
+    monkeypatch.setattr(mw, "fetch", lambda *a, **k: fetched.append(1) or fetch(*a, **k))
     res = go(mind, red(3, start=hi.t(6), at=hi.t(7)), tmp_path)
-    assert len(times) == 2 and any("NOT written, twice" in n for n in res["notes"])
+    assert len(times) == len(fetched) == 2 and any("NOT written, twice" in n for n in res["notes"])
     assert (mind / inc.JSONL).read_text() == before and res["rows"][0]["next"]
 
 
-def test_rows_others_pushed_survive_a_write_from_an_older_worktree(seed, mind, tmp_path):
+def test_a_worktree_behind_main_writes_nothing_and_says_so(seed, mind, tmp_path):
     first = worktree(seed, tmp_path / "first")
-    go(first, red(5, project="beta", script="scripts/b.py", error="KeyError: 'z'"), tmp_path)
-    theirs = only(record(first))[inc.KEY]
-    sf.commit(first)
-    sf.git(first, "push", "-q", "origin", "HEAD:main")
+    go(first, red(), tmp_path)
+    keep(first)
+    before = tree(mind)
+    text = rcv.section(go(mind, red(), tmp_path))
+    assert "Nothing written: this worktree is behind origin/main" in text
+    assert tree(mind) == before and "would be filed" in text
+
+
+def test_rows_others_pushed_during_the_pass_survive_the_write(seed, mind, tmp_path, monkeypatch):
+    other = worktree(seed, tmp_path / "other")
+    real = rcv._save
+
+    def save(*a, **k):
+        if not record(other):
+            monkeypatch.setattr(rcv, "_save", real)
+            go(other, red(5, project="beta", script="scripts/b.py", error="KeyError: 'z'"),
+               tmp_path)
+            keep(other)
+        return real(*a, **k)
+    monkeypatch.setattr(rcv, "_save", save)
+    res = go(mind, red(), tmp_path)
+    assert len(record(mind)) == 2 and only(record(other)) in record(mind), res["notes"]
+    assert only(record(other))[inc.KEY] in (mind / inc.PAGE).read_text()
+
+
+def test_a_record_with_uncommitted_changes_is_kept_as_it_is(mind, tmp_path):
     go(mind, red(), tmp_path)
-    assert theirs in {r[inc.KEY] for r in record(mind)} and len(record(mind)) == 2
-    assert theirs in (mind / inc.PAGE).read_text()
+    before = tree(mind)
+    path = tmp_path / "heart.json"
+    path.write_text(json.dumps(red(2, start=hi.t(4), at=hi.t(5))))
+    res = rcv.run(mind, heart_json=str(path), now=hi.t(5), shift=SLOT)
+    assert "has uncommitted changes" in rcv.section(res) and tree(mind) == before
+
+
+def test_the_fetch_has_a_limit_and_a_pass_makes_two_at_most(seed, mind, tmp_path, monkeypatch):
+    import time
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\n[ \"$1\" = fetch ] && { sleep 60 & echo $GIT_TERMINAL_PROMPT "
+                    f"> {tmp_path}/prompt; wait; }}\nexec {shutil.which('git')} \"$@\"\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(rcv, "FETCH_S", 0.5)
+    began, before = time.monotonic(), tree(mind)
+    with monkeypatch.context() as m:
+        m.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+        res = go(mind, red(), tmp_path)
+    assert time.monotonic() - began < 20 and tree(mind) == before
+    assert "main could not be read (git fetch: no answer in 0.5 s)" in rcv.section(res)
+    assert (tmp_path / "prompt").read_text().strip() == "0"
+    monkeypatch.setattr(rcv, "FETCH_S", 30)
+    calls, real = [], mw.fetch
+    monkeypatch.setattr(mw, "fetch", lambda *a, **k: calls.append(k) or real(*a, **k))
+    go(mind, red(), tmp_path)
+    assert calls == [{"timeout": 30}] * 2
+
+
+def test_a_write_that_fails_half_way_is_reported_as_it_is(mind, tmp_path, monkeypatch):
+    real = mw.apply_op
+
+    def broken(tree_, op, *a):
+        if op["op"] == "table-upsert":
+            raise OSError("disk full")
+        return real(tree_, op, *a)
+    monkeypatch.setattr(mw, "apply_op", broken)
+    res = go(mind, red(), tmp_path)
+    text = rcv.section(res)
+    assert res["wrote"] == drafts(mind) + [inc.JSONL] and "a part only" in text
+    assert "NOT written: disk full" in text and res["rows"][0]["next"]
+
+
+def test_no_op_is_applied_when_one_is_not_valid(mind, tmp_path, monkeypatch):
+    real = mw.validate_op
+    monkeypatch.setattr(mw, "validate_op", lambda op, lm: ["bad page"]
+                        if op["op"] == "table-upsert" else real(op, lm))
+    res = go(mind, red(), tmp_path)
+    assert record(mind) == [] and res["wrote"] == drafts(mind) and "bad page" in rcv.section(res)
+
+
+def test_drafts_are_listed_as_written_when_the_pass_then_fails(mind, tmp_path, monkeypatch):
+    monkeypatch.setattr(rcv._Pass, "question", refuse)
+    res = go(mind, red(), tmp_path)
+    assert res["error"] and res["wrote"] == [only(drafts(mind))]
 
 
 def test_a_main_that_cannot_be_fetched_is_not_written_over(mind, tmp_path, monkeypatch):
     monkeypatch.setattr(mw, "fetch", refuse)
     before = tree(mind)
     res = go(mind, red(), tmp_path)
-    assert "record on main could not be read" in rcv.section(res) and tree(mind) == before
+    assert "main could not be read" in rcv.section(res) and tree(mind) == before
     assert only(res["rows"])["owner"]
 
 
@@ -512,6 +679,22 @@ def test_a_preview_and_the_shared_checkout_get_no_writes(seed, mind, tmp_path):
                           "--at", doc["ts"]])
     assert "Nothing written: " in out and "would be filed" in out and "would be asked" in out
     assert tree(seed) == before
+
+
+def test_a_shadow_compose_with_out_writes_as_the_maintenance_writer_does(mind, tmp_path):
+    path, _ = mb._inputs(tmp_path)
+    boards = ("--board-json", str(path), "--census-json", str(tmp_path / "no.json"),
+              "--hygiene-json", str(tmp_path / "ledger.jsonl"))
+    kind = ("--processes", "growth=70,homeostasis=30", "--shadow", *boards)
+    doc = red(start="2026-11-27T12:00:00Z", at="2026-11-27T14:00:00Z")
+    rc, _, err = compose(mind, doc, tmp_path, *kind, at=mb.NOW.isoformat())
+    assert rc == 0, err
+    sources = {mwr.source_key_of((mind / p).read_text()).split(":")[0] for p in drafts(mind)}
+    assert {"incident", "no_run"} <= sources and only(record(mind))
+    shift, rules = ((BRAIN / p).read_text() for p in (
+        "skills/shift/shift.md", "agents/conductors/batch/AGENTS.md"))
+    assert "`--shadow` files them too" in shift and "`--shadow --out` writes" in rules
+    assert "600000" in shift                          # the longest limit a command may have
 
 
 def test_the_command_runs_alone_and_writes_only_when_told(mind, tmp_path, monkeypatch):
@@ -546,32 +729,94 @@ def test_a_trusted_pull_request_owns_the_incident_and_an_outsider_s_does_not(see
     assert (row["owner"], row["stage"]) == ("alpha_lib#77", "pr-open") and drafts(ours) == []
     assert row["next"].startswith("Review and merge alpha_lib#77; then a newer run")
     row = only(go(theirs, red(known={"pull_requests": [pull(role="none")]}), tmp_path)["rows"])
-    assert "alpha_lib#77" in row["other"] and row["owner"] != "alpha_lib#77" and drafts(theirs)
+    assert row["owner"] != "alpha_lib#77" and drafts(theirs)
 
 
-def test_a_repair_in_hand_ends_when_it_closes_unmerged_or_does_not_work(seed, tmp_path):
-    a, b = (worktree(seed, tmp_path / n) for n in ("a", "b"))
-    for m in (a, b):
-        go(m, red(known={"pull_requests": [pull()]}), tmp_path)
-    row = only(go(a, red(at=hi.t(4)), tmp_path)["rows"])       # in no list any more
-    assert row["stage"] == "diagnosing" and only(record(a))["fixes"] == [] and drafts(a)
+def test_a_repair_that_closes_unmerged_is_no_longer_in_hand(mind, tmp_path):
+    go(mind, red(known={"pull_requests": [pull()]}), tmp_path)
+    row = only(go(mind, red(at=hi.t(4)), tmp_path)["rows"])       # in no list any more
+    assert row["stage"] == "diagnosing" and only(record(mind))["fixes"] == [] and drafts(mind)
+
+
+def test_a_merged_repair_waits_for_a_run_and_ends_when_that_fails(mind, tmp_path):
+    go(mind, red(known={"pull_requests": [pull()]}), tmp_path)
     merged = {"pull_requests": [pull(merged=hi.t(4))]}
-    row = only(go(b, red(at=hi.t(5), known=merged), tmp_path)["rows"])
+    row = only(go(mind, red(at=hi.t(5), known=merged), tmp_path)["rows"])
     assert row["stage"] == "awaiting-validation" and "Nothing re-runs by itself" in row["next"]
-    row = only(go(b, red(2, start=hi.t(6), at=hi.t(7), known=merged), tmp_path)["rows"])
+    row = only(go(mind, red(2, start=hi.t(6), at=hi.t(7), known=merged), tmp_path)["rows"])
     assert row["stage"] == "diagnosing" and "alpha_lib#77" != row["owner"]
 
 
-def test_a_failure_the_keep_green_lane_files_is_left_to_it(mind, tmp_path):
-    doc = saved("hi13")
-    row = only(go(mind, doc, tmp_path)["rows"])
-    assert row["owner"] == "the keep-Heart-green lane" and drafts(mind) == []
-    key = re.search(r"key `(.+?)`", row["task"]).group(1)
+def lane_result(outcome, key="ci:alpha"):
+    return {"findings": [{"key": key, "outcome": outcome}], "filed": []}
+
+
+CI_RED = {"red_reasons": ["alpha: CI failure"], "reasons_detail": [hi.reason(
+    "lib_ci:alpha", "alpha: CI failure", repo="alpha",
+    run_url="https://github.com/org/alpha/actions/runs/1")], "failures": []}
+
+
+@pytest.mark.parametrize("lane", [None, lane_result("deferred — cap 3 reached; next brief"),
+                                  lane_result("mentioned by draft/x.md — not filed")])
+def test_a_red_the_lane_did_not_file_gets_its_own_draft(mind, tmp_path, lane):
+    doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
+    row = only(go(mind, doc, tmp_path, lane=lane)["rows"])
+    path = only(drafts(mind))
+    assert row["task"].startswith(path) and "lane" not in row["owner"]
+    # The lane and the maintenance writer then leave the same RED to that draft.
+    text = (mind / path).read_text()
+    assert mwr.covers_keys(text) == ["ci:alpha"] and "Heart cites no run" not in text
+    heart = {"status": "red", "source": "x", "age_hours": 0.1, "updated": doc["ts"], "reasons": [
+        {"severity": "red", "text": "alpha: CI failure", "heart_key": "lib_ci",
+         "repo": "alpha"}]}
+    res = _green.run(mind, heart, mode="pick", now=inc._time(doc["ts"]),
+                     state_path=tmp_path / "state.json")
+    assert res["filed"] == [] and path in res["findings"][0]["outcome"]
+
+
+def test_a_prompt_the_lane_filed_owns_the_red_and_a_held_lane_is_quoted(mind, tmp_path):
+    doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
+    res = go(mind, doc, tmp_path, hold="a preview", lane=lane_result("deferred — cap 3 reached"))
+    assert only(res["rows"])["task"] == \
+        "would be filed (the keep-Heart-green lane: deferred — cap 3 reached)"
     path = mind / "draft" / "bug" / "alpha" / "lane.md"
     path.parent.mkdir(parents=True)
-    path.write_text(f"# Lane task\n\n<!-- maint-key: {key} -->\n")
+    path.write_text("# Lane task\n\n<!-- maint-key: ci:alpha -->\n")
     row = only(go(mind, doc, tmp_path)["rows"])
-    assert row["owner"] == "draft/bug/alpha/lane.md" and only(drafts(mind)) == row["owner"]
+    assert row["owner"] == row["task"] == only(drafts(mind)) == "draft/bug/alpha/lane.md"
+
+
+def test_the_compose_hands_the_lane_s_result_to_the_pass(mind, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(rcv, "run", lambda *a, **k: seen.append(k["lane"]) or {
+        "doc": {}, "why": "x", "rows": [], "notes": [], "wrote": [], "hold": "", "error": "",
+        "stale": False})
+    path, _ = mb._inputs(tmp_path)
+    boards = ("--board-json", str(path), "--census-json", str(tmp_path / "no.json"),
+              "--hygiene-json", str(tmp_path / "ledger.jsonl"))
+    for kind in ((), ("--processes", "growth=70,homeostasis=30", "--shadow")):
+        assert compose(mind, red(), tmp_path, *kind, *(boards if kind else ()))[0] == 0
+    assert [set(x) >= {"mode", "findings", "filed"} for x in seen] == [True, True]
+
+
+def test_a_generated_prompt_that_names_the_script_is_not_its_repair(mind, tmp_path):
+    body = f"\nType: maintenance\nFiled: 2026-03-02\nSource-key: {{}}\n\n{hi.SCRIPT} 1\n"
+    for name, key in (("slow", "slow:alpha:scripts/a.py"), ("person", "")):
+        path = mind / "draft" / f"{name}.md"
+        text = f"# Speed up {hi.SCRIPT}\n" + body.format(key)
+        path.write_text(text if key else text.replace("Source-key: \n", ""))
+    rows = gather._tasks(mind, [{"script": hi.SCRIPT, "seen_in_runs": [1], "project": "alpha",
+                                 "check": ""}], gather._Reads.__new__(gather._Reads))
+    assert {r["path"]: bool(r["opened_at"]) for r in rows} == {
+        "draft/slow.md": False, "draft/person.md": True}
+    p = rcv._Pass(mind, hi.t(3), "", SLOT, red(), {}, True, "Heart")
+
+    def owner(name, keys=()):
+        return p.repairs({"repairs": [{"match": "known", "how": "names the check",
+                                       "kind": "task", "name": f"draft/{name}.md",
+                                       "author_role": ""}]}, list(keys))[1]
+    assert owner("slow") == "" and owner("person") == "draft/person.md"
+    assert owner("slow", ["slow:alpha:scripts/a.py"]) == "draft/slow.md"
 
 
 def test_an_active_task_that_names_the_failure_owns_it(mind, tmp_path, monkeypatch):
@@ -598,7 +843,7 @@ def test_naming_a_run_with_several_incidents_names_none_of_them(mind, tmp_path):
     doc["failures"].append(hi.fail("scripts/z.py", "KeyError: 'q'", 1))
     rows = go(mind, doc, tmp_path)["rows"]
     assert len(rows) == 2 == len(drafts(mind))
-    assert all(r["owner"] != "alpha_lib#77" and "alpha_lib#77" in r["other"] for r in rows)
+    assert all(r["owner"] != "alpha_lib#77" for r in rows)
 
 
 def test_an_incident_s_own_draft_never_owns_its_neighbour(mind, tmp_path, monkeypatch):
@@ -607,7 +852,7 @@ def test_an_incident_s_own_draft_never_owns_its_neighbour(mind, tmp_path, monkey
     p = rcv._Pass(mind, hi.t(3), "", SLOT, red(), {}, True, "Heart")
     found = {"repairs": [{"match": "known", "how": "names the check", "kind": "task",
                           "name": mine, "author_role": ""}]}
-    assert p.repairs(found) == ([], "", [])
+    assert p.repairs(found, []) == ([], "")
 
 
 def test_a_laptop_checkout_and_stale_evidence_get_no_task(seed, tmp_path):
@@ -615,6 +860,37 @@ def test_a_laptop_checkout_and_stale_evidence_get_no_task(seed, tmp_path):
         m = worktree(seed, tmp_path / iid)
         row = only(go(m, saved(iid), tmp_path)["rows"])
         assert row["owner"] == owner and drafts(m) == [] and asked(m) == []
+
+
+def test_three_drafts_a_compose_those_with_a_question_first(mind, tmp_path):
+    doc = saved("hi09")
+    res = go(mind, doc, tmp_path)
+    assert len(drafts(mind)) == rcv.CAP == 3
+    first = [r for r in res["rows"] if r["question"]]
+    assert len(first) == 2 and all("(filed now)" in r["task"] for r in first)
+    late = [r for r in res["rows"] if r["task"].startswith("not filed: 3 per compose")]
+    assert len(late) == 5 and all(r["owner"] and r["next"] for r in late)
+    assert "RED** for 8 causes: 7 need you, 3 have a task" in rcv.section(res)
+    go(mind, doc, tmp_path)
+    assert len(drafts(mind)) == 6
+
+
+def test_ten_incidents_are_printed_and_the_rest_counted(mind, tmp_path):
+    doc = red()
+    doc["failures"] = [hi.fail(f"scripts/s{n}.py", f"KeyError: 'k{chr(97 + n)}'", 1)
+                       for n in range(12)]
+    res = go(mind, doc, tmp_path)
+    text = rcv.section(res)
+    assert len(res["rows"]) == 12 and text.count("\n- **hi-") == 10
+    assert "2 more, each with an owner and a next step" in text
+
+
+def test_a_reason_with_no_run_gets_the_action_heart_s_rule_gives(mind, tmp_path):
+    doc = red()
+    doc["failures"], doc["runs"] = [], []
+    doc["reasons_detail"][0]["run_url"] = ""
+    text = rcv.section(go(mind, doc, tmp_path))
+    assert "Heart cites no run" not in text and "/review_release" in text
 
 
 # --- closing --------------------------------------------------------------------------------
@@ -653,6 +929,18 @@ def test_runs_only_the_record_cites_are_read_for_a_pass_and_not_as_new_failures(
     assert only(res["rows"])["stage"] == "verified" and not res["error"]
 
 
+@pytest.mark.parametrize("saw, reads, closes", [
+    ("published feed", "laptop", False), ("laptop", "published feed", False),
+    ("laptop", "laptop", True)])
+def test_only_the_place_that_saw_a_failure_can_close_it(mind, tmp_path, saw, reads, closes):
+    go(mind, red(vantage=saw), tmp_path)
+    after = green(hi.t(6), run(1, hi.t(1)), ok(2, hi.t(5)), vantage=reads)
+    row = only(go(mind, after, tmp_path)["rows"])
+    assert (row["stage"] == "verified") == closes
+    if not closes:
+        assert f"this reading is from the {reads}, and one from the {saw} is needed" in row["next"]
+
+
 # --- around the pass ---------------------------------------------------------------------------
 
 def test_homeostasis_names_no_incident_task_by_itself(mind, tmp_path):
@@ -680,8 +968,8 @@ def test_the_digest_gives_each_row_and_where_it_stands_now(seed, mind, tmp_path,
     res = go(mind, red(), tmp_path)
     brief = "# Batch\n- brief:\n\n" + rcv.section(res)
     rid = res["rows"][0]["incident"]
-    assert rcv.digest_lines("# Batch\n", mind) == []
-    assert rcv.digest_lines("# Batch\n\n" + rcv.section(
+    assert _digest.recovery_lines("# Batch\n", mind) == []
+    assert _digest.recovery_lines("# Batch\n\n" + rcv.section(
         rcv.run(mind, hold="x", probe=False) | {"rows": []}), mind) == []
     sf.commit(mind)
     sf.git(mind, "push", "-q", "origin", "HEAD:main")
@@ -695,10 +983,9 @@ def test_the_digest_gives_each_row_and_where_it_stands_now(seed, mind, tmp_path,
     for where, name in ((_green, "read_heart"), (gather, "gather"), (gather, "published"),
                         (mw, "fetch"), (rcv, "read_heart")):
         monkeypatch.setattr(where, name, refuse)
-    lines = rcv.digest_lines(brief, seed)
-    assert lines[0] == "### Recovery" and f"- {rid}: verified." in "\n".join(lines)
-    assert "could not be read" in "\n".join(rcv.digest_lines(brief, None)) or \
-        res["rows"][0]["stage"] in "\n".join(rcv.digest_lines(brief, None))
+    lines = _digest.recovery_lines(brief, seed)
+    assert lines[0] == "### Recovery" and f"- {rid}: verified, " in "\n".join(lines)
+    assert "not in the record on main" in "\n".join(_digest.recovery_lines(brief, None))
     assert "### Recovery" in _digest.build(_brief.parse(brief)["brief"], tmp_path / "s.md", {},
                                            health=lambda *a, **k: {}, mind=seed, record=brief)
 

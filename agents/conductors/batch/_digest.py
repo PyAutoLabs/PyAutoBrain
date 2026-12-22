@@ -1284,6 +1284,30 @@ def homeostasis_lines(brief, counters, rows, states, packets, record, issue):
     return lines + [" · ".join(links), ""]
 
 
+def recovery_lines(record: str, mind) -> list[str]:
+    """`### Recovery`: where each incident of the brief's `## Recovery` stands now, or
+    [] when it has none. From the local `origin/main`: no Heart, no network."""
+    body = record.partition("\n## Recovery\n")[2].split("\n## ", 1)[0]
+    ids = re.findall(r"^- \*\*(hi-[\w-]+)\*\*", body, re.M)
+    other, now = body.count("\n- **Not recorded**: "), {}
+    try:
+        import _incidents as inc  # noqa: E402 — only when a brief names an incident
+        import _mind_writer  # noqa: E402
+        text = _mind_writer._main_text(Path(mind), inc.JSONL) if ids and mind else None
+        now = {r[inc.KEY]: inc.summary(r) for r in inc.parse(text or "")[0]}
+    except Exception:  # noqa: BLE001 — never break the digest
+        pass
+    out = []
+    for rid in ids:
+        s = {k: _questions.sanitise(re.sub(r"[<>\[\]`|*]", " ", v), 300) for k, v in now.get(rid, {}).items()}
+        out.append(f"- {rid}: {s['stage']}, {s['failing']}. Owner: {s['owner']}. Next: "
+                   f"{s['next']}" if s else
+                   f"- {rid}: not in the record on main. See the brief's Recovery section.")
+    if other:
+        out.append(f"- {other} RED reason(s) without a record: see the brief's Recovery section.")
+    return ["### Recovery", "", *out, ""] if out else []
+
+
 def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
           health=None, issue: str = "", mind=None, body=None, record: str = "") -> str:
     """The `## Digest` block for one shift, as Markdown. `mind` is the
@@ -1349,11 +1373,7 @@ def build(brief: dict, slot: Path, counters: dict, *, tiers: dict | None = None,
     packets = {t: _packet(t, slot, counters) for t in started}
     lines += [""]
     lines += homeostasis_lines(brief, counters, rows, states, packets, record, issue)
-    try:   # the brief's `## Recovery` rows, and where their incidents stand
-        import _recovery  # noqa: E402 — only its digest half: no Heart, no network
-        lines += _recovery.digest_lines(record, mind)
-    except Exception as e:  # noqa: BLE001 — never break the digest
-        lines += ["### Recovery", "", f"- unread: {type(e).__name__}", ""]
+    lines += recovery_lines(record, mind)
     lines += ["### Proof packets"]
     lines += ["\n\n".join(packets.values())
               or (NO_PACKETS_SHADOW if _brief.is_shadow(brief) else NO_PICKS)]

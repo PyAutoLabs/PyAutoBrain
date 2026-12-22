@@ -595,7 +595,10 @@ def _tasks(mind: Path | None, failures: list[dict], reads: _Reads) -> list[dict]
             continue
         if any(n in text for n in names):
             # A prompt has a date and no time: any repair filed that day is after the failure.
-            day = re.search(r"^(?:Issued|Filed):\s*(\d{4}-\d\d-\d\d)\s*$", text, re.M)
+            # `Filed:` counts in a person's prompt only. A generated one names the script for
+            # its own reason, such as a slow test, and repairs nothing.
+            dated = "Issued" if re.search(r"^Source-key:", text, re.M) else "Issued|Filed"
+            day = re.search(rf"^(?:{dated}):\s*(\d{{4}}-\d\d-\d\d)\s*$", text, re.M)
             out.append({"path": path.relative_to(mind).as_posix(), "title": text.partition("\n")[0],
                         "opened_at": f"{day.group(1)}T23:59:59Z" if day else "",
                         "body": text[:20000], "state": path.relative_to(mind).parts[0]})

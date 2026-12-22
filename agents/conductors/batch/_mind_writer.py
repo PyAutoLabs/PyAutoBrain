@@ -91,6 +91,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -211,10 +212,29 @@ def shift_ledger_dir(env=None) -> Path | None:
     return Path(ledger)
 
 
-def fetch(mind_repo: Path, remote: str = "origin", branch: str = "main") -> None:
+def fetch(mind_repo: Path, remote: str = "origin", branch: str = "main",
+          timeout: float | None = None) -> None:
     """The writer's one network read: `git fetch` of Mind `main` (refs and
-    objects only — the working tree is never touched)."""
-    _git(Path(mind_repo), "fetch", "-q", remote, branch)
+    objects only — the working tree is never touched). With `timeout` (seconds)
+    it asks for no password, and git and what it started are stopped then."""
+    if timeout is None:
+        _git(Path(mind_repo), "fetch", "-q", remote, branch)
+        return
+    # A file and not a pipe: a helper of git's that outlives it would hold a pipe open.
+    with tempfile.TemporaryFile("w+") as err:
+        run = subprocess.Popen(["git", "fetch", "-q", remote, branch], cwd=mind_repo,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
+                               start_new_session=True,
+                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        try:
+            run.wait(timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(run.pid, signal.SIGKILL)
+            run.wait()
+            raise MindWriteError(f"git fetch: no answer in {timeout:g} s") from None
+        if run.returncode:
+            err.seek(0)
+            raise MindWriteError(f"git fetch: {err.read().strip()}")
 
 
 def _ledger_merge(mind_repo: Path):
