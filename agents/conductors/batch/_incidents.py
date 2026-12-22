@@ -117,8 +117,9 @@ PASSED = {"passed", "pass"}
 NOT_RUN = {"skipped", "skip", "absent", "quarantined", "removed"}
 #: Later than any run: evidence against a check that cannot be placed in time.
 NEVER = "9999"
-#: Why failures with different messages opened as one incident.
+#: Why a new incident is linked to one a human ended.
 RETIRED = "same failure, retired"
+#: Why failures with different messages opened as one incident.
 PROBABLE = {"stack": "hung in one call, probable", "weak": "moved numbers, probable"}
 
 
