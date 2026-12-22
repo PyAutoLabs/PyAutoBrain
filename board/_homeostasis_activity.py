@@ -300,7 +300,14 @@ def read_shift(path: Path) -> dict | None:
         ceiling = re.search(r"^- tokens: \d+ of (\d+)", counters, re.M)
     costs = process if mixed else counters
     issue = field("issue")
+    plan = B.maintenance_of(view) or {}
+    budget = (brief.get("review-minutes") or {}).get("value", "")
     return {
+        # The whole shift's review budget and forecast, and the judge cap it ran
+        # under: what `_homeostasis_capacity` needs.
+        "review_budget": int(budget) if str(budget).strip().isdigit() else None,
+        "review_forecast": _number(counters, "review-minutes-forecast"),
+        "judge_cap": (plan.get("caps") or {}).get("judge") if "judge" in plan.get("tiers", ()) else None,
         "slot": path.stem, "combined": mixed, "practice": B.is_shadow(brief),
         "started": started, "planned_end": planned, "ended": ended,
         "early": bool(early), "has_digest": has_digest, "live": live,

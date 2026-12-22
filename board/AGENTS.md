@@ -208,6 +208,15 @@ records, and publishes them as `homeostasis/trends.json`.
   `_turns.py`, the same numbers a shift record prints. The fairer order there is a
   comparison only: nothing ranks by it, and nothing is filed from either list.
 
+**The limits** (PyAutoBrain#912). `board/_homeostasis_capacity.py` says what the
+record shows stopped another review-needed task in each shift, the most that six slots
+could have added where a shift ran out of tasks early, and how far the evidence is
+from `READY`, the thresholds a trial needs. A review forecast above the budget is not
+a refusal: the planner checks its budget afresh each time, so shifts do pass it. It only evaluates: no conductor imports it.
+A cap applies when the brief is composed (`brief --new --maintenance
+--maintenance-cap 'glance 5, judge 6'`), for that shift only, so undoing a trial is
+leaving the flag out next time. Editing `cap:` in a finished brief adds no tasks.
+
 ## Local evidence and retired morning routine
 
 Morning sync, its timer installer and the wake-up skill are retired. Independent
