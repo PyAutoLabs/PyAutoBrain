@@ -2230,12 +2230,14 @@ def main(argv=None) -> int:
     unread = [s for s, r in reads.items() if not r["ok"]]
     wres = None
     if a.file:
+        import _turns  # noqa: E402
         home = Path(a.home) if a.home else _orchestrator_home()
         wres = _maintain_write.file_findings(
             found, reads, Path(a.mind), cap=caps,
             state_path=home / _maintain_write.STATE_NAME, now=now,
             present=_maintain_write.present_keys(raw, reads),
-            carried=carried_keys(raw, reads), needles=fold_needles(found))
+            carried=carried_keys(raw, reads), needles=fold_needles(found),
+            order=_turns.policy(Path(a.mind), "", found))
     if a.as_json:
         print(json.dumps({"dry_run": bool(a.dry_run), "sources": sources, "unread": unread,
                           "reads": {k: {kk: v for kk, v in r.items() if kk != "data"}

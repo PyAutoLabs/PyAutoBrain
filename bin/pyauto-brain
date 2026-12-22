@@ -69,9 +69,11 @@
 #                                 (tool)      read-only: `effective level: <level>; merge mode:
 #                                 <mode>` for one prompt (bin/merge_mode.py; start_dev step 3)
 #   pyauto-brain adaptation resume <step> [--dry-run] [--json] | status [--json]
+#                                 | experiments [--check]
 #                                 (tool)      Adaptation's campaign steps at /prm: resume checks
 #                                 the results PR merged, fires the board refresh and prints the
-#                                 lifecycle.py close line; status lists open step rows — 0 done,
+#                                 lifecycle.py close line; status lists open step rows;
+#                                 experiments lists the experiment record — 0 done,
 #                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
 #   pyauto-brain ral-packet park|submit|finish|status [<packet>]
 #                                 (tool)      the one RAL packet path (phase 5): park awaiting

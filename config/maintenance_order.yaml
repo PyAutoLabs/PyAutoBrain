@@ -1,0 +1,8 @@
+# Which review-needed (`judge`) maintenance task a shift takes next
+# (PyAutoBrain#915, the human's ruling of 2026-12-22).
+#   longest-waiting: the first slot goes to an urgent new breakage (red, and not
+#     named by any of the last 5 shifts), then the kind of problem that has waited most shifts goes first,
+#     one task per kind before any kind gets a second.
+#   fixed: the order used before 2026-12-23, by source.
+# Caps, tiers and permissions are not affected, nor is the `glance` order.
+judge: longest-waiting

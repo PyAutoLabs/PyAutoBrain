@@ -11,6 +11,9 @@ pyauto-brain adaptation rule <step> --ruling "<the human's words>"
     [--ops-out <file>] [--json] [--mind <path>]
 pyauto-brain adaptation withdraw <step> [--day YYYY-MM-DD] [--body-dir <dir>]
     [--ops-out <file>] [--json] [--mind <path>]
+pyauto-brain adaptation experiments [--check] [--json] [--mind <path>]
+pyauto-brain adaptation experiments --backfill <slot dir> [--report <file>] [--out <file>]
+    [--mind <path>]
 
 Adaptation (experiment orchestrator)'s campaign steps at the human's /prm
 (phase 15d). A shift's campaign step worker ends at a results PR and a Mind
@@ -57,8 +60,16 @@ re-run after a failed PR reuses the files and finds the open PR by branch.
 `withdraw` (the human, after closing a proposal or verdict PR unmerged)
 returns the row to where it was: a withdrawn proposal closes the row (the
 `lifecycle.py close` line), so the campaign is eligible again; a withdrawn
-verdict puts the row back at `awaiting-ruling`. The board needs no change: a
+verdict puts the row back at `awaiting-ruling` and clears the ruling on the
+step's experiment row. The board needs no change: a
 closed-unmerged PR never reached its main.
+
+`experiments` lists the Mind's record of every experiment
+(`batches/experiments/experiments.jsonl`); `--check` validates it. `--backfill`
+prints the rows a past shift's slot directory gives, reading the slot only, and
+upserts them into `--out` when given. `--report` supplies the worker's report
+fields for a shift that ran before workers wrote one. Running it again over
+the same file writes nothing.
 
 Who applies the Mind op: `propose` queues it in the shift's ledger (the
 watcher lands it). `rule` and `withdraw` print it (or write it to
@@ -80,6 +91,7 @@ from pathlib import Path
 BRAIN_HOME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BRAIN_HOME / "agents"))
 sys.path.insert(0, str(BRAIN_HOME / "agents" / "physiology"))
+import _experiments  # noqa: E402
 import process_adaptation as pa  # noqa: E402
 
 
@@ -89,6 +101,56 @@ def _mind(arg: Path | None) -> Path:
     from _pyauto_root import pyauto_root  # noqa: E402
     from _repo_paths import repo_path  # noqa: E402
     return repo_path(pyauto_root(), "PyAutoMind")
+
+
+def _backfill(slot: Path, mind: Path, report: Path | None, out: Path | None) -> int:
+    """Print (and with `out`, upsert there) the rows of one past shift."""
+    import _brief  # noqa: E402 — process_adaptation put the batch directory on the path
+    import _mind_writer  # noqa: E402
+    slot = slot.resolve()
+    try:
+        brief = _brief.parse((slot / f"{slot.name}.md").read_text(encoding="utf-8"))["brief"]
+        counters = json.loads((slot / "counters.json").read_text(encoding="utf-8"))
+        text = out.read_text(encoding="utf-8") if out and out.exists() else ""
+        dropped: list[str] = []
+        rows = _experiments.updates(
+            _experiments.rows(slot, mind, brief or {}, counters, report, dropped),
+            _experiments.by_id(text), dropped)
+    except (OSError, ValueError) as e:
+        print(f"adaptation experiments: refused — {e}")
+        return 1
+    for row in rows:
+        print(json.dumps(row, sort_keys=True))
+        text = _mind_writer.jsonl_upsert(text, _experiments.KEY, row)
+    for why in dropped:
+        print(f"adaptation experiments: left out — {why}", file=sys.stderr)
+    if not rows:
+        print("adaptation experiments: nothing to write")
+    elif out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+    return 1 if dropped else 0
+
+
+def _experiments_verb(args, mind: Path) -> int:
+    if args.backfill:
+        return _backfill(args.backfill, mind, args.report, args.out)
+    rows, errs = _experiments.read(_experiments.mind_text(mind))
+    rows = _experiments.current(rows)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+    elif not rows:
+        print("adaptation: no experiments recorded")
+    for r in [] if args.json else rows:
+        said = r.get("reason") if r.get("kind") == _experiments.NOTHING_RAN else (
+            f"{r.get('state')}; proposed {r.get('proposed_outcome') or 'nothing'}; "
+            + ("ruled" if r.get("ruling") else "no ruling"))
+        print(f"{r.get('id')}  {said}")
+    if args.check:
+        for e in errs:
+            print(f"adaptation experiments: {e}", file=sys.stderr)
+        return 1 if errs else 0
+    return 0
 
 
 def main(argv=None) -> int:
@@ -136,7 +198,16 @@ def main(argv=None) -> int:
     w.add_argument("--ops-out", type=Path, default=None)
     w.add_argument("--json", action="store_true")
     w.add_argument("--mind", type=Path, default=None)
+    e = sub.add_parser("experiments", help="list, check or backfill the experiment record")
+    e.add_argument("--check", action="store_true")
+    e.add_argument("--backfill", type=Path, default=None, metavar="SLOT_DIR")
+    e.add_argument("--report", type=Path, default=None)
+    e.add_argument("--out", type=Path, default=None)
+    e.add_argument("--json", action="store_true")
+    e.add_argument("--mind", type=Path, default=None)
     args = ap.parse_args(argv)
+    if args.verb == "experiments" and (args.report or args.out) and not args.backfill:
+        ap.error("--report and --out go with --backfill")
     mind = _mind(args.mind)
     if args.verb in ("propose", "rule"):
         if args.verb == "propose":
@@ -162,6 +233,8 @@ def main(argv=None) -> int:
               + (f" — {res['why']}" if res["why"] else ""))
         for pr in ([res["pr"]] if res.get("pr") else res.get("prs") or []):
             print(f"  PR: {pr}")
+        if res.get("experiment"):
+            print(f"  {res['experiment']}")
         if res["ops"] and not res["queued"]:
             print("  Mind ops — apply them from this session through a temporary Mind "
                   "worktree on origin/main, then prompt_sync_push:")
@@ -179,6 +252,8 @@ def main(argv=None) -> int:
             return 0 if res["ok"] else 1
         print(f"adaptation withdraw {res['step']}: " + ("ok" if res["ok"] else "refused")
               + (f" — {res['why']}" if res["why"] else ""))
+        if res.get("experiment"):
+            print(f"  {res['experiment']}")
         if res["close"]:
             print(f"  close-out (run from a Mind worktree on origin/main): {res['close']}")
         if res["ops"]:
@@ -186,6 +261,8 @@ def main(argv=None) -> int:
                   "worktree on origin/main, then prompt_sync_push:")
             print(json.dumps(res["ops"], indent=2))
         return 0 if res["ok"] else 1
+    if args.verb == "experiments":
+        return _experiments_verb(args, mind)
     if args.verb == "status":
         rows = pa.status(mind)
         if args.json:

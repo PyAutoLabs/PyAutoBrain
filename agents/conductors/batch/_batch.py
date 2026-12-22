@@ -3584,7 +3584,7 @@ def _claimed_in_active(mind: Path) -> set[str]:
 
 def pick_generated(mind: Path, reads: dict, present: set, cap,
                    tiers: list[str], ral: dict | None = None,
-                   settled: dict | None = None
+                   settled: dict | None = None, turns: dict | None = None
                    ) -> tuple[list[dict], list[tuple[str, str]]]:
     """(named, passed over) — the generated prompts (a `Source-key:` header)
     in `mind`'s `draft/` a maintenance brief names, up to `cap[tier]` per
@@ -3597,7 +3597,9 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     or a human (`ral`: key → `_maintain.needs_ral_reason`), or past its
     tier's cap. Order: cheapest tier first (glance before judge, so one shift
     takes both); inside a tier the sources round-robin in `SOURCES` order,
-    each by priority, then path (M1, PyAutoBrain#770).
+    each by priority, then path (M1, PyAutoBrain#770). With `turns`
+    (`_turns.policy`, PyAutoBrain#915) the `judge` tier goes to the
+    longest-waiting kinds instead.
 
     One task per cause (PyAutoBrain#908): a prompt whose every listed key
     another prompt's `Covers-keys:` names is a known cause and waits for it,
@@ -3673,7 +3675,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         if heavy:
             passed.append((rel, f"needs RAL or a human: {heavy}"))
             continue
-        cands.append({"path": rel, "key": key, "source": src,
+        cands.append({"path": rel, "key": key, "source": src, "keys": keys,
                       "causes": {_maintain.cause_of(k) for k in keys}, "tier": g["consequence"],
                       "witness": g["witness"], "unattended": g["unattended"],
                       "difficulty": g["difficulty"], "priority": g["priority"]})
@@ -3688,8 +3690,14 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         ranked = _maintain_write.round_robin([
             sorted(by_src[s], key=lambda r: (priority_rank(r), r["path"]))
             for s in sorted(by_src, key=lambda s: (srcs.index(s) if s in srcs else 99, s))])
-        n, taken, first = caps.get(tier, 0), 0, {}
-        for r in ranked:
+        n, taken, first, slots = caps.get(tier, 0), 0, {}, {}
+        while ranked:
+            i = 0
+            if turns and tier == "judge" and taken < n:
+                import _turns  # noqa: E402
+                i = _turns.next_turn([[r["key"], *r["keys"]] for r in ranked],
+                                     turns, slots)
+            r = ranked.pop(i)
             twin = next((first[c] for c in sorted(r["causes"]) if c in first), "")
             if twin:
                 passed.append((r["path"], f"same cause as {twin}"))
@@ -3698,6 +3706,8 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             else:
                 named.append(r)
                 taken += 1
+                if turns and tier == "judge":
+                    slots[_turns.kind(r["key"])] = slots.get(_turns.kind(r["key"]), 0) + 1
                 first.update({c: r["path"] for c in r["causes"]})
     return named, passed
 
@@ -3757,6 +3767,9 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
     except Exception as exc:  # noqa: BLE001 — hold nothing rather than lose the brief
         print(f"batch: closed since the reading: unread ({type(exc).__name__})", file=sys.stderr)
         settled = {}
+    import _turns  # noqa: E402
+    order = _turns.policy(mind, getattr(a, "new", "") or "",
+                          [f for f in found if f.key not in settled])
     if preview:
         # A preview files nothing, but still accounts for each in-tier finding.
         held, done = [], set()
@@ -3781,7 +3794,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
             now=now, present=present, carried=carried, only=in_tiers,
-            shift=getattr(a, "new", "") or "", settled=settled,
+            shift=getattr(a, "new", "") or "", settled=settled, order=order,
             needles=_maintain.fold_needles(found))
     # A finding that needs RAL or a human is never named: it is listed under
     # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
@@ -3794,21 +3807,22 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
                 needs_ral.append({"key": f.key, "source": f.source, "tier": f.tier_floor,
                                   "reason": why})
     named, passed = pick_generated(mind, reads, present, cap, tiers, ral=ral,
-                                   settled=settled)
+                                   settled=settled, turns=order)
     turns = None if preview else shift_turns(mind, getattr(a, "new", "") or "", cap, tiers,
                                              named, passed, wres,
                                              [f for f in found if f.key not in settled],
                                              any(not r.get("ok") or r.get("partial")
-                                                 for r in reads.values()))
+                                                 for r in reads.values()), order)
     return {"turns": turns, "sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
             "findings": len(found), "write": wres, "named": named, "passed": passed,
             "out_of_tier": out_of_tier, "needs_ral": needs_ral, "raw": raw, "now": now}
 
 
 def shift_turns(mind: Path, slot: str, cap, tiers: list[str], named, passed, wres,
-                found, unread: bool) -> list[str]:
+                found, unread: bool, order: dict | None = None) -> list[str]:
     """The record's turn-taking lines (`_turns`, PyAutoBrain#909): reporting
     only, so a fault costs the section and never the brief."""
+    import _maintain  # noqa: E402
     import _maintain_write  # noqa: E402
     import _turns  # noqa: E402
     try:
@@ -3821,12 +3835,21 @@ def shift_turns(mind: Path, slot: str, cap, tiers: list[str], named, passed, wre
                     if r["reason"].startswith("deferred — judge cap")]
         past = [r for r in _turns.read_records(mind) if not slot or r["slot"] < slot]
         now = [*past, {"slot": slot, "named": mine, "put_off": waiting}]
-        waited = {k: w["waited"] for k, w in _turns.waits(past).items()}
         limit = _maintain_write.caps_of(cap).get("judge", 0)
+        pool = list(dict.fromkeys([*mine, *waiting]))
+        if order:   # the order not used is the fixed one
+            place = {f.key: i for i, f in enumerate(_maintain_write.rank(found))}
+            pool.sort(key=lambda k: place.get(k, len(place)))
+            firsts = {_maintain.cause_of(k): k for k in reversed(pool)}
+            would = [k for k in pool if firsts[_maintain.cause_of(k)] == k][:limit]
+        else:
+            waited = {k: w["waited"] for k, w in _turns.waits(past).items()}
+            would = _turns.fairer(pool, waited, limit)
         return _turns.section(_turns.table(now), len(now), mine,
-                              _turns.fairer([*mine, *waiting], waited, limit),
+                              would,
                               _turns.prevention([f.key for f in found],
-                                                _maintain_write.complete_keys(mind)), unread)
+                                                _maintain_write.complete_keys(mind)), unread,
+                              bool(order))
     except Exception as exc:  # noqa: BLE001
         return ["", "### Waiting for a turn (unread)", "", f"- unread: {type(exc).__name__}"]
 

@@ -904,7 +904,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                   state_path: Path | None = None, now=None, guard: bool = True,
                   only=None, needles: dict | None = None,
                   present: set | None = None, carried: set | None = None,
-                  close: bool = True, shift: str = "", settled: dict | None = None) -> dict:
+                  close: bool = True, shift: str = "", settled: dict | None = None,
+                  order: dict | None = None) -> dict:
     """File at most `cap[tier]` new prompts per tier for `findings` (every
     finding the reads listed). `cap` is {tier: n} (default `DEFAULT_CAPS`),
     or an int that applies to every tier. `total_cap`, when given, also
@@ -941,6 +942,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     A finding its cause's record closed after the reading that lists it is not
     filed until a newer reading (`settled`, default
     `_closings.recently_closed`).
+
+    `order` (`_turns.policy`) gives the `judge` slots to the longest-waiting
+    kinds; None keeps `rank`'s order.
 
     Returns {known: [{path, keys, shifts, first}], filed: [{key, also, path, tier, unattended, difficulty, lane,
     refiled_from?}], skipped: [{key, source, reason}], cleared: [keys],
@@ -981,11 +985,12 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         if only is None or f.key in only:
             group = groups.setdefault(_maintain.cause_of(f.key), {})
             group.setdefault(f.key, f)
+
+    def skip(f, reason):
+        res["skipped"].append({"key": f.key, "source": f.source, "reason": reason})
+
+    waiting = []   # the groups that may be filed, in `rank`'s order
     for group in (list(g.values()) for g in groups.values()):
-
-        def skip(f, reason):
-            res["skipped"].append({"key": f.key, "source": f.source, "reason": reason})
-
         ready, held = [], ""
         for f in group:
             read = reads.get(f.source)
@@ -1051,8 +1056,19 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             for f in ready:
                 skip(f, f"same message as {held}")
             continue
-        if not ready:
-            continue
+        if ready:
+            waiting.append(ready)
+    slots: dict = {}   # {kind: judge slots given}
+    while waiting:
+        i = 0
+        if (order and lead_of(waiting[0]).tier_floor == "judge"
+                and per_tier.get("judge", 0) < caps.get("judge", 0)):
+            import _turns  # noqa: E402
+            judged = [n for n, g in enumerate(waiting) if lead_of(g).tier_floor == "judge"]
+            i = judged[_turns.next_turn(
+                [[lead_of(waiting[n]).key, *(g.key for g in waiting[n])] for n in judged],
+                order, slots)]
+        ready = waiting.pop(i)
         f = lead_of(ready)
         also = [g for g in ready if g is not f]
         refusal = ""
@@ -1083,6 +1099,8 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
         for g in also:
             skip(g, f"same message as {f.key}: filed together as {c['rel']}")
         per_tier[f.tier_floor] = per_tier.get(f.tier_floor, 0) + 1
+        if order and f.tier_floor == "judge":
+            slots[_turns.kind(f.key)] = slots.get(_turns.kind(f.key), 0) + 1
         res["filed"].append({"key": f.key, "path": c["rel"], "tier": f.tier_floor,
                              "unattended": c["unattended"],
                              "difficulty": c["difficulty"], "lane": c["lane"],

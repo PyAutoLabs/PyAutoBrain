@@ -1476,10 +1476,12 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     cross-link PR and returns the op that adds it.
 
     Returns {ok, why, step, slug, verdict, verdict_path, day, status, prs,
-    commands, ops, queued (always False), cortex}."""
+    commands, ops, queued (always False), cortex, experiment}. A second op
+    adds the ruling to the step's latest experiment row (`_experiments`);
+    `experiment` says so, or that there is no row."""
     fake = fake_mode() if fake is None else fake
     gh = gh or _gh_run
-    out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "",
+    out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "", "experiment": "",
            "verdict_path": "", "day": "", "status": status or "", "prs": [], "commands": [],
            "ops": [], "queued": False, "cortex": None}
     refused = _human_only("rule")
@@ -1697,6 +1699,10 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
                    "old": row["section"],
                    "new": _row_with(row["section"], AWAITING_MERGE, out["verdict_path"],
                                     out["prs"])}]
+    import _experiments  # noqa: E402 — it imports this module
+    op, out["experiment"] = _experiments.ruling_op(mind, row["step"], ruling, source, day)
+    if op:
+        out["ops"].append(op)
     if cortex is not None:
         out["cortex"] = {"project": project, "line": cortex.strip(), "verdict": url}
     if xfail:
@@ -1793,16 +1799,17 @@ def withdraw(step: str, mind: Path, *, gh=None, day: str | None = None,
       cross-link PR are closed unmerged, the board's main still holding the
       campaign at `awaiting-ruling`: one Mind `edit` op puts the row back at
       `awaiting-ruling` without its verdict and PR lines, so the human can
-      rule again.
+      rule again, and a second clears the ruling on the step's experiment
+      row (`experiment` says so, or that there was none).
 
     An open PR refuses (close it first), a merged one too (a merged proposal
     is read: rule it; a merged verdict resumes at /prm). The op or close
     line is RETURNED: the human's session applies it through a temporary
     Mind worktree on origin/main. Returns {ok, why, step, slug, kind, prs,
-    ops, close, body}."""
+    ops, close, body, experiment}."""
     gh = gh or _gh_run
     out = {"ok": False, "why": "", "step": step, "slug": "", "kind": "", "prs": [],
-           "ops": [], "close": "", "body": ""}
+           "ops": [], "close": "", "body": "", "experiment": ""}
     refused = _human_only("withdraw")
     if refused:
         out["why"] = refused
@@ -1856,6 +1863,10 @@ def withdraw(step: str, mind: Path, *, gh=None, day: str | None = None,
         out["ops"] = [{"op": "edit", "path": "active.md", "task": row["step"],
                        "old": row["section"],
                        "new": _row_with(keep, AWAITING_RULING, "", [])}]
+        import _experiments  # noqa: E402 — it imports this module
+        op, out["experiment"] = _experiments.unruling_op(mind, row["step"])
+        if op:
+            out["ops"].append(op)
         out["ok"] = True
         return out
     day = day or _today()
