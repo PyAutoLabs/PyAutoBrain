@@ -27,14 +27,21 @@ IDENTITY. Each failure has a key, `<check>|<signature>`:
   names and words. Only the first `SIGNATURE_WORDS` words count, because
   reports cut long messages at a length that depends on what was removed;
 - an error that says nothing (`exit status 1`) has the signature `?`, and a
-  timeout `?timeout`. That identifies the check, not the failure, so it never
-  joins two checks. A `?` matches an open incident on the same check only.
+  timeout `?timeout`. That identifies the check, not the failure. A `?` matches
+  an open incident on the same check only.
 
 GROUPING (`_tokens`). Failures of one run and one project family start as one
-incident when they share a message signature, a library call stack, or are all
-numeric assertions (a pinned number moved). The last is a weak clue: it applies
-only when an incident is opened, never to add to one that exists. Later phases
-may merge or split; each failure keeps its own key, so nothing is lost.
+incident when they share a message signature. Two weaker clues also count when an
+incident is opened, and the `opened` line then says "probable": timeouts that
+hung in one library call, and assertions whose compared number moved. Only a
+shared message lets a new check join an incident that exists, and never once its
+repair is recorded or awaits validation: then a linked incident opens. `split`
+takes failures out again. Each failure keeps its own key throughout.
+
+CLOSING. A failure that names a script, test or install check is verified only by
+a passing run that lists it: `checks` in a run maps the incident's check names to
+`passed`, `failed`, `skipped`, `absent` and so on. A run's success alone is
+enough only where Heart named no check (a red CI workflow).
 """
 
 from __future__ import annotations
@@ -43,9 +50,11 @@ import argparse
 import copy
 import datetime as _dt
 import hashlib
+import html
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import _green
@@ -56,7 +65,7 @@ JSONL, PAGE = f"{DIR}/incidents.jsonl", f"{DIR}/incidents.md"
 KEY = "incident"
 FEED, LAPTOP = "published feed", "laptop"
 OWNER = "homeostasis"
-RECUR_DAYS, RECUR_SOON_DAYS = 30, 7
+RECUR_DAYS = 30
 SIGNATURE_WORDS = 25
 UNKNOWN, UNKNOWN_TIMEOUT = "?", "?timeout"
 
@@ -90,11 +99,19 @@ NEXT_STEP = {
     "detected": "diagnose it", "diagnosing": "establish the cause",
     "cause-known": "start the repair", "awaiting-human": "your answer",
     "repairing": "open the PR", "pr-open": "merge the PR",
-    "awaiting-validation": "a newer passing run", "verified": "none", "blocked": "unblock it"}
+    "awaiting-validation": "a newer run that lists it as passed", "verified": "none",
+    "blocked": "unblock it"}
 #: `_green` rules whose one sentence stands for any number of failures. A rule
 #: that matched nothing is treated the same way.
 AGGREGATE_RULES = {"ci-red", "ci-red-workflow", "ci-red-legacy", "workspace-script",
                    "release-validation", "install-verification", "unmatched"}
+#: Those that name a workflow and no check inside it: its next success answers.
+WORKFLOW_RULES = {"ci-red", "ci-red-workflow", "ci-red-legacy", "release-validation"}
+#: What a run's `checks` may say. Any other word counts as a failure.
+PASSED = {"passed", "pass"}
+NOT_RUN = {"skipped", "skip", "absent", "quarantined", "removed"}
+#: Why failures with different messages opened as one incident.
+PROBABLE = {"stack": "hung in one call, probable", "weak": "moved numbers, probable"}
 
 
 class IncidentError(ValueError):
@@ -126,8 +143,11 @@ def _stamp(value) -> str:
 
 
 def _clean(node):
-    """`node` with nothing in it readable as a `heart-ack:` line."""
+    """`node` with nothing in it readable as a `heart-ack:` line, and without
+    colour codes, control or invisible characters, or lone surrogates."""
     if isinstance(node, str):
+        node = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", node)
+        node = "".join(c for c in node if c in "\n\t" or unicodedata.category(c)[0] != "C")
         return re.sub(r"(?i)heart[-_]ack", "heart ack", node)
     if isinstance(node, dict):
         return {_clean(k): _clean(v) for k, v in node.items()}
@@ -137,11 +157,11 @@ def _clean(node):
 
 
 def _dicts(node) -> list[dict]:
-    return [x for x in node if isinstance(x, dict)] if isinstance(node, list) else []
+    return [x for x in node if isinstance(x, dict)] if isinstance(node, (list, tuple)) else []
 
 
 def _strings(node) -> list[str]:
-    return [x for x in node if isinstance(x, str)] if isinstance(node, list) else []
+    return [x for x in node if isinstance(x, str)] if isinstance(node, (list, tuple)) else []
 
 
 def _add(items: list, new) -> list:
@@ -158,8 +178,9 @@ _KEPT_NUMBER = re.compile(r"(?i)(?:http(?: error| status)?|errno|signal|status c
 _NUMBER = re.compile(r"(?<![\w.])[-+]?v?\d+(?:\.\d+)*(?:[eE][-+]?\d+)?"
                      r"(?:\.?(?:dev|rc|post|a|b)\d+)*%?(?!\w)")
 _SUBS = [(re.compile(rx), to) for rx, to in (
-    (r"\x1b\[[0-9;]*[A-Za-z]", ""),
-    (r"\bhttps?://\S+", "<url>"),
+    (r"[.;,]?\s*Did you mean:? [^?]*\?", ""),  # which suggestion depends on the interpreter
+    (r"(?i)\b(python|cpython|py|cp)-?\d+(?:\.\d+)*\b", r"\1#"),
+    (r"\btmp(?=\w*\d|\w{8}\b)\w{4,}(?:\.\w+)?", "<path>"),
     (r"\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[-+]\d\d:?\d\d)?)?", "<time>"),
     (r"\b\d{1,2}:\d\d:\d\d(?:\.\d+)?\b", "<time>"),
     (r"\b0x[0-9a-fA-F]+\b", "<id>"),
@@ -167,6 +188,9 @@ _SUBS = [(re.compile(rx), to) for rx, to in (
     (r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b", "<id>"),
     (r"\b\d+(?:\.\d+)?\s?(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|it/s|[KMG]i?B)\b", "#"),
 )]
+_URL = re.compile(r"\bhttps?://\S+")
+_NOT_A_NUMBER = re.compile(r"(?i)(?<![\w.])[-+]?(?:nan|inf|infinity)(?!\w)")
+_SET = re.compile(r"\{([^{}:]*,[^{}:]*)\}")
 _EXCEPTION = re.compile(r"\b(?:[A-Za-z_]\w*\.)*([A-Z]\w*(?:Error|Exception|Interrupt|Exit|"
                         r"Expired|Warning)|Exception)\s*(?::\s*|$)(.*)")
 _FRAME = re.compile(r'File "([^"]+)", line \d+,? in (\S+)')
@@ -179,24 +203,24 @@ _EMPTY_WORDS = frozenset(
 
 
 def _basename(m: re.Match) -> str:
-    """A path without its directory; a temporary name goes too."""
+    """A path without its directory."""
     name = m.group(1)
-    return "<path>" if not re.search(r"\.[A-Za-z]\w*$", name) or re.match(
-        r"(?i)tmp", name) else re.sub(r"\d{4,}", "#", name)
+    return re.sub(r"\d{4,}", "#", name) if re.search(r"\.[A-Za-z]\w*$", name) else "<path>"
 
 
 def normalise(text: str) -> str:
     """`text` without what differs between two runs of one failure. Names,
     words, and HTTP, errno and signal numbers stay: they tell failures apart."""
     text = " ".join(str(text or "").split())
-    text = _COMMAND.sub("", text)
-    for rx, to in _SUBS[:2]:  # colour codes and URLs, before anything reads a "/"
-        text = rx.sub(to, text)
+    text = _URL.sub("<url>", _COMMAND.sub("", text))  # before anything reads a "/"
     text = _REL_PATH.sub(_basename, _ABS_PATH.sub(_basename, text))
-    for rx, to in _SUBS[2:]:
+    for rx, to in _SUBS:
         text = rx.sub(to, text)
     text = _NUMBER.sub(lambda m: m.group(0) if _KEPT_NUMBER.search(text[:m.start()]) else "#",
-                       text)
+                       _NOT_A_NUMBER.sub("#", text))
+    # A set prints in a new order each run.
+    text = _SET.sub(lambda m: "{%s}" % ", ".join(
+        sorted(x.strip() for x in m.group(1).split(","))), text)
     return re.sub(r"#(?:[\s,]+#)+", "#", text).strip()
 
 
@@ -239,13 +263,21 @@ def _from_traceback(tail: list[str]) -> str:
     return ""
 
 
+_COMPARES = re.compile(r"(?i)\b(?:not equal to|tolerance|rtol|atol|pinned|expected|reference|"
+                       r"baseline|truth|vs|differs?|mismatch)\b|!=")
+_NOT_A_PIN = re.compile(r"(?i)\b(?:took|elapsed|slower|faster|time|timing|runtime|seconds?|cap|"
+                        r"budget|memory|versions?|newer|older|requires?|needs?|count)\b")
+
+
 def _is_numeric(sig: str, error: str) -> bool:
-    """An assertion that quotes a measured number: a value moved from its pin."""
+    """An assertion that a measured value equals its expected one. Timings,
+    limits, versions and counts are other kinds of failure."""
     text = error
     for rx, to in _SUBS:
         text = rx.sub(to, text)
-    return sig.startswith("AssertionError: ") and bool(
-        re.search(r"(?<![\w.])[-+]?\d+\.\d+(?![\w.])", text))
+    return (sig.startswith("AssertionError: ") and bool(_COMPARES.search(text))
+            and not _NOT_A_PIN.search(text)
+            and bool(re.search(r"(?<![\w.])[-+]?\d+\.\d+(?![\w.])", text)))
 
 
 def _family(project: str) -> str:
@@ -266,13 +298,16 @@ def _runs(items) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for r in _dicts(items):
         rid = str(r.get("run_id") or _run_id(r.get("url")))
+        checks, contains = r.get("checks"), r.get("contains_fixes")
         row = {"run": rid, "url": str(r.get("url") or ""), "repo": str(r.get("repo") or ""),
                "workflow": str(r.get("workflow") or ""),
                "conclusion": str(r.get("conclusion") or ""),
                "created_at": _stamp(r.get("created_at")),
                "completed_at": _stamp(r.get("completed_at")),
-               "contains_fixes": r.get("contains_fixes") is True,
-               "passed": _strings(r.get("passed"))}
+               # `repo#number` of each fix, or True: every fix on the record now.
+               "contains": True if contains is True else _strings(contains),
+               "checks": {k: str(v).strip().lower() for k, v in checks.items()}
+               if isinstance(checks, dict) else {}}
         if rid and row["created_at"] >= out.get(rid, row)["created_at"]:
             out[rid] = row
     return out
@@ -303,31 +338,55 @@ def _vantage(value) -> str:
     return LAPTOP if text.startswith("local ") or text == LAPTOP else text
 
 
-def _reasons(doc: dict, vantage: str) -> list[dict]:
+def _rows(doc: dict, name: str, problems: list[str], kind=dict) -> list:
+    """The usable items of a list in a reading; the others are reported."""
+    rows = doc.get(name)
+    if rows is None:
+        return []
+    if not isinstance(rows, list):
+        problems.append(f"{name} is not a list")
+        return []
+    problems += [f"{name}[{i}] is not a {kind.__name__}" for i, r in enumerate(rows)
+                 if not isinstance(r, kind)]
+    return [r for r in rows if isinstance(r, kind)]
+
+
+def _reasons(doc: dict, vantage: str, problems: list[str]) -> list[dict]:
     """The RED reasons, each with its check name and what it says of its run."""
+    rows = _rows(doc, "reasons_detail", problems)
     if isinstance(doc.get("reasons_detail"), list):
-        raw = [r for r in _dicts(doc["reasons_detail"]) if r.get("severity") == "red"]
+        bad = [r for r in rows if not isinstance(r.get("severity"), str)
+               or not isinstance(r.get("text") or r.get("id"), str)]
+        problems += [f"a reason without a severity or a text: {str(r)[:80]}" for r in bad]
+        raw = [r for r in rows if r not in bad and r["severity"] == "red"]
     elif "verdict" in doc or "items" in doc:
         # In state.json a red item under a verdict that is not red is monitoring.
-        heart = _green.from_doc(doc)
+        items = {n: _rows(doc, n, problems, k) for n, k in (
+            ("items", dict), ("red_reasons", str), ("yellow_reasons", str)) if n in doc}
+        heart = _green.from_doc({**doc, **items})
         raw = [r for r in heart["reasons"] if r["severity"] == "red"
                and heart["status"] == "red"]
     else:
         rows = doc.get("reasons")
-        raw = [{"text": t} for t in _strings(rows)] + [
-            r for r in _dicts(rows) if r.get("severity") == "red"]
+        if isinstance(rows, list):
+            rows = [{"severity": "red", "text": r} if isinstance(r, str) else r for r in rows]
+        raw = [r for r in _rows({"reasons": rows}, "reasons", problems)
+               if r.get("severity") == "red"]
     out = []
     for r in raw:
         text, rid = str(r.get("text") or ""), str(r.get("id") or "")
+        key = str(r.get("key") or r.get("heart_key") or "")
         f = _green.classify({"severity": "red", "text": text, "repo": str(r.get("repo") or ""),
-                             "heart_key": str(r.get("key") or r.get("heart_key") or "")})[0]
+                             "heart_key": key})[0]
         if f["rule"] == "roll-up" or not (text or rid):
             continue
+        ci = key in ("lib_ci", "ws_ci")  # whatever words Heart uses for it
         local = f["cls"] == "local-checkout"
         check = rid or f["key"] or f"{f['rule']}:{_green._slugify(normalise(text))}"
         out.append({"id": rid, "check": check + (f"@{vantage}" if local else ""),
                     "key": str(r.get("key") or ""), "text": text, "cls": f["cls"],
-                    "aggregate": f["rule"] in AGGREGATE_RULES, "local": local,
+                    "aggregate": ci or f["rule"] in AGGREGATE_RULES, "local": local,
+                    "names_check": not ci and f["rule"] not in WORKFLOW_RULES,
                     "repo": f["repo"], "workflow": str(r.get("workflow") or ""),
                     "run": _run_id(r.get("run_url")), "url": str(r.get("run_url") or ""),
                     "wheel": str(r.get("wheel_version") or ""),
@@ -362,17 +421,23 @@ def read(doc: dict, now, vantage: str = "") -> dict:
                or doc.get("updated"))
     age = (now - at).total_seconds() / 3600 if at else None
     status = str(doc.get("verdict") or doc.get("status") or "").lower()
-    runs, reasons = _runs(doc.get("runs")), _reasons(doc, place)
-    wheels = {str(r.get("run_id")): str(r.get("wheel_version") or "")
-              for r in _dicts(doc.get("runs"))}
+    problems: list[str] = []
+    rows = _rows(doc, "runs", problems)
+    runs, reasons = _runs(rows), _reasons(doc, place, problems)
+    failures = _rows(doc, "failures", problems)
+    unjudged = _rows(doc, "unobserved", problems, str) + _rows(doc, "pending", problems, str)
+    wheels = {str(r.get("run_id")): str(r.get("wheel_version") or "") for r in rows}
     out = {"at": _stamp(at or now), "vantage": place, "runs": runs, "reasons": reasons,
+           # A reading that does not say where it was made speaks for no checkout.
+           "placed": bool(vantage or any(doc.get(k) for k in ("vantage", "source", "profile"))),
            "stale": age is None or not 0 <= age <= _green.MAX_AGE_HOURS or status == "stale",
-           # Absence means something only in a feed that names what it could not judge.
+           # Absence means something only in a feed that names what it could not
+           # judge, and that could be read whole.
            "complete": isinstance(doc.get("reasons_detail"), list)
-           and isinstance(doc.get("unobserved"), list),
-           "unjudged": _strings(doc.get("unobserved")) + _strings(doc.get("pending"))}
+           and isinstance(doc.get("unobserved"), list) and not problems,
+           "unjudged": unjudged, "problems": problems}
     units: dict[str, dict] = {}
-    for f in _dicts(doc.get("failures")):
+    for f in failures:
         u = _unit(f, out, wheels)
         if u["key"] in units:
             old = units[u["key"]]
@@ -394,7 +459,8 @@ def _unit(f: dict, reading: dict, wheels: dict) -> dict:
     project, script = str(f.get("project") or ""), _script(f.get("script"))
     error, tail = str(f.get("error") or ""), _strings(f.get("traceback_tail"))
     u = {"project": project, "heart_check": str(f.get("check") or ""),
-         "runs": [str(r) for r in f.get("seen_in_runs") or []]}
+         "runs": [str(r) for r in f["seen_in_runs"] if isinstance(r, (int, str))]
+         if isinstance(f.get("seen_in_runs"), list) else []}
     mine = [r for r in reading["reasons"] if _explains(r, u, wheels)]
     own = next((r for r in mine if r["key"] and r["key"] == u["heart_check"]), None)
     if own and not script:
@@ -425,7 +491,15 @@ def _unit(f: dict, reading: dict, wheels: dict) -> dict:
             "failed_at": max(starts, default=reading["at"]),
             "reasons": sorted(r["check"] for r in mine), "local": local,
             "aggregate": bool(own and own["aggregate"] and not sig), "report_signature": "",
-            "by": "reading" if own and not own["aggregate"] and not u["runs"] else "run"}
+            "proof": _proof(own if not script else None, u["runs"])}
+
+
+def _proof(reason: dict | None, runs) -> str:
+    """What can show this failure gone: a passing run that has it "listed", the
+    success of its "workflow", or a newer "reading" of a thing no run tests."""
+    if reason and not reason["aggregate"] and not runs:
+        return "reading"
+    return "listed" if not reason or reason["names_check"] else "workflow"
 
 
 def _reason_unit(r: dict, reading: dict) -> dict:
@@ -446,21 +520,20 @@ def _reason_unit(r: dict, reading: dict) -> dict:
             "flows": [flow] if flow else [], "cited": [flow] if flow else [],
             "failed_at": failed or reading["at"], "reasons": [r["check"]], "local": r["local"],
             "aggregate": r["aggregate"], "report_signature": sig,
-            "by": "run" if r["aggregate"] or r["run"] else "reading"}
+            "proof": _proof(r, r["run"])}
 
 
 def _tokens(u, script, sig, error, tail, timed_out, own, vantage) -> list[str]:
-    """What this failure can share with another one. `weak:` tokens count only
-    when an incident is opened."""
+    """What this failure can share with another one. Those named in `PROBABLE`
+    count only when an incident is opened."""
     if own and own["local"]:
         return [f"local:{vantage}:{own['key'] or own['cls']}"]
     family, out = _family(u["project"]), []
     if sig:
         out.append(f"error:{family}:{_hash(sig)}")
-    kind = "timeout" if timed_out else sig.split(":", 1)[0]
-    frames = _stack(tail, script)
-    if frames:
-        out.append(f"stack:{family}:{_hash(kind, frames)}")
+    frames = _stack(tail, script) if timed_out else []
+    if frames:  # other errors say more than where they were raised
+        out.append(f"stack:{family}:{_hash(frames)}")
     if _is_numeric(sig, error):
         out.append(f"weak:{family}:numeric")
     return out
@@ -468,9 +541,13 @@ def _tokens(u, script, sig, error, tail, timed_out, own, vantage) -> list[str]:
 
 # --- grouping and matching ----------------------------------------------------------
 
-def group(failures: list[dict], weak: bool = True) -> list[list[dict]]:
+def _sure(token: str) -> bool:
+    return token.split(":", 1)[0] not in PROBABLE
+
+
+def group(failures: list[dict], probable: bool = True) -> list[list[dict]]:
     """Failures that start as one incident: linked by a shared token and, where
-    runs are known, a shared run. Links chain."""
+    runs are known, a shared run. Links chain. `probable`: weaker clues count."""
     parent = list(range(len(failures)))
 
     def top(i):
@@ -481,7 +558,7 @@ def group(failures: list[dict], weak: bool = True) -> list[list[dict]]:
     for j, b in enumerate(failures):
         for i, a in enumerate(failures[:j]):
             shared = {t for t in set(a["tokens"]) & set(b["tokens"])
-                      if weak or not t.startswith("weak:")}
+                      if probable or _sure(t)}
             if shared and (set(a["runs"]) & set(b["runs"]) or not (a["runs"] or b["runs"])):
                 parent[max(top(i), top(j))] = min(top(i), top(j))
     out: dict[int, list[dict]] = {}
@@ -492,6 +569,12 @@ def group(failures: list[dict], weak: bool = True) -> list[list[dict]]:
 
 def is_open(rec: dict) -> bool:
     return rec["stage"] != "verified" and not rec.get("merged_into")
+
+
+def _open_to_more(rec: dict) -> bool:
+    """May a new check join? Not once a repair is recorded or being validated:
+    the repair was judged against the failures the incident had then."""
+    return not rec["fixes"] and rec["stage"] != "awaiting-validation"
 
 
 def _log(rec: dict, at: str, event: str, **detail) -> bool:
@@ -506,10 +589,12 @@ def _log(rec: dict, at: str, event: str, **detail) -> bool:
 
 def _entry(u: dict) -> dict:
     return {"check": u["check"], "signature": u["signature"], "error": u["error"],
-            "project": u["project"], "state": "failing", "by": u["by"],
+            "project": u["project"], "state": "failing", "proof": u["proof"],
             "aggregate": u["aggregate"], "local": u["local"], "last_failed": "",
-            "runs": [], "evidence": [], "flows": [], "cited": [], "reasons": [], "tokens": [],
-            "passes": {}}
+            # `doubted`: start of a newer run that failed without saying what
+            # failed. `unconfirmed`: a passing run did not run this check.
+            "doubted": "", "unconfirmed": "", "runs": [], "evidence": [], "flows": [],
+            "cited": [], "reasons": [], "passes": {}}
 
 
 def _take(rec: dict, u: dict, reading: dict, key: str = "") -> None:
@@ -517,9 +602,9 @@ def _take(rec: dict, u: dict, reading: dict, key: str = "") -> None:
     key = key or u["key"]
     e = rec["failures"].setdefault(key, _entry(u))
     # The same run read again is not newer evidence, whatever time it is read.
-    if not e["last_failed"] or not u["evidence"] or set(u["evidence"]) - set(e["evidence"]):
-        e["last_failed"] = max(e["last_failed"], u["failed_at"])
-    for name in ("runs", "evidence", "flows", "cited", "reasons", "tokens"):
+    if not e["last_failed"] or _is_news(u, e):
+        e["last_failed"], e["unconfirmed"] = max(e["last_failed"], u["failed_at"]), ""
+    for name in ("runs", "evidence", "flows", "cited", "reasons"):
         e[name] = _add(e[name], u[name])
     if e["state"] != "failing" and not any(
             p["created_at"] > e["last_failed"] for p in e["passes"].values()):
@@ -540,12 +625,20 @@ def _observed(rec: dict, reading: dict, units: list[dict], basis: str = "") -> N
     rec["vantages"] = _add(rec["vantages"], [reading["vantage"]])
     rec["unjudged"], rec["unlisted_since"] = [], ""
     if not any(h["event"] == "observed" and h["at"] == reading["at"]
-               and h["vantage"] == reading["vantage"] for h in rec["history"]):
+               and h.get("vantage") == reading["vantage"] for h in rec["history"]):
         _log(rec, reading["at"], "observed", vantage=reading["vantage"], basis=basis,
              runs=sorted({r for u in units for r in u["runs"]}))
 
 
-def _open(units: list[dict], reading: dict, previous: dict | None) -> dict:
+def _guess(units: list[dict]) -> str:
+    """What holds these failures together when their messages do not."""
+    if len(group(units, probable=False)) < 2:
+        return ""
+    seen = [t for u in units for t in u["tokens"] if not _sure(t)]
+    return "; ".join(sorted({PROBABLE[t.split(":", 1)[0]] for t in seen if seen.count(t) > 1}))
+
+
+def _open(units: list[dict], reading: dict, previous: dict | None, links: dict) -> dict:
     evidence = sorted({e for u in units for e in u["evidence"]})
     day = max(u["failed_at"] for u in units)[:10]
     # From the evidence alone, so two writers of one reading agree. The previous
@@ -554,21 +647,21 @@ def _open(units: list[dict], reading: dict, previous: dict | None) -> dict:
                   previous["incident"] if previous else "")
     rec = {KEY: f"hi-{day}-{ident}", "schema": SCHEMA, "stage": "detected", "owner": OWNER,
            "opened_at": reading["at"], "last_observed": reading["at"], "resolved_at": "",
-           "vantage": reading["vantage"], "vantages": [], "repos": [], "workflows": [],
+           "vantages": [], "repos": [], "workflows": [],
            "failures": {}, "reasons": {}, "unjudged": [], "unlisted_since": "",
            "cause": {}, "question": "", "blocked_on": "", "fixes": [], "tasks": [],
            "issues": [], "actions": [], "merged_into": "",
-           "marks": {"recurring": False, "recurring_7d": False, "escalated": False},
+           "links": [{KEY: i, "why": why} for i, why in sorted(links.items())],
+           "marks": {"recurring": False, "escalated": False},
            "episode": 1, "episode_of": "", "history": []}
     for u in units:
         _take(rec, u, reading)
     _log(rec, reading["at"], "opened", stage="detected", vantage=reading["vantage"],
-         failures=sorted(u["key"] for u in units))
+         failures=sorted(u["key"] for u in units), basis=_guess(units), links=rec["links"])
     if previous:
         gap = _time(max(u["failed_at"] for u in units)) - _time(previous["resolved_at"])
         rec["episode"], rec["episode_of"] = previous["episode"] + 1, previous[KEY]
         rec["marks"]["recurring"] = gap <= _dt.timedelta(days=RECUR_DAYS)
-        rec["marks"]["recurring_7d"] = gap <= _dt.timedelta(days=RECUR_SOON_DAYS)
         known = any(u["signature"] or u.get("report_signature") for u in units)
         _log(rec, reading["at"], "returned", of=previous[KEY],
              after_days=round(gap.total_seconds() / 86400, 1),
@@ -597,6 +690,11 @@ def _related(u: dict, e: dict) -> str:
     if not set(u["reasons"]) & set(e["reasons"]):
         return ""
     return "same" if set(u["runs"]) & set(e["runs"]) else "maybe"
+
+
+def _is_news(u: dict, e: dict) -> bool:
+    """Listed on a run already known is old news; on another one it is not."""
+    return not u["evidence"] or bool(set(u["evidence"]) - set(e["evidence"]))
 
 
 def _align(reading: dict, live: list[dict]) -> dict:
@@ -635,6 +733,7 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
     matched: dict[str, list[dict]] = {}   # incident id → the failures it took
     bases: dict[str, str] = {}            # and on what ground, when not the key
     left: list[dict] = []
+    kin: dict[str, str] = {}              # new failure → the incident it may not join
 
     def act(what, rec, detail=""):
         actions.append({"action": what, "incident": rec[KEY] if rec else "", "detail": detail})
@@ -647,6 +746,14 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
         for u in units:
             _take(rec, u, reading)
         match(rec, units, basis)
+
+    def join(rec, units, basis=""):
+        """New checks in an incident that exists: never without saying so."""
+        take(rec, units, basis)
+        act("joined", rec, ", ".join(sorted(u["key"] for u in units)))
+
+    for problem in reading["problems"]:
+        act("unreadable", None, problem)
 
     # 1. Each failure goes to the incident that holds it. Keys the reading lists
     #    are taken, so an unknown error cannot take the place of a known one.
@@ -690,30 +797,39 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
                     for name in ("runs", "evidence", "flows", "cited"):
                         e[name] = _add(e[name], u[name])
             match(rec, [u], "same report")
-        bare = next((r for r in maybe if _is_bare(r)), None)
+        bare = next((r for r in maybe if _is_bare(r) and _open_to_more(r)), None)
         if not same and bare and report:
             # The first detail about a RED that was only a sentence until now.
             _log(bare, reading["at"], "refined", was=sorted(bare["failures"]), now=u["key"])
             bare["failures"] = {}
-            take(bare, [u], "same Heart reason, first detail")
+            join(bare, [u], "same Heart reason, first detail")
         elif not same:
             for rec in maybe:
+                for e in rec["failures"].values():
+                    if _related(u, e) and u["runs"] and _is_news(u, e):
+                        # It may be this failure: only a pass after it will do.
+                        e["doubted"] = max(e["doubted"], u["failed_at"])
                 if _log(rec, reading["at"], "listed", vantage=reading["vantage"],
                         basis="same Heart reason; the reading does not say which failure"):
                     act("unconfirmed", rec, u["check"])
         if same or maybe:
             left.remove(u)
 
-    # 3. A new failure with the same error as one an incident just took joins it.
-    for members in group(reading["failures"], weak=False):
-        owner = next((r for r in live if r[KEY] in matched and any(
-            u in members for u in matched[r[KEY]])), None)
+    # 3. A new failure with the same error as one an incident just took joins it,
+    #    or, when that incident's repair is in hand, opens beside it.
+    for members in group(reading["failures"], probable=False):
+        owners = [r for r in live if any(u in members for u in matched.get(r[KEY], []))]
         new = [u for u in members if u in left]
-        if owner and new:
+        if not owners or not new:
+            continue
+        owner = next(filter(_open_to_more, owners), None)
+        if owner:
             for u in new:
                 left.remove(u)
             _log(owner, reading["at"], "joined", failures=sorted(u["key"] for u in new))
-            take(owner, new)
+            join(owner, new)
+        else:
+            kin.update({u["key"]: owners[0][KEY] for u in new})
 
     # 4. Failures behind a RED that was only a sentence until now fill its incident.
     groups = group(left)
@@ -725,8 +841,9 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
         if fine:
             was = sorted(rec["failures"])
             rec["failures"] = {}
-            _log(rec, reading["at"], "refined", was=was, now=sorted(u["key"] for u in fine[0]))
-            take(rec, fine[0])
+            _log(rec, reading["at"], "refined", was=was, now=sorted(u["key"] for u in fine[0]),
+                 basis=_guess(fine[0]))
+            join(rec, fine[0])
             groups.remove(fine[0])
         elif placed:
             rec["merged_into"] = placed[KEY]
@@ -735,13 +852,19 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
 
     # 5. What is left is new, or the return of something verified.
     for units in groups:
-        rec = _open(units, reading, _previous(units, recs))
+        links = {r[KEY]: "same check, different error" for r in live for e in r["failures"].values()
+                 if any(e["check"] == u["check"] and not u["aggregate"] for u in units)}
+        links.update({kin[u["key"]]: "same error, after its repair was recorded"
+                      for u in units if u["key"] in kin})
+        rec = _open(units, reading, _previous(units, recs), links)
         if rec[KEY] in blocked_ids or rec[KEY] in before:
             act("refused", rec, "that id is already in the record and cannot be updated")
             continue
         recs.append(rec)
         matched[rec[KEY]] = units
         act("open", rec, summary(rec)["failing"])
+        for link in rec["links"]:
+            act("linked", rec, f"{link[KEY]}: {link['why']}")
 
     for rec in live:
         if rec[KEY] in matched:
@@ -766,12 +889,14 @@ def _is_bare(rec: dict) -> bool:
 def _fills(u: dict, rec: dict, reading: dict) -> bool:
     """Is `u` a failure behind the bare reason `rec` was opened for? Yes in the
     same run or under the same report signature; also when that reason never
-    carried anything that tells one failure from another."""
+    carried anything that tells one failure from another, unless a repair is
+    already recorded for it."""
     now = {r["signature"] for r in reading["reasons"] if r["check"] in u["reasons"]}
     for e in rec["failures"].values():
         link = _related(u, e)
-        held = {s for c in e["reasons"] for s in rec["reasons"][c]["signatures"]}
-        if link == "same" or (link and (not held or held & now)):
+        held = {s for c in e["reasons"]
+                for s in (rec["reasons"].get(c) or {}).get("signatures", [])}
+        if link == "same" or (link and _open_to_more(rec) and (not held or held & now)):
             return True
     return False
 
@@ -838,7 +963,7 @@ def _heart_says(rec: dict, reading: dict) -> tuple[str, list[str]]:
     """("unseen" | "unjudged" | "listed" | "clear", ids): what a reading says of
     the reasons this incident was opened for."""
     if any(e["local"] for e in rec["failures"].values()) and \
-            reading["vantage"] not in rec["vantages"]:
+            not (reading["placed"] and reading["vantage"] in rec["vantages"]):
         return "unseen", []
     ids = sorted({r["id"] for r in rec["reasons"].values() if r["id"]})
     unjudged = [i for i in ids if any(_covers(x, i) for x in reading["unjudged"])]
@@ -870,37 +995,87 @@ def _absence(rec: dict, reading: dict, act) -> None:
 
 # --- stages and evidence -------------------------------------------------------------
 
+def _name(fix: dict) -> str:
+    return f"{fix.get('repo')}#{fix.get('number')}"
+
+
 def _fix_problem(rec: dict, run: dict) -> str:
+    """Why `run` does not test every fix recorded now, or ""."""
     for fix in rec["fixes"]:
-        name, merged = f"{fix.get('repo')}#{fix.get('number')}", _stamp(fix.get("merged_at"))
+        merged = _stamp(fix.get("merged_at"))
         if not merged:
-            return f"{name} is not merged"
+            return f"{_name(fix)} is not merged"
         if run["created_at"] < merged:
-            return f"run {run['run']} started before {name} merged"
-    return f"run {run['run']} is not shown to contain the fix" \
-        if rec["fixes"] and not run["contains_fixes"] else ""
+            return f"run {run['run']} started before {_name(fix)} merged"
+        if _name(fix) not in run["contains"]:
+            return f"run {run['run']} is not shown to contain {_name(fix)}"
+    return ""
 
 
-def _passes(rec: dict, key: str, runs: list[dict], now: str) -> dict[str, dict]:
-    """Workflow → the run that shows this failure's check passing there. A run
-    that lists what `passed` is held to its list: a check that was skipped or
-    removed did not pass. Without a list, its success stands for the workflow."""
+def _judge(e: dict, run: dict) -> tuple[str, str]:
+    """What one completed run says of a held failure: ("passed" | "failed" |
+    "doubt" | "not run" | "no results" | "", in words)."""
+    said, same = run["checks"].get(e["check"], ""), _flow(run) in e["flows"]
+    ok, name = run["conclusion"] == "success", f"run {run['run']}"
+    if said and said not in PASSED | NOT_RUN:
+        return "failed", f"{name} has it as {said}"
+    if said in PASSED:  # in a run that failed elsewhere it is neither proof nor doubt
+        return ("passed" if ok else ""), ""
+    if not ok:
+        return ("doubt", f"{name} ended {run['conclusion'] or 'unknown'} and does not say it "
+                         "passed") if same else ("", "")
+    if said:
+        return "not run", f"{name} passed with it {said}"
+    if not same:
+        return "", ""
+    if e["proof"] == "workflow":
+        return "passed", ""
+    return ("not run", f"{name} passed and does not list it") if run["checks"] else (
+        "no results", f"{name} passed, but its per-check results are not given")
+
+
+def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None) -> dict:
+    """The evidence on one failure: the passes that stand, by workflow, and the
+    newest evidence against it. A pass must have started after all of that."""
     e = rec["failures"][key]
-    found = list(e["passes"].items())
-    for run in runs:
-        covered = e["check"] in run["passed"] if run["passed"] else _flow(run) in e["flows"]
-        if covered and run["conclusion"] == "success" and run["completed_at"] \
-                and run["completed_at"] <= now:
-            found.append((_flow(run) or run["run"], {k: run[k] for k in (
-                "run", "url", "created_at", "completed_at", "contains_fixes")}))
-    return {f: p for f, p in found
-            if p["created_at"] > e["last_failed"] and not _fix_problem(rec, p)}
+    out = {"last_failed": e["last_failed"], "doubted": e["doubted"], "unconfirmed": "",
+           "why": ""}
+    passes, silent = list(e["passes"].items()), []
+    for run in sorted(runs, key=lambda r: r["created_at"]):
+        if not run["completed_at"] or run["completed_at"] > now \
+                or run["created_at"] <= e["last_failed"]:
+            continue
+        verdict, why = _judge(e, run)
+        if verdict == "passed":
+            contains = [_name(f) for f in rec["fixes"]] if run["contains"] is True \
+                else run["contains"]
+            passes.append((_flow(run) or run["run"], {
+                "contains": contains, **{k: run[k] for k in (
+                    "run", "url", "created_at", "completed_at")}}))
+        elif verdict in ("failed", "doubt"):
+            field = "last_failed" if verdict == "failed" else "doubted"
+            if run["created_at"] > out[field]:
+                out[field], out["why"] = run["created_at"], why
+        elif verdict:
+            silent.append((run["created_at"], verdict, why))
+    for u in reading["failures"] if reading and e["proof"] != "reading" else []:
+        if (u["check"] == e["check"] or (u["aggregate"] and _related(u, e))) \
+                and _is_news(u, e) and u["failed_at"] > max(out["last_failed"], out["doubted"]):
+            out["doubted"] = u["failed_at"]
+            out["why"] = f"the reading of {reading['at']} lists it with newer evidence"
+    bar = max(out["last_failed"], out["doubted"])
+    out["passes"] = {f: p for f, p in passes
+                     if p["created_at"] > bar and not _fix_problem(rec, p)}
+    for start, verdict, why in silent if not out["passes"] else []:
+        if start > bar:
+            out["why"], out["unconfirmed"] = why, why if verdict == "not run" else ""
+    return out
 
 
-def _uncovered(rec: dict, key: str, passes: dict, reading: dict | None) -> str:
+def _uncovered(rec: dict, key: str, seen: dict, reading: dict | None) -> str:
     """Why this failure is not shown to pass, or ""."""
-    e = rec["failures"][key]
-    if e["by"] == "reading":
+    e, passes = rec["failures"][key], seen["passes"]
+    if e["proof"] == "reading":
         # No CI run tests this (a checkout behind origin): Heart's own later
         # reading from the same place is the check.
         if reading and reading["at"] > e["last_failed"] and \
@@ -911,14 +1086,16 @@ def _uncovered(rec: dict, key: str, passes: dict, reading: dict | None) -> str:
     missing = [f for f in e["cited"] if f not in passes]
     if passes and not missing:
         return ""
-    return (f"{key}: no completed passing run newer than {e['last_failed']}"
+    return (f"{key}: not confirmed by a completed passing run newer than "
+            f"{max(seen['last_failed'], seen['doubted'])}"
             f" of {' and '.join(missing or e['flows']) or 'the check'}"
-            + (" containing the fix" if rec["fixes"] else ""))
+            + (" containing every fix" if rec["fixes"] else "")
+            + (f" ({seen['why']})" if seen["why"] else ""))
 
 
 def missing_evidence(rec: dict, runs, now, reading: dict | None = None) -> list[str]:
     """Everything that stops `rec` being called verified; [] when nothing does."""
-    rows, now = list(_runs(runs).values()), _stamp(now)
+    rows, now, given = list(_runs(runs).values()), _stamp(now), reading
     newest = max([rec["last_observed"], *(h["at"] for h in rec["history"]
                                           if h["event"] == "not judged")])
     if reading and reading["at"] < newest:
@@ -926,26 +1103,38 @@ def missing_evidence(rec: dict, runs, now, reading: dict | None = None) -> list[
     says, ids = _heart_says(rec, reading) if reading else ("", [])
     ids = ids if says == "unjudged" else rec["unjudged"] if says in ("", "unseen") else []
     why = [f"Heart could not judge {i}" for i in ids]
-    why += [f"{f.get('repo')}#{f.get('number')} is not merged" for f in rec["fixes"]
-            if not _stamp(f.get("merged_at"))]
-    return why + [w for w in (_uncovered(rec, k, _passes(rec, k, rows, now), reading)
-                              for k in sorted(rec["failures"])) if w]
+    why += [f"{_name(f)} is not merged" for f in rec["fixes"] if not _stamp(f.get("merged_at"))]
+    return why + [w for w in (
+        _uncovered(rec, k, _weigh(rec, k, rows, now, given), reading)
+        for k in sorted(rec["failures"])) if w]
 
 
 def record_passes(rec: dict, runs, now, reading: dict | None = None) -> dict:
-    """`rec` with the checks these runs show passing marked so. The stage does
-    not move: some checks passing is a partial recovery, never `verified`."""
+    """`rec` with what these runs show of each check: passed, failed again, or
+    not run at all. The stage does not move: some checks passing is a partial
+    recovery, never `verified`."""
     rec, rows, stamp = copy.deepcopy(rec), list(_runs(runs).values()), _stamp(now)
-    done = []
+    done, again, unrun = [], {}, {}
     for k, e in rec["failures"].items():
-        e["passes"] = _passes(rec, k, rows, stamp)
-        if e["state"] != "passed" and not _uncovered(rec, k, e["passes"], reading):
-            e["state"] = "passed"
+        seen = _weigh(rec, k, rows, stamp, reading)
+        passed = not _uncovered(rec, k, seen, reading)
+        if passed and e["state"] != "passed":
             done.append(k)
+        elif seen["last_failed"] > e["last_failed"] or seen["doubted"] > e["doubted"]:
+            again[k] = seen["why"]
+        elif seen["unconfirmed"] and seen["unconfirmed"] != e["unconfirmed"]:
+            unrun[k] = seen["unconfirmed"]
+        e["state"] = "passed" if passed else "failing" if e["state"] == "passed" else e["state"]
+        e.update({n: seen[n] for n in ("passes", "last_failed", "doubted")},
+                 unconfirmed="" if passed else seen["unconfirmed"] or e["unconfirmed"])
     if done:
         _log(rec, stamp, "passed", checks=sorted(done), runs=sorted(
             {p["run"] for k in done for p in rec["failures"][k]["passes"].values()}),
             still_failing=sorted(k for k, e in rec["failures"].items() if e["state"] != "passed"))
+    if again:
+        _log(rec, stamp, "failed again", checks=again)
+    if unrun:
+        _log(rec, stamp, "not confirmed", checks=unrun)
     return rec
 
 
@@ -953,8 +1142,7 @@ def _check_field(name: str, value) -> None:
     if name == "cause" and not (isinstance(value, dict) and str(value.get("text") or "").strip()
                                 and value.get("status") in ("established", "probable")):
         raise IncidentError("cause: needs a text and a status, established or probable")
-    if name == "fixes" and not (isinstance(value, list) and value and all(
-            isinstance(f, dict) and f.get("repo") and f.get("number") for f in value)):
+    if name == "fixes" and (not value or _misfit(value, _ROW["fixes"])):
         raise IncidentError("fixes: needs a list of {repo, number, merged_at}")
     if name in ("question", "blocked_on", "owner") and not (
             isinstance(value, str) and value.strip()):
@@ -983,8 +1171,7 @@ def move(rec: dict, to: str, now, why: str, *, runs=(), reading: dict | None = N
     if need and not rec[need]:
         raise IncidentError(f"{rec[KEY]}: {to} needs {need}")
     if to in ("awaiting-validation", "verified"):
-        waiting = [f"{f['repo']}#{f['number']}" for f in rec["fixes"]
-                   if not _stamp(f.get("merged_at"))]
+        waiting = [_name(f) for f in rec["fixes"] if not _stamp(f.get("merged_at"))]
         if waiting:
             raise IncidentError(f"{rec[KEY]}: not merged: {', '.join(waiting)}")
     if to == "verified":
@@ -1012,6 +1199,11 @@ def record_fixes(rec: dict, fixes: list[dict], now, owner: str = "") -> dict:
     rec, fixes = copy.deepcopy(rec), _clean(fixes)
     _check_field("fixes", fixes)
     rec["fixes"], rec["owner"] = fixes, _clean(owner.strip()) or rec["owner"]
+    for e in rec["failures"].values():  # a pass that did not test this list is no pass
+        kept = {f: p for f, p in e["passes"].items() if not _fix_problem(rec, p)}
+        if e["state"] == "passed" and kept != e["passes"]:
+            e["state"] = "failing"
+        e["passes"] = kept
     _log(rec, _stamp(now), "fixes", fixes=fixes, owner=owner and rec["owner"])
     return rec
 
@@ -1024,34 +1216,87 @@ def escalate(rec: dict, now, why: str) -> dict:
     return rec
 
 
+def split(rec: dict, keys, now, why: str) -> tuple[dict, dict]:
+    """(`rec` without the failures `keys`, a linked incident holding them): for
+    failures opened together that turn out to have separate causes. Both keep the
+    history so far. The new one starts at `detected` with no cause and no fix."""
+    rec, keys = copy.deepcopy(rec), sorted(set(keys))
+    if not is_open(rec):
+        raise IncidentError(f"{rec[KEY]}: only an open incident can be split")
+    if not keys or set(keys) - set(rec["failures"]) or len(keys) == len(rec["failures"]):
+        raise IncidentError(f"{rec[KEY]}: a split takes some of its failures, not all or others")
+    if not str(why or "").strip():
+        raise IncidentError(f"{rec[KEY]}: a split needs its evidence in words")
+    new = {**copy.deepcopy(rec), KEY: f"{rec[KEY][:13]}-{_hash('split', rec[KEY], keys)}",
+           "stage": "detected", "owner": OWNER, "cause": {}, "question": "", "blocked_on": "",
+           "fixes": [], "tasks": [], "issues": [], "actions": [],
+           "links": [{KEY: rec[KEY], "why": "split from it"}]}
+    new["failures"] = {k: rec["failures"].pop(k) for k in keys}
+    rec["links"].append({KEY: new[KEY], "why": "split out of it"})
+    for part, other in ((rec, new), (new, rec)):
+        held = {c for e in part["failures"].values() for c in e["reasons"]}
+        part["reasons"] = {c: r for c, r in part["reasons"].items() if c in held}
+        part["repos"] = sorted({e["project"] for e in part["failures"].values()} - {""})
+        part["workflows"] = sorted({f for e in part["failures"].values() for f in e["flows"]})
+        _log(part, _stamp(now), "split", other=other[KEY], took=keys, stage=part["stage"],
+             why=_clean(why.strip()))
+    return rec, new
+
+
 # --- the record on disk ----------------------------------------------------------------
+
+_TIME, _WHEN = "a time", "a time or empty"
+_LINES = [str]
+#: What a row must have to be used. A list holds items of its one entry, `*` is
+#: any key. A row that does not fit is reported, not guessed at.
+_ROW = {
+    **dict.fromkeys(("stage", "owner", "question", "blocked_on", "merged_into",
+                     "episode_of"), str),
+    "opened_at": _TIME, "last_observed": _TIME, "resolved_at": _WHEN, "unlisted_since": _WHEN,
+    "episode": int, "marks": dict, "cause": dict, "vantages": _LINES, "repos": _LINES,
+    "workflows": _LINES, "unjudged": _LINES, "links": [{KEY: str, "why": str}],
+    "fixes": [{"repo": str, "number": int}], "history": [{"at": _TIME, "event": str}],
+    "reasons": {"*": {"id": str, "text": str, "signatures": _LINES, "urls": _LINES}},
+    "failures": {"*": {
+        **dict.fromkeys(("check", "signature", "error", "project", "state", "proof",
+                         "unconfirmed"), str),
+        "aggregate": bool, "local": bool, "last_failed": _TIME, "doubted": _WHEN,
+        **dict.fromkeys(("runs", "evidence", "flows", "cited", "reasons"), _LINES),
+        "passes": {"*": {"run": str, "created_at": _TIME, "completed_at": _TIME,
+                         "contains": _LINES}}}}}
+
+
+def _misfit(value, shape, name: str = "") -> str:
+    """The first place `value` does not have `shape`, or ""."""
+    if shape in (_TIME, _WHEN):
+        ok = isinstance(value, str) and (_stamp(value) == value if value else shape is _WHEN)
+        return "" if ok else name
+    if isinstance(shape, type):
+        return "" if isinstance(value, shape) else name
+    if not isinstance(value, type(shape)):
+        return name
+    parts = enumerate(value) if isinstance(shape, list) else value.items() if "*" in shape \
+        else ((k, value.get(k)) for k in shape)
+    inner = shape[0] if isinstance(shape, list) else shape.get("*")
+    return next((bad for k, v in parts
+                 if (bad := _misfit(v, inner or shape[k], f"{name}.{k}".strip(".")))), "")
+
 
 def _row_problem(row) -> str:
     if not isinstance(row, dict):
         return "not a JSON object"
     if row.get("schema") != SCHEMA:
         return f"schema {row.get('schema')!r}, this version reads {SCHEMA}"
-    bad = [k for k, kind in _FIELDS.items() if not isinstance(row.get(k), kind)]
+    if not (isinstance(row.get(KEY), str) and row[KEY]):
+        return "no incident id"
+    bad = _misfit(row, _ROW)
     if bad:
-        return f"missing or wrong: {', '.join(bad)}"
+        return f"missing or wrong: {bad}"
     if row["stage"] not in STAGES:
         return f"unknown stage {row['stage']!r}"
-    if not all(isinstance(e, dict) and _entry(_NO_FAILURE).keys() <= e.keys()
-               for e in row["failures"].values()):
-        return "a failure without its fields"
+    if not row["failures"] or (row["stage"] == "verified" and not row["resolved_at"]):
+        return "no failures" if not row["failures"] else "verified at no time"
     return ""
-
-
-#: What a row must have to be used; a row without it is reported, not guessed at.
-_FIELDS = {
-    **dict.fromkeys((KEY, "stage", "owner", "opened_at", "last_observed", "resolved_at",
-                     "unlisted_since", "question", "blocked_on", "merged_into",
-                     "episode_of"), str),
-    **dict.fromkeys(("failures", "reasons", "marks", "cause"), dict),
-    **dict.fromkeys(("history", "fixes", "vantages", "repos", "workflows", "unjudged"), list),
-    "episode": int}
-_NO_FAILURE = dict.fromkeys(("check", "signature", "error", "project", "by", "aggregate",
-                             "local"), "")
 
 
 def parse(text: str) -> tuple[list[dict], list[dict]]:
@@ -1089,6 +1334,14 @@ PAGE_HEADER = ("# Heart incidents\n\nGenerated from `incidents.jsonl`. An incide
                "|---|---|---|---|---|---|---|---|\n")
 
 
+def _undecided(rec: dict) -> str:
+    """Checks a passing run no longer runs. No later run will settle them alone."""
+    gone = [f"{e['check']}: {e['unconfirmed']}" for e in rec["failures"].values()
+            if e["unconfirmed"]] if is_open(rec) else []
+    return f"needs a human: {gone[0]}" + (
+        f" and {len(gone) - 1} more" if len(gone) > 1 else "") if gone else ""
+
+
 def summary(rec: dict) -> dict[str, str]:
     """What a reader needs of one incident, as short texts."""
     failing = [e for e in rec["failures"].values() if e["state"] == "failing"]
@@ -1101,19 +1354,33 @@ def summary(rec: dict) -> dict[str, str]:
             "failing": f"{len(failing)} of {len(rec['failures'])}: {checks[0] if checks else '-'}"
             + (f" and {len(checks) - 1} more" if len(checks) > 1 else ""),
             "cause": (rec.get("cause") or {}).get("text") or "not known",
-            "next": rec.get("question") or rec.get("blocked_on")
+            "next": rec.get("question") or rec.get("blocked_on") or _undecided(rec)
             or ("none" if rec.get("merged_into") else NEXT_STEP[rec["stage"]])}
 
 
-def ops(records: list[dict], changed) -> list[dict]:
-    """The Mind-writer ops for the changed incidents: the row and its page line."""
-    out = []
+def ops(records: list[dict], changed, base: list[dict], main: str) -> list[dict]:
+    """The Mind-writer ops for the changed incidents: the row and its page line.
+
+    `base` is the rows the change started from and `main` the text of the record
+    as it is on main now. The writer replaces a row whole, so if someone changed
+    one of these since, writing would lose their stage and history: this raises
+    and returns no op. Start again from main, and commit at once after."""
+    there, problems = parse(main)
+    was, now = ({r[KEY]: r for r in rows} for rows in (base, there))
+    unread, out, clash = unreadable_ids(there, problems), [], []
     for rec in (r for r in records if r[KEY] in set(changed)):
         row = _clean(rec)
-        cells = [re.sub(r"[|\s]+", " ", str(v)).strip()[:160] for v in summary(row).values()]
+        if now.get(row[KEY]) == row:
+            continue  # another writer of the same reading got there first
+        if row[KEY] in unread or now.get(row[KEY]) != was.get(row[KEY]):
+            clash.append(row[KEY])
+        cells = [html.escape(re.sub(r"[|\s]+", " ", str(v)).strip()[:160], quote=False)
+                 for v in summary(row).values()]
         out += [{"op": "jsonl-upsert", "path": JSONL, "key": KEY, "row": row},
                 {"op": "table-upsert", "path": PAGE, "key": row[KEY],
                  "row": "| " + " | ".join(cells) + " |", "header": PAGE_HEADER}]
+    if clash:
+        raise IncidentError(f"changed on main since they were read: {', '.join(clash)}")
     return out
 
 
@@ -1160,11 +1427,14 @@ def main(argv: list[str], default_mind: Path) -> int:
         return 1 if problems else 0
     try:
         doc = json.loads(a.replay.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"batch incidents: cannot read {a.replay} ({exc})", file=sys.stderr)
         return 2
     if not isinstance(doc, dict):
         print(f"batch incidents: {a.replay} is not a Heart document", file=sys.stderr)
+        return 2
+    if a.at and _time(a.at) is None:
+        print(f"batch incidents: --at {a.at!r} is not an ISO time", file=sys.stderr)
         return 2
     now = _time(a.at or doc.get("observed_at") or doc.get("feed_ts") or doc.get("ts")
                 or doc.get("updated"))
@@ -1173,7 +1443,7 @@ def main(argv: list[str], default_mind: Path) -> int:
         return 2
     reading = read(doc, now, a.vantage)
     res = observe(records, reading, unreadable_ids(records, problems))
-    writes = ops(res["records"], res["changed"])
+    writes = ops(res["records"], res["changed"], records, text)
     if a.as_json:
         print(json.dumps({"actions": res["actions"], "ops": writes, "problems": problems},
                          indent=2))
@@ -1182,7 +1452,7 @@ def main(argv: list[str], default_mind: Path) -> int:
               f"{len(reading['reasons'])} RED reason(s), {len(reading['failures'])} failure(s)"
               + (", stale" if reading["stale"] else ""))
         for act in res["actions"]:
-            print(f"- {act['action']} {act['incident']}: {act['detail']}")
+            print(f"- {act['action']} {act['incident'] or 'in the reading'}: {act['detail']}")
         if not res["actions"]:
             print("- nothing to do")
         print(f"Dry run: {len(writes)} op(s), none written.")

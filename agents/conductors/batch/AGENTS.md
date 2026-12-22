@@ -404,21 +404,32 @@ incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
 - **Which failure.** The key is the script or check plus its error, with
   versions, numbers, times, paths and line numbers removed. Heart's sentence is
   never the key. An error that says nothing (`exit status 1`) identifies its own
-  check only and never joins two checks.
-- **What one incident holds.** Failures of one run and project family that share
-  an error, a library call stack, or a moved pinned number. An open incident
-  keeps its own keys; only what nothing explains opens a new one.
+  check only and never joins two checks, even when both failed in the same
+  runner code.
+- **What one incident holds.** Failures of one run and project family with the
+  same error. Two weaker clues also open one, marked `probable` on its `opened`
+  line: timeouts that hung in one library call, and pinned numbers that moved.
+  `split` takes failures out into a linked incident.
+- **Joining later.** Only a new check with the same error, reported as `joined`,
+  and never once a repair is recorded or awaits validation: a linked incident
+  opens instead. A held check that fails with another error also opens one.
 - **Stages.** `STAGES` lists every allowed move; any other raises. `recurring`
   (back within 30 days) and `escalated` are marks, not stages. A repair already
   under way is linked with its owner (`record_fixes`) and moves straight to
   `pr-open`.
-- **Closing.** Only `verified`, and only on a completed passing run newer than
-  the last failure, in every workflow Heart cited, containing each recorded fix.
-  A checkout failure needs a newer reading from the same machine instead. A
-  missing, stale, pending or unobserved reading closes nothing.
+- **Closing.** Only `verified`, on completed passing runs that started after the
+  last evidence against it, in every workflow Heart cited, each shown to contain
+  every fix recorded now. A failure that names a script, test or install check
+  needs a run whose `checks` lists it as `passed`; the run's success is enough
+  only for a bare red workflow. A check the passing run did not run is shown as
+  needing a human. A checkout failure needs a newer reading from the same
+  machine. A missing, stale, pending or unobserved reading closes nothing.
 - **Coming back.** A verified failure that returns is a new incident linked by
   `episode_of`.
-- **Rows it cannot read** are reported and left as they are.
+- **Rows and reading parts it cannot read** are reported; rows stay as they are.
+- **For phase 5: observe against fresh `main`, then commit at once.** The writer
+  replaces a row whole, so `ops` takes the record's text as it is on main now and
+  raises, returning nothing, if a row changed since it was read.
 
 An incident is not an acknowledgement: it changes no permission, `heart-ack`,
 RED override or release gate.

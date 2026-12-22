@@ -25,7 +25,10 @@
    "head_sha": "681b58acd0620cb957aeb94d1a0d19c006c76051",
    "started_at": "2026-12-19T08:57:50Z",
    "contains_fixes": false,
-   "shows": "Workspace Smoke failed again on the same script. It started before the fix merged."
+   "shows": "Workspace Smoke failed again on the same script. It started before the fix merged.",
+   "checks": {
+    "autofit_test:scripts/graphical/ep_conformance/ep_laplace.py": "failed"
+   }
   },
   {
    "run_id": 50570731893,
@@ -56,7 +59,10 @@
    },
    "started_at": "2026-12-20T02:30:50Z",
    "contains_fixes": true,
-   "shows": "The next Release Integrate. In progress from 02:30:50Z to 03:19:04Z on 2026-12-20, then passed, with the script passing."
+   "shows": "The next Release Integrate. In progress from 02:30:50Z to 03:19:04Z on 2026-12-20, then passed, with the script passing.",
+   "checks": {
+    "autofit_test:scripts/graphical/ep_conformance/ep_laplace.py": "passed"
+   }
   }
  ],
  "verdicts": [

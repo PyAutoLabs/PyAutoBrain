@@ -61,7 +61,20 @@
    "head_sha": "eec151c6e72ef08f174c5faa192afb3e9265a6dd",
    "started_at": "2026-11-26T12:02:25Z",
    "contains_fixes": false,
-   "shows": "Workspace Smoke failed with 2 failures and 1 timeout: emcee_plotter.py and the two sparse-operator scripts. It ran before those fixes merged."
+   "shows": "Workspace Smoke failed with 2 failures and 1 timeout: emcee_plotter.py and the two sparse-operator scripts. It ran before those fixes merged.",
+   "checks": {
+    "autofit:scripts/cookbooks/search.py": "passed",
+    "autofit:scripts/plot/emcee_plotter.py": "timeout",
+    "autofit_test:scripts/searches/Emcee.py": "passed",
+    "autofit_test:scripts/searches/Zeus.py": "passed",
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_imaging_sparse_operator.py": "failed",
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py": "failed",
+    "autolens:scripts/multi_dataset/features/imaging_and_interferometer/modeling.py": "passed",
+    "autolens:scripts/multi_dataset/features/pixelization/modeling.py": "passed",
+    "autolens:scripts/weak/features/strong_lensing/modeling.py": "passed",
+    "autolens:scripts/weak/modeling.py": "passed",
+    "autolens:scripts/weak/real_data/a2744.py": "passed"
+   }
   },
   {
    "run_id": 45853677796,
@@ -92,7 +105,20 @@
    },
    "started_at": "2026-11-26T15:54:27Z",
    "contains_fixes": true,
-   "shows": "Release Integrate passed; all 11 scripts passed in it."
+   "shows": "Release Integrate passed; all 11 scripts passed in it.",
+   "checks": {
+    "autofit:scripts/cookbooks/search.py": "passed",
+    "autofit:scripts/plot/emcee_plotter.py": "passed",
+    "autofit_test:scripts/searches/Emcee.py": "passed",
+    "autofit_test:scripts/searches/Zeus.py": "passed",
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_imaging_sparse_operator.py": "passed",
+    "autogalaxy_test:scripts/misc/jax_assertions/fit_interferometer_sparse_operator.py": "passed",
+    "autolens:scripts/multi_dataset/features/imaging_and_interferometer/modeling.py": "passed",
+    "autolens:scripts/multi_dataset/features/pixelization/modeling.py": "passed",
+    "autolens:scripts/weak/features/strong_lensing/modeling.py": "passed",
+    "autolens:scripts/weak/modeling.py": "passed",
+    "autolens:scripts/weak/real_data/a2744.py": "passed"
+   }
   }
  ],
  "verdicts": [

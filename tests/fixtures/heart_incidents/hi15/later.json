@@ -50,7 +50,11 @@
    },
    "started_at": "2026-12-14T14:48:14Z",
    "contains_fixes": true,
-   "shows": "Release Integrate passed: the script and check F both passed."
+   "shows": "Release Integrate passed: the script and check F both passed.",
+   "checks": {
+    "autolens_test:scripts/misc/database/scrape/multi_analysis.py": "passed",
+    "verify_install:F": "passed"
+   }
   },
   {
    "run_id": 49282781002,
@@ -74,7 +78,11 @@
    },
    "started_at": "2026-12-14T15:24:52Z",
    "contains_fixes": true,
-   "shows": "Smoke Tests re-run (attempt 2) passed on the libraries' new main."
+   "shows": "Smoke Tests re-run (attempt 2) passed on the libraries' new main.",
+   "checks": {
+    "autolens_test:scripts/misc/database/scrape/multi_analysis.py": "passed",
+    "verify_install:F": "absent"
+   }
   }
  ],
  "verdicts": [
