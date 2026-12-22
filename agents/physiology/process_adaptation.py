@@ -16,9 +16,10 @@ A campaign without a card is reported, never picked.
 
 An eligible task is still held when this shift cannot run its card
 (`shift_reason`): the card has RAL packets and the brief's `lanes:` do not
-include `ral`, or its `limits: wall-minutes` is above the pilot cap. That
-depends on the brief, so `report`, `candidates` and `digest_line` apply it
-and `board` does not.
+include `ral`, or it is an experiment with no packets whose `limits:
+wall-minutes` is above the pilot cap. That depends on the brief, so `report`,
+`candidates`, `digest_line` and `brief --check` (`_brief.campaign_errors`)
+apply it, and `board` does not.
 
 `report` lists every task of the campaigns the brief names, eligible or not,
 each with its reason; `candidates` keeps the eligible ones. `digest_line`
@@ -242,12 +243,14 @@ def _card_fault(card) -> str:
 def card_state(path: Path) -> tuple[str, str]:
     """(state, why) of a task file's card: `complete`, `missing` (no file, no
     block, or a block without `card:`) or `incomplete` (a card whose shape
-    fails, with why)."""
+    fails, or a file that is not UTF-8, with why)."""
     import yaml
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        text = Path(path).read_text(encoding="utf-8")
     except OSError:
         return "missing", "task file not found"
+    except UnicodeDecodeError:
+        return "incomplete", "task file is not UTF-8"
     block, why = _card_block(text)
     if block is None:
         return ("incomplete", why) if why else ("missing", "no card")
@@ -508,17 +511,17 @@ def campaign_reason(camp: dict) -> str:
 
 def shift_reason(card: dict, brief: dict) -> str:
     """Why a shift under `brief` cannot run a complete card, or "". A brief
-    that states no `lanes:` holds nothing for its lane; `depends-on` never
-    holds a step."""
-    lanes = brief_module().lanes_of(brief)
-    why = []
-    if card["compute"]["packets"] > 0 and lanes and RAL_LANE not in lanes:
-        why.append(f"card needs RAL packets and the brief's lanes ({', '.join(lanes)}) "
-                   f"do not include {RAL_LANE}")
+    that states no `lanes:` holds nothing for its lane. The pilot cap is for an
+    experiment that runs here: not one with RAL packets, nor a review.
+    `depends-on` never holds a step."""
+    if card["compute"]["packets"] > 0:
+        lanes = brief_module().lanes_of(brief)
+        return (f"card needs RAL packets and the brief's lanes ({', '.join(lanes)}) "
+                f"do not include {RAL_LANE}") if lanes and RAL_LANE not in lanes else ""
     wall = (card.get("limits") or {}).get("wall-minutes", 0)
-    if wall > PILOT_CAP_MINUTES:
-        why.append(f"card wall-minutes {wall} is above the {PILOT_CAP_MINUTES}-minute pilot cap")
-    return " and ".join(why)
+    if card.get("kind") != "review" and wall > PILOT_CAP_MINUTES:
+        return f"card wall-minutes {wall} is above the {PILOT_CAP_MINUTES}-minute pilot cap"
+    return ""
 
 
 def for_shift(camp: dict, brief: dict, root: Path) -> dict:

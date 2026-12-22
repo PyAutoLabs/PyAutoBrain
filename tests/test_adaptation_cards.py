@@ -7,7 +7,7 @@ what the Brain does with the new fields: a step its shift cannot run is held
 with the reason, the worker is told the limits, and the experiment record
 keeps the card's `depends-on`.
 
-An organ whose `card.py` predates the new fields (Brain's CI checks out each
+An organ whose `card.py` never mentions the new fields (Brain's CI checks out each
 organ's `main`) still runs every case in the old form and skips the rest.
 """
 
@@ -164,7 +164,8 @@ def _organ_card(organ: str):
 
 
 def _knows_new_fields(mod) -> bool:
-    return hasattr(mod, "OPTIONAL_FIELDS")
+    """Read from the text, so a renamed constant fails here and never skips."""
+    return "small-version-of" in Path(mod.__file__).read_text(encoding="utf-8")
 
 
 def _accepts(check: str, path: Path, new: bool = False) -> bool:
@@ -204,6 +205,14 @@ def test_a_card_that_cannot_be_parsed_is_refused_not_a_crash(tmp_path, check, li
     path = tmp_path / "t.md"
     path.write_text(text.replace("card:\n", f"card:\n  {line}\n" if line else "card:\n"))
     assert _accepts(check, path, new=True) is valid
+
+
+@pytest.mark.parametrize("check", ["brain", *ORGANS])
+@pytest.mark.parametrize("body", [tpa._card_text(RAL), "# No card\n"])
+def test_a_task_file_that_is_not_utf8_is_refused(tmp_path, check, body):
+    path = tmp_path / "t.md"
+    path.write_bytes(body.encode() + b"caf\xe9\n")
+    assert _accepts(check, path, new=True) is False
 
 
 @pytest.mark.parametrize("organ", ORGANS)
@@ -256,8 +265,12 @@ CPU = _but(RAL, "compute.partition", "ral")
     (LOCAL, "local-dev", ""), (LOCAL, None, ""),
     (_but(LOCAL, "limits.wall-minutes", 30), "local-dev", ""),
     (LONG, "local-dev", TOO_LONG), (LONG, None, TOO_LONG),
-    ({**CPU, "limits": LONG["limits"]}, "local-dev",
-     f"{NO_RAL.format('local-dev')} and {TOO_LONG}"),
+    ({**RAL, "compute": {**NO_COMPUTE, "partition": "ral"}, "limits": LONG["limits"]},
+     "local-dev", TOO_LONG),
+    # The cap is not for a card with packets, nor for a review.
+    ({**CPU, "limits": LONG["limits"]}, "local-dev", NO_RAL.format("local-dev")),
+    ({**CPU, "limits": LONG["limits"]}, "local-dev ral", ""),
+    ({**REVIEW, "limits": LONG["limits"]}, "local-dev", ""),
     ({**LOCAL, "depends-on": ["nowhere/at/all.json"]}, "local-dev", ""),
     (REVIEW, "local-dev", ""),
 ])
@@ -292,6 +305,61 @@ def test_another_reason_stands_before_the_shifts(tmp_path):
     mind = tpa.boards(tmp_path, insight_status="parked", insight_body=tpa._card_text(LONG))
     [rec] = pa.PROCESS.report(mind, _brief_with("local-dev"))
     assert rec["reason"] == "campaign parked"
+
+
+REFUSED = "brief.processes.adaptation.campaigns: hard (insight) — not eligible: phase1: "
+
+
+def _check(tmp_path, *cards, lanes="any local-dev", extra="", **kw) -> list[str]:
+    """`_brief.check`'s campaign errors for the brief of a shift over `hard`,
+    whose tasks (`phase1`, then `small`) carry `cards`."""
+    mind = tpa.boards(tmp_path)
+    names = ["phase1", "small"][:len(cards)]
+    tpa._board(tmp_path / "PyAutoInsight", [tpa._camp("hard")],
+               [tpa._task(n, "hard") for n in names],
+               {n: tpa._card_text(c) for n, c in zip(names, cards)})
+    text = tse.BRIEF.format(half="am", issue=tse.ISSUE)
+    text = text.replace("  - lanes: any local-dev\n", f"  - lanes: {lanes}\n" if lanes else "")
+    path = tmp_path / "brief.md"
+    path.write_text(text + extra)
+    return [e for e in _brief.check(path, mind, **kw)["errors"] if "campaigns" in e]
+
+
+@pytest.mark.parametrize("cards, lanes, errors", [
+    ((RAL,), "any local-dev", [REFUSED + NO_RAL.format("any, local-dev")]),
+    ((LONG,), "any local-dev", [REFUSED + TOO_LONG]),
+    ((RAL,), "any local-dev ral", []),
+    ((RAL, LOCAL), "any local-dev", []),            # one held, one runnable
+    ((LONG, REVIEW), "any local-dev", []),
+    ((RAL,), None, []),                             # `lanes:` missing is its own error
+    ((LOCAL,), "any local-dev", []),
+])
+def test_brief_check_refuses_a_campaign_whose_only_steps_are_held(tmp_path, cards, lanes, errors):
+    assert _check(tmp_path, *cards, lanes=lanes) == errors
+
+
+def test_a_shift_that_runs_or_ran_is_not_refused_for_a_held_step(tmp_path):
+    assert _check(tmp_path, RAL, campaign_eligibility=False) == []
+    assert _check(tmp_path, RAL, extra="\n## Digest\n") == []
+    mind = tmp_path / "PyAutoMind"
+    path = tmp_path / "brief.md"
+    path.write_text(tse.BRIEF.format(half="am", issue=tse.ISSUE))
+    ok, why, _ = orch.brief_open(path, mind, sf.NOW)
+    assert ok, why
+
+
+def test_the_composer_does_not_see_a_hold(tmp_path):
+    mind = tpa.boards(tmp_path, insight_body=tpa._card_text(LONG))
+    assert _brief.campaign_refusal(pa.board(mind), "hard") == ""
+
+
+def test_a_brief_without_an_adaptation_block_reads_no_board(tmp_path, monkeypatch):
+    monkeypatch.setattr(pa, "board", lambda *a, **kw: pytest.fail("read the boards"))
+    text = tse.BRIEF.format(half="am", issue=tse.ISSUE).split("  - processes:")[0]
+    path = tmp_path / "brief.md"
+    path.write_text(text + "  - backlog: none\n")
+    res = _brief.check(path, tpa.boards(tmp_path))
+    assert res["ok"], res["errors"]
 
 
 def test_the_pilot_cap_is_the_orchestrators():
@@ -338,6 +406,18 @@ def test_the_cards_depends_on_is_recorded_without_a_report(tmp_path, monkeypatch
     assert s.rows()[tae.ROW]["depends_on"] == [LINK]
 
 
+@sf.needs_ledger_merge
+def test_a_card_that_cannot_be_read_at_the_close_is_noted(tmp_path, monkeypatch):
+    s = _shift(tmp_path, monkeypatch, {**LOCAL, "depends-on": [LINK]})
+    s.tick()
+    s.end()
+    (tmp_path / "PyAutoInsight" / "tasks" / "phase1.md").unlink()
+    s.tick(tae.AFTER)
+    row = s.rows()[tae.ROW]
+    assert row["depends_on"] == tae.REPORT["depends_on"]
+    assert row["notes"] == ["card not read: any depends-on link it names may be missing here"]
+
+
 # --- the worker's instructions --------------------------------------------------------------
 
 def test_the_worker_is_told_the_limits_and_what_a_review_does(tmp_path):
@@ -350,5 +430,7 @@ def test_the_worker_is_told_the_limits_and_what_a_review_does(tmp_path):
                  "NUMBA_NUM_THREADS", "does not enforce these limits yet",
                  "what was left undone", "never settles the larger experiment",
                  "**A `kind: review` card runs nothing.**", "`depends-on:`",
-                 "where `proj_hard`'s `AGENTS.md` puts such notes"):
+                 "where `proj_hard`'s `AGENTS.md` puts review notes",
+                 "`wiki/research/<YYYY-MM-DD>_phase1.md`",
+                 "Keep to the card's `limits:` when it has them."):
         assert said in text, said

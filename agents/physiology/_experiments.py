@@ -322,6 +322,8 @@ def _experiment(slot: Path, mind: Path | None, counters: dict, step: str, pick: 
     elif state == "still-running":
         notes.append("tokens: read while the worker was still running")
     card = _card(pick, mind)
+    if not card:
+        notes.append("card not read: any depends-on link it names may be missing here")
     question, source = _question(pick, card)
     started = min((w["spawned"] for w in workers if w.get("spawned")), default=None)
     figures = {"tokens": tokens, **{k: report.get(k) for k in FIGURES[1:]}}

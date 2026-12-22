@@ -78,10 +78,15 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    watcher (step 8). Open no PR.
 
 2b. **A `kind: review` card runs nothing.** Read the evidence its
-   `depends-on:` names and judge it by the card's `protocol:`. Write a short
-   dated review where `{producer}`'s `AGENTS.md` puts such notes: what you read,
+   `depends-on:` names and judge it by the card's `protocol:`. Keep to the
+   card's `limits:` when it has them. Write a short dated review: what you read,
    what it shows, what it leaves open. If you cannot read some of the evidence,
-   say which. Skip step 3; steps 4 to 8 apply, and the PR body says nothing ran.
+   say which. Put it where `{producer}`'s `AGENTS.md` puts review notes; when
+   that names no place, in
+   `wiki/research/<YYYY-MM-DD>_{campaign_task}.md`, creating the folder if it is
+   absent. No producer needs an index entry for it, but autolens_profiling's CI
+   checks every link in `wiki/`, so each one must resolve. Skip step 3; steps 4
+   to 8 apply, and the PR body says nothing ran.
 
 3. **Run the local pilot.** Only on this laptop, only within the brief's
    `lanes:` ({lanes}), under a wall-clock cap of {cap_minutes} minutes for the

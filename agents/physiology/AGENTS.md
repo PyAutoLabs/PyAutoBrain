@@ -12,15 +12,19 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   the Pulse and Insight `campaigns.yaml` boards and each task's card (`card_state`,
   `board`); `report` lists every task of the campaigns a brief's `adaptation:` block
   names with its reason, `candidates` the eligible ones (campaign `active`, task
-  `ready`, card complete), and `digest_line` names who resumes each. A seam: the
-  watcher's tick does not call it yet (15d). Mind tasks never route to it.
+  `ready`, card complete), and `digest_line` names who resumes each. The
+  watcher's tick plans steps from `report` (`_orchestrator.campaign_steps`). Mind
+  tasks never route to it.
   The card check mirrors `pulse/card.py` and `insight/card.py`, whose docstring
   describes every field; change all three together (`tests/test_adaptation_cards.py`
   runs one table of cards through them). These three answers also hold a task this
   shift cannot run (`shift_reason`): its card has RAL packets and the brief's `lanes:`
-  leave out `ral`, or its `limits: wall-minutes` is above the 30-minute pilot cap. A
-  brief without `lanes:` holds nothing for its lane, and `depends-on` never holds a
-  task. `board` does not know the brief, so `brief --check` does not see these holds.
+  leave out `ral`, or it is an experiment without packets whose `limits: wall-minutes`
+  is above the 30-minute pilot cap. A brief without `lanes:` holds nothing for its
+  lane, and `depends-on` never holds a task. `batch brief --check` refuses a campaign
+  whose only ready tasks are held, with the same reason; the watcher's tick and a
+  record that already has its digest are not refused for it. `board` does not know the
+  brief, so `batch brief --new --campaigns` does not see holds: run `--check`.
 - `_experiments.py` — the record of every Adaptation experiment, one row per
   step, and one per programme that ran none saying why, in Mind's
   `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`
