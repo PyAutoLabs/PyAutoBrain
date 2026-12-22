@@ -1245,6 +1245,18 @@ def test_a_lane_task_for_one_check_of_several_says_what_it_leaves(mind, tmp_path
     assert row["task"] == "draft/lane.md; not covered: alpha:scripts/b.py"
 
 
+@pytest.mark.parametrize("both", [True, False])
+def test_the_incident_s_own_task_is_replaced_only_by_one_that_covers_it(mind, tmp_path, both):
+    names = ["alpha scripts/a.py", *(["alpha scripts/b.py"] if both else [])]
+    first = {**validation(hi.t(3), *names), "yellow_reasons": []}
+    go(mind, first, tmp_path)
+    mine = only(drafts(mind))
+    (mind / "draft" / "lane.md").write_text("# x\n\nSource-key: script:alpha/scripts/a.py\n"
+                                            "<!-- maint-key: script:alpha/scripts/a.py -->\n")
+    row = only(go(mind, validation(hi.t(3), *names), tmp_path)["rows"])
+    assert row["ready to close"] == ("" if both else mine)
+
+
 def test_the_feed_s_other_reds_are_named_under_the_headline():
     feed = {"vantage": "cloud snapshot", "ts": hi.t(3), "reasons_detail": [
         hi.reason("lib_ci:beta", "beta: CI failure"), hi.reason("x:1", "seen here")]}

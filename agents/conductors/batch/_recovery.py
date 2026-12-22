@@ -532,7 +532,8 @@ class _Pass:
             path = (theirs or mine) if work else ""
             x = {"d": d, "listed": listed, "in_hand": in_hand, "none": "none", "left": {},
                  "theirs": theirs, "path": path, "claimed": "" if theirs or self.started(mine) else claimed,
-                 "instead": mine if theirs and theirs in lane.prompts else "",
+                 # Only a lane draft that covers every check replaces the incident's own.
+                 "instead": mine if theirs in lane.prompts and not lane.missed else "",
                  "more": lane.more() if path in lane.prompts else ""}
             if x["claimed"]:
                 x["none"] = f"none here: active.md claims {claimed}"
