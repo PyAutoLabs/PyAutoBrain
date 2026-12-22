@@ -494,7 +494,9 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **Which Heart.** The choice the launch check makes (`_green.local_or_feed`): the
   laptop's reading if it is at most 6 h old, else the fresher of it and the published
   `board.json`. It says when the published one was not read. GREEN with nothing open
-  costs that one read. A reason without an id is shown but cannot be recorded.
+  costs that one read. When the laptop's reading was chosen and an open incident was seen
+  only on the published feed, that is read too, once, and speaks for such incidents only.
+  A reason without an id is shown but cannot be recorded.
 - **What it writes:** the record and its page, drafts (`Source-key: incident:<id>`)
   and questions. Only with `--out` or `--write`, and only into a linked Mind worktree
   that is not behind `origin/main` and has no uncommitted record. `--shadow --out` writes
@@ -514,7 +516,8 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   grown. Another comes only after an answer or a drop, and only if they changed since.
 - **Closing** is `move(…, "verified")` only: Heart no longer lists it, in a reading from
   a place that saw it (laptop or published feed), nothing is unread or stale, and a named
-  later run passed. The runs an open incident cites are read again for this.
+  later run passed. The runs an open incident cites are read again for this. A draft
+  that is then still open is named as ready to close, and is not closed.
 - **The record on main.** Main is fetched before the pass and again at the write, 30 s
   at most each. If a row changed between them the pass is redone once, then reported and
   not written. Every op is checked before any is applied.

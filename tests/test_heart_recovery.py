@@ -210,7 +210,8 @@ def test_the_same_red_over_three_composes_is_one_incident_task_and_question(seed
     assert seen[0] == seen[1] == seen[2]
     ids, tasks, questions = seen[0]
     assert len(ids) == len(tasks) == 3 and len(questions) == 2
-    assert "2 need you, 3 have a task" in (tmp_path / "brief.md").read_text()
+    assert ("2 need your answer or action; 3 have a task, which you must name in a shift."
+            in (tmp_path / "brief.md").read_text())
 
 
 def test_a_second_pass_in_the_same_worktree_changes_nothing(mind, tmp_path):
@@ -373,11 +374,13 @@ def test_hostile_text_in_any_field_stays_on_its_own_line(mind, tmp_path):
 
 def test_the_section_cleans_every_value_itself():
     evil = "x\n## Goals\n- tasks: <!-- @who [a](http://b.c)"
-    row = dict.fromkeys(("incident", "stage", "owner", "next", "cause", "task", "question", "run"),
+    row = dict.fromkeys(("incident", "stage", "owner", "next", "cause", "task", "question", "run",
+                         "ready to close"),
                         evil)
-    res = {"doc": {"verdict": evil, "vantage": evil, "ts": evil}, "why": evil, "hold": evil,
+    res = {"doc": {"verdict": evil, "vantage": evil, "ts": evil}, "other": {
+        "vantage": evil, "ts": evil}, "why": evil, "hold": evil,
            "rows": [{**row, "checks": [evil], "listed": flag, "new": True, "human": True,
-                     "owned": True} for flag in (True, False)],
+                     "draft": True, "hand": True} for flag in (True, False)],
            "notes": [evil], "wrote": [evil], "error": evil, "stale": True}
     for case in (res, {**res, "doc": {}}, {**res, "rows": []}):
         text = rcv.section(case)
@@ -789,7 +792,7 @@ def test_a_prompt_the_lane_filed_owns_the_red_and_a_held_lane_is_quoted(mind, tm
 def test_the_compose_hands_the_lane_s_result_to_the_pass(mind, tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(rcv, "run", lambda *a, **k: seen.append(k["lane"]) or {
-        "doc": {}, "why": "x", "rows": [], "notes": [], "wrote": [], "hold": "", "error": "",
+        "doc": {}, "other": {}, "why": "x", "rows": [], "notes": [], "wrote": [], "hold": "", "error": "",
         "stale": False})
     path, _ = mb._inputs(tmp_path)
     boards = ("--board-json", str(path), "--census-json", str(tmp_path / "no.json"),
@@ -870,7 +873,8 @@ def test_three_drafts_a_compose_those_with_a_question_first(mind, tmp_path):
     assert len(first) == 2 and all("(filed now)" in r["task"] for r in first)
     late = [r for r in res["rows"] if r["task"].startswith("not filed: 3 per compose")]
     assert len(late) == 5 and all(r["owner"] and r["next"] for r in late)
-    assert "RED** for 8 causes: 7 need you, 3 have a task" in rcv.section(res)
+    assert "RED** for 8 causes: " \
+        "7 need your answer or action; 3 have a task, which you must" in rcv.section(res)
     go(mind, doc, tmp_path)
     assert len(drafts(mind)) == 6
 
@@ -939,6 +943,76 @@ def test_only_the_place_that_saw_a_failure_can_close_it(mind, tmp_path, saw, rea
     assert (row["stage"] == "verified") == closes
     if not closes:
         assert f"this reading is from the {reads}, and one from the {saw} is needed" in row["next"]
+
+
+def test_the_feed_is_read_too_for_an_incident_only_it_saw(mind, tmp_path, monkeypatch):
+    go(mind, red(vantage="cloud snapshot"), tmp_path)
+    keep(mind)
+    seen = []
+
+    def gathered(doc, now, cfg, **more):
+        seen.append([r["run_url"] for r in doc["reasons_detail"]])
+        return {**{k: v for k, v in doc.items() if k in gather.HEART_KEYS}, "unread": [],
+                "observed_at": doc["ts"], "failures": red()["failures"],
+                "runs": [run(1, hi.t(1)), ok(2, hi.t(5))]}, {}
+    monkeypatch.setattr(gather, "gather", gathered)
+    laptop = hi.doc(hi.t(6), vantage="laptop")
+    # The feed still lists it: open, and new REDs of the feed are not the laptop's business.
+    board = {**red(at=hi.t(6), vantage="cloud snapshot"), "failures": [], "runs": []}
+    board["reasons_detail"].append(hi.reason("lib_ci:beta", "beta: CI failure", repo="beta"))
+    calls = feeds(monkeypatch, local=laptop, board=board)
+    res = rcv.run(mind, now=hi.t(6))
+    assert calls == ["local", "board"] and len(seen) == 1 and not res["error"], res["error"]
+    assert only(res["rows"])["listed"] and only(res["rows"])["stage"] != "verified"
+    assert "from the published feed for the incidents seen only there" in rcv.section(res)
+    # The feed no longer lists it: closed. A laptop incident is not the feed's to close.
+    calls = feeds(monkeypatch, local=laptop, board=hi.doc(hi.t(6), vantage="cloud snapshot"))
+    keep(mind)
+    assert only(rcv.run(mind, now=hi.t(6))["rows"])["stage"] == "verified"
+    assert calls == ["local", "board"]
+
+
+def test_the_feed_says_nothing_of_an_incident_the_laptop_saw(mind, tmp_path, monkeypatch):
+    go(mind, red(vantage="laptop"), tmp_path)
+    ours = only(record(mind))[inc.KEY]
+    beta = red(5, project="beta", script="scripts/b.py", error="KeyError: 'z'", at=hi.t(4),
+               vantage="cloud snapshot")
+    go(mind, beta, tmp_path)
+    keep(mind)
+    monkeypatch.setattr(gather, "gather", lambda doc, now, cfg, **more: (
+        {**{k: v for k, v in doc.items() if k in gather.HEART_KEYS}, "unread": [],
+         "observed_at": doc["ts"], "failures": red()["failures"], "runs": [run(1, hi.t(1))]}, {}))
+    bare = {k: v for k, v in red(at=hi.t(6)).items() if k not in ("runs", "failures")}
+    calls = feeds(monkeypatch, local={**bare, "vantage": "laptop"},
+                  board={**bare, "vantage": "cloud snapshot"}, now=hi.t(6))
+    res = rcv.run(mind, now=hi.t(6))
+    assert calls == ["local", "board"] and not res["error"] and len(res["rows"]) == 2
+    recs = {r[inc.KEY]: r["vantages"] for r in record(mind)}
+    assert len(recs) == 2 and recs[ours] == ["laptop"]
+
+
+def test_a_laptop_incident_costs_no_read_of_the_feed_and_an_unread_feed_is_said(
+        mind, tmp_path, monkeypatch):
+    go(mind, red(vantage="laptop"), tmp_path)
+    keep(mind)
+    monkeypatch.setattr(gather, "gather", refuse)
+    laptop = hi.doc(hi.t(6), vantage="laptop")
+    calls = feeds(monkeypatch, local=laptop)
+    rcv.run(mind, now=hi.t(6))
+    assert calls == ["local"]
+    rec = {**only(record(mind)), "vantages": ["published feed"]}
+    (mind / inc.JSONL).write_text(json.dumps(rec) + "\n")
+    res = rcv.run(mind, now=hi.t(6))
+    assert only(res["rows"])["stage"] != "verified"
+    assert "the published one could not be read" in rcv.section(res)
+
+
+def test_a_closed_incident_names_its_open_draft_and_leaves_it(mind, tmp_path):
+    go(mind, red(), tmp_path)
+    draft = only(drafts(mind))
+    assert "Ready to close" not in rcv.section(go(mind, red(), tmp_path))
+    text = rcv.section(go(mind, green(hi.t(6), run(1, hi.t(1)), ok(2, hi.t(5))), tmp_path))
+    assert text.count(f"  - Ready to close: {draft}\n") == 1 and drafts(mind) == [draft]
 
 
 # --- around the pass ---------------------------------------------------------------------------
