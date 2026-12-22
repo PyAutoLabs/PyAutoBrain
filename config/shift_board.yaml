@@ -1,0 +1,7 @@
+# The page rebuild at a shift's close (PyAutoBrain#914; AUTONOMY.md "The
+# watcher's network surface", amendment 2026-12-22). When a live shift's record
+# is pushed, the watcher starts `workflow` on `repo` (<owner>/<repo>) once, and
+# at most once more when late arrivals change the record. The workflow's own
+# schedule stays as the backup. Blank `repo` turns this off.
+repo: PyAutoLabs/PyAutoBrain
+workflow: brain_board.yml

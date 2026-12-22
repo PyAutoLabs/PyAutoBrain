@@ -1757,6 +1757,19 @@ The revert condition now also covers a second idle fetch inside 5 minutes, an
 idle fetch while a brief is open or `STOP` exists, and any pull or write to the
 shared checkout: any of these retires the watcher to fake mode.
 
+**Amendment — 2026-12-22 (PyAutoBrain#914), authorized by the human.** The
+Homeostasis page should rebuild after each shift. The watcher's network surface
+gains, and only: **one start of the board workflow** named in
+`config/shift_board.yaml` (`gh workflow run`, no inputs, under the human's own
+`gh` login), after a live shift's record is pushed at its close, and **at most
+one more** when late arrivals change that record. Never from a shadow or fake
+shift, never retried, and a failed start never holds up or fails the close: the
+page's own schedule catches up. The workflow only publishes the read-only board.
+This is the second watcher write under the human's login, beside M3.7e's sweep
+start, whose own revert condition counts sweep starts only.
+*Revert condition:* a third start for one shift, or a start of any other
+workflow under this amendment, blanks `repo:` until this is re-approved.
+
 ## Autonomic (master orchestrator) and its interventions — 2026-12-07
 
 Renamed 2026-12-08 by the human (was Life); Life now names the processes running together.
