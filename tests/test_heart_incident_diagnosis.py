@@ -358,6 +358,14 @@ def test_a_probable_package_accounts_for_every_step_when_others_changed(folders,
     assert d["status"] == status
 
 
+def test_a_traceback_that_was_cut_accounts_for_nothing_when_others_changed():
+    inside = ['  File "site-packages/numpkg/core.py", line 3, in use', "    numpkg.tree.thing"]
+    for new, status in ((BOTH, "unknown"), ({**BOTH, "wrap": "2.0"}, "probable")):
+        ev = package(tail=[*MISSING[1:3], *inside, MISSING[-1]],
+                     old={"numpkg": "1.0", "wrap": "2.0"}, new=new)
+        assert one(ev)["status"] == status
+
+
 def test_a_circular_import_is_not_a_missing_symbol():
     error = ("AttributeError: partially initialized module 'numpkg' has no attribute 'thing' "
              "(most likely due to a circular import)")

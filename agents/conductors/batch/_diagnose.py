@@ -272,9 +272,10 @@ def _blind(fails: list[_Failure], ev: _Evidence, suspect: str) -> str:
                   for p in sorted(old.keys() | new.keys())
                   if old.get(p) != new.get(p) and _key(p) != _key(suspect) and not ev.library(p)]
         odd = next((p for p, _ in f.frames if not _known(p, f, ev, suspect)), "")
-        if others and (odd or not f.frames):
+        first = next((x for x in f.tail if _FRAME.search(x) or "Traceback (most" in x), "")
+        if others and (odd or not f.frames or "Traceback (most" not in first):
             return (f"{others[0]} changed too, and " + (f"the error came through {odd}" if odd
-                    else "no traceback shows where the error came from"))
+                    else "no whole traceback shows where the error came from"))
         for n in f.runs:
             said = _map(ev.last_pass(n).get("checks")).get(f.check)
             if n in ev.unread_runs:
