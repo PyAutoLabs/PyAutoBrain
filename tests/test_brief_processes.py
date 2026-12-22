@@ -454,9 +454,12 @@ ADAPT_ONLY = _parse(HEAD + "  - processes:\n" + ADAPTATION_BLOCK.format(share=10
 def _boards(tmp_path: Path) -> Path:
     """`_mind` with the fixture Pulse and Insight boards beside it
     (`test_physiology_adaptation.boards`): `tools` and `hard` eligible,
-    `old` superseded, `plain` carded nowhere."""
+    `old` superseded, `plain` carded nowhere. The eligible cards need no RAL
+    packets: the briefs here offer no `ral` lane, so `check` would hold them."""
     import test_physiology_adaptation as ta
-    ta.boards(tmp_path)
+    body = ta._card_text({**ta.CARD, "compute": {**ta.CARD["compute"], "packets": 0}})
+    ta.boards(tmp_path, insight_body=body)
+    (tmp_path / "PyAutoPulse" / "tasks" / "measure.md").write_text(body)
     return _mind(tmp_path)
 
 

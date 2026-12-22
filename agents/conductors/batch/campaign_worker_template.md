@@ -52,7 +52,9 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
 2. **A step that needs RAL parks a packet and stops.** If the card's
    `compute:` has `packets` above 0 with partition `ral` or `gpu`, and the
    task names no local route for this step, park ONE packet (the pilot; the
-   full run is a later packet with its own go). You never submit it:
+   full run is a later packet with its own go). A card with 0 packets, which
+   `partition: none` always has, never parks one: go to step 2b or 3. You
+   never submit a packet:
    `{ral_packet} park --origin adaptation --task {task} --producer {producer}
    --commit <the producer checkout's HEAD sha> --campaign <the campaign YAML
    in {producer}> --stage S [--indices SPEC] --partition <ral|gpu>
@@ -75,11 +77,31 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    containing `RAL packet <packet id> awaiting-compute-go`, and wake the
    watcher (step 8). Open no PR.
 
+2b. **A `kind: review` card runs nothing.** Read the evidence its
+   `depends-on:` names and judge it by the card's `protocol:`. Keep to the
+   card's `limits:` when it has them. Write a short dated review: what you read,
+   what it shows, what it leaves open. If you cannot read some of the evidence,
+   say which. Put it where `{producer}`'s `AGENTS.md` puts review notes; when
+   that names no place, in
+   `wiki/research/<YYYY-MM-DD>_{campaign_task}.md`, creating the folder if it is
+   absent. No producer needs an index entry for it, but autolens_profiling's CI
+   checks every link in `wiki/`, so each one must resolve. Skip step 3; steps 4
+   to 8 apply, and the PR body says nothing ran.
+
 3. **Run the local pilot.** Only on this laptop, only within the brief's
    `lanes:` ({lanes}), under a wall-clock cap of {cap_minutes} minutes for the
    whole pilot. Never a multi-hour run: pilot the smallest configuration the
    card's protocol allows. If the pilot would exceed the cap, stop it, keep
-   what finished, and say so in the proof packet. Use
+   what finished, and say so in the proof packet.
+   Keep to the card's `limits:` as well as the cap: `wall-minutes` (the lower
+   of the two wins), `memory-gb`, `evaluations`, `compile-minutes`, and
+   `threads`, set before the run as `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS` and
+   `NUMBA_NUM_THREADS`. The machine does not enforce these limits yet, so
+   watch them yourself and stop the run at the first one it reaches. Stop at
+   `runs: enough` runs; more need a new card. If you stop with fewer, say how
+   many finished and what was left undone, in the PR body and the proof packet.
+   A card with `small-version-of:` never settles the larger experiment: report
+   what the small one shows and say the larger question is still open. Use
    `MPLBACKEND=Agg` and writable caches
    (`NUMBA_CACHE_DIR=/tmp/numba_cache MPLCONFIGDIR=/tmp/matplotlib`).
 
@@ -144,9 +166,10 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    (insight), "proposed_outcome": "yes|no|unclear" (is the card's hypothesis
    true?), "finding": "<one sentence, at most 500 characters>",
    "evidence": ["<https URL or repo path>"], "depends_on": ["<evidence from the
-   other programme>"], "machine": "<where the pilot ran>", "cpu_seconds": N,
-   "gpu_seconds": N, "peak_memory_mb": N, "estimated": ["<each of those figures
-   you did not measure>"]}}`.
+   other programme; the card's own `depends-on` is added for you>"],
+   "machine": "<where the pilot ran>", "cpu_seconds": N, "gpu_seconds": N,
+   "peak_memory_mb": N, "estimated": ["<each of those figures you did not
+   measure>"]}}`.
    The outcome is your proposal; only the human's ruling decides.
 
 8. Right after writing `.done`, whatever it says, wake the watcher (best
