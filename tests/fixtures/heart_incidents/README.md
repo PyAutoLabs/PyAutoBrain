@@ -57,6 +57,13 @@ No fixture has the class `human_only`.
 - `recovery` gives the state the incident should be in at a given time.
 - A source starting `judgement:` is an opinion, not a record.
 
+## Reading `checks` in `later.json`
+
+Each later run's `checks` gives the result of every failure in `evidence.json` in that run: `passed`, `failed`, `timeout` or `absent` (the run does not have that check). They were read on 2026-12-22 from each run's own artifacts: `results-scripts-*` for scripts and `verify-install-release` for install checks. Two were read differently:
+
+- `hi13`: the re-run (attempt 2) saved no per-test results. Its job log shows all nine tests of `test_fit_status.py` passing, at the commit where one of the nine had failed.
+- `hi15`: check F is `absent` from the Smoke Tests re-run, because that workflow has no install checks. Its results name the project `autolens_workspace_test`, which is `autolens_test` elsewhere.
+
 ## Reading `environment`
 
 Each run's `environment` lists every package whose version differs between the runs being compared, whether or not it mattered. Packages not listed were the same in that job; other jobs in the run can show further pre-release differences. `null` means the log shows no install. `environment_from` says which job was read. Where an incident has several failing jobs, the others gave the same difference.

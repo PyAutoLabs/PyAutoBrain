@@ -28,7 +28,10 @@
    },
    "started_at": "2026-12-12T11:30:36Z",
    "contains_fixes": false,
-   "shows": "The failed job was re-run at the same commit and passed."
+   "shows": "The failed job was re-run at the same commit and passed.",
+   "checks": {
+    "PyAutoFit:test_autofit/non_linear/status/test_fit_status.py::test_update_takes_progress_and_a_signal_flushes_the_checkpoint": "passed"
+   }
   }
  ],
  "verdicts": [

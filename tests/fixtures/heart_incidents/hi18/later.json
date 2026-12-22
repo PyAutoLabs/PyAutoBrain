@@ -42,7 +42,10 @@
    },
    "started_at": "2026-12-22T02:24:56Z",
    "contains_fixes": true,
-   "shows": "Release Integrate passed, check F included."
+   "shows": "Release Integrate passed, check F included.",
+   "checks": {
+    "verify_install:F": "passed"
+   }
   }
  ],
  "verdicts": [

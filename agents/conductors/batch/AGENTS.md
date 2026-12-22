@@ -393,6 +393,59 @@ propose one). `_green.py` imports no process or network module itself (the
 writer, loaded lazily, reads no network and the lane never asks it to run
 git); the tests pin that and record every process a full brief run starts.
 
+## Heart incidents (`_incidents.py`, PyAutoBrain#923)
+
+A record of each failure Heart was RED for, kept across shifts: one row per
+incident in PyAutoMind's `batches/incidents/incidents.jsonl`, with a readable
+`incidents.md` beside it. **No live shift calls it yet** (heart-recovery phase
+5). `pyauto-brain batch incidents [--json]` lists the record, and `--replay
+<reading.json>` prints what a saved reading would do. Neither writes.
+
+- **Which failure.** The key is the script or check plus its error, with
+  versions, numbers, times, paths and line numbers removed. Heart's sentence is
+  never the key. An error that says nothing (`exit status 1`) identifies its own
+  check only and never joins two checks, even when both failed in the same
+  runner code.
+- **What one incident holds.** Failures of one run and project family with the
+  same error. Two weaker clues also open one, marked `probable` on its `opened`
+  line: timeouts that hung in one library call, and pinned numbers that moved.
+  `split` takes failures out into a linked incident.
+- **Joining later.** Only a new check with the same error, reported as `joined`,
+  and never once a repair is recorded, awaits validation or a check waits for a
+  human: a linked incident opens instead. A held check that fails with another
+  error also opens one, and counts against the first.
+- **Stages.** `STAGES` lists every allowed move; any other raises. `recurring`
+  (back within 30 days) and `escalated` are marks, not stages. A repair already
+  under way is linked with its owner (`record_fixes`) and moves straight to
+  `pr-open`.
+- **Closing: `verified`.** One rule (`_weigh`): take the newest evidence against
+  the failure, from the record, every attempt of every run given and the
+  reading, then require a pass that started strictly later. Evidence against it
+  without an id or a time refuses. The pass must be in every workflow Heart
+  cites (else in one where it failed), contain every fix recorded now, and list
+  the check as `passed` in `checks`. A run's success is enough only for a bare
+  red workflow. A checkout failure needs a newer full reading from the same
+  machine. A stale, partial, pending or unobserved reading closes nothing.
+- **Closing: `retired`.** For what no run can answer, such as a deleted script.
+  Needs a person's name (`retired_by`) and a reason. It is not a recovery: no
+  `resolved_at`, and a later failure is linked, not called a return. A check the
+  passing run did not run is shown as needing a human until then.
+- **Coming back.** A verified failure that returns is a new incident linked by
+  `episode_of`.
+- **Names.** CI says `x_workspace_test` where a release run says `x_test`; both
+  become the second, for scripts only. An install check includes its package
+  index (`verify_install:testpypi:F`) where Heart's reason gives it.
+- **What it cannot read** is reported: a row stays as it is, and a reading
+  without `reasons_detail` (an older feed) opens and closes nothing.
+- **For phase 5: observe against fresh `main`, then commit at once.** The writer
+  replaces a row whole, so `ops` takes the record's text as it is on main now and
+  raises, returning nothing, if a row changed since it was read or is not valid.
+  Give a re-run attempt its own start as `created_at`, and give every run you
+  know of, not only the passing one.
+
+An incident is not an acknowledgement: it changes no permission, `heart-ack`,
+RED override or release gate.
+
 ## Hygiene ledger keys (Phase 14.0, PyAutoBrain#735)
 
 The Brain board publishes `hygiene_ledger.jsonl` beside its board.json (spec in
@@ -1893,6 +1946,7 @@ pyauto-brain batch plan --awaiting-review 6  # backpressure input
 pyauto-brain batch plan --json
 pyauto-brain batch calibrate                 # budget vs forecast vs actual review minutes; read-only
 pyauto-brain batch interventions             # the window of judged interventions (phase 7b); read-only
+pyauto-brain batch incidents                 # the Heart incident record; read-only
 
 pyauto-brain batch watch --record <brief>         # live view of a running shift; read-only
 pyauto-brain batch watch --record <brief> --once  # one snapshot

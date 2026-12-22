@@ -34,7 +34,22 @@
    "head_sha": "30ec3365d2b88fbb4e73d54f670173ab4c5bb2a6",
    "started_at": "2026-12-21T14:48:03Z",
    "contains_fixes": true,
-   "shows": "Workspace Smoke passed after both fixes merged."
+   "shows": "Workspace Smoke passed after both fixes merged.",
+   "checks": {
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_rtu.py": "passed",
+    "autolens_test:scripts/imaging/mesh_magnification.py": "passed",
+    "autolens_test:scripts/interferometer/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_rtu.py": "passed",
+    "autofit_test:scripts/jax_assertions/pytrees.py": "passed"
+   }
   },
   {
    "run_id": 50899300935,
@@ -65,7 +80,22 @@
    },
    "started_at": "2026-12-21T21:07:26Z",
    "contains_fixes": true,
-   "shows": "The run failed for another cause (hi18), but all 13 scripts listed here passed in it."
+   "shows": "The run failed for another cause (hi18), but all 13 scripts listed here passed in it.",
+   "checks": {
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_rtu.py": "passed",
+    "autolens_test:scripts/imaging/mesh_magnification.py": "passed",
+    "autolens_test:scripts/interferometer/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_rtu.py": "passed",
+    "autofit_test:scripts/jax_assertions/pytrees.py": "passed"
+   }
   },
   {
    "run_id": 50953703466,
@@ -97,7 +127,22 @@
    },
    "started_at": "2026-12-22T02:24:56Z",
    "contains_fixes": true,
-   "shows": "First Release Integrate after the fixes to pass outright."
+   "shows": "First Release Integrate after the fixes to pass outright.",
+   "checks": {
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_dspl_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/imaging/jax_likelihood/rectangular_rtu.py": "passed",
+    "autolens_test:scripts/imaging/mesh_magnification.py": "passed",
+    "autolens_test:scripts/interferometer/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_mge_rtu.py": "passed",
+    "autolens_test:scripts/multi_dataset/jax_likelihood/rectangular_rtu.py": "passed",
+    "autofit_test:scripts/jax_assertions/pytrees.py": "passed"
+   }
   }
  ],
  "verdicts": [
