@@ -59,7 +59,7 @@ No fixture has the class `human_only`.
 
 ## Reading `environment`
 
-Each run's `environment` lists every package whose version differs between the runs being compared, whether or not it mattered. Packages not listed were the same. `null` means the log shows no install. `environment_from` says which job was read. Where an incident has several failing jobs, the others gave the same difference.
+Each run's `environment` lists every package whose version differs between the runs being compared, whether or not it mattered. Packages not listed were the same in that job; other jobs in the run can show further pre-release differences. `null` means the log shows no install. `environment_from` says which job was read. Where an incident has several failing jobs, the others gave the same difference.
 
 | Failing run | Packages that changed since the last passing run |
 |---|---|

@@ -104,6 +104,20 @@ def authored(evidence):
     return list(strings(kept))
 
 
+def facts(evidence):
+    """What failed, where it ran and what changed: a diagnosis rests on these."""
+    runs = [{k: v for k, v in r.items() if k not in ("note", "environment_from")}
+            for r in evidence["runs"]]
+    return {"failures": sorted(evidence["failures"], key=lambda f: f["id"]),
+            "runs": sorted(runs, key=lambda r: (r["run_id"], r["attempt"])),
+            "windows": evidence["windows"]}
+
+
+def sha256(node):
+    return hashlib.sha256(json.dumps(node, sort_keys=True,
+                                     ensure_ascii=False).encode()).hexdigest()
+
+
 def phrases(text, size=6):
     words = re.findall(r"[\w#.]+", text.lower())
     return {" ".join(words[i:i + size]) for i in range(len(words) - size + 1)}
@@ -131,8 +145,8 @@ def test_the_answer_matches_the_pinned_record(iid):
     assert (exp["class"], exp["incidents"]) == (pin["class"], pin["incidents"])
     assert [c["id"] for c in exp["causes"]] == [c["id"] for c in pin["causes"]]
     for cause, want in zip(exp["causes"], pin["causes"]):
-        for key in ("class", "incident", "owner", "status"):
-            assert cause[key] == want[key], (cause["id"], key)
+        for key in ("class", "incident", "owner", "status", "first_action", "culprit_other"):
+            assert cause.get(key) == want.get(key), (cause["id"], key)
         assert names(cause["culprit_prs"]) == sorted(want["culprits"])
         assert names(cause["fix_prs"]) == sorted(want["fixes"])
         if isinstance(want["covered"], int):
@@ -154,6 +168,7 @@ def test_the_pr_window_matches_the_pinned_record(iid):
             for p in ev["pull_requests"]]
     digest = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
     assert digest == pin["pull_requests_sha256"], "a PR's title, files or merge time changed"
+    assert sha256(facts(ev)) == pin["facts_sha256"], "a failure, run or window changed"
 
 
 @each
@@ -287,6 +302,8 @@ def test_our_own_words_in_the_evidence_do_not_name_a_cause(iid):
         assert f"{pull['repo']}/pull/{pull['number']}" not in text
         assert pull["title"] not in text
     answer = [exp["summary"], *(c[k] for c in exp["causes"] for k in ("cause", "first_action"))]
+    if (ROOT / iid / "hints.json").exists():
+        answer += strings(load(iid, "hints.json"))
     # An answer may quote an error message, so quoted words do not count.
     told = set().union(*(phrases(re.sub(r'"[^"]*"', " | ", a)) for a in answer))
     for sentence in said:
@@ -431,7 +448,9 @@ def test_nothing_private_is_committed(iid):
         for name, pattern in PRIVATE.items():
             assert not re.search(pattern, text), (path.name, name)
         for own in {getpass.getuser(), socket.gethostname()} - SHARED_LOGINS:
-            assert not re.search(rf"\b{re.escape(own)}", text, re.I), path.name
+            # A short login such as "fit" is also an ordinary word here.
+            if len(own) >= 5:
+                assert not re.search(rf"\b{re.escape(own)}\b", text, re.I), path.name
 
 
 def test_the_readme_agrees_with_the_pinned_record():

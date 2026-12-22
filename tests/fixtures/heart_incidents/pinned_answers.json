@@ -11,13 +11,17 @@
     "status": "established",
     "covered": 1,
     "culprits": [],
-    "fixes": []
+    "fixes": [],
+    "first_action": "Compare the cited run's date and commit with the newest run on main, then refresh Heart's feed. Do not open work on PyAutoGalaxy."
    }
   ],
-  "reasons": ["lib_ci:PyAutoGalaxy"],
+  "reasons": [
+   "lib_ci:PyAutoGalaxy"
+  ],
   "known_repairs": {},
   "windows": {},
-  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "facts_sha256": "782aaf0d905888af807e634abb4e7fe04a9bcee0e7123953f01dc90ff50f7d81"
  },
  "hi09": {
   "class": "software_defect",
@@ -29,9 +33,18 @@
     "incident": 1,
     "owner": "PyAutoFit",
     "status": "established",
-    "covered": ["search.py", "emcee_plotter.py", "Emcee.py"],
-    "culprits": ["PyAutoFit#1800"],
-    "fixes": ["PyAutoFit#1803"]
+    "covered": [
+     "search.py",
+     "emcee_plotter.py",
+     "Emcee.py"
+    ],
+    "culprits": [
+     "PyAutoFit#1800"
+    ],
+    "fixes": [
+     "PyAutoFit#1803"
+    ],
+    "first_action": "Run one script with number_of_cores=1 and with 2; then restore one core as the default."
    },
    {
     "id": "pooled_zeus",
@@ -39,9 +52,16 @@
     "incident": 2,
     "owner": "PyAutoFit",
     "status": "probable",
-    "covered": ["Zeus.py"],
-    "culprits": ["PyAutoFit#1800"],
-    "fixes": ["PyAutoFit#1803"]
+    "covered": [
+     "Zeus.py"
+    ],
+    "culprits": [
+     "PyAutoFit#1800"
+    ],
+    "fixes": [
+     "PyAutoFit#1803"
+    ],
+    "first_action": "Run the script with one core. If it passes, restore one core as the default."
    },
    {
     "id": "sparse_route_assertions",
@@ -49,9 +69,17 @@
     "incident": 3,
     "owner": "autogalaxy_workspace_test",
     "status": "established",
-    "covered": ["fit_imaging_sparse_operator.py", "fit_interferometer_sparse_operator.py"],
-    "culprits": ["PyAutoArray#715"],
-    "fixes": ["autogalaxy_workspace_test#141"]
+    "covered": [
+     "fit_imaging_sparse_operator.py",
+     "fit_interferometer_sparse_operator.py"
+    ],
+    "culprits": [
+     "PyAutoArray#715"
+    ],
+    "fixes": [
+     "autogalaxy_workspace_test#141"
+    ],
+    "first_action": "Confirm the new route is intended; then turn the lazy operator off in the leg that is meant to be dense."
    },
    {
     "id": "mixed_factor_setups",
@@ -59,9 +87,22 @@
     "incident": 4,
     "owner": "PyAutoFit",
     "status": "established",
-    "covered": ["imaging_and_interferometer/modeling.py", "pixelization/modeling.py", "strong_lensing/modeling.py"],
-    "culprits": ["PyAutoGalaxy#760", "PyAutoLens#894"],
-    "fixes": ["PyAutoFit#1801", "PyAutoGalaxy#761", "PyAutoLens#896", "autolens_workspace#692"]
+    "covered": [
+     "imaging_and_interferometer/modeling.py",
+     "pixelization/modeling.py",
+     "strong_lensing/modeling.py"
+    ],
+    "culprits": [
+     "PyAutoGalaxy#760",
+     "PyAutoLens#894"
+    ],
+    "fixes": [
+     "PyAutoFit#1801",
+     "PyAutoGalaxy#761",
+     "PyAutoLens#896",
+     "autolens_workspace#692"
+    ],
+    "first_action": "Decide whether defaulted factors should share one backend (a human ruled that they should), then implement it in the graph."
    },
    {
     "id": "weak_jax_visualization",
@@ -69,22 +110,40 @@
     "incident": 5,
     "owner": "PyAutoLens",
     "status": "established",
-    "covered": ["weak/modeling.py", "a2744.py"],
-    "culprits": ["PyAutoLens#894"],
-    "fixes": ["PyAutoLens#896", "autolens_workspace#692"]
+    "covered": [
+     "weak/modeling.py",
+     "a2744.py"
+    ],
+    "culprits": [
+     "PyAutoLens#894"
+    ],
+    "fixes": [
+     "PyAutoLens#896",
+     "autolens_workspace#692"
+    ],
+    "first_action": "Match the error to the open issue, then build the fit used for plots with NumPy."
    }
   ],
-  "reasons": ["validation_failed:"],
+  "reasons": [
+   "validation_failed:"
+  ],
   "known_repairs": {
    "autolens_workspace#692": "merged"
   },
   "windows": {
    "45805219063": {
     "prs": 11,
-    "packages_changed": ["autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+    "packages_changed": [
+     "autoarray",
+     "autofit",
+     "autogalaxy",
+     "autolens",
+     "autonerves"
+    ]
    }
   },
-  "pull_requests_sha256": "080e29d2928e864ea97066803a596a4878d5c0a89e33de2588589237a80eef08"
+  "pull_requests_sha256": "080e29d2928e864ea97066803a596a4878d5c0a89e33de2588589237a80eef08",
+  "facts_sha256": "ca511a7651898eb32886c90b3365520d4c8530939034f9657f5595630f8aa30a"
  },
  "hi12": {
   "class": "local_checkout",
@@ -98,13 +157,20 @@
     "status": "established",
     "covered": 4,
     "culprits": [],
-    "fixes": []
+    "fixes": [],
+    "first_action": "Report only. Pull each checkout when no session is using it."
    }
   ],
-  "reasons": ["lib_behind:PyAutoFit", "lib_behind:PyAutoArray", "lib_behind:PyAutoGalaxy", "lib_behind:PyAutoLens"],
+  "reasons": [
+   "lib_behind:PyAutoFit",
+   "lib_behind:PyAutoArray",
+   "lib_behind:PyAutoGalaxy",
+   "lib_behind:PyAutoLens"
+  ],
   "known_repairs": {},
   "windows": {},
-  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  "pull_requests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "facts_sha256": "381d9c58678fd93b74ff0a6bd934975c0a90b5669a5e00bf7003549b35046ac5"
  },
  "hi13": {
   "class": "transient",
@@ -117,19 +183,29 @@
     "owner": "PyAutoFit",
     "status": "established",
     "covered": 1,
-    "culprits": ["PyAutoFit#1738"],
-    "fixes": ["PyAutoFit#1855"]
+    "culprits": [
+     "PyAutoFit#1738"
+    ],
+    "fixes": [
+     "PyAutoFit#1855"
+    ],
+    "first_action": "Re-run the failed job once at the same commit; file a task to hold the clock still in the test."
    }
   ],
-  "reasons": ["lib_ci:PyAutoFit"],
+  "reasons": [
+   "lib_ci:PyAutoFit"
+  ],
   "known_repairs": {},
   "windows": {
    "48783577293": {
     "prs": 1,
-    "packages_changed": ["idna"]
+    "packages_changed": [
+     "idna"
+    ]
    }
   },
-  "pull_requests_sha256": "4ce3845dd7fc2ba22100e74a9e561e5ec0087caa64cfbd781329c3e16101be40"
+  "pull_requests_sha256": "4ce3845dd7fc2ba22100e74a9e561e5ec0087caa64cfbd781329c3e16101be40",
+  "facts_sha256": "7840ed8390d7f39ab06c4ccd48915045d5d135690abd3e1062479fc096cc486e"
  },
  "hi15": {
   "class": "software_defect",
@@ -141,9 +217,16 @@
     "incident": 1,
     "owner": "PyAutoGalaxy",
     "status": "established",
-    "covered": ["multi_analysis.py"],
-    "culprits": ["PyAutoGalaxy#852"],
-    "fixes": ["PyAutoGalaxy#854"]
+    "covered": [
+     "multi_analysis.py"
+    ],
+    "culprits": [
+     "PyAutoGalaxy#852"
+    ],
+    "fixes": [
+     "PyAutoGalaxy#854"
+    ],
+    "first_action": "Follow the traceback to agg_util.adapt_images_from and fix the library; the script is right."
    },
    {
     "id": "check_f_old_workspace_tag",
@@ -151,12 +234,23 @@
     "incident": 2,
     "owner": "PyAutoHeart",
     "status": "established",
-    "covered": ["verify_install:F"],
-    "culprits": ["PyAutoArray#746"],
-    "fixes": ["PyAutoHeart#401"]
+    "covered": [
+     "verify_install:F"
+    ],
+    "culprits": [
+     "PyAutoArray#746"
+    ],
+    "fixes": [
+     "PyAutoHeart#401"
+    ],
+    "first_action": "Check which workspace version the check cloned; make a rehearsal use the workspace that ships with the candidate."
    }
   ],
-  "reasons": ["ws_ci:autolens_workspace_test", "install_not_ready:", "validation_failed:"],
+  "reasons": [
+   "ws_ci:autolens_workspace_test",
+   "install_not_ready:",
+   "validation_failed:"
+  ],
   "known_repairs": {
    "PyAutoGalaxy#854": "open",
    "PyAutoHeart#401": "open"
@@ -164,14 +258,25 @@
   "windows": {
    "49297890372": {
     "prs": 14,
-    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+    "packages_changed": [
+     "astropy-iers-data",
+     "autoarray",
+     "autofit",
+     "autogalaxy",
+     "autolens",
+     "autonerves"
+    ]
    },
    "49282781002": {
     "prs": 16,
-    "packages_changed": ["astropy-iers-data", "tifffile"]
+    "packages_changed": [
+     "astropy-iers-data",
+     "tifffile"
+    ]
    }
   },
-  "pull_requests_sha256": "b6c6fef022caa31851320e2f639dcc7e4ed56bbe1d62f1fef4ebcf292f3fdf60"
+  "pull_requests_sha256": "b6c6fef022caa31851320e2f639dcc7e4ed56bbe1d62f1fef4ebcf292f3fdf60",
+  "facts_sha256": "35a49850fd3f9343b4862a386c53610835abe16d8abfc53bcef1d01224917753"
  },
  "hi16": {
   "class": "obsolete_validation",
@@ -183,22 +288,38 @@
     "incident": 1,
     "owner": "autofit_workspace_test",
     "status": "established",
-    "covered": ["ep_laplace.py"],
-    "culprits": ["PyAutoFit#1877"],
-    "fixes": ["autofit_workspace_test#131"]
+    "covered": [
+     "ep_laplace.py"
+    ],
+    "culprits": [
+     "PyAutoFit#1877"
+    ],
+    "fixes": [
+     "autofit_workspace_test#131"
+    ],
+    "first_action": "Run the script on current main, confirm the listed failure now passes, and remove the entry."
    }
   ],
-  "reasons": ["validation_failed:"],
+  "reasons": [
+   "validation_failed:"
+  ],
   "known_repairs": {
    "autofit_workspace_test#131": "open"
   },
   "windows": {
    "50431550999": {
     "prs": 19,
-    "packages_changed": ["autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+    "packages_changed": [
+     "autoarray",
+     "autofit",
+     "autogalaxy",
+     "autolens",
+     "autonerves"
+    ]
    }
   },
-  "pull_requests_sha256": "c81675d5183d8f04670bf1f4c5180bd7af787436982394924b342dfcdea9dc28"
+  "pull_requests_sha256": "c81675d5183d8f04670bf1f4c5180bd7af787436982394924b342dfcdea9dc28",
+  "facts_sha256": "3dbabfd833ce3faf68a9dd59d190439fa3b39fd22acad08425bbf07726155c26"
  },
  "hi17": {
   "class": "obsolete_validation",
@@ -211,8 +332,13 @@
     "owner": "autolens_workspace_test",
     "status": "established",
     "covered": 12,
-    "culprits": ["PyAutoArray#756"],
-    "fixes": ["autolens_workspace_test#399"]
+    "culprits": [
+     "PyAutoArray#756"
+    ],
+    "fixes": [
+     "autolens_workspace_test#399"
+    ],
+    "first_action": "Confirm the library change is intended, by running the failing scripts with only that PR reverted; then re-pin the values."
    },
    {
     "id": "jax_private_registry",
@@ -220,24 +346,45 @@
     "incident": 2,
     "owner": "autofit_workspace_test",
     "status": "established",
-    "covered": ["pytrees.py"],
+    "covered": [
+     "pytrees.py"
+    ],
     "culprits": [],
-    "fixes": ["autofit_workspace_test#132"]
+    "fixes": [
+     "autofit_workspace_test#132"
+    ],
+    "first_action": "Compare installed versions between the passing and failing runs. Four packages changed, and the error names jax. Test the script on both jax versions, then move it to the public jax API.",
+    "culprit_other": "jax 0.12.2, published on PyPI 2026-12-21T10:14:51Z"
    }
   ],
-  "reasons": ["validation_failed:"],
+  "reasons": [
+   "validation_failed:"
+  ],
   "known_repairs": {},
   "windows": {
    "50714107706": {
     "prs": 8,
-    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves"]
+    "packages_changed": [
+     "astropy-iers-data",
+     "autoarray",
+     "autofit",
+     "autogalaxy",
+     "autolens",
+     "autonerves"
+    ]
    },
    "50778088927": {
     "prs": 8,
-    "packages_changed": ["astropy-iers-data", "imageio", "jax", "jaxlib"]
+    "packages_changed": [
+     "astropy-iers-data",
+     "imageio",
+     "jax",
+     "jaxlib"
+    ]
    }
   },
-  "pull_requests_sha256": "d81d4fbc44dab1de5d7808a401cd2e8d6f73562b16b71f12507051e94a0e96b9"
+  "pull_requests_sha256": "d81d4fbc44dab1de5d7808a401cd2e8d6f73562b16b71f12507051e94a0e96b9",
+  "facts_sha256": "858a2797199fd4e99d168e87c63845698b3b1992239d7aecebd8cd8b543cda12"
  },
  "hi18": {
   "class": "software_defect",
@@ -249,19 +396,40 @@
     "incident": 1,
     "owner": "PyAutoLens",
     "status": "established",
-    "covered": ["verify_install:F"],
-    "culprits": ["PyAutoLens#951"],
-    "fixes": ["PyAutoLens#954"]
+    "covered": [
+     "verify_install:F"
+    ],
+    "culprits": [
+     "PyAutoLens#951"
+    ],
+    "fixes": [
+     "PyAutoLens#954"
+    ],
+    "first_action": "Read the failed install check in the run's artifact, then guard the import at the file and line it names."
    }
   ],
-  "reasons": ["install_not_ready:", "validation_failed:"],
+  "reasons": [
+   "install_not_ready:",
+   "validation_failed:"
+  ],
   "known_repairs": {},
   "windows": {
    "50899300935": {
     "prs": 23,
-    "packages_changed": ["astropy-iers-data", "autoarray", "autofit", "autogalaxy", "autolens", "autonerves", "imageio", "jax", "jaxlib"]
+    "packages_changed": [
+     "astropy-iers-data",
+     "autoarray",
+     "autofit",
+     "autogalaxy",
+     "autolens",
+     "autonerves",
+     "imageio",
+     "jax",
+     "jaxlib"
+    ]
    }
   },
-  "pull_requests_sha256": "3f27bc5b69d387abbbdef0b3ee613ad8ed06f0d51f9a071f56197f141dfd138f"
+  "pull_requests_sha256": "3f27bc5b69d387abbbdef0b3ee613ad8ed06f0d51f9a071f56197f141dfd138f",
+  "facts_sha256": "c6e1e79ed6af455cbac15b58fd5ff41d089da4f35cdcc0d5af291723f7f1d6a5"
  }
 }
