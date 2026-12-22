@@ -3580,7 +3580,8 @@ def _claimed_in_active(mind: Path) -> set[str]:
 
 
 def pick_generated(mind: Path, reads: dict, present: set, cap,
-                   tiers: list[str], ral: dict | None = None
+                   tiers: list[str], ral: dict | None = None,
+                   settled: dict | None = None
                    ) -> tuple[list[dict], list[tuple[str, str]]]:
     """(named, passed over) — the generated prompts (a `Source-key:` header)
     in `mind`'s `draft/` a maintenance brief names, up to `cap[tier]` per
@@ -3628,6 +3629,12 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         if not keys:
             passed.append((rel, f"the fresh {src} read no longer lists {key} — its "
                                 "re-check would close it"))
+            continue
+        # Fixed since the reading that lists it: a shift would only find it
+        # done (PyAutoBrain#909).
+        done = [k for k in keys if k in (settled or {})]
+        if len(done) == len(keys):
+            passed.append((rel, settled[done[0]]))
             continue
         by = {_maintain_write.known_cause(k, covers) for k in keys}
         if not home and "" not in by:
@@ -3684,7 +3691,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             if twin:
                 passed.append((r["path"], f"same cause as {twin}"))
             elif taken >= n:
-                passed.append((r["path"], f"over the {tier} cap ({n})"))
+                passed.append((r["path"], f"over the {tier} cap ({n}): {r['key']}"))
             else:
                 named.append(r)
                 taken += 1
@@ -3740,6 +3747,13 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
         out_of_tier.append({"key": f.key, "source": f.source, "tier": f.tier_floor,
                             "reason": f"tier {f.tier_floor} not in the brief's tiers "
                                       f"({', '.join(tiers)})"})
+    import _closings  # noqa: E402
+    try:
+        settled = _closings.recently_closed(
+            found, reads, mind, now or _dt.datetime.now(_dt.timezone.utc))
+    except Exception as exc:  # noqa: BLE001 — hold nothing rather than lose the brief
+        print(f"batch: closed since the reading: unread ({type(exc).__name__})", file=sys.stderr)
+        settled = {}
     if preview:
         # A preview files nothing, but still accounts for each in-tier finding.
         held, done = [], set()
@@ -3764,7 +3778,7 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
             found, reads, mind, cap=cap,
             state_path=Path(a.maintain_home) / _maintain_write.STATE_NAME,
             now=now, present=present, carried=carried, only=in_tiers,
-            shift=getattr(a, "new", "") or "",
+            shift=getattr(a, "new", "") or "", settled=settled,
             needles=_maintain.fold_needles(found))
     # A finding that needs RAL or a human is never named: it is listed under
     # its own heading, so it never just vanishes (M1, PyAutoBrain#770).
@@ -3776,10 +3790,42 @@ def maintenance_lane(mind: Path, a, *, sources: list[str], cap, tiers: list[str]
             if f.key in in_tiers:
                 needs_ral.append({"key": f.key, "source": f.source, "tier": f.tier_floor,
                                   "reason": why})
-    named, passed = pick_generated(mind, reads, present, cap, tiers, ral=ral)
-    return {"sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
+    named, passed = pick_generated(mind, reads, present, cap, tiers, ral=ral,
+                                   settled=settled)
+    turns = None if preview else shift_turns(mind, getattr(a, "new", "") or "", cap, tiers,
+                                             named, passed, wres,
+                                             [f for f in found if f.key not in settled],
+                                             any(not r.get("ok") or r.get("partial")
+                                                 for r in reads.values()))
+    return {"turns": turns, "sources": sources, "cap": cap, "tiers": tiers, "reads": reads,
             "findings": len(found), "write": wres, "named": named, "passed": passed,
             "out_of_tier": out_of_tier, "needs_ral": needs_ral, "raw": raw, "now": now}
+
+
+def shift_turns(mind: Path, slot: str, cap, tiers: list[str], named, passed, wres,
+                found, unread: bool) -> list[str]:
+    """The record's turn-taking lines (`_turns`, PyAutoBrain#909): reporting
+    only, so a fault costs the section and never the brief."""
+    import _maintain_write  # noqa: E402
+    import _turns  # noqa: E402
+    try:
+        if "judge" not in tiers:
+            return []
+        mine = [r["key"] for r in named if r["tier"] == "judge"]
+        waiting = [m[1] for _p, why in passed
+                   if (m := re.match(r"over the judge cap \(\d+\): (.+)$", why))]
+        waiting += [r["key"] for r in wres["skipped"]
+                    if r["reason"].startswith("deferred — judge cap")]
+        past = [r for r in _turns.read_records(mind) if not slot or r["slot"] < slot]
+        now = [*past, {"slot": slot, "named": mine, "put_off": waiting}]
+        waited = {k: w["waited"] for k, w in _turns.waits(past).items()}
+        limit = _maintain_write.caps_of(cap).get("judge", 0)
+        return _turns.section(_turns.table(now), len(now), mine,
+                              _turns.fairer([*mine, *waiting], waited, limit),
+                              _turns.prevention([f.key for f in found],
+                                                _maintain_write.complete_keys(mind)), unread)
+    except Exception as exc:  # noqa: BLE001
+        return ["", "### Waiting for a turn (unread)", "", f"- unread: {type(exc).__name__}"]
 
 
 def maintenance_section(res: dict) -> str:
@@ -3803,6 +3849,7 @@ def maintenance_section(res: dict) -> str:
     L += ["", f"### Filed ({len(w['filed'])}, cap {w.get('cap')})", ""]
     L += [f"- {r['path']} [{r['tier']}] {r['key']}"
           + (f" (+{len(r['also'])} with the same message)" if r.get("also") else "")
+          + (f" (listed again after {r['refiled_from']})" if r.get("refiled_from") else "")
           for r in w["filed"]] or ["- none"]
     if w.get("hold"):
         L.append(f"- write held: {w['hold']}")
@@ -3831,6 +3878,7 @@ def maintenance_section(res: dict) -> str:
           f"Witness: {r['witness']}" for r in res["named"]] or ["- none"]
     L += ["", f"### Passed over ({len(res['passed'])})", ""]
     L += [f"- {p}: {why}" for p, why in res["passed"]] or ["- none"]
+    L += res.get("turns") or []
     # CLI noise (M7d, PyAutoBrain#784): third-party rows are filed too (human
     # choice 1), and counted on their own line so they never pass unseen.
     if "noise" in res["sources"]:

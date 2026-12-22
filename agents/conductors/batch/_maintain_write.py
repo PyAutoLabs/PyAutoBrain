@@ -547,7 +547,8 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
             f" +{len(closed_as) - 3} more" if len(closed_as) > 3 else "")
         body += [f"Previously filed and closed as {named}; the key is listed again — "
                  f"read {'that record' if len(closed_as) == 1 else 'those records'} "
-                 "before starting.", ""]
+                 "before starting. If one of them merged a fix, the problem is still there "
+                 "after it: say what that fix missed.", ""]
     if f.source == "release":
         body += [f"Heart reason ({ev.get('severity')}, verbatim):", f"> {ev.get('text')}",
                  "", f"Rule `{ev.get('rule')}` → fixable-dev: {ev.get('action')}.", ""]
@@ -903,7 +904,7 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                   state_path: Path | None = None, now=None, guard: bool = True,
                   only=None, needles: dict | None = None,
                   present: set | None = None, carried: set | None = None,
-                  close: bool = True, shift: str = "") -> dict:
+                  close: bool = True, shift: str = "", settled: dict | None = None) -> dict:
     """File at most `cap[tier]` new prompts per tier for `findings` (every
     finding the reads listed). `cap` is {tier: n} (default `DEFAULT_CAPS`),
     or an int that applies to every tier. `total_cap`, when given, also
@@ -937,6 +938,10 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     `shift` (a brief's slot) counts the shifts that met each cause, in
     `state["causes"]`; without it nothing is counted.
 
+    A finding its cause's record closed after the reading that lists it is not
+    filed until a newer reading (`settled`, default
+    `_closings.recently_closed`).
+
     Returns {known: [{path, keys, shifts, first}], filed: [{key, also, path, tier, unattended, difficulty, lane,
     refiled_from?}], skipped: [{key, source, reason}], cleared: [keys],
     closed: [{key, path, record, reason}], hold}."""
@@ -967,6 +972,9 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     docs, queue = corpus(mind)
     records = None   # complete_keys(mind), built on the run's first filing
     covers = covering(docs)
+    if settled is None:
+        import _closings  # noqa: E402 — it reads local git; this module spawns nothing
+        settled = _closings.recently_closed(findings, reads, mind, now)
     met: dict = {}   # covering prompt -> the keys it spared this run
     groups: dict = {}
     for f in rank(findings):
@@ -1031,10 +1039,12 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
                 reason = (f"filed {row.get('filed_at')} as {row['filed']}, since left the "
                           "backlog while the source still lists it — prompt gone since "
                           f"{row.get('gone_since')}; re-filed after 24 h if still listed")
+            elif f.key in settled:
+                reason = settled[f.key]
             else:
                 ready.append(f)
                 continue
-            if how in ("", "exact"):   # a bare mention is not the cause's task
+            if how in ("", "exact") and reason != settled.get(f.key):   # a bare mention is not the cause's task
                 held = held or f"{f.key}: {reason}"
             skip(f, reason)
         if held:   # one cause, one task: the rest wait for the one it has

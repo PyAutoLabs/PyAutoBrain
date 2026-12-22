@@ -953,8 +953,8 @@ def test_pick_generated_names_glance_then_judge_capped_per_tier_round_robin(plai
     assert [r["tier"] for r in named] == ["glance", "glance", "judge", "judge", "judge"]
     assert [r["source"] for r in named[2:]] == ["census", "timing", "census"]
     over = [why for _p, why in passed if why.startswith("over the")]
-    assert over.count("over the glance cap (2)") == 1
-    assert over.count("over the judge cap (3)") == 3
+    assert sum(w.startswith("over the glance cap (2): ") for w in over) == 1
+    assert sum(w.startswith("over the judge cap (3): ") for w in over) == 3
 
 
 def test_a_generated_judge_prompt_that_fits_one_run_enters_the_pool(plain_mind, tmp_path):
