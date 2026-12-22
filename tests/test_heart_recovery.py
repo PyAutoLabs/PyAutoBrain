@@ -788,8 +788,9 @@ def test_an_organ_s_red_workflow_is_the_maintenance_writer_s(mind, tmp_path):
     assert _green.classify({"severity": "red", "text": text})[0]["rule"] == "unmatched"
     doc = {**red(), "red_reasons": [text], "failures": [], "reasons_detail": [
         hi.reason("organ_ci:hub", text, repo="hub", run_url="")]}
-    go(mind, doc, tmp_path)
-    assert drafts(mind) == []
+    row = only(go(mind, doc, tmp_path, lane=OFF)["rows"])
+    assert drafts(mind) == [] and "only the maintenance writer files this" in row["task"]
+    assert "--maintenance" in row["next"] and "--green pick" not in row["next"]
 
 
 def test_a_prompt_the_lane_filed_owns_the_red_and_waits_in_the_backlog(mind, tmp_path):
@@ -872,7 +873,7 @@ def test_an_incident_s_own_draft_never_owns_its_neighbour(mind, tmp_path, monkey
     p = rcv._Pass(mind, hi.t(3), "", SLOT, red(), {}, True, "Heart")
     found = {"repairs": [{"match": "known", "how": "names the check", "kind": "task",
                           "name": mine, "author_role": ""}]}
-    assert p.repairs(found, []) == ([], "")
+    assert p.repairs(found, []) == ([], "", "")
 
 
 def test_a_laptop_checkout_and_stale_evidence_get_no_task(seed, tmp_path):
@@ -1147,6 +1148,116 @@ def test_the_pass_changes_nothing_a_shift_would_run(route, seed, tmp_path, monke
         assert a[1] == b[1] and a[2] == b[2]
 
 
+def validation(at, *labels, **more):
+    """RED release validation, failing on `labels` ("alpha scripts/a.py"), and the
+    YELLOW that Heart gives with it."""
+    doc = red(at=at, **more)
+    doc["failures"] = [hi.fail(x.split()[1], ERROR, 1, project=x.split()[0]) for x in labels]
+    return {**doc, "verdict": "red", "yellow_reasons": [
+        f"workspace validation not passing ({len(labels)} failed, cloud#1: {labels[0]})"]}
+
+
+def about(mind, script):
+    return [p for p in drafts(mind) if script in (mind / p).read_text()]
+
+
+@pytest.mark.parametrize("route", [(), ("--green", "pick"), ("--maintenance",),
+                                   ("--processes", "growth=70,homeostasis=30")])
+def test_one_failing_script_gets_one_task(mind, tmp_path, route):
+    doc = validation(mb.NOW.isoformat(), "alpha scripts/a.py", start=hi.t(1))
+    board, _ = mb._inputs(tmp_path)
+    boards = ("--board-json", str(board), "--census-json", str(tmp_path / "no.json"),
+              "--hygiene-json", str(tmp_path / "ledger.jsonl"))
+    for turn in (1, 2):
+        rc, _, err = compose(mind, doc, tmp_path, *route, *(
+            boards if route and route[0] != "--green" else ()), out=f"b{turn}.md")
+        assert rc == 0, err
+        found = about(mind, "scripts/a.py")
+        assert [Path(p).stem for p in found] == (
+            ["maint_script_alpha_scripts_a_py"] if route else [])
+        text = (tmp_path / f"b{turn}.md").read_text().partition("## Recovery")[2]
+        if route and (turn == 2 or route[0] == "--green"):
+            assert f"Task: {found[0]}" in text
+        else:
+            assert "Task: not filed" in text
+        keep(mind)
+
+
+@pytest.mark.parametrize("where", ["active", "claimed", "draft"])
+@pytest.mark.parametrize("route", [("--green", "pick"), ("--maintenance",)])
+def test_a_started_incident_task_holds_its_checks(mind, tmp_path, where, route):
+    go(mind, red(), tmp_path)                             # Heart gives no YELLOW yet
+    mine = only(drafts(mind))
+    if where == "active":
+        (mind / mine).rename(mind / "active" / Path(mine).name)
+    elif where == "claimed":
+        (mind / "active.md").write_text(f"## {Path(mine).stem}\n- prompt: {mine}\n")
+    keep(mind)
+    doc = validation(mb.NOW.isoformat(), "alpha scripts/a.py")
+    board, _ = mb._inputs(tmp_path)
+    rc, _, err = compose(mind, doc, tmp_path, *route, *(
+        () if route[0] == "--green" else (
+            "--board-json", str(board), "--census-json", str(tmp_path / "no.json"),
+            "--hygiene-json", str(tmp_path / "ledger.jsonl"))))
+    assert rc == 0, err
+    text = (tmp_path / "brief.md").read_text()
+    lanes = [p for p in about(mind, "scripts/a.py") if p != mine]
+    if where == "draft":                                  # nobody works on it: theirs stands
+        assert len(lanes) == 1
+        assert route[0] != "--green" or f"Ready to close: {mine}" in text
+        return
+    assert lanes == [] and "which is under way" in text.partition("## Recovery")[0]
+    assert "1 is in hand" in text.partition("## Recovery")[2]
+    assert not [t for t in _brief.tasks_of(_brief.parse(text)["brief"]) if "incident" in t]
+    # Another project's script of the same name is not held.
+    held = mwr.held_checks(mind, mwr.corpus(mind)[0])
+    assert mwr.key_check("script:alpha_workspace/scripts/a.py") in held
+    assert mwr.key_check("script:beta/scripts/a.py") not in held
+
+
+@pytest.mark.parametrize("route", [("--green", "pick"), ("--maintenance",)])
+@pytest.mark.parametrize("begun", [True, False])
+def test_a_filed_lane_task_is_not_run_beside_a_started_incident_task(mind, tmp_path, route, begun):
+    go(mind, red(), tmp_path)
+    mine = only(drafts(mind))
+    doc = validation(mb.NOW.isoformat(), "alpha scripts/a.py")
+    board, _ = mb._inputs(tmp_path)
+    more = () if route[0] == "--green" else (
+        "--board-json", str(board), "--census-json", str(tmp_path / "no.json"),
+        "--hygiene-json", str(tmp_path / "ledger.jsonl"))
+    assert compose(mind, doc, tmp_path, *route, *more)[0] == 0
+    theirs = only(p for p in about(mind, "scripts/a.py") if p != mine)
+    if begun:
+        (mind / mine).rename(mind / "active" / Path(mine).name)
+    keep(mind)
+    assert compose(mind, doc, tmp_path, *route, *more, out="later.md")[0] == 0
+    tasks = _brief.tasks_of(_brief.parse((tmp_path / "later.md").read_text())["brief"])
+    assert (theirs in tasks) is not begun
+
+
+def test_a_lane_task_for_one_check_of_several_says_what_it_leaves(mind, tmp_path):
+    doc = validation(hi.t(3), "alpha scripts/a.py", "alpha scripts/b.py")
+    path = mind / "draft" / "lane.md"
+    path.write_text("# x\n\nSource-key: script:alpha/scripts/a.py\n"
+                    "<!-- maint-key: script:alpha/scripts/a.py -->\n")
+    row = only(go(mind, doc, tmp_path)["rows"])
+    assert row["owner"] == "draft/lane.md" and drafts(mind) == ["draft/lane.md"]
+    assert row["task"] == "draft/lane.md; not covered: alpha:scripts/b.py"
+
+
+def test_the_feed_s_other_reds_are_named_under_the_headline():
+    feed = {"vantage": "cloud snapshot", "ts": hi.t(3), "reasons_detail": [
+        hi.reason("lib_ci:beta", "beta: CI failure"), hi.reason("x:1", "seen here")]}
+    text = rcv.section({"at": hi.t(3), "doc": {"verdict": "green", "ts": hi.t(3),
+                                               "vantage": "laptop"}, "other": feed, "why": "",
+                        "hold": "", "notes": [], "wrote": [], "error": "", "stale": False,
+                        "rows": [{"incident": "hi-1", "stage": "diagnosing", "checks": ["c"],
+                                  "listed": False, "new": False, "reasons": ["x:1"],
+                                  "owner": "o", "next": "n"}]})
+    assert "The published feed also lists 1 RED reason with no incident here: beta: CI failure." \
+        in text
+
+
 def test_a_draft_of_an_incident_stops_no_other_finding(mind, tmp_path):
     """Both writers skip a finding that a prompt mentions; an incident's draft quotes
     scripts, so it does not count."""
@@ -1215,6 +1326,8 @@ def test_an_issue_is_in_hand_once_active_md_claims_it(mind, tmp_path):
         "## fix-it\n- issue: https://github.com/org/alpha_lib/issues/5\n")
     row = only(go(mind, red(known=known), tmp_path)["rows"])
     assert row["hand"] and not row["human"] and drafts(mind) == []
+    assert row["owner"] == "alpha_lib#5" and "active.md claims alpha_lib#5" in row["task"]
+    assert only(record(mind))["tasks"] == [] and "under way" in row["next"]
 
 
 def test_only_failing_checks_are_counted_as_failing_now(mind, tmp_path):

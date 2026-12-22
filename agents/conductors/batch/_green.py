@@ -413,6 +413,7 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         return res
     corpus, queue = _corpus(mind), ""
     covers = w.covering(corpus)
+    held = w.held_checks(mind, corpus)
     try:
         queue = (mind / "queue.md").read_text(encoding="utf-8")
     except OSError:
@@ -430,7 +431,10 @@ def run(mind: Path, heart: dict, *, mode: str = DEFAULT_MODE, cap: int = DEFAULT
         row = state["keys"].get(finding.key) or {}
         how, path = _match(f, corpus, queue)
         cause = w.known_cause(finding.key, covers)
-        if cause and not (how == "exact" and w.covers_keys(corpus[path])):
+        holder = held.get(w.key_check(finding.key), "")
+        if holder:
+            f["outcome"] = f"held by {holder}, which is under way — not filed"
+        elif cause and not (how == "exact" and w.covers_keys(corpus[path])):
             f["outcome"] = f"known cause, waits for {cause}"   # PyAutoBrain#908
             to_file[finding.key] = f   # the writer skips it and notes the cover
         elif how == "queued":

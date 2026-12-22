@@ -3635,6 +3635,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     sections = _active_claims(mind)
     cands, passed = [], []
     covers = _maintain_write.covering(_maintain_write.corpus(mind)[0])
+    started_for = _maintain_write.held_checks(mind, _maintain_write.corpus(mind)[0])
     for f in sorted(mind.glob("draft/**/*.md")):
         text = f.read_text(encoding="utf-8", errors="replace")
         key = _brief.source_key(text)
@@ -3665,6 +3666,10 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
         done = [k for k in keys if k in (settled or {})]
         if len(done) == len(keys):
             passed.append((rel, settled[done[0]]))
+            continue
+        by = {started_for.get(_maintain_write.key_check(k), "") for k in keys}
+        if "" not in by:
+            passed.append((rel, "held by " + ", ".join(sorted(by)) + ", which is under way"))
             continue
         by = {_maintain_write.known_cause(k, covers) for k in keys}
         if not home and "" not in by:

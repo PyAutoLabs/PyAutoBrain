@@ -507,11 +507,17 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   keep-Heart-green lane's key; the diagnosis. The first three get no second draft. A
   prompt generated for another reason, such as a slow test, never counts.
 - **A failure that the keep-Heart-green lane or the maintenance writer can file** (class
-  `fixable-dev`) never gets an incident draft, whatever the lane's mode or cap: those are
-  tasks a shift runs unattended, and an incident's is not. The section says what the lane
-  did and what comes next. The tasks, tiers, budgets and other drafts of a brief are the
-  same with and without the pass, and an incident's draft never counts as mentioning
-  another finding.
+  `fixable-dev`) never gets an incident draft, whatever the lane's mode or cap: those
+  are tasks a shift runs unattended, and an incident's is not. That is judged by the
+  incident's RED reasons, and by each failing check that Heart also gives as a finding
+  of its own, such as a script in the YELLOW workspace validation line. One task is
+  enough: the section names it, with the checks it does not cover, and names an incident
+  draft it replaces as ready to close. Otherwise the section says what the lane did and
+  what comes next. The tasks, tiers, budgets and other drafts of a brief are the same
+  with and without the pass.
+- **An incident's draft holds nothing until it is started.** Once it is in `active/`, or
+  `active.md` claims it, the lane and the writer file and name nothing for the checks
+  its incident records (`_maintain_write.held_checks`).
 - **Drafts:** 3 filed per compose, those with a question first; a refused one does not
   count. One per incident, and a failure that returns reuses the draft of its last time
   while that is still there. None for a laptop checkout, for stale evidence, from a
