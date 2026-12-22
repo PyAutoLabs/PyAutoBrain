@@ -425,8 +425,10 @@ def turns_sentence(t: dict | None) -> str:
 
 
 def _turns(t: dict | None) -> str:
-    """Which kinds of problem shifts take on. The last column is what a fairer
-    order would have given; no shift uses it."""
+    """Which kinds of problem shifts take on. The last column replays every shift
+    with the longest wait first; `in_use` says whether shifts choose that way."""
+    use = ("Shifts now choose this way, except that something newly broken goes first. It changes"
+           if t and t.get("in_use") else "Shifts do not use that order, and it would change")
     out = f'<h3>Who gets a turn?</h3><p class="say">{_e(turns_sentence(t))}</p>'
     if not t or not t["kinds"]:
         return out
@@ -441,8 +443,8 @@ def _turns(t: dict | None) -> str:
             f'</tr></thead><tbody>{rows}</tbody></table></div>'
             '<p class="say muted">Shifts missed counts those since its last turn. A dash means the '
             "last shift put none off: they may have cleared, not been read, or be waiting for "
-            "another reason. The last column is only a comparison. Shifts do not use that order, and it would change which problems "
-            "are tried, not how many.</p>")
+            f"another reason. The last column replays these shifts with the longest wait first. {use} "
+            "which problems are tried, not how many.</p>")
 
 
 def _why_lasting(r: dict) -> str:

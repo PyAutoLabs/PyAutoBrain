@@ -13,17 +13,20 @@ reads only shift records:
 - **Waited** counts the shifts that put a kind off since its last turn. Only a
   turn resets it: a shift that lists none may just have failed to read them.
 - Only records with a `judge` cap count (2026-11-30 on), and only live shifts.
-- **The shadow order** (`fairer`) says what the longest-waiting kind first would
-  have named. It is recorded and never used: the human decides if it ever is.
+- **The order** (`next_turn`, PyAutoBrain#915): for tasks that need a review, the
+  longest-waiting kind goes first, after an urgent breakage no
+  recent shift took. The human ruled it in on 2026-12-22; `config/maintenance_order.yaml`
+  turns it off. The record keeps what the fixed order would have named.
 - **Prevention candidates** (`prevention`) are listed for a human; nothing files
   them.
 
-Nothing here files, names, ranks or closes anything.
+Nothing here files, names or closes anything.
 """
 
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import _brief
@@ -43,6 +46,13 @@ KIND_NAMES = {
 #: A cause in this many repos, or closed this often and listed again, may
 #: deserve one lasting fix.
 SPAN, RETURNS = 4, 2
+#: Kinds that mean something is broken now: a red one may take the first slot.
+#: Only a new one: not if any of the last `NEW_FOR` shifts named it, so one that
+#: stays red cannot hold the slot.
+BREAKAGES = ("ci", "smoke", "test_run", "test", "validation_report", "script")
+NEW_FOR = 5
+ORDER_CONFIG = Path(__file__).resolve().parents[3] / "config" / "maintenance_order.yaml"
+LONGEST, FIXED = "longest-waiting", "fixed"
 
 _NAMED = re.compile(r"^- (\S+) \[judge\b[^\]]*\] (.+?) — Witness: ", re.M)
 _DEFERRED = re.compile(r"^- (.+) \([\w:.-]+\): deferred — judge cap \d+ reached", re.M)
@@ -125,23 +135,72 @@ def waits(records: list[dict]) -> dict:
     return out
 
 
+def next_turn(rest: list, order: dict, taken: dict) -> int:
+    """Which of `rest` goes next: each item a list of one task's keys, lead key
+    first, in the fixed order. `order` is `policy`'s; `taken` is {kind: slots
+    this shift has given}. The first slot goes to a task with an urgent key,
+    unless a recent shift named that task; then the kind with the fewest slots,
+    the longest wait, and the fixed order. A refused candidate leaves `taken`
+    as it is, so its kind keeps its turn."""
+    urgent, recent = order.get("urgent") or (), order.get("recent") or ()
+    if not taken and urgent:
+        for i, keys in enumerate(rest):
+            if _maintain.cause_of(keys[0]) not in recent and any(k in urgent for k in keys):
+                return i
+    waited = order["waited"]
+    return min(range(len(rest)), key=lambda i: (
+        taken.get(kind(rest[i][0]), 0), -waited.get(kind(rest[i][0]), 0), i))
+
+
 def fairer(pool: list[str], waited: dict, cap: int) -> list[str]:
-    """The `cap` keys of `pool` (in today's order) that the longest-waiting kind
-    first would name: one per kind in turn, so no kind takes two while another
-    waits. `waited` is {kind: shifts}; ties keep the pool's order."""
-    by: dict = {}
-    seen = set()
-    for key in pool:
-        cause = _maintain.cause_of(key)
-        if cause not in seen:
-            seen.add(cause)
-            by.setdefault(kind(key), []).append(key)
-    order = sorted(by, key=lambda k: -waited.get(k, 0))   # stable: ties as listed
-    out, i = [], 0
-    while len(out) < cap and any(i < len(by[k]) for k in order):
-        out += [by[k][i] for k in order if i < len(by[k])]
-        i += 1
-    return out[:cap]
+    """The `cap` keys of `pool` (in the fixed order) that the longest-waiting kind
+    first would name, one per cause. `waited` is {kind: shifts}."""
+    rest = list({_maintain.cause_of(k): k for k in reversed(pool)}.values())
+    rest.sort(key=pool.index)
+    out, taken = [], {}
+    while rest and len(out) < cap:
+        key = rest.pop(next_turn([[k] for k in rest], {"waited": waited}, taken))
+        out.append(key)
+        taken[kind(key)] = taken.get(kind(key), 0) + 1
+    return out
+
+
+def setting(path: Path | None = None) -> str:
+    """`judge:` from `config/maintenance_order.yaml`; anything but the two known
+    words, or an unreadable file, is the fixed order."""
+    try:
+        import yaml
+        cfg = yaml.safe_load((path or ORDER_CONFIG).read_text(encoding="utf-8")) or {}
+        word = str(cfg.get("judge") or "")
+    except Exception:  # noqa: BLE001 — the order never costs a brief
+        word = ""
+    return LONGEST if word == LONGEST else FIXED
+
+
+def policy(mind: Path, slot: str, findings) -> dict | None:
+    """{waited: {kind: shifts}, urgent: {key}, recent: {cause}} for the `judge`
+    tier, or None for
+    the fixed order (as when it cannot be worked out, which is said). `slot`
+    (this shift) is left out of its own history."""
+    if setting() != LONGEST:
+        return None
+    try:
+        return _policy(mind, slot, findings)
+    except Exception as exc:  # noqa: BLE001 — the order never costs a brief
+        print(f"batch: turn order unread ({type(exc).__name__}): the fixed order is used",
+              file=sys.stderr)
+        return None
+
+
+def _policy(mind: Path, slot: str, findings) -> dict:
+    past = [r for r in read_records(mind) if not slot or r["slot"] < slot]
+    recent = {_maintain.cause_of(k) for r in past[-NEW_FOR:] for k in r["named"]}
+    urgent = {f.key for f in findings
+              if kind(f.key) in BREAKAGES and not f.stale
+              and "red" in ((f.evidence or {}).get("severity"), (f.evidence or {}).get("status"))
+              and _maintain.cause_of(f.key) not in recent}
+    return {"waited": {k: w["waited"] for k, w in waits(past).items()}, "urgent": urgent,
+            "recent": recent}
 
 
 def replay(records: list[dict]) -> dict:
@@ -187,8 +246,9 @@ def prevention(listed, closed: dict, returned: dict | None = None) -> list[dict]
 # --- the record -------------------------------------------------------------------
 
 def section(rows: list[dict], shifts: int, named: list[str], would: list[str] | None,
-            candidates: list[dict], unread: bool = False) -> list[str]:
-    """The record's lines: who waits, the shadow order and what to prevent."""
+            candidates: list[dict], unread: bool = False, used: bool = False) -> list[str]:
+    """The record's lines: who waits, the order not used (`would`; `used`: the
+    longest wait went first) and what to prevent."""
     late = [r for r in rows if r["waited"]]
     L = ["", f"### Waiting for a turn ({len(late)})", "",
          f"Over the last {shifts} recorded shift(s), this one included. A turn is a named task "
@@ -200,6 +260,9 @@ def section(rows: list[dict], shifts: int, named: list[str], would: list[str] | 
           for r in late] or ["- none"]
     if would is not None:
         L += ["", f"### Shadow order ({len(would)}, not used)", "",
+              "About what the fixed order would have named. This shift gave the "
+              "longest-waiting kind the first turn, after any urgent breakage."
+              if used else
               "What this shift would have named with the longest-waiting kind first."]
         L += [f"- {k}" + (" (named)" if k in named else "") for k in would] or ["- none"]
     L += ["", f"### Prevention candidates ({len(candidates)})", "",
