@@ -16,7 +16,12 @@ Unknown is null (an empty list for the link lists), never 0 or "". A later
 write names only what it adds (`amend`), so it never erases a known value or
 the human's ruling. The worker's report (`report_path`) is a proposal and is
 untrusted: each field is checked, and a refused one stays null with a note.
-Only `process_adaptation.rule` records a ruling and `withdraw` clears it.
+Only `process_adaptation.rule` records a ruling and `withdraw` clears it. A
+row that cannot be built or would not validate is left out alone and named.
+
+A step can run after its programme's `nothing-ran` row was written; readers
+go through `current`, which leaves such a row out. `changes` and
+`also_used_by` have no writer yet: later phases fill them.
 
 Reads files only: no network, no subprocess, no write.
 """
@@ -24,9 +29,11 @@ Reads files only: no network, no subprocess, no write.
 from __future__ import annotations
 
 import datetime as _dt
+import errno
 import json
-import math
+import os
 import re
+import stat
 from pathlib import Path
 
 import process_adaptation as pa
@@ -57,9 +64,13 @@ REPORT_FIELDS = ("area", "proposed_outcome", "finding", "evidence", "depends_on"
 REPORT_BYTES = 64_000
 MAX_TEXT = {"finding": 500, "machine": 100}
 MAX_QUESTION = 2000
+#: Links in one report field (a row's list only grows), and one link's length.
 MAX_LINKS, MAX_LINK = 20, 300
 MAX_FIGURE = 1e12
 
+#: What a link may not hold: a `..` segment, or a character that could end the
+#: HTML attribute or Markdown link it is rendered in.
+_UNSAFE_LINK = re.compile(r"""(?:^|[/?#])\.\.(?:[/?#]|$)|[<>"'()\[\]`\\]""")
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _DIGEST_LINE = re.compile(r"(?m)^- Adaptation: (\S+) \((pulse|insight)\) — (.+)$")
 
@@ -79,12 +90,13 @@ def _line(value) -> str:
 
 def _figure(value) -> bool:
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and 0 <= value <= MAX_FIGURE)
+            and 0 <= value <= MAX_FIGURE)       # false for nan, inf and a huge integer
 
 
 def _links(value) -> bool:
-    return (isinstance(value, list) and len(value) <= MAX_LINKS
-            and all(_text(v, MAX_LINK) and pa._EVIDENCE.fullmatch(v) for v in value))
+    return (isinstance(value, list)
+            and all(_text(v, MAX_LINK) and pa._EVIDENCE.fullmatch(v)
+                    and not _UNSAFE_LINK.search(v) for v in value))
 
 
 def _choice(value, choices) -> bool:
@@ -185,13 +197,37 @@ def report_path(slot: Path, step: str) -> Path:
     return Path(slot) / "proofs" / f"{step}.experiment.json"
 
 
+def _read_regular(path: Path) -> bytes:
+    """The first bytes of a regular file. The worker owns the path, so neither
+    it nor its folder may be a link, and a FIFO must not block the close.
+    ValueError for anything but a regular file."""
+    path = Path(path)
+    folder = fd = None
+    try:
+        folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            return fh.read(REPORT_BYTES + 1)
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENXIO):
+            raise ValueError("not a regular file") from None
+        raise
+    finally:
+        for f in (fd, folder):
+            if f is not None:
+                os.close(f)
+
+
 def read_report(path: Path, programme: str | None) -> tuple[dict, list[str]]:
     """(the report's accepted fields, notes on what was missing or refused)."""
     try:
-        with open(path, "rb") as fh:
-            raw = fh.read(REPORT_BYTES + 1)
+        raw = _read_regular(path)
     except FileNotFoundError:
         return {}, ["no worker report"]
+    except ValueError as e:
+        return {}, [f"worker report refused: {e}"]
     except OSError as e:
         return {}, [f"worker report unread ({type(e).__name__})"]
     if len(raw) > REPORT_BYTES:
@@ -205,7 +241,7 @@ def read_report(path: Path, programme: str | None) -> tuple[dict, list[str]]:
     ok = {"area": lambda v: _choice(v, AREAS.get(programme, ())),
           "proposed_outcome": lambda v: _choice(v, OUTCOMES),
           "estimated": lambda v: isinstance(v, list) and all(_choice(x, FIGURES[1:]) for x in v),
-          "evidence": _links, "depends_on": _links,
+          **{k: (lambda v: _links(v) and len(v) <= MAX_LINKS) for k in ("evidence", "depends_on")},
           **{k: (lambda v, n=n: _text(v, n)) for k, n in MAX_TEXT.items()},
           **{k: _figure for k in FIGURES[1:]}}
     out, notes = {}, []
@@ -302,7 +338,7 @@ def _experiment(slot: Path, mind: Path | None, counters: dict, step: str, pick: 
                      for k, v in figures.items()},
         "state": state, "proposed_outcome": report.get("proposed_outcome"),
         "finding": report.get("finding"),
-        "evidence": list(dict.fromkeys(urls + report.get("evidence", [])))[:MAX_LINKS],
+        "evidence": list(dict.fromkeys(urls + report.get("evidence", []))),
         "depends_on": report.get("depends_on", []), "also_used_by": None, "ruling": None,
         "changes": [], "notes": notes,
     }
@@ -312,6 +348,11 @@ def _urls(counters: dict, step: str) -> list[str]:
     """The PRs and issues the step's `.done` named."""
     out = (counters.get("outcomes") or {}).get(step) or {}
     return [u for u in [*(out.get("prs") or []), *(out.get("issues") or [])] if _links([u])]
+
+
+def _bare(name: str) -> str:
+    """A campaign's id without the `<organ>:` prefix a brief may give it."""
+    return name.split(":")[-1]
 
 
 def _programmes(slot: Path, mind: Path | None, names: list[str]) -> dict[str, str | None]:
@@ -356,10 +397,12 @@ def _nothing_ran(slot: Path, brief: dict, counters: dict, programme: str | None,
     names for it ran none, from what the shift recorded (`_held_steps`), else
     the campaign's line in the digest."""
     said, held = _digest_said(slot), _held_steps(counters)
+    prefixes = {n: pa.step_id(programme or "", _bare(n), "") for n in names}
+    owner = {t: max((p for p in prefixes.values() if t.startswith(p)), key=len, default="")
+             for t in held if t}        # campaigns `a` and `a-b` both prefix a step of `a-b`
     why = []
     for n in names:
-        prefix = pa.step_id(programme or "", n.split(":")[-1], "")
-        mine = [f"{t}: {w}" for t, w in held.items() if t and t.startswith(prefix)]
+        mine = [f"{t}: {w}" for t, w in held.items() if owner.get(t) == prefixes[n]]
         state = said.get(n, (None, ""))[1]
         ready = re.match(r"(\S+) ready; runs;", state)
         if mine:
@@ -377,23 +420,65 @@ def _nothing_ran(slot: Path, brief: dict, counters: dict, programme: str | None,
 
 
 def rows(slot: Path, mind: Path | None, brief: dict, counters: dict,
-         report_file: Path | None = None) -> list[dict]:
+         report_file: Path | None = None, dropped: list | None = None) -> list[dict]:
     """The shift's whole rows, [] for a brief without an Adaptation block:
     one per step that ran, then one per programme the brief names that ran
-    none. `report_file` stands in for the worker's report (a backfill)."""
+    none. `report_file` stands in for the worker's report (a backfill). A row
+    that cannot be built is named in `dropped` (raises without one)."""
     names = pa.named(brief)
     if not names:
         return []
-    out = [_experiment(slot, mind, counters, step, pick, workers, report_file)
-           for step, pick in (counters.get("picks") or {}).items()
-           if pick.get("step") and (workers := _workers(counters, step))]
-    ran = {r["programme"] for r in out}
-    of = _programmes(slot, mind, names)
-    return out + [_nothing_ran(slot, brief, counters, p, [n for n in names if of[n] == p])
-                  for p in dict.fromkeys(of.values()) if p not in ran]
+    out, ran = [], []           # ran: (campaign, its programme), a dropped row's too
+    for step, pick in (counters.get("picks") or {}).items():
+        if not pick.get("step") or not (workers := _workers(counters, step)):
+            continue
+        ran.append((_bare(str(pick.get("campaign") or "")),
+                    pick.get("organ") if pick.get("organ") in AREAS else None))
+        try:
+            out.append(_experiment(slot, mind, counters, step, pick, workers, report_file))
+        except Exception as e:  # noqa: BLE001 — one bad row never costs the others
+            _drop(dropped, step, f"{type(e).__name__}: {e}")
+    of = {n: p or dict(ran).get(_bare(n)) for n, p in _programmes(slot, mind, names).items()}
+    for p in dict.fromkeys(of.values()):
+        if p in {organ for _, organ in ran}:
+            continue
+        try:
+            out.append(_nothing_ran(slot, brief, counters, p, [n for n in names if of[n] == p]))
+        except Exception as e:  # noqa: BLE001 — as above
+            _drop(dropped, p or pa.PROCESS.NAME, f"{type(e).__name__}: {e}")
+    return out
+
+
+# --- reading ------------------------------------------------------------------------------
+
+def _overtaken(quiet: dict, others: list[dict]) -> bool:
+    """Whether every campaign of a `nothing-ran` row is in another row of its
+    slot; a programme no board could name matches either."""
+    seen = {(r.get("programme"), _bare(c)) for r in others if r.get("slot") == quiet["slot"]
+            for c in r.get("campaigns") or [r.get("campaign") or ""]}
+    mine = quiet["programme"]
+    return all(any(c == _bare(name) and (p == mine or None in (p, mine)) for p, c in seen)
+               for name in quiet["campaigns"])
+
+
+def current(rows: list[dict]) -> list[dict]:
+    """`rows` as a reader should see them: without a `nothing-ran` row whose
+    slot and programme also has an experiment (its step ran after all)."""
+    ran = [r for r in rows if r.get("kind") == EXPERIMENT and not validate(r)]
+    keys = {(r["slot"], r["programme"]) for r in ran}
+    return [r for r in rows if r.get("kind") != NOTHING_RAN or validate(r)
+            or not ((r["slot"], r["programme"]) in keys if r["programme"]
+                    else _overtaken(r, ran))]
 
 
 # --- writing ------------------------------------------------------------------------------
+
+def _drop(dropped: list | None, name: str, why: str) -> None:
+    """Note one row left out, or raise when the caller keeps no such list."""
+    if dropped is None:
+        raise ValueError(f"{name}: {why}")
+    dropped.append(f"{name}: {why}"[:300])
+
 
 def amend(old: dict | None, new: dict) -> dict | None:
     """What to upsert so the stored row `old` gains what `new` knows, or None
@@ -406,46 +491,61 @@ def amend(old: dict | None, new: dict) -> dict | None:
     out = {k: v for k, v in new.items() if v is not None
            and not (k in ("question", "question_source") and old.get("question"))}
     for k in LINKS:
-        out[k] = list(dict.fromkeys([*(old.get(k) or []), *new[k]]))[:MAX_LINKS]
+        out[k] = list(dict.fromkeys([*(old.get(k) or []), *new[k]]))
     out["measured"] = {k: (old.get("measured") or {}).get(k, v) if v == "unknown" else v
                        for k, v in new["measured"].items()}
     out = {k: v for k, v in out.items() if v != old.get(k)}
     return {KEY: new[KEY], **out} if out else None
 
 
-def updates(new_rows: list[dict], stored: dict[str, dict]) -> list[dict]:
-    """The upsert rows for `new_rows` over `stored` ({id: row}). Raises
-    ValueError when a row would not validate."""
+def updates(new_rows: list[dict], stored: dict[str, dict],
+            dropped: list | None = None) -> list[dict]:
+    """The upsert rows for `new_rows` over `stored` ({id: row}). A row that
+    would not validate is named in `dropped` (raises without one). A
+    `nothing-ran` row whose campaigns the slot's stored rows already answer
+    for is not added: a rerun that cannot read a board names them anew."""
     out = []
     for new in new_rows:
         old = stored.get(new[KEY])
-        row = amend(old, new)
-        if row is None:
-            continue
-        errs = validate({**(old or {}), **row})
+        try:
+            if not old and new["kind"] == NOTHING_RAN and _overtaken(new, list(stored.values())):
+                continue
+            row = amend(old, new)
+            errs = validate({**(old or {}), **row}) if row else []
+        except Exception as e:  # noqa: BLE001 — one bad row never costs the others
+            row, errs = None, [f"{type(e).__name__}: {e}"]
         if errs:
-            raise ValueError(f"{new[KEY]}: " + "; ".join(errs))
-        out.append(row)
+            _drop(dropped, new[KEY], "; ".join(errs))
+        elif row:
+            out.append(row)
     return out
 
 
 def _op(row: dict) -> dict:
-    return {"op": "jsonl-upsert", "path": EXPERIMENTS_JSONL, "key": KEY, "row": row}
+    """The upsert of one row. Its link lists join what Mind main holds when the
+    op is applied: the checkout read here can be behind it."""
+    return {"op": "jsonl-upsert", "path": EXPERIMENTS_JSONL, "key": KEY, "row": row,
+            "union": list(LINKS)}
 
 
-def ops(slot: Path, mind: Path, brief: dict, counters: dict) -> list[dict]:
+def by_id(text: str) -> dict[str, dict]:
+    """{id: row} of the file's rows that have an id."""
+    return {r[KEY]: r for r in read(text)[0] if isinstance(r.get(KEY), str)}
+
+
+def ops(slot: Path, mind: Path, brief: dict, counters: dict,
+        dropped: list | None = None) -> list[dict]:
     """The Mind ops that record this shift's rows, over the Mind's file and
     what this shift has queued or committed already."""
-    new = rows(slot, mind, brief, counters)
+    new = rows(slot, mind, brief, counters, dropped=dropped)
     if not new:
         return []
     import _mind_writer as mw  # noqa: E402 — `_contract` put the batch directory on the path
-    stored = {r.get(KEY): r for r in read(mind_text(mind))[0]}
+    text = mind_text(mind)
     for op in mw.committed_ops(slot) + [mw._op_of(f) for f in mw.pending_ops(slot)]:
-        if op.get("path") == EXPERIMENTS_JSONL:
-            row = op["row"]
-            stored[row[KEY]] = {**stored.get(row[KEY], {}), **row}
-    return [_op(r) for r in updates(new, stored)]
+        if op.get("path") == EXPERIMENTS_JSONL and KEY in (op.get("row") or {}):
+            text = mw.jsonl_upsert(text, KEY, op["row"], LINKS)
+    return [_op(r) for r in updates(new, by_id(text), dropped)]
 
 
 def _latest(mind: Path, step: str) -> tuple[dict | None, str]:

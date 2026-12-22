@@ -14,6 +14,7 @@ import datetime as _dt
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -379,6 +380,49 @@ def test_a_malformed_report_is_noted_on_the_row(tmp_path, monkeypatch):
     assert row["cpu_seconds"] is None and row["measured"]["cpu_seconds"] == "unknown"
 
 
+@pytest.mark.parametrize("make", ["fifo", "link", "linked folder", "folder"])
+def test_a_report_that_is_not_a_regular_file_is_refused_at_once(tmp_path, make):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "r.json").write_text(json.dumps({"finding": "secret"}))
+    path = tmp_path / "proofs" / "r.json"
+    if make == "linked folder":
+        path.parent.symlink_to(outside)
+    else:
+        path.parent.mkdir()
+        {"fifo": lambda: os.mkfifo(path), "link": lambda: path.symlink_to(outside / "r.json"),
+         "folder": path.mkdir}[make]()
+    # In a child process: a blocking open would hang the whole suite.
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import _experiments as ex; "
+            "print(ex.read_report(sys.argv[2], 'insight'))")
+    res = subprocess.run([sys.executable, "-c", code, str(BRAIN / "agents" / "physiology"),
+                          str(path)], capture_output=True, text=True, timeout=60)
+    assert res.stdout.strip() == "({}, ['worker report refused: not a regular file'])", res.stderr
+
+
+def test_a_huge_integer_is_refused_alone(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text('{"gpu_seconds": 5, "cpu_seconds": 1' + "0" * 400 + "}")
+    assert ex.read_report(path, "insight") == (
+        {"gpu_seconds": 5}, ["worker report: cpu_seconds refused"])
+
+
+@pytest.mark.parametrize("link, ok", [
+    ("a/../../../etc/passwd", False), ("../../.ssh/id_rsa", False), ("a/..#L1", False),
+    ("https://x/../y", False), ('https://x/"><script>', False), ("https://x/'onload=", False),
+    ("https://x/](javascript:alert(1))", False), ("https://x/`id`", False),
+    ("https://x/a\\b", False), ("https://x/a..b?q=1#c", True), ("a/b..c/d.json#L1-L2", True)])
+def test_a_link_that_could_leave_the_repo_or_break_a_page_is_refused(link, ok):
+    assert ex._links([link]) is ok
+
+
+def test_a_finding_may_hold_a_less_than_sign(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps({"finding": "A beats B, p < 0.05 and > 3 sigma."}))
+    assert ex.read_report(path, "insight") == (
+        {"finding": "A beats B, p < 0.05 and > 3 sigma."}, [])
+
+
 # --- unknown never erases -------------------------------------------------------------------
 
 def _real(tmp_path, name) -> Path:
@@ -406,6 +450,119 @@ def test_null_never_erases_a_value(tmp_path):
               "evidence": ["c/d"]}
     [row] = ex.updates([unread], {new["id"]: old})
     assert row == {"id": new["id"], "evidence": [*new["evidence"], "c/d"]}
+
+
+def test_one_bad_row_is_left_out_and_named(tmp_path):
+    [good] = _rows_of(_real(tmp_path, "2026-12-21-am"), tmp_path / "mind")
+    bad = {**good, "id": f"{good['slot']}/other", "step": "other", "state": "odd"}
+    dropped = []
+    assert ex.updates([bad, good], {}, dropped) == [good]
+    assert dropped == [f"{bad['id']}: bad state: 'odd'"]
+    with pytest.raises(ValueError, match="bad state"):
+        ex.updates([bad, good], {})
+
+
+@sf.needs_ledger_merge
+def test_a_row_that_cannot_be_built_costs_no_other_row(tmp_path, monkeypatch):
+    s = Shift(tmp_path, monkeypatch, _mixed("hard tools", minutes=90))
+    s.tick()
+    s.end(report=None)
+    build = ex._experiment
+
+    def flaky(slot, mind, counters, step, *a):
+        if step == STEP:
+            raise OverflowError("boom")
+        return build(slot, mind, counters, step, *a)
+    monkeypatch.setattr(ex, "_experiment", flaky)
+    r = s.tick(AFTER)
+    assert r["action"] == "digest" and r["post"]["posted"]
+    assert r["experiments_error"] == f"{STEP}: OverflowError: boom"
+    assert set(s.rows()) == {f"{SLOT}/pulse-tools-measure"}     # and no quiet insight row
+
+
+@sf.needs_ledger_merge
+def test_a_late_sweep_keeps_the_links_only_mind_main_has(tmp_path, monkeypatch):
+    """The links reach main after the close and the canonical checkout is never
+    pulled, so only the writer sees them."""
+    s = Shift(tmp_path, monkeypatch)
+    s.tick()
+    s.tick(AFTER)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(s.bare), str(other))
+    path = other / ex.EXPERIMENTS_JSONL
+    path.write_text(mw.jsonl_upsert(path.read_text(), "id", {
+        "id": ROW, "evidence": ["added/by-hand.md"], "changes": ["https://example.org/pr/1"]}))
+    sf.push(other, "links")
+    s.end()
+    assert s.tick(AFTER + _dt.timedelta(minutes=10))["action"] == "late"
+    [row] = s.rows().values()
+    assert row["evidence"] == ["added/by-hand.md", tse.PR, "proj_hard/results/pilot.json"]
+    assert row["changes"] == ["https://example.org/pr/1"]
+
+
+def test_a_quiet_row_that_cannot_be_built_costs_no_other_row(tmp_path, monkeypatch):
+    slot = _real(tmp_path, "2026-12-21-am")
+    counters = json.loads((slot / "counters.json").read_text())
+    [step] = [t for t, p in counters["picks"].items() if p.get("step")]
+    brief = tse._named("insight:" + counters["picks"][step]["campaign"].split(":")[-1],
+                       "pulse:tools")
+
+    def broken(*_a):
+        raise KeyError("why")
+    monkeypatch.setattr(ex, "_nothing_ran", broken)
+    dropped = []
+    rows = ex.rows(slot, tmp_path / "mind", brief, counters, dropped=dropped)
+    assert [r["step"] for r in rows] == [step] and dropped == ["pulse: KeyError: 'why'"]
+
+
+def test_a_link_list_has_no_ceiling(tmp_path):
+    [new] = _rows_of(_real(tmp_path, "2026-12-21-am"), tmp_path / "mind")
+    old = {**new, "evidence": [f"a/{n}" for n in range(ex.MAX_LINKS)]}
+    [row] = ex.updates([new], {new["id"]: old})
+    assert row["evidence"] == old["evidence"] + new["evidence"]
+
+
+def test_an_upsert_without_union_still_replaces_a_list():
+    text = mw.jsonl_upsert("", "id", {"id": "a", "x": [1, 2]})
+    assert json.loads(mw.jsonl_upsert(text, "id", {"id": "a", "x": [3]}))["x"] == [3]
+    assert json.loads(mw.jsonl_upsert(text, "id", {"id": "a", "x": [3, 1]}, ["x"]))["x"] \
+        == [1, 2, 3]
+
+
+# --- which row stands ---------------------------------------------------------------------------
+
+def _quiet(programme, *campaigns, slot="2026-12-21-am"):
+    return {"id": f"{slot}/{programme or 'adaptation'}", "slot": slot, "kind": "nothing-ran",
+            "programme": programme, "campaigns": list(campaigns), "reason": "r"}
+
+
+def test_a_step_that_ran_after_all_overtakes_the_quiet_row(tmp_path, capsys):
+    [ran] = _rows_of(_real(tmp_path, "2026-12-21-am"), tmp_path / "mind")
+    stale, unnamed = _quiet("insight", "x"), _quiet(None, ran["campaign"])
+    kept = [_quiet("pulse", "x"), _quiet("insight", "x", slot="2026-12-21-pm")]
+    assert ex.current([stale, unnamed, *kept, ran]) == [*kept, ran]
+    _seed(tmp_path, stale, *kept, ran)
+    assert cli.main(["experiments", "--check", "--mind", str(tmp_path)]) == 0
+    said = capsys.readouterr().out
+    assert stale["id"] + "  " not in said and kept[0]["id"] in said and ran["id"] in said
+
+
+def test_a_rerun_that_cannot_read_a_board_adds_no_second_quiet_row(tmp_path):
+    first, again = _quiet("insight", "a", "insight:b"), _quiet(None, "a", "insight:b")
+    assert ex.updates([again], {first["id"]: first}) == []
+    assert ex.updates([first], {again["id"]: again}) == []
+    more = _quiet(None, "a", "c")
+    assert ex.updates([more], {first["id"]: first}) == [more]
+    assert ex.updates([_quiet("pulse", "a")], {first["id"]: first}) == [_quiet("pulse", "a")]
+
+
+def test_a_held_step_belongs_to_the_longest_matching_campaign(tmp_path):
+    slot = tmp_path / SLOT
+    slot.mkdir()
+    counters = {"passed_over": {"insight-a-b-t": {"why": "too dear", "at": "T"}}}
+    [row] = ex.rows(slot, tmp_path, tse._named("insight:a", "insight:a-b"), counters)
+    assert row["reason"] == ("insight:a: the reason was not saved; "
+                             "insight-a-b-t: too dear (last at T)")
 
 
 def test_an_unmeasured_session_leaves_the_tokens_unknown():
@@ -506,7 +663,8 @@ def test_only_withdrawing_a_verdict_clears_the_ruling(tmp_path, kind):
 # --- the two past shifts, and the CLI -----------------------------------------------------------
 
 def test_the_am_shift_is_reproduced(tmp_path):
-    [row] = _rows_of(_real(tmp_path, "2026-12-21-am"), tmp_path / "mind")
+    slot = _real(tmp_path, "2026-12-21-am")
+    [row] = _rows_of(slot, tmp_path / "mind")
     assert ex.validate(row) == []
     assert row["id"] == ("2026-12-21-am/insight-gaussian-x3-release-drift-"
                          "nss_blend_release_check")
@@ -516,7 +674,8 @@ def test_the_am_shift_is_reproduced(tmp_path):
     assert row["programme"] == "insight" and row["area"] == "inference"
     assert row["question_source"] == "title"                          # no board beside this Mind
     assert row["cpu_seconds"] is None and row["proposed_outcome"] is None
-    assert row["ruling"] is None and row["evidence"][0].endswith("/autofit_inference/pull/25")
+    outcome = json.loads((slot / "counters.json").read_text())["outcomes"][row["step"]]
+    assert row["ruling"] is None and row["evidence"][0] == outcome["prs"][0]
 
 
 def test_the_pm_shift_says_its_reason_was_not_saved(tmp_path):

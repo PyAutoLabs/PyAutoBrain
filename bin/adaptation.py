@@ -112,27 +112,31 @@ def _backfill(slot: Path, mind: Path, report: Path | None, out: Path | None) -> 
         brief = _brief.parse((slot / f"{slot.name}.md").read_text(encoding="utf-8"))["brief"]
         counters = json.loads((slot / "counters.json").read_text(encoding="utf-8"))
         text = out.read_text(encoding="utf-8") if out and out.exists() else ""
-        stored = {r.get(_experiments.KEY): r for r in _experiments.read(text)[0]}
+        dropped: list[str] = []
         rows = _experiments.updates(
-            _experiments.rows(slot, mind, brief or {}, counters, report), stored)
+            _experiments.rows(slot, mind, brief or {}, counters, report, dropped),
+            _experiments.by_id(text), dropped)
     except (OSError, ValueError) as e:
         print(f"adaptation experiments: refused — {e}")
         return 1
     for row in rows:
         print(json.dumps(row, sort_keys=True))
         text = _mind_writer.jsonl_upsert(text, _experiments.KEY, row)
+    for why in dropped:
+        print(f"adaptation experiments: left out — {why}", file=sys.stderr)
     if not rows:
         print("adaptation experiments: nothing to write")
     elif out:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
-    return 0
+    return 1 if dropped else 0
 
 
 def _experiments_verb(args, mind: Path) -> int:
     if args.backfill:
         return _backfill(args.backfill, mind, args.report, args.out)
     rows, errs = _experiments.read(_experiments.mind_text(mind))
+    rows = _experiments.current(rows)
     if args.json:
         print(json.dumps(rows, indent=2))
     elif not rows:

@@ -5056,7 +5056,7 @@ def _queue_pilot(slot: Path, mind: Path, brief: dict, counters: dict, *,
     """The shift's one pilot row, as an upsert keyed by slot: `pilot.jsonl`
     (machine-readable) and `pilot.md` (its render, the human's `?` cells kept).
     An Adaptation block's experiment rows go with it (`_experiments.ops`).
-    Returns why those could not be built, for the tick log, else ""."""
+    Returns why any of those could not be built, for the tick log, else ""."""
     record = _digest.pilot_record(slot.name, brief, counters, amended=amended)
     ledger = slot / _mind_writer.LEDGER_DIR
     _mind_writer.queue_op(ledger, {"op": "jsonl-upsert", "path": _digest.PILOT_JSONL,
@@ -5068,11 +5068,12 @@ def _queue_pilot(slot: Path, mind: Path, brief: dict, counters: dict, *,
         return ""
     try:
         import _experiments  # noqa: E402 — inside the try: the close must still finish
-        for op in _experiments.ops(slot, mind, brief, counters):
+        dropped: list[str] = []
+        for op in _experiments.ops(slot, mind, brief, counters, dropped):
             _mind_writer.queue_op(ledger, op)
     except Exception as e:  # noqa: BLE001 — a missing row never breaks a close
         return f"{type(e).__name__}: {e}"[:300]
-    return ""
+    return "; ".join(dropped)
 
 
 def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,

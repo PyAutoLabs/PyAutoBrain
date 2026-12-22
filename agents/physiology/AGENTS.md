@@ -18,8 +18,12 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   step, and one per programme that ran none saying why, in Mind's
   `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`
   the upserts its close queues, `ruling_op` and `unruling_op` the ones `rule` and
-  `withdraw` return, `read` and `validate` check the file. Unknown is null; a later write never erases a
-  known value or a ruling; the worker's report is a checked proposal.
+  `withdraw` return, `read` and `validate` check the file. Unknown is null; a
+  later write never erases a known value, a link or a ruling; the worker's report
+  is a checked proposal. Read the rows through `current`: it leaves out a
+  `nothing-ran` row when the same slot and programme has an experiment row (the
+  step ran after all). Nothing writes `changes` or `also_used_by` yet; later
+  phases fill them. Escape every text field you render.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the

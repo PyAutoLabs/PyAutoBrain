@@ -38,7 +38,8 @@ Ops (one JSON object per file, applied in file-name order):
   `record-key` sets one top-level `- key: value` line of a batch record.
   Either is skipped when its file is no longer on main.
 - `jsonl-upsert` keeps one JSON line per `row[key]` (other fields of a
-  replaced line kept); `table-upsert` does the same for a Markdown row keyed
+  replaced line kept; an optional `union` names list fields that are added to
+  the line's own list instead of replacing it); `table-upsert` does the same for a Markdown row keyed
   by its first cell, keeping an old cell where the new one is `?`, and writes
   `header` first into a missing file.
 - `queue-retire`, `question-add` and `question-retire` run PyAutoMind's own
@@ -287,6 +288,9 @@ def validate_op(op: dict, lm) -> list[str]:
         if not isinstance(key, str) or not isinstance(row, dict) \
                 or not isinstance(row.get(key), str) or not row.get(key):
             errs.append("jsonl-upsert: row must be an object carrying its key")
+        union = op.get("union", [])
+        if not isinstance(union, list) or not all(isinstance(k, str) for k in union):
+            errs.append("jsonl-upsert: union must be a list of field names")
     if kind == "table-upsert":
         row = op.get("row")
         if not str(op.get("path", "")).endswith(".md"):
@@ -560,7 +564,8 @@ def apply_op(tree: Path, op: dict, lm, ctx: dict | None = None) -> str | None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(jsonl_upsert(target.read_text(encoding="utf-8")
                                        if target.exists() else "",
-                                       op["key"], op["row"]), encoding="utf-8")
+                                       op["key"], op["row"], op.get("union", ())),
+                          encoding="utf-8")
     elif kind == "table-upsert":
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(table_upsert(target.read_text(encoding="utf-8")
@@ -836,8 +841,10 @@ def table_append(text: str, heading: str, row: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def jsonl_upsert(text: str, key: str, row: dict) -> str:
-    """`text` (JSON lines) with exactly one line whose `key` is `row[key]`."""
+def jsonl_upsert(text: str, key: str, row: dict, union=()) -> str:
+    """`text` (JSON lines) with exactly one line whose `key` is `row[key]`. A
+    list field named in `union` is added to the line's own list, not put in
+    its place."""
     out, hit = [], False
     for line in text.splitlines():
         try:
@@ -846,7 +853,9 @@ def jsonl_upsert(text: str, key: str, row: dict) -> str:
             old = None
         if isinstance(old, dict) and old.get(key) == row[key]:
             if not hit:
-                out.append(json.dumps({**old, **row}, sort_keys=True))
+                lists = {k: old[k] + [v for v in row[k] if v not in old[k]] for k in union
+                         if isinstance(old.get(k), list) and isinstance(row.get(k), list)}
+                out.append(json.dumps({**old, **row, **lists}, sort_keys=True))
                 hit = True
             continue  # a duplicate from before: dropped, one line per key
         out.append(line)
