@@ -68,8 +68,8 @@ merged.
 
 The human rules the rows in PyAutoReduce `autoreduce/maturity.yaml`. Propose a
 verdict with its evidence and stop; never set `ruled: true` yourself. A bar
-passes only when code on PyAutoReduce `main` reproduces the result through the
-autoreduce_workspace script. The generated status surfaces follow the ruling.
+passes only when released PyAutoReduce code reproduces the result through the
+autoreduce_workspace script; code that is only on `main` waits for a release. The generated status surfaces follow the ruling.
 
 Then retire the project with `cortex.py retire`, on the human's ask.
 

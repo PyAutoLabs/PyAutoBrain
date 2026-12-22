@@ -75,8 +75,9 @@ PyAutoReduce `docs/maturity/README.md` owns the rules. Each row is one
 instrument, filter and product (`mosaic` or `exposures`), with two bars:
 `bar1_stars` for STAR evidence and `bar2_lensing` for LENS evidence.
 
-1. Run the autoreduce_workspace script on PyAutoReduce `main`. Note the full
-   commit SHA and where the numbers are.
+1. Run the autoreduce_workspace script on released PyAutoReduce code. Note the
+   full commit SHA and where the numbers are. `git tag --contains <SHA>` must
+   list a release.
 2. Show the human the numbers and the proposed status. They rule it.
 3. Edit the row and its decision page. A `passed` bar needs a `reproduction:`
    block with `script`, `pyautoreduce_revision` and `result`.
