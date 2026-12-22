@@ -448,6 +448,7 @@ def turns_of(mind: Path) -> dict | None:
         import _turns
         records = _turns.read_records(mind)
         return {"shifts": len(records), "kinds": _turns.table(records),
+                "in_use": _turns.setting() == _turns.LONGEST,
                 "closed": W.complete_keys(mind)}
     except Exception:  # noqa: BLE001 — the page says it could not be read
         return None

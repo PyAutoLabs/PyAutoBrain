@@ -4,6 +4,7 @@ shift, which started a fix merged the night before."""
 
 from __future__ import annotations
 
+import dataclasses as dc
 import datetime as dt
 import os
 import subprocess
@@ -268,3 +269,140 @@ def test_the_page_says_who_waits_in_plain_words():
     gap = C._turns({"shifts": 4, "kinds": T.table([*SHIFTS, _rec("s3", [], [])])})
     assert "waiting for another reason" in gap and "No kind of problem" not in gap and "<td>–</td>" in gap
     assert "No shift has recorded" in C._turns({"shifts": 0, "kinds": []})
+    assert "Shifts now choose this way" in C._turns({**t, "in_use": True})
+
+
+# --- the order in use (PyAutoBrain#915) -------------------------------------------
+
+RED = {"severity": "red"}
+
+
+def _order(waited=None, urgent=()):
+    return {"waited": waited or {}, "urgent": set(urgent)}
+
+
+def _filed(mind, findings, order, cap=3):
+    res = W.file_findings(findings, {s: _read(1) for s in {f.source for f in findings}}, mind,
+                          cap=cap, guard=False, state_path=mind.parent / "m.json", now=NOW,
+                          settled={}, order=order)
+    return [r["key"] for r in res["filed"]], res
+
+
+def _many():
+    return [_f("no_run:ws_a/1.py", "census"), _f("no_run:ws_a/2.py", "census"),
+            _f(CI, "monitoring", **RED), _f("deps:liba:p:x", "hygiene:deps"),
+            _f("deps:liba:p:y", "hygiene:deps"), _f("tokens:liba:A.md:n", "hygiene:tokens")]
+
+
+def test_the_breakage_goes_first_then_the_longest_wait(mind):
+    order = _order({"tokens": 2, "deps": 6}, [CI])
+    got, _ = _filed(mind, _many(), order, 4)
+    assert got == [CI, "deps:liba:p:x", "tokens:liba:A.md:n", "no_run:ws_a/1.py"]
+
+
+def test_no_order_files_as_before(mind):
+    got, _ = _filed(mind, _many(), None, 9)
+    assert got == [f.key for f in W.rank(_many())]
+
+
+def test_a_refused_task_leaves_its_kind_the_turn(mind, monkeypatch):
+    real = W.classify
+    monkeypatch.setattr(W, "classify", lambda f, *a: (
+        {"refusal": "no"} if f.key == "deps:liba:p:x" else real(f, *a)))
+    got, res = _filed(mind, _many(), _order({"deps": 6}), 1)
+    assert got == ["deps:liba:p:y"] and _why(res)["deps:liba:p:x"] == "no"
+
+
+def test_glance_keeps_its_order_and_both_caps_hold(mind):
+    fs = [_f("docs:liba:a", "hygiene:docs", "glance"), _f("refs:liba:b", "hygiene:refs", "glance"),
+          *_many()]
+    order = _order({"refs": 9, "deps": 6})
+    got, _ = _filed(mind, fs, order, {"glance": 1, "judge": 2})
+    plain = [f.key for f in W.rank(fs) if f.tier_floor == "glance"]
+    assert got[0] == plain[0] and len(got) == 3 and got[1] == "deps:liba:p:x"
+
+
+def test_an_urgent_breakage_takes_one_slot_only():
+    rest = [["no_run:a/1.py"], ["ci:a:T"], ["ci:b:T"], ["deps:a:p:x"]]
+    order = _order({"deps": 3}, ["ci:a:T", "ci:b:T"])
+    assert T.next_turn(rest, order, {}) == 1
+    assert T.next_turn([rest[0], *rest[2:]], order, {"ci": 1}) == 2
+
+
+def test_a_covered_breakage_does_not_hold_the_slot_through_its_draft():
+    rest = [["deps:b:p:x", "ci:a:T"], ["tokens:a:F:n"]]
+    order = _order({"tokens": 3}, ["ci:a:T"])
+    assert T.next_turn(rest, order, {}) == 0
+    assert T.next_turn(rest, {**order, "recent": {"deps:b:p:x"}}, {}) == 1
+
+
+def test_a_breakage_that_stays_red_does_not_starve_the_rest(mind, monkeypatch):
+    past, got = [], []
+    monkeypatch.setattr(T, "read_records", lambda _m: list(past))
+    red = ["ci:a:T", "ci:b:T"]
+    pool = [*red, "deps:a:p:x", "tokens:a:F:n"]
+    for i in range(10):
+        order = T.policy(mind, "", [_f(k, "monitoring", **RED) for k in red])
+        rest = [[k] for k in pool]
+        key = rest[T.next_turn(rest, order, {})][0]
+        got.append(T.kind(key))
+        past.append({"slot": str(i), "named": [key], "put_off": [k for k in pool if k != key]})
+    assert got[:2] == ["ci", "ci"] and got.count("deps") >= 2 and got.count("tokens") >= 2
+
+
+def _records(mind, *recs):
+    for i, r in enumerate(recs):
+        (mind / "batches" / f"2026-12-1{i}-pm.md").write_text("x")
+    return lambda slot, text: {**recs[int(slot[9])], "slot": slot}
+
+
+def test_the_policy_reads_past_shifts_and_skips_a_breakage_taken_lately(mind, monkeypatch):
+    past = [_rec("a", ["no_run:a/1.py"], ["deps:a:p:x"]), _rec("b", [CI], ["deps:a:p:x"])]
+    monkeypatch.setattr(T, "read_record", _records(mind, *past))
+    red = [_f(CI, "monitoring", **RED), _f("ci:libb:T", "monitoring", **RED),
+           _f("ci:libc:T", "monitoring"), _f("timing:unit:x", "timing", **RED),
+           dc.replace(_f("ci:libd:T", "monitoring", **RED), stale=True)]
+    got = T.policy(mind, "2026-12-18-am", red)
+    assert got["waited"]["deps"] == 2 and got["urgent"] == {"ci:libb:T"}
+    assert T.policy(mind, "2026-12-11-pm", red)["urgent"] == {CI, "ci:libb:T"}
+
+
+def test_the_setting_turns_it_off_and_a_fault_falls_back(mind, monkeypatch, tmp_path, capsys):
+    assert T.setting() == T.LONGEST
+    for text in ("judge: fixed\n", "", "judge: other\n", ": ["):
+        (tmp_path / "o.yaml").write_text(text)
+        assert T.setting(tmp_path / "o.yaml") == T.FIXED
+    assert T.setting(tmp_path / "none.yaml") == T.FIXED
+
+    def boom(_m):
+        raise OSError
+    monkeypatch.setattr(T, "read_records", boom)
+    assert T.policy(mind, "", []) is None and "fixed order is used" in capsys.readouterr().err
+    monkeypatch.setattr(T, "setting", lambda: T.FIXED)
+    assert T.policy(mind, "", []) is None
+
+
+def _draft(mind, key, source):
+    p = mind / "draft" / "maintenance" / (key.replace(":", "_").replace("/", "_") + ".md")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(f"# x\n\nType: maintenance\nRepos:\n- liba\nConsequence: judge\nUnattended: ready\n"
+                 f"Difficulty: small\nPriority: normal\nWitness: gone\nSource: {source}\n"
+                 f"Source-key: {key}\n\nbody\n")
+
+
+def test_picking_follows_the_same_order(mind, monkeypatch):
+    keys = {"no_run:ws_a/1.py": "census", CI: "monitoring", "deps:liba:p:x": "hygiene:deps",
+            "deps:liba:p:y": "hygiene:deps", "tokens:liba:A.md:n": "hygiene:tokens"}
+    for k, s in keys.items():
+        _draft(mind, k, s)
+    monkeypatch.setattr(W, "source_of", lambda text: keys[W.source_keys_of(text)[0]])
+    reads = {s: _read(1) for s in keys.values()}
+
+    def pick(turns, cap=3):
+        named, passed = _batch.pick_generated(mind, reads, set(keys), cap, ["glance", "judge"],
+                                              turns=turns)
+        assert len(named) + len(passed) == len(keys)
+        return [r["key"] for r in named]
+    assert pick(_order({"tokens": 1, "deps": 6}, [CI])) == [CI, "deps:liba:p:x", "tokens:liba:A.md:n"]
+    assert pick(_order({"deps": 6}), 1) == ["deps:liba:p:x"]
+    assert pick(None)[0] == "no_run:ws_a/1.py"

@@ -205,8 +205,8 @@ records, and publishes them as `homeostasis/trends.json`.
 - every graph has a plain sentence, and its numbers are in the table at the end of
   the page or in the shift list. Nothing is folded away;
 - "Who gets a turn?" and "Worth one lasting fix?" come from the batch conductor's
-  `_turns.py`, the same numbers a shift record prints. The fairer order there is a
-  comparison only: nothing ranks by it, and nothing is filed from either list.
+  `_turns.py`, the same numbers a shift record prints. The page only
+  shows them. Shifts use the fairer order when `config/maintenance_order.yaml` says so.
 
 **The limits** (PyAutoBrain#912). `board/_homeostasis_capacity.py` says what the
 record shows stopped another review-needed task in each shift, the most that six slots

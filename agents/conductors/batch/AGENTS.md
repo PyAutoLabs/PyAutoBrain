@@ -738,9 +738,16 @@ call the same `file_findings` for the release source.
   record named ("listed again after").
 - **Turns** (`_turns.py`). A turn is a `judge` task under `### Named`. The record's
   `### Waiting for a turn (N)` lists the kinds put off with no turn, longest first.
-- **Shadow order.** `### Shadow order (N, not used)` lists what the longest-waiting
-  kind first would have named. `rank` and `pick_generated` never read it; using
-  it is the human's decision.
+- **The order** (PyAutoBrain#915, the human's ruling of 2026-12-22). `judge` slots go
+  to the kind that has waited most shifts, one per kind before any kind gets a
+  second, both when filing (`file_findings`, which skips what it cannot file
+  without using the kind's turn) and when naming (`pick_generated`). The first slot goes to a red
+  breakage (`_turns.BREAKAGES`), unless one of the last 5 shifts (`NEW_FOR`) named it. The `glance` order,
+  caps and tiers are unchanged. `config/maintenance_order.yaml` `judge: fixed`
+  restores the order by source, which is also the fallback if the records cannot
+  be read.
+- **Shadow order.** `### Shadow order (N, not used)` lists about what the order not
+  in use would have named.
 - **Prevention candidates.** Causes in 4 or more repos, or closed twice or more
   and listed now. Listed for a human, never filed.
 
