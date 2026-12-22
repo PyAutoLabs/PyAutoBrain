@@ -100,8 +100,8 @@ def review(array, galaxy, array_ref="origin/main", galaxy_ref="origin/main"):
     gaps = report["gaps"]
     trees = {}
     for label, repo, paths, ref in (
-        ("PyAutoArray", array, ARRAY, array_ref),
-        ("PyAutoGalaxy", galaxy, GALAXY, galaxy_ref),
+        ("array", array, ARRAY, array_ref),
+        ("galaxy", galaxy, GALAXY, galaxy_ref),
     ):
         sha = git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
         upstream = git(repo, "rev-parse", "--verify", "refs/remotes/origin/main")
@@ -128,7 +128,7 @@ def review(array, galaxy, array_ref="origin/main", galaxy_ref="origin/main"):
                     ):
                         report["calls"].append(f"{path}:{line} {name} -> {callee}")
 
-    sha = report["revisions"]["PyAutoArray"]["reviewed"]
+    sha = report["revisions"]["array"]["reviewed"]
     for path in (*ARRAY[2:], *GALAXY):
         if not any(
             line.startswith(path + ":") and line.endswith(".visibilities_from")
