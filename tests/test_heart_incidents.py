@@ -48,7 +48,7 @@ def later_runs(iid):
 def failure_keys(ev):
     """Evidence failure id → its key."""
     reading = inc.read(ev, ev["observed_at"])
-    return {f["id"]: inc._unit(f, reading, {})["key"] for f in ev["failures"]}
+    return {f["id"]: inc._unit(f, reading)["key"] for f in ev["failures"]}
 
 
 # --- a made-up organism ----------------------------------------
@@ -99,8 +99,8 @@ def doc(at, *reasons, failures=(), runs=(), vantage="published feed", unobserved
             "failures": list(failures), "runs": list(runs), **more}
 
 
-def see(records, document, now=None, **kw):
-    return inc.observe(records, inc.read(document, now or document["ts"], **kw))
+def see(records, document, now=None):
+    return inc.observe(records, inc.read(document, now or document["ts"]))
 
 
 def failing(at, n, start, *failures, **more):
@@ -337,8 +337,6 @@ SAME = [
     (ATTR, ATTR + ". Did you mean: 'grids'?"),
     ("ImportError: python3.12 build lacks gear", "ImportError: python3.13 build lacks gear"),
     ("OSError: cannot open tmpab12cd9x", "OSError: cannot open tmpzz88qq1w"),
-    ("ValueError: loss became nan here", "ValueError: loss became -3.25 here"),
-    ("ValueError: loss became inf here", "ValueError: loss became 1e+30 here"),
     ("pkg.exc.WidgetError: broken gear", "notebook cell rc=1: WidgetError: broken gear"),
 ]
 DIFFERENT = [
@@ -349,6 +347,7 @@ DIFFERENT = [
     ("FileNotFoundError: no such file /tmp/a/image.fits",
      "FileNotFoundError: no such file /tmp/a/psf.fits"),
     ("ValueError: unknown names {'a1x', 'b2x'}", "ValueError: unknown names {'a1x', 'c3x'}"),
+    ("ValueError: loss became nan here", "ValueError: loss became 3.2 here"),
     ("ValueError: no template for it", "ValueError: no tmpl for it"),
     ("SetupError: is_jax=True, but these have is_jax=False",
      "SetupError: is_jax=False, but these have is_jax=True"),
@@ -508,8 +507,9 @@ def test_partial_overlap_updates_and_opens_only_for_the_unexplained():
 def test_a_new_script_with_the_incident_s_own_error_joins_it():
     first = see([], twelve())["records"]
     rec = only(see(first, failing(t(21), 2, t(20), fail("scripts/a.py", ATTR, 2),
-                                  fail("scripts/new.py", ATTR, 2)))["records"])
+                                  fail("scripts/new.py", ATTR, 2, 9)))["records"])
     assert len(rec["failures"]) == 13
+    assert events(rec, "observed")[-1]["runs"] == ["2", "9"]
     assert "scripts/new.py" in only(only(events(rec, "joined"))["failures"])
 
 
@@ -699,10 +699,10 @@ def test_one_reading_is_one_observation_naming_all_its_runs():
 def test_the_same_run_read_again_is_not_newer_evidence():
     """Heart cites one failed run for hours. A pass that started in between counts."""
     rec = only(see([], doc(t(9), validation(1)))["records"])
-    rec = only(see([rec], doc(t(21), validation(1)))["records"])
+    rec = only(see([rec], doc(t(21), validation(1), runs=[run(1, t(8))]))["records"])
     assert rec["last_observed"] == t(21)
     assert only(rec["failures"].values())["last_failed"] == t(9)
-    passed = run(2, t(20), "success", checks={"validation_failed:integrate": "passed"})
+    passed = run(2, t(20), "success")
     assert inc.move(awaiting(rec), "verified", t(22), "p", runs=[passed])["stage"] == "verified"
 
 
@@ -765,7 +765,7 @@ def test_no_reading_closes_an_incident():
     rid = "validation_failed"
     silent = {
         "missing": ({}, []),
-        "old feed": ({"status": "green", "updated": t(10), "items": []}, []),
+        "old feed": ({"verdict": "green", "ts": t(10)}, []),
         "stale": (doc(t(10)), []),
         "unobserved": (doc(t(10), unobserved=[rid]), ["validation_failed:integrate"]),
         "pending": ({**doc(t(10)), "pending": [rid + ":integrate"]}, [rid + ":integrate"]),
@@ -776,7 +776,6 @@ def test_no_reading_closes_an_incident():
         out = only(see([rec], d, now=now)["records"])
         assert out["stage"] == "detected" and inc.is_open(out), name
         assert out["unjudged"] == unjudged, name
-        assert bool(out["unlisted_since"]) == (name == "clear"), name
 
 
 def test_a_cloud_reading_cannot_speak_for_the_laptop():
@@ -803,14 +802,23 @@ def test_a_reading_that_does_not_say_where_it_was_made_clears_no_checkout():
     """It counts as the published feed, which may itself have shown a checkout."""
     rec = only(see([], doc(t(9), behind()))["records"])
     nowhere = {k: v for k, v in doc(t(13)).items() if k != "vantage"}
-    for d, cleared in ((nowhere, False), (doc(t(13)), True)):
-        assert bool(only(see([rec], d)["records"])["unlisted_since"]) == cleared
+    blind = {k: v for k, v in doc(t(13)).items() if k != "unobserved"}
+    for d, cleared in ((nowhere, False), (blind, False), (doc(t(13)), True)):
         assert (inc.missing_evidence(rec, [], t(13), inc.read(d, t(13))) == []) == cleared
+
+
+def test_a_state_no_run_tests_is_answered_by_a_newer_reading():
+    red = reason("floor:alpha", "alpha: floor 2.0 names a yanked release", repo="alpha")
+    rec = awaiting(only(see([], doc(t(9), red))["records"]))
+    assert only(rec["failures"].values())["kind"] == "state"
+    for d in (doc(t(13), red), doc(t(8))):
+        assert inc.missing_evidence(rec, [GOOD], t(13), inc.read(d, t(13)))
+    assert inc.missing_evidence(rec, [], t(13), inc.read(doc(t(13)), t(13))) == []
 
 
 def test_another_machine_s_checkout_is_another_failure():
     here = see([], doc(t(9), behind(), vantage="laptop"))["records"]
-    both = see(here, doc(t(9), behind()), vantage="workstation")["records"]
+    both = see(here, doc(t(9), behind(), vantage="workstation"))["records"]
     assert len(both) == 2
 
 
@@ -819,40 +827,23 @@ def test_the_vantage_is_read_from_each_published_shape():
     assert inc.read({"vantage": "local snapshot"}, t(1))["vantage"] == inc.LAPTOP
     assert inc.read({"profile": "default"}, t(1))["vantage"] == inc.LAPTOP
     assert inc.read({"profile": "release-ci"}, t(1))["vantage"] == inc.FEED
+    assert inc.read({"vantage": {"source": "laptop"}}, t(1))["vantage"] == inc.LAPTOP
 
 
 @pytest.mark.parametrize("old", [
-    {"status": "red", "updated": t(9), "items": [
-        {"severity": "red", "text": "alpha: CI failure"},
-        {"severity": "red", "text": "alpha: red"}]},
+    {"status": "red", "updated": t(9), "items": [{"severity": "red", "text": "alpha: CI failure"}]},
     {"verdict": "red", "ts": t(9), "red_reasons": ["alpha: CI failure"]},
-    {"status": "red", "updated": t(9), "source": "published feed", "reasons": [
-        {"severity": "red", "text": "alpha: CI failure", "heart_key": "", "repo": ""}]},
+    {"verdict": "red", "ts": t(9), "reasons_detail": None,
+     "runs": [run(1, t(8))], "failures": [fail("scripts/a.py", ATTR, 1)]},
 ])
-def test_an_older_feed_falls_back_to_the_classification_key(old):
-    rec = only(see([], old, now=t(9))["records"])
-    assert list(rec["failures"]) == ["ci:alpha|?"]
-    later = {k: ([] if isinstance(v, list) else v) for k, v in old.items()}
-    out = only(see([rec], {**later, "status": "green", "verdict": "green"}, now=t(10))["records"])
-    assert inc.is_open(out) and out["unlisted_since"] == ""
-
-
-def test_one_red_read_with_and_without_ids_is_one_incident():
-    """Heart's `board.json` has ids and its `state.json` only sentences."""
-    ci = reason("lib_ci:alpha", "alpha: CI failure", run_n=1, repo="alpha", workflow="Tests",
-                evidence_ts=t(8))
-
-    def plain(at, *texts):
-        return {"status": "red", "updated": at, "items": [
-            {"severity": "red", "text": x} for x in texts]}
-    for first, second in ((doc(t(9), ci), plain(t(21), ci["text"])),
-                          (plain(t(9), ci["text"]), doc(t(21), ci))):
-        rec = only(see(see([], first, now=t(9))["records"], second, now=t(21))["records"])
-        assert rec["last_observed"] == t(21) and len(rec["failures"]) == 1
-    # A release sentence fits any release failure: noted, and not confirmed.
-    held = see([], doc(t(9), validation(1, "aaaa1111")))["records"]
-    rec = only(see(held, plain(t(21), validation()["text"]), now=t(21))["records"])
-    assert rec["last_observed"] == t(9) and rec["history"][-1]["event"] == "listed"
+def test_a_reading_without_reasons_detail_opens_and_clears_nothing(old):
+    rec = one_failure()
+    for records in ([], [rec]):
+        res = see(records, old, now=t(9))
+        assert "no reasons_detail" in only(res["actions"])["detail"]
+        assert res["records"] == records and res["changed"] == []
+    with pytest.raises(inc.IncidentError, match="could not be read whole"):
+        inc.move(rec, "verified", t(12), "p", runs=[GOOD], reading=inc.read(old, t(9)))
 
 
 @pytest.mark.parametrize("junk", [
@@ -868,7 +859,8 @@ def test_a_damaged_reading_never_raises_and_never_closes(junk):
 
 @pytest.mark.parametrize("field,value", [
     ("reasons_detail", [None]), ("reasons_detail", [{}]), ("reasons_detail", [3]),
-    ("reasons_detail", [{"severity": "red"}]), ("reasons_detail", "x"),
+    ("reasons_detail", [{"severity": "red"}]),
+    ("reasons_detail", [{"severity": "red", "text": "x"}]),
     ("unobserved", [None]), ("pending", "x"), ("failures", [None]), ("runs", {}),
 ])
 def test_a_part_that_cannot_be_read_is_reported_and_the_reading_clears_nothing(field, value):
@@ -911,16 +903,11 @@ def test_no_single_bad_value_in_a_reading_or_a_row_raises():
             inc.missing_evidence(r, [GOOD], t(22), inc.read(twice, t(21)))
 
 
-def test_a_monitoring_red_under_a_verdict_that_is_not_red_opens_nothing():
-    feed = {"status": "green", "updated": t(9), "items": [
-        {"severity": "red", "text": "Worktree drift: 3 orphan / 0 missing / 2 dirty"}]}
-    assert see([], feed, now=t(9))["records"] == []
-
-
 # --- stages and evidence ----------------------------------------
 
 FIELDS = {"cause-known": {"cause": {"text": "x", "status": "probable"}},
-          "awaiting-human": {"question": "merge it?"}, "blocked": {"blocked_on": "a runner"},
+          "retired": {"retired_by": "Ada"}, "awaiting-human": {"question": "merge it?"},
+          "blocked": {"blocked_on": "a runner"},
           "pr-open": {"fixes": [{"repo": "alpha", "number": 4, "merged_at": t(7)}]}}
 
 
@@ -928,7 +915,7 @@ def test_the_stage_table_is_the_whole_law():
     base = verified()
     assert set(inc.STAGES) == {"detected", "diagnosing", "cause-known", "awaiting-human",
                                "repairing", "pr-open", "awaiting-validation", "verified",
-                               "blocked"}
+                               "blocked", "retired"}
     assert [s for s, to in inc.STAGES.items() if "verified" in to] == ["awaiting-validation"]
     for was, allowed in inc.STAGES.items():
         for to in inc.STAGES:
@@ -995,7 +982,7 @@ def test_newer_evidence_against_a_check_refuses_an_older_pass(why, run_3, after)
     # It is remembered, and only a pass that started later answers it.
     noted = inc.record_passes(inc.record_passes(rec, [GOOD], t(12)), [bad], t(14))
     assert only(noted["failures"].values())["state"] == "failing"
-    assert events(noted, "failed again")
+    assert events(noted, "doubted")
     with pytest.raises(inc.IncidentError):
         inc.move(noted, "verified", t(16), "p", runs=[GOOD])
     assert inc.move(noted, "verified", t(16), "p", runs=[ok(4, t(14))])["stage"] == "verified"
@@ -1026,8 +1013,10 @@ def test_a_reading_that_lists_the_failure_on_newer_evidence_refuses():
     listed = failing(t(14), 3, t(13), fail("scripts/a.py", KEYERR, 3))
     sentence = doc(t(14), validation(3), runs=[run(3, t(13))])
     for d in (listed, sentence):
-        with pytest.raises(inc.IncidentError, match="newer evidence"):
+        with pytest.raises(inc.IncidentError, match="newer than 2026-03-02T13"):
             attempt(rec, d)
+        with pytest.raises(inc.IncidentError, match="lists it with newer evidence"):
+            attempt(rec, {**d, "runs": []})
     # The run it was opened for, still cited, is old news.
     old = failing(t(14), 1, t(8), fail("scripts/a.py", ATTR, 1))
     assert attempt(rec, old)["stage"] == "verified"
@@ -1079,13 +1068,207 @@ def test_a_workflow_s_success_is_enough_only_where_no_check_is_named():
         assert "results are not given" in only(bare(red))
 
 
-def test_a_failure_whose_workflow_is_unknown_needs_a_run_that_names_it():
-    rec = awaiting(only(see([], doc(t(9), validation(1), failures=[
-        fail("scripts/a.py", ATTR, 1)]))["records"]))
-    for other in (run(2, t(11), "success"), ok(2, t(11), "b")):
+def test_a_pass_counts_only_in_a_workflow_where_the_check_failed():
+    """Heart cites no run here, so nothing says which workflow must pass."""
+    f = fail("scripts/a.py", ATTR, 1)
+    rec = only(see([], doc(t(9), failures=[f], runs=[run(1, t(8))]))["records"])
+    assert only(rec["failures"].values())["cited"] == []
+    for other in ({"workflow": "Docs"}, {"repo": "beta"}, {"workflow": ""}):
+        with pytest.raises(inc.IncidentError, match="hub/Integrate"):
+            inc.move(awaiting(rec), "verified", t(12), "p", runs=[{**GOOD, **other}])
+    assert inc.move(awaiting(rec), "verified", t(12), "p", runs=[GOOD])["stage"] == "verified"
+    # Not known at all: nothing passes until a reading brings the run's details.
+    blind = only(see([], doc(t(9), validation(1), failures=[f]))["records"])
+    with pytest.raises(inc.IncidentError, match="the workflow of run 1"):
+        inc.move(awaiting(blind), "verified", t(12), "p", runs=[GOOD])
+    told = only(see([blind], failing(t(10), 1, t(8), f))["records"])
+    assert inc.move(awaiting(told), "verified", t(12), "p", runs=[GOOD])["stage"] == "verified"
+
+
+def test_a_cited_run_nobody_looked_up_still_has_to_be_answered():
+    """Heart cites run 1. Only run 2, of another workflow, was described."""
+    f, smoke = fail("scripts/a.py", ATTR, 1, 2), {"workflow": "Smoke"}
+    rec = only(see([], doc(t(9), validation(1), failures=[f], runs=[run(2, t(8), **smoke)]))[
+        "records"])
+    passes = [ok(3, t(11), **smoke)]
+    with pytest.raises(inc.IncidentError, match="the workflow of run 1"):
+        inc.move(awaiting(rec), "verified", t(12), "p", runs=passes)
+    told = awaiting(only(see([rec], failing(t(10), 1, t(8), f))["records"]))
+    with pytest.raises(inc.IncidentError, match="hub/Integrate"):
+        inc.move(told, "verified", t(12), "p", runs=passes)
+    assert inc.move(told, "verified", t(12), "p", runs=[*passes, GOOD])["stage"] == "verified"
+
+
+def test_every_attempt_of_a_run_is_weighed():
+    """A re-run keeps the run's id. The attempt that failed stays evidence."""
+    rec, bad = one_failure(), {**run(3, t(13), "failure"), "checks": {SCRIPT: "failed"}}
+    for second in ({**run(3, t(14), ""), "completed_at": ""}, run(3, t(14), "success"),
+                   run(3, t(14), "success", checks={SCRIPT: "skipped"}),
+                   ok(3, t(13))):  # the same start: the failure wins
+        for runs in ([GOOD, bad, second], [second, bad, GOOD]):
+            with pytest.raises(inc.IncidentError):
+                inc.move(rec, "verified", t(16), "p", runs=runs)
+    assert inc.move(rec, "verified", t(16), "p", runs=[GOOD, bad, ok(3, t(14))])[
+        "stage"] == "verified"
+
+
+@pytest.mark.parametrize("lost", [{"completed_at": ""}, {"created_at": ""}, {"created_at": "soon"},
+                                  {"run_id": "", "url": ""}])
+@pytest.mark.parametrize("bad", [{"checks": {SCRIPT: "failed"}}, {}])
+def test_evidence_against_a_check_that_has_no_place_in_time_refuses(lost, bad):
+    rec, late = one_failure(), ok(5, t(15))
+    vague = {**run(3, t(13), "failure"), **bad, **lost}
+    for runs in ([GOOD, vague], [GOOD, late, vague]):
+        with pytest.raises(inc.IncidentError, match="id or times are missing"):
+            inc.move(rec, "verified", t(16), "p", runs=runs)
+    # A pass that is incomplete in the same way is only not a pass.
+    assert inc.move(rec, "verified", t(16), "p", runs=[GOOD, {**late, **lost}])[
+        "stage"] == "verified"
+    kept = inc.record_passes(rec, [GOOD, vague], t(12))
+    for runs in ((), [GOOD]):
         with pytest.raises(inc.IncidentError):
-            inc.move(rec, "verified", t(12), "p", runs=[other])
-    inc.move(rec, "verified", t(12), "p", runs=[GOOD])
+            inc.move(kept, "verified", t(16), "p", runs=runs)
+
+
+def test_whatever_cannot_be_read_and_could_be_a_failure_refuses():
+    rec = one_failure()
+    for junk in (None, "x", 3):
+        with pytest.raises(inc.IncidentError):
+            inc.move(rec, "verified", t(16), "p", runs=[GOOD, junk])
+    nowhere = {**run(3, t(13), "failure"), "workflow": ""}
+    both_ways = {**GOOD, "checks": {SCRIPT: "failed", "alpha_workspace:scripts/a.py": "passed"}}
+    for runs in ([GOOD, nowhere], [both_ways]):
+        with pytest.raises(inc.IncidentError):
+            inc.move(rec, "verified", t(16), "p", runs=runs)
+    # The runs inside the reading are evidence too, for and against.
+    red, green = (inc.read(doc(t(15), runs=[r]), t(15)) for r in (run(3, t(13)), ok(4, t(14))))
+    with pytest.raises(inc.IncidentError):
+        inc.move(rec, "verified", t(16), "p", runs=[GOOD], reading=red)
+    assert inc.move(rec, "verified", t(16), "p", reading=green)["stage"] == "verified"
+
+
+def test_a_workspace_is_one_project_under_both_its_names():
+    def check(project, script="scripts/a.py"):
+        d = failing(t(9), 1, t(8), fail(script, ATTR, 1, project=project))
+        return only(inc.read(d, t(9))["failures"])["check"]
+    assert check("x_workspace") == check("x") == "x:scripts/a.py"
+    assert check("x_workspace_test") == check("x_test") == "x_test:scripts/a.py"
+    assert len({check(p) for p in ("x", "x_test", "y", "y_test", "x_workspaces")}) == 5
+    # Only scripts live in a workspace: a library and its workspace stay apart.
+    assert check("x_workspace", "test_x/test_a.py::test") != check("x", "test_x/test_a.py::test")
+    rec = awaiting(only(see([], failing(t(9), 1, t(8), fail("scripts/a.py", ATTR, 1,
+                                                          project="x_test")))["records"]))
+    for name, passes in (("x_workspace_test", True), ("x_workspace", False), ("x", False)):
+        said = run(2, t(11), "success", checks={f"{name}:scripts/a.py": "passed"})
+        assert (inc.missing_evidence(rec, [said], t(12)) == []) == passes
+
+
+def test_an_install_check_is_one_of_its_package_index():
+    def red(index):
+        return reason(f"install_not_ready:{index}:F", f"install verification FAILED ({index}; "
+                      "checks F)", run_n=1)
+    f = fail("", ATTR, 1, project="verify_install", check="F")
+    rec = awaiting(only(see([], doc(t(9), red("testpypi"), failures=[f],
+                                    runs=[run(1, t(8))]))["records"]))
+    assert only(rec["failures"].values())["check"] == "verify_install:testpypi:F"
+
+    def missing(*runs):
+        return inc.missing_evidence(rec, runs, t(16))
+
+    def said(n, start, name, word):
+        return run(n, start, "success", checks={name: word})
+    good = said(2, t(11), "verify_install:testpypi:F", "passed")
+    assert missing(good) == []
+    for name in ("verify_install:pypi:F", "verify_install:F", "verify_install:testpypi:E"):
+        assert missing(said(2, t(11), name, "passed"))
+    # Named without its index a failure may be this one; of another index it is not.
+    assert missing(good, said(3, t(13), "verify_install:F", "failed"))
+    assert missing(good, said(3, t(13), "verify_install:pypi:F", "failed")) == []
+
+
+def test_another_error_of_a_check_counts_against_its_first_failure():
+    res = see([one_failure()], failing(t(14), 3, t(13), fail("scripts/a.py", KEYERR, 3)))
+    first, second = res["records"]
+    assert only(first["failures"].values())["doubted"] == t(13)
+    assert events(first, "doubted") and second["links"]
+    with pytest.raises(inc.IncidentError):
+        inc.move(first, "verified", t(16), "p", runs=[GOOD])
+    assert inc.move(first, "verified", t(16), "p", runs=[ok(4, t(14))])["stage"] == "verified"
+
+
+def test_learning_the_error_from_an_older_run_forgets_no_newer_failure():
+    unknown = see([], failing(t(14), 3, t(13), fail("scripts/a.py", "exit status 1", 3)))["records"]
+    sentence = see([], doc(t(14), validation(3), runs=[run(3, t(13))]))["records"]
+    older = failing(t(15), 1, t(8), fail("scripts/a.py", ATTR, 1))
+    for first in (unknown, sentence):
+        rec = only(see(first, older)["records"])
+        assert list(rec["failures"]) == [key_of(ATTR)]
+        with pytest.raises(inc.IncidentError):
+            inc.move(awaiting(rec), "verified", t(16), "p", runs=[GOOD])
+
+
+def test_a_merged_sentence_leaves_its_newer_failure_behind():
+    """The sentence was opened on run 3. Run 1 then shows what may be behind it."""
+    owned = see([], failing(t(9), 1, t(8), fail("scripts/a.py", ATTR, 1)))["records"]
+    row = owned[0]["reasons"]["validation_failed:integrate"]
+    row["signatures"] = ["aaaa1111"]
+    both = see(owned, doc(t(14), validation(3, "bbbb2222"), runs=[run(3, t(13))]))["records"]
+    both[0]["failures"][key_of(ATTR)]["doubted"] = ""  # nobody had linked the two
+    res = see(both, doc(t(15), validation(2, "bbbb2222"), runs=[run(2, t(10))],
+                        failures=[fail("scripts/a.py", ATTR, 2)]))["records"]
+    assert res[1]["merged_into"] == res[0]["incident"]
+    with pytest.raises(inc.IncidentError):
+        inc.move(awaiting(res[0]), "verified", t(16), "p", runs=[GOOD])
+
+
+def test_an_incident_waiting_for_a_human_hides_no_later_red():
+    held = inc.record_passes(one_failure(), [{**GOOD, "checks": {SCRIPT: "skipped"}}], t(12))
+    later = doc(t(21), validation(5), runs=[run(5, t(20))])
+    res = see([held], later)
+    assert len(res["records"]) == 2 and "open" in [a["action"] for a in res["actions"]]
+    again = see(res["records"], {**later, "ts": t(22)})["records"]
+    assert len(again) == 2 and again[1]["last_observed"] == t(22)
+
+
+def test_nothing_joins_an_incident_waiting_for_a_human():
+    rec = only(see([], failing(t(9), 1, t(8), fail("scripts/a.py", ATTR, 1),
+                               fail("scripts/b.py", ATTR, 1)))["records"])
+    rec = inc.record_passes(rec, [{**ok(2, t(11), "b"), "checks": {SCRIPT: "absent"}}], t(12))
+    res = see([rec], failing(t(21), 5, t(20), fail("scripts/b.py", ATTR, 5),
+                             fail("scripts/new.py", ATTR, 5)))["records"]
+    # `b` failed again, so it is no longer the question; `a` still is.
+    assert [len(r["failures"]) for r in res] == [2, 1]
+
+
+def test_a_named_human_can_retire_an_incident_and_it_is_no_recovery():
+    held = inc.record_passes(one_failure(), [{**GOOD, "checks": {SCRIPT: "skipped"}}], t(12))
+    for who in ({}, {"retired_by": " "}, {"retired_by": inc.OWNER}, {"retired_by": "human"}):
+        with pytest.raises(inc.IncidentError):
+            inc.move(held, "retired", t(13), "the script was deleted", **who)
+    with pytest.raises(inc.IncidentError, match="in words"):
+        inc.move(held, "retired", t(13), " ", retired_by="Ada")
+    done = inc.move(held, "retired", t(13), "the script was deleted", retired_by="Ada")
+    assert not inc.is_open(done) and done["resolved_at"] == "" and done["retired_by"] == "Ada"
+    assert inc.parse(json.dumps(done)) == ([done], [])
+    assert inc.summary(done)["next"] == "none"
+    # Heart citing the old run changes nothing. A new failure opens, linked, and
+    # is not the return of something that had recovered.
+    old = see([done], failing(t(14), 1, t(8), fail("scripts/a.py", ATTR, 1)))
+    assert old["changed"] == [] and only(old["actions"])["action"] == "already retired"
+    new = see([done], failing(t(21), 5, t(20), fail("scripts/a.py", ATTR, 5)))["records"][1]
+    assert (new["episode_of"], new["marks"]["recurring"]) == ("", False)
+    assert new["links"] == [{"incident": done["incident"], "why": "same failure, retired"}]
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda r: inc.move(r, "diagnosing", None, "x"), lambda r: inc.escalate(r, "soon", "x"),
+    lambda r: {**r, "resolved_at": t(9)}, lambda r: {**r, "failures": {}}])
+def test_a_row_the_record_would_refuse_is_never_written(spoil):
+    rec = one_failure()
+    row = spoil(rec)
+    assert inc.parse(json.dumps(row))[0] == []
+    with pytest.raises(inc.IncidentError, match="not a valid row"):
+        inc.ops([row], [row["incident"]], [rec], json.dumps(rec))
 
 
 def test_a_recorded_fix_must_be_merged_and_in_the_run():
@@ -1112,6 +1295,10 @@ def test_a_stored_pass_counts_only_for_the_fixes_it_was_shown_to_contain():
     for runs in ((), [{**GOOD, "contains_fixes": ["alpha#4"]}]):
         with pytest.raises(inc.IncidentError, match="alpha:scripts/a.py"):
             inc.move(more, "verified", t(13), "p", runs=runs)
+    # However the list was changed.
+    moved = awaiting(inc.move(rec, "pr-open", t(12), "another PR", fixes=[one, two]), t(12))
+    with pytest.raises(inc.IncidentError, match="containing every fix"):
+        inc.move(moved, "verified", t(13), "p")
     both = {**GOOD, "contains_fixes": ["alpha#4", "alpha#5"]}
     assert inc.move(more, "verified", t(13), "p", runs=[both])["stage"] == "verified"
 
@@ -1136,6 +1323,9 @@ def test_verified_is_refused_while_heart_cannot_judge(field):
     # Nor is a clear reading from before Heart lost sight of it an answer.
     with pytest.raises(inc.IncidentError, match="could not judge"):
         inc.move(held, "verified", t(12), "p", runs=[GOOD], reading=inc.read(doc(t(10)), t(10)))
+    # Nor does one that could only be read in part settle it.
+    partly = {**doc(t(13)), "reasons_detail": [None]}
+    assert only(see([held], partly)["records"])["unjudged"] == held["unjudged"]
     freed = only(see([held], doc(t(13)))["records"])
     assert inc.move(freed, "verified", t(13), "p", runs=[GOOD])["stage"] == "verified"
 
@@ -1169,6 +1359,9 @@ def test_a_second_failed_attempt_of_one_run_is_newer_evidence():
     rec = only(see(rec, failing(t(14), 1, t(13), f))["records"])
     with pytest.raises(inc.IncidentError):
         inc.move(awaiting(rec), "verified", t(15), "p", runs=[GOOD])
+    # After verification, too: the re-run's failure is a return, not old news.
+    back = see([verified()], failing(t(14), 1, t(13), f))["records"]
+    assert len(back) == 2 and back[1]["episode_of"] == back[0]["incident"]
 
 
 def test_a_failure_a_run_must_test_is_never_verified_by_a_reading():
@@ -1230,7 +1423,9 @@ def test_rows_this_version_cannot_read_are_kept_and_reported():
     (("reasons", "*"), {}, "reasons"), (("history", 0), {"at": t(1)}, "history.0.event"),
     (("history", 0, "at"), "junk", "history.0.at"), (("vantages",), [3], "vantages.0"),
     (("resolved_at",), "soon", "resolved_at"), (("failures",), {}, "no failures"),
-    (("stage",), "verified", "verified at no time"), (("incident",), "", "no incident id"),
+    (("history",), [], "no history"), (("resolved_at",), t(9), "resolved without"),
+    (("stage",), "retired", "retired by nobody"),
+    (("stage",), "verified", "verified at no time"), (("incident",), "", "no usable incident id"),
 ])
 def test_a_row_with_a_wrong_part_is_kept_and_reported(path, value, where):
     row = node = copy.deepcopy(only(see([], twelve())["records"]))
@@ -1357,8 +1552,9 @@ def test_the_command_reports_what_it_cannot_read(mind, tmp_path, capsys):
     replayed = ["incidents", "--mind", str(mind), "--replay", str(mind / "bad.json")]
     _batch.main(replayed)
     assert capsys.readouterr().out.count("- unreadable in the reading: ") == 2
-    assert _batch.main([*replayed, "--at", "junk"]) == 2
-    assert "'junk' is not an ISO time" in capsys.readouterr().err
+    (mind / "old.json").write_text(json.dumps({"status": "red", "ts": t(9), "items": []}))
+    assert _batch.main([*replayed[:-1], str(mind / "old.json")]) == 1
+    assert "no reasons_detail" in capsys.readouterr().out
 
 
 # --- what later phases build on ----------------------------------------
