@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 import _shift_fixtures as sf
+from _helpers import hold_clock
 import test_batch_maintenance_brief as mb  # noqa: E402 — fixtures and the CLI
 import test_batch_process_brief as pb  # noqa: E402 — the process-brief CLI fixture
 import test_physiology_adaptation as pa_fx  # noqa: E402 — the 15c board fixtures
@@ -213,6 +214,7 @@ def test_an_unknown_or_ineligible_campaign_is_refused_and_nothing_written(
 @pytest.mark.parametrize("out", ["brief.md", ""])
 def test_other_shapes_compose_byte_identically_to_main(tmp_path, monkeypatch, shares,
                                                        campaigns, extra, out):
+    hold_clock(monkeypatch)
     runs = {}
     for name in ("main", "branch"):
         root = tmp_path / name
