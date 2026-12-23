@@ -137,12 +137,17 @@ some kinds of control flow. A similar syntax tree says nothing about units
 or numerical equivalence. Use the recorded symbols and commits to check the
 interpretation. Array ordering is by path and carries no priority.
 
+Pairs that include a test file are not leads. A change and its regression test
+often belong together. The scanner counts them in `test_pairs_excluded` and
+lists the tests changed alongside each joint edit under `tests`. It recognises
+test files by directory (`test`, `tests` or `test_*`) and `conftest.py`, because
+PyAutoFit has production modules named `test_mode.py` and `test_mode_bypass.py`.
+
 ### Worked example
 
 The first range covered 37 non-merge commits and inspected 93 file revisions.
-It returned 19 pairs, including 11 involving tests. One further repeated pair
-had no supporting signal. This is a useful reminder that a production change
-and its regression test often belong together.
+It returned 8 leads and excluded 11 pairs involving tests. One further repeated
+pair had no supporting signal.
 
 In `autoarray/inversion/mesh/interpolator/`, both `51a1f1fd` and `8ebbd895`
 changed `_sibson_numba.py` and `sibson.py`. The evidence points to
@@ -158,3 +163,69 @@ the separate syntax comparison.
 
 Neither example ran science code. Deciding whether an intervention is worth
 its cost belongs to the subsequent human-reviewed assessment.
+
+## Judge the leads
+
+Discovery reports what changed together. A named reviewer then decides what, if
+anything, to do about it. The reviewer reads the code and writes an assessment.
+A second script checks that assessment against the evidence and ranks what is
+left. It files nothing and edits nothing.
+
+```bash
+python3 agents/physiology/_remodelling_discovery.py ../PyAutoFit BASE TIP > report.json
+python3 agents/physiology/_remodelling_judgement.py ../PyAutoFit report.json assessment.json
+```
+
+### Write an assessment
+
+The file holds a `reviewer` name and a list of `findings`. Assess only the leads
+you have read. The rest appear under `unassessed`. An empty list of findings is
+a valid result, and there is no target number of proposals. Every finding needs
+all of these fields.
+
+| Field | What to write |
+| --- | --- |
+| `paths` | The two paths, exactly as the lead gives them. |
+| `decision` | `preserve`, `defer` or `propose`. |
+| `reason` | Why you chose that decision. |
+| `smallest_change` | The least that would remove the cost. |
+| `keep_current` | The best case for leaving the code alone. |
+| `differences` | Differences between the two sides that must survive. |
+| `behaviour` | `unchanged`, `unknown` or `changes`, for the smallest change. |
+| `confidence`, `impact`, `risk` | `low`, `medium` or `high`. |
+| `costs` | Joint edits that show the cost. See below. |
+| `callers` | Objects with `path`, `symbol` and `calls`: a function at the tip, and the edited function it calls by name. |
+| `checks` | The equivalence checks the change would need. |
+| `investigate` | Behaviour or scientific questions to route separately. |
+
+Each cost has a `commit` from the lead, a `kind`, the two `symbols` edited (one
+per side, in path order) and a `note`. Use `correction` when one fault had to be
+fixed on both sides. Use `coordination` when a feature or interface change had to
+reach both. Leave out joint edits that were unrelated, or that only touched
+imports or formatting.
+
+If part of a change would alter behaviour, describe the part that would not as
+the smallest change and list the rest under `investigate`.
+
+### What the script does with it
+
+It refuses the whole file if a pair is not a lead, if a commit is not a joint
+edit of the named symbols, or if a field is missing. It defers a proposal when:
+
+- discovery reported gaps;
+- no cost or no equivalence check is given;
+- no caller is verified, or a stated caller cannot be found;
+- behaviour may change, or the risk is high. Both need independent investigation.
+
+It never turns `preserve` or `defer` into a proposal. The original decision stays
+in the output beside the reason it was held.
+
+Proposals are compared by number of corrections, then coordinated edits,
+confidence, impact and lower risk. There is no combined score. Equal proposals
+share a rank. Proposals ranked below fifth are deferred.
+
+The script cannot tell whether a commit was really a correction, whether the
+list of callers is complete, or whether two routines are equivalent. Those are
+the reviewer's claims, and a person should check them before any handoff. It
+also sees only joint edits. A fix that reached one copy and missed the other
+leaves no joint edit to cite.
