@@ -748,7 +748,7 @@ def test_a_merged_repair_waits_for_a_run_and_ends_when_that_fails(mind, tmp_path
     go(mind, red(known={"pull_requests": [pull()]}), tmp_path)
     merged = {"pull_requests": [pull(merged=hi.t(4))]}
     row = only(go(mind, red(at=hi.t(5), known=merged), tmp_path)["rows"])
-    assert row["stage"] == "awaiting-validation" and "Nothing re-runs by itself" in row["next"]
+    assert row["stage"] == "awaiting-validation" and "merged and not confirmed yet" in row["next"]
     row = only(go(mind, red(2, start=hi.t(6), at=hi.t(7), known=merged), tmp_path)["rows"])
     assert row["stage"] == "diagnosing" and "alpha_lib#77" != row["owner"]
 
@@ -1425,7 +1425,7 @@ EP = "autofit_test:scripts/graphical/ep_conformance/ep_laplace.py"
 def december(at, *, merged=True, contains=True, checks=None):
     """The 19 December RED read again at `at`: its fix, and the runs begun by then."""
     later, doc = hi.load("hi16", "later.json"), saved("hi16")
-    fix = {**later["fixes"][0], "author_role": "member", "files": [], "body": f"Repairs {EP}"}
+    fix = {**later["fixes"][0], "author_role": "member", "files": []}
     fix.update({} if merged else {"merged_at": None})
     name = f"{fix['repo']}#{fix['number']}"
     for r in hi.later_runs("hi16"):
@@ -1454,9 +1454,8 @@ def test_19_december_awaits_validation_and_closes_only_on_the_run_with_the_fix(m
     assert row["stage"] == "awaiting-validation" and "Heart still lists it" in row["still open"]
     assert proof["checks"] == [EP] and proof["workflows"] == ["PyAutoHeart/Release Integrate"]
     assert proof["fixes"][0]["commit"] == "9633c900c9" and "9633c900c9" in proof["words"]
-    assert proof["who"] == "you, with a release rehearsal"
-    assert "  - Who can start it: you, with a release rehearsal; pyauto-brain release validate" \
-        in rcv.section(res)
+    assert proof["who"] == rcv.RELEASE and proof["commands"] == []
+    assert "  - Who can start it: the nightly release, unless something stops it" in rcv.section(res)
     running = go(mind, december("2026-12-20T02:45:00Z"), tmp_path)
     assert "run 50570731893 has not finished" in only(running["rows"])["still open"]
     assert only(record(mind))["stage"] == "awaiting-validation"
@@ -1494,16 +1493,53 @@ def test_the_pass_starts_nothing_that_it_names(mind, tmp_path, monkeypatch):
     assert ran and all(str(c[0]).endswith("git") for c in ran)
 
 
-def test_a_repository_s_own_workflow_gets_a_command_with_its_real_address(mind, tmp_path):
-    doc = red(known={"pull_requests": [pull(merged=hi.t(2, minute=30))]}, at=hi.t(3))
-    doc["reasons_detail"] = [hi.reason(
-        "ws_ci:hub", "hub: CI failure", repo="hub", workflow="Integrate",
-        run_url="https://github.com/org/hub/actions/runs/1")]
-    doc["red_reasons"] = ["hub: CI failure"]
-    proof = only(go(mind, doc, tmp_path)["rows"])["validation"]
-    assert proof["commands"] == ['gh run list -R org/hub -w "Integrate" -b main -L 1',
-                                 "gh run rerun RUN_ID -R org/hub"]
-    assert "next push to main of hub" in proof["who"]
+def test_only_a_repository_s_main_ci_is_said_to_start_by_a_push(mind, tmp_path):
+    """Another workflow can run on a schedule only. No single command starts either."""
+    def proof(rid, text, **more):
+        rec = hi.only(hi.see([], hi.failing(hi.t(9), 1, hi.t(8), hi.fail(
+            hi.SCRIPT.partition(":")[2], hi.ATTR, 1)))["records"])
+        for r in rec["reasons"].values():
+            r.update(id=rid, text=text)
+        return rcv.validation(rec)
+    own = proof("ws_ci:hub:Smoke", "hub: Smoke failure on main")
+    assert own["who"].startswith("the next push to main of hub")
+    other = proof("test_failing", "workspace validation not passing (1 failed: alpha a.py)")
+    assert "push" not in other["who"] and "own trigger, if it has one" in other["who"]
+    for said in (own, other):
+        assert "that run's own old commit, so choose a run that has the fix" in said["who"]
+        assert said["commands"] == []
+
+
+def stored(mind):
+    return only(record(mind)).get("next")
+
+
+@pytest.mark.parametrize("doc", [
+    lambda: red(), lambda: red(known={"pull_requests": [pull()]}),
+    lambda: red(at=hi.t(5), known={"pull_requests": [pull(merged=hi.t(4))]}),
+    lambda: {**hi.doc(hi.t(3), hi.behind(), vantage="laptop"), "red_reasons": []}],
+    ids=["draft", "open repair", "merged repair", "laptop"])
+def test_the_record_holds_the_next_step_of_the_brief(mind, tmp_path, doc):
+    res = go(mind, doc(), tmp_path)
+    row, held = only(res["rows"]), stored(mind)
+    assert f"  - Next: {held['step']}" in rcv.section(res)
+    assert held["human"] is (row["human"] or row["draft"])
+    assert not held["task"] or row["task"].startswith(held["task"])
+
+
+def test_a_repair_that_failed_leaves_its_task_as_the_next_step(mind, tmp_path):
+    merged = {"pull_requests": [pull(merged=hi.t(4))]}
+    go(mind, red(at=hi.t(5), known=merged), tmp_path)
+    assert stored(mind)["human"] is False and stored(mind)["task"] == ""
+    go(mind, red(2, start=hi.t(6), at=hi.t(7), known=merged), tmp_path)
+    assert stored(mind)["human"] is True and stored(mind)["task"] in drafts(mind)
+    assert "its task in a shift" in stored(mind)["step"]
+
+
+def test_a_closed_incident_has_no_next_step(mind, tmp_path):
+    go(mind, red(), tmp_path)
+    go(mind, green(hi.t(6), run(1, hi.t(1)), ok(2, hi.t(5))), tmp_path)
+    assert only(record(mind))["stage"] == "verified" and stored(mind) == {}
 
 
 def test_a_recovery_notes_what_else_ended_and_what_is_still_red(mind, tmp_path):

@@ -11,6 +11,8 @@ nothing else, diagnoses nothing and starts nothing. The rules:
 - what is missing, stale or unreadable is "unknown", never healthy and never zero;
 - a RED reason is unowned when no open incident has it. One whose incident is about
   an older run is said to be unread, because the same sentence can hide another failure;
+- the next step of an incident is the one the recovery pass stored (`next`), which is what
+  its brief says. This module works none out, and "nothing" is never its own guess;
 - `What this blocks` is Heart's development-ship rule (`AUTONOMY.md`, leg 4);
 - every text from the record or the feed goes through `_Read.text`, is escaped when
   drawn, and may link to https://github.com/ only.
@@ -32,8 +34,8 @@ SHOWN = 5              # lines under one question; the timeline page has every i
 PAGE = "incidents.html"
 VERDICTS = ("red", "yellow", "stale", "green")
 RECOVER = "/shift --recovery"
-#: Heart's keys for the main CI that its verdict judges (its `DEV_ENFORCED_KEYS`).
-MAIN_CI = ("lib_ci", "ws_ci")
+NOT_JUDGED = (" Heart's verdict leaves out CI in organ, developer and other repositories that do "
+              "not gate a release. RED CI there also blocks shipping there.")
 QUESTIONS = ("Why is Heart RED?", "Is somebody dealing with it?", "What has been done?",
              "Is anything waiting for me?", "What would show it is over?")
 STAGES = {
@@ -55,8 +57,9 @@ UNIT_TESTS = ("That cannot be confirmed until library CI publishes which tests p
 
 
 def _url(value) -> str:
-    """`value` if it is a plain address on GitHub, else ""."""
-    value = str(value or "")
+    """`value` if it is a plain address on GitHub, else "". Heart gives some runs by
+    their API address, whose page is the same without the prefix."""
+    value = re.sub(r"^https://api\.github\.com/repos/", "https://github.com/", str(value or ""))
     return value if re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/[\w./#-]{1,300}", value) \
         and ".." not in value else ""
 
@@ -110,8 +113,23 @@ class _Read:
             many = "1 row" if len(bad) == 1 else f"{len(bad)} rows"
             return rows, {"status": "partial" if rows else "unknown",
                           "why": f"{many} of the incident record could not be read"}
-        return rows, {"status": "read" if rows else "none",
-                      "why": "" if rows else "no incident has been recorded yet"}
+        return rows, {"status": "read" if rows else "unknown",
+                      "why": "" if rows else "the incident record is there, and it is empty"}
+
+    def incidents(self) -> list[dict]:
+        """Every incident, newest first. One that cannot be shown costs only itself."""
+        self.raw, out, lost = {}, [], 0
+        for rec in sorted(self.records, key=lambda r: r["opened_at"], reverse=True):
+            try:
+                out.append(self.incident(rec))
+                self.raw[out[-1]["id"]] = {r["id"] for r in rec["reasons"].values()}
+            except Exception:  # noqa: BLE001
+                lost += 1
+        if lost:
+            why = f"{page._n(lost, 'incident')} on record could not be shown"
+            self.record = {"status": "partial", "why": "; ".join(filter(
+                None, (self.record["why"], why)))}
+        return out
 
     # --- Heart ----------------------------------------------------------------------
 
@@ -137,43 +155,53 @@ class _Read:
         """Heart's RED reasons, each with the open incidents that have it."""
         out = []
         for r in self.rcv._reds(self.doc):
-            rid, run = str(r.get("id") or ""), _url(r.get("run_url"))
-            has = [i for i in incidents if rid and rid in i["reasons"]]
+            rid, cited, rule = str(r.get("id") or ""), r.get("run_url"), self.rcv._classify(r)
+            run, key = _url(cited), str(r.get("key") or "") or {
+                "ci-red": "lib_ci", "ci-red-workflow": "ws_ci"}.get(rule["rule"], "")
+            has = [i for i in incidents if rid and rid in self.raw[i["id"]]]
             live = [i for i in has if i["open"]]
             # The same words over a newer run can be another failure.
-            same = [i for i in live if not run or run in i["runs"] or not i["runs"]]
+            same = [i for i in live if not cited or run in i["runs"] or run and not i["runs"]]
             done = next((i for i in has if not i["open"] and run and run in i["runs"]), None)
-            rule = self.rcv._classify(r)
-            out.append({
+            row = {
                 "id": self.text(rid), "text": self.text(r.get("text")), "run": run,
                 "repo": self.text(r.get("repo") or rule["repo"], 60),
-                "main_ci": r.get("key") in MAIN_CI or not r.get("key")
-                and rule["rule"].startswith("ci-red"),
+                "main_ci": self.rcv.MAIN_CI.get(key, ""),
                 "laptop": rule["cls"] == "local-checkout",
                 "owner": "owned" if same else "unread run" if live else "unowned"
                 if self.record["status"] in ("read", "none") else "unknown",
-                "incidents": [i["id"] for i in same or live], "closed": done and done["title"]})
+                "incidents": [i["id"] for i in same or live]}
+            out.append(dict(row, words=_about(row, same or live, bool(cited), done)))
         return out
 
     def impact(self, heart: dict, reasons: list[dict]) -> dict:
         """What Heart's development-ship rule makes of this reading."""
-        red = sorted({r["repo"] for r in reasons if r["main_ci"] and r["repo"]})
+        libs, spaces = (sorted({r["repo"] for r in reasons if r["main_ci"] == kind and r["repo"]})
+                        for kind in ("library", "workspace"))
+        red = libs + spaces
         ids = self.doc.get("unobserved")
         unjudged = sorted({self.text(str(i).partition(":")[2], 80) or "some repositories"
-                           for i in ids if str(i).split(":")[0] in MAIN_CI}) \
+                           for i in ids if str(i).split(":")[0] in self.rcv.MAIN_CI}) \
             if isinstance(ids, list) else ["the rest"]
         if heart["status"] != "read":
             words = "Unknown: Heart's reading is missing or out of date."
         elif red:
-            names = page._join(red)
-            words = (f"CI on main is RED in {names}. That blocks shipping a change to "
-                     f"{names}, or to a repository that {'it depends' if len(red) == 1 else 'they depend'} "
-                     "on. Other repositories are not blocked by this.")
+            # The gate covers a change's repositories and the libraries that import them.
+            words = f"CI on main is RED in {page._join(red)}." + (
+                f" That blocks shipping a change to {page._join(libs)}, or to a library that "
+                f"{'it is' if len(libs) == 1 else 'they are'} built on." if libs else "") + (
+                f" RED CI in a workspace blocks only a change to that workspace: "
+                f"{page._join(spaces)}." if spaces else "") + (
+                " Other repositories are not blocked by this.")
         elif reasons:
-            words = ("No library or workspace has RED CI on its own main, so no repository is "
-                     "blocked from shipping by this. A release needs Heart GREEN.")
+            words = ("No library or release workspace has RED CI on its own main, so this blocks "
+                     "shipping in none of them. A release needs Heart GREEN.")
+        elif heart["verdict"] == "red":
+            words = "Unknown: Heart gives no reason for its RED."
         else:
             words = ""
+        if words and heart["status"] == "read":
+            words += NOT_JUDGED
         if words and unjudged and heart["status"] == "read":
             words += f" Heart's reading does not cover the main CI of {page._join(unjudged[:3])}" + (
                 f" and {len(unjudged) - 3} more" if len(unjudged) > 3 else "") + "."
@@ -202,9 +230,12 @@ class _Read:
         fixes = [{"name": self.text(f["name"], 80), "merged_at": f["merged_at"] or None,
                   "commit": self.text(f["commit"], 10), "url": self.pull(f["name"])}
                  for f in proof["fixes"]]
+        told = rec.get("next") if isinstance(rec.get("next"), dict) else {}
+        step = self.text(told.get("step"), 400) if isinstance(told.get("human"), bool) else ""
         tasks = [{"path": self.text(t), "url": self.task(t),
                   "started": self.rcv.mwr.started(str(t), self.active)}
-                 for t in rec["tasks"] if isinstance(t, str)]
+                 for t in ([told.get("task")] if step else rec["tasks"])
+                 if t and isinstance(t, str)]
         notes = [h for h in rec["history"] if h["event"] == "still open"]
         ended = next((h for h in rec["history"] if h["event"] == "recovered"), {})
         out = {
@@ -212,7 +243,7 @@ class _Read:
             "stage": rec["stage"], "owner": self.text(rec["owner"], 80),
             "repos": [self.text(r, 60) for r in rec["repos"]],
             "laptop_only": rec["vantages"] == [inc.LAPTOP],
-            "reasons": sorted({r["id"] for r in rec["reasons"].values()}),
+            "reasons": sorted({self.text(r["id"]) for r in rec["reasons"].values()}),
             "runs": list(dict.fromkeys(u for r in rec["reasons"].values()
                                        for x in r["urls"] if (u := _url(x)))),
             "started": start, "resolved_at": rec["resolved_at"] or None,
@@ -223,7 +254,7 @@ class _Read:
             "cause_status": self.text((rec["cause"] or {}).get("status"), 20),
             "fixes": fixes, "tasks": tasks, "question": self.text(rec["question"], 300),
             "blocked_on": self.text(rec["blocked_on"]),
-            "check_not_run": [self.text(x) for x in inc._undecided(rec)],
+            "next": step, "needs_you": told["human"] if step else None,
             "over_when": self.text(proof["words"], 500), "who_can_start": self.text(proof["who"]),
             "commands": [str(page._public(c)) for c in proof["commands"]],
             "unit_tests": proof["unit_tests"],
@@ -248,40 +279,34 @@ class _Read:
         """The answers about one open incident: who, what was done, what waits."""
         merged = [f["name"] for f in i["fixes"] if f["merged_at"]]
         waiting = [f["name"] for f in i["fixes"] if not f["merged_at"]]
-        begun = any(t["started"] for t in i["tasks"])
-        # The recovery pass's own drafts are run only when a person names them.
-        own = any("/maint_incident_" in t["path"] for t in i["tasks"])
         checked = f"when last checked, {_when(i['last_observed'])}"
+        failed = ""
         if waiting:
             who = f"Yes. The repair {page._join(waiting)} was open {checked}."
-        elif merged:
+        elif merged and i["stage"] == "awaiting-validation":
             who = (f"The repair {page._join(merged)} is merged. It needs a run to confirm it, "
                    "and nobody has to write code for it.")
-        elif i["stage"] == "blocked":
-            who = f"It is blocked: {i['blocked_on']}."
-        elif begun:
-            who = "Yes. Its task has been started."
-        elif re.search(r"#\d+$", i["owner"]):
-            who = f"Yes. {i['owner']} has it."
         else:
+            failed = (f"The repair {page._join(merged)} did not hold: the check failed again in a "
+                      "run that began after it merged. ") if merged and i["stage"] != "blocked" else ""
             home = f" It belongs to {i['owner']}." if i["owner"] not in ("", self.inc.OWNER) \
-                and not i["owner"].endswith(".md") else ""
-            who = f"Not yet.{home} " + ("A task is filed, and nobody has started it." if i["tasks"]
-                                        else "No task or repair is on record.")
+                and i["owner"] not in merged and not i["owner"].endswith(".md") else ""
+            who = failed + (
+                f"It is blocked: {i['blocked_on']}." if i["stage"] == "blocked" else
+                "Yes. Its task has been started." if any(t["started"] for t in i["tasks"]) else
+                f"Yes. {i['owner']} has it." if re.search(r"#\d+$", i["owner"])
+                and i["owner"] not in merged else
+                f"Not yet.{home} " + ("A task is filed, and nobody has started it." if i["tasks"]
+                                      else "No task or open repair is on record."))
         done = [f"Its cause is {i['cause_status']}: {i['cause']}." if i["cause"]
                 else "The failure is recorded, and no cause is confirmed."]
         done += ["A task is filed."] if i["tasks"] else []
         done += [f"{f['name']} merged {_when(f['merged_at'])}." for f in i["fixes"] if f["merged_at"]]
-        needs = [f"Answer {i['question']} Use /questions." if i["question"] else "",
-                 f"Review and merge {page._join(waiting)}." if waiting else "",
-                 "A newer run does not run " + i["check_not_run"][0].split(": ")[0]
-                 + ". Restore that check, or retire the incident." if i["check_not_run"] else "",
-                 "Unblock it." if i["stage"] == "blocked" else "",
-                 "Name its task in a shift: no shift takes it by itself."
-                 if own and not begun and not i["fixes"] else "",
-                 "Start the run below, unless one is under way."
-                 if i["commands"] and i["stage"] == "awaiting-validation" else ""]
-        return {"who": who, "done": " ".join(done), "waits": " ".join(filter(None, needs))}
+        done += ["The check failed again after that."] if failed else []
+        waits = (f"The next step is not on record. Run {RECOVER} in a chat." if not i["next"] else
+                 ("" if i["needs_you"] else "Nothing that only you can do. Next: ") + i["next"]
+                 + (f" {i['question']}" if i["question"] else ""))
+        return {"who": who, "done": " ".join(done), "waits": waits}
 
     def timeline(self, rec: dict) -> list[dict]:
         """The record's own history in words, oldest first. Readings that only saw it
@@ -341,8 +366,28 @@ def _line(lead: str, text: str, *urls: str, code=()) -> dict:
     return {"lead": lead, "text": text, "links": links, "commands": list(code)}
 
 
+def _about(r: dict, held: list, cited: bool, done) -> str:
+    """One RED reason in words: its incidents `held`, or that it has none."""
+    if r["owner"] == "owned":
+        text = " ".join(("" if i["title"] == r["text"] else f"{i['title']}. ") + (
+            f"Cause ({i['cause_status']}): {i['cause']}." if i["cause"] else "Cause not known yet.")
+            for i in held)
+    elif r["owner"] == "unread run":
+        text = f"An incident is open for this reason ({held[0]['title']}), but Heart now cites " + (
+            "a newer run that no recovery pass has read." if r["run"] else
+            "a run by an address that this page cannot use, so it may be another failure.")
+    elif r["owner"] == "unknown":
+        text = "Whether it has an incident is unknown."
+    else:
+        text = "Unowned: no open incident has it, so its cause has not been looked at." + (
+            f" Heart still cites a run that a closed incident ({done['title']}) dealt with."
+            if done else "")
+    return text + (" This is about a checkout on the laptop, and not about the code on main."
+                   if r["laptop"] else "" if cited else " Heart gives no run for it.")
+
+
 def _why_red(heart: dict, reasons: list, live: list) -> list[dict]:
-    out, names = [], {i["id"]: i for i in live}
+    out = []
     if heart["status"] == "unknown":
         out.append(_line("", f"Unknown: {heart['why']}."))
     elif heart["verdict"] != "red":
@@ -350,30 +395,10 @@ def _why_red(heart: dict, reasons: list, live: list) -> list[dict]:
                              f"{heart['verdict'].upper()}. What is listed here is open because no "
                              "run has shown that it is over."))
     elif not reasons:
-        out.append(_line("", "Heart gives no reason."))
+        out.append(_line("", "Unknown: Heart gives no reason."))
     elif heart["status"] == "stale":
         out.append(_line("", "These are from its last reading, which is out of date."))
-    for r in reasons:
-        held = [names[i] for i in r["incidents"]]
-        if r["owner"] == "owned":
-            text = " ".join(f"{i['title']}. " + (
-                f"Cause ({i['cause_status']}): {i['cause']}." if i["cause"] else "Cause not known yet.")
-                for i in held)
-            text = text if held[0]["title"] != r["text"] else text.partition(". ")[2]
-        elif r["owner"] == "unread run":
-            text = (f"An incident is open for this reason ({held[0]['title']}), but Heart now "
-                    "cites a newer run that no recovery pass has read.")
-        elif r["owner"] == "unknown":
-            text = "Whether it has an incident is unknown."
-        else:
-            text = "Unowned: no open incident has it, so its cause has not been looked at." + (
-                f" Heart still cites a run that a closed incident ({r['closed']}) dealt with."
-                if r["closed"] else "")
-        if r["laptop"]:
-            text += " This is about a checkout on the laptop, and not about the code on main."
-        elif not r["run"]:
-            text += " Heart gives no run for it."
-        out.append(_line(r["text"], text, r["run"]))
+    out += [_line(r["text"], r["words"], r["run"]) for r in reasons]
     listed = {i for r in reasons for i in r["incidents"]}
     for i in live:
         if i["id"] not in listed:
@@ -389,27 +414,29 @@ def _why_red(heart: dict, reasons: list, live: list) -> list[dict]:
 
 def _answers(heart: dict, record: dict, reasons: list, live: list) -> list[dict]:
     """The five questions, each with its lines."""
-    lost = [r for r in reasons if r["owner"] in ("unowned", "unread run")]
+    lost = [r for r in reasons if r["owner"] != "owned"]
     gap = [_line("", f"Not all known: {record['why']}.")] if record["status"] in (
         "unknown", "partial") else []
     links = {i["id"]: [f["url"] for f in i["fixes"]] + [t["url"] for t in i["tasks"]] for i in live}
     run = f"Run {RECOVER} in a chat."
     who = gap + [_line(i["title"], i["who"], *links[i["id"]]) for i in live] + [
-        _line(r["text"], f"Nobody yet. {run}", r["run"]) for r in lost]
+        _line(r["text"], f"{'Unknown' if r['owner'] == 'unknown' else 'Nobody yet'}. {run}", r["run"])
+        for r in lost]
     done = gap + [_line(i["title"], i["done"]) for i in live] + [
         _line(r["text"], "Nothing is on record.") for r in lost]
-    waits = [_line(i["title"], i["waits"], *links[i["id"]]) for i in live if i["waits"]] + [
+    waits = [_line(i["title"], i["waits"], *links[i["id"]]) for i in live] + [
         _line(r["text"], f"{run} It finds the owner and the next step.") for r in lost]
     over = [_line(i["title"], i["over_when"][:1].upper() + i["over_when"][1:] + "."
                   + (f" {UNIT_TESTS}" if i["unit_tests"] else "")
                   + (f" Still open because {i['still_open_because']}."
                      if i["still_open_because"] else "")
-                  + (f" Who can start it: {i['who_can_start']}." if i["commands"] else ""),
-                  code=i["commands"] if i["stage"] == "awaiting-validation" else ())
+                  + (f" Who can start it: {i['who_can_start']}."
+                     if i["stage"] == "awaiting-validation" or i["commands"] else ""),
+                  code=i["commands"])
             for i in live] + [_line(r["text"], "Not known until it has an incident.") for r in lost]
-    waits = gap + waits or [_line("", "Nothing that the record knows of.")]
-    return [{"question": q, "lines": lines or [_line("", "Unknown.")]} for q, lines in zip(
-        QUESTIONS, (_why_red(heart, reasons, live), who, done, waits, gap + over))]
+    none = [_line("", f"Unknown: Heart gives no reason for its RED. {run}")]
+    return [{"question": q, "lines": lines or none} for q, lines in zip(
+        QUESTIONS, (_why_red(heart, reasons, live), who, done, gap + waits, gap + over))]
 
 
 def _headline(heart: dict, record: dict, live: list) -> tuple[str, str]:
@@ -456,15 +483,15 @@ def collect(mind: Path, heart, now: datetime, org: str = "") -> dict:
     """The section as plain data. Never raises: a fault makes it unknown."""
     try:
         read = _Read(mind, heart, now, org)
-        incidents = [read.incident(r) for r in sorted(
-            read.records, key=lambda r: r["opened_at"], reverse=True)]
+        incidents = read.incidents()
         state, reasons = read.heart(), read.reasons(incidents)
         listed = {i for r in reasons for i in r["incidents"]}
         live = sorted((i for i in incidents if i["open"]), key=lambda i: i["id"] not in listed)
         head, text = _headline(state, read.record, live)
         return {"status": "read", "headline": head, "detail": text, "heart": state,
                 "record": read.record, "reasons": reasons,
-                "answers": _answers(state, read.record, reasons, live) if live or reasons else [],
+                "answers": _answers(state, read.record, reasons, live)
+                if live or reasons or state["verdict"] == "red" else [],
                 "impact": read.impact(state, reasons),
                 "last_recovery": _last([i for i in incidents if i["resolved_at"]], read.record),
                 "open": [i["id"] for i in live], "incidents": incidents}
@@ -492,13 +519,14 @@ def section(data: dict) -> str:
             more = len(a["lines"]) - SHOWN
             rows.append(f"<li><b>{html.escape(a['question'])}</b>"
                         + "".join(map(_p, a["lines"][:SHOWN]))
-                        + (f"<p>{more} more on the incidents page.</p>" if more > 0 else "") + "</li>")
+                        + (f'<p>{page._a(PAGE, f"{more} more on the incidents page")}</p>'
+                           if more > 0 else "") + "</li>")
         if data["impact"]["words"]:
             rows.append(f"<li><b>What does this block?</b><p>{html.escape(data['impact']['words'])}</p></li>")
         parts.append(f'<ul class="work">{"".join(rows)}</ul>')
     if data["status"] == "read" and not data["open"]:
         parts.append(f"<p><b>The last recovery.</b> {html.escape(data['last_recovery']['words'])}</p>")
-    if data["incidents"]:
+    if data["incidents"] or data["answers"]:
         parts.append(f'<p>{page._a(PAGE, "Every incident, step by step")}</p>')
     return ('<h2 id="heart-incidents">Heart incidents</h2>'
             f'<section class="organ-card lead">{"".join(parts)}</section>')
@@ -512,12 +540,17 @@ def render_page(data: dict, theme, boards: dict) -> str:
             "when a newer run that contains every fix lists its checks as passed.</p>"]
     if data.get("record", {}).get("status") in ("unknown", "partial"):
         body.append(f"<p>Not complete: {html.escape(data['record']['why'])}.</p>")
+    lost = [r for r in data.get("reasons", []) if r["owner"] != "owned"]
+    if lost:
+        body.append('<h3>RED reasons with no incident of their own</h3><ul class="work">' + "".join(
+            f"<li>{_p(_line(r['text'], r['words'], r['run']))}</li>" for r in lost) + "</ul>")
     for i in sorted(data["incidents"], key=lambda x: not x["open"]):
         facts = [("Owner", i["owner"] or "nobody"),
                  ("Began", _when(i["started"])),
                  ("Lasted" if i["resolved_at"] else "Open for", i["duration"] or "not a recovery"),
                  ("Cause", f"{i['cause']} ({i['cause_status']})" if i["cause"] else "not confirmed"),
                  ("Repair", page._join([f["name"] for f in i["fixes"]]) or "none on record")]
+        facts += [("Next", i["waits"]), ("Over when", i["over_when"])] if i["open"] else []
         links = [page._a(u, f"Run {u.rpartition('/')[2]}") for u in i["runs"][-3:]] + [
             page._a(f["url"], f["name"]) for f in i["fixes"] if f["url"]] + [
             page._a(t["url"], "Task") for t in i["tasks"] if t["url"]]

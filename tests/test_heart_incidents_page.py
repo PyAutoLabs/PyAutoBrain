@@ -52,6 +52,11 @@ def incident(n=1, script="scripts/a.py", *, why=None, **more):
     return inc.move(hi.only(hi.see([], doc)["records"]), "diagnosing", hi.t(3), "first look")
 
 
+def told(rec, step="Read the failing run.", human=True, task=""):
+    """`rec` with the next step as the recovery pass stores it."""
+    return {**rec, "next": {"step": step, "human": human, "task": task}}
+
+
 def fixed(rec, merged=hi.t(6), number=7):
     fix = {"repo": "alpha", "number": number, "merged_at": merged, "merge_commit": "abcdef1234567"}
     rec = inc.record_fixes(rec, [fix], hi.t(7), f"alpha#{number}")
@@ -126,6 +131,28 @@ def test_the_same_words_over_a_newer_run_are_not_called_owned(tmp_path):
     assert "/shift --recovery" in answers(data)[H.QUESTIONS[3]]
 
 
+def test_a_run_by_its_api_address_is_that_run(tmp_path):
+    """Heart gives the CI of a repository by the API address of its run."""
+    api = "https://api.github.com/repos/org/hub/actions/runs/{}"
+    rec = incident(why=reason(run_url=api.format(1)))
+    row = see(mind(tmp_path, rec), heart(reason(run_url=api.format(1))))["reasons"][0]
+    assert (row["owner"], row["run"]) == ("owned", RUN.format(1))
+    row = see(mind(tmp_path, rec), heart(reason(run_url=api.format(5))))["reasons"][0]
+    assert row["owner"] == "unread run" and "a newer run" in row["words"]
+    row = see(mind(tmp_path, rec), heart(reason(run_url="https://evil.example/1")))["reasons"][0]
+    assert row["owner"] == "unread run" and "cannot use" in row["words"]
+
+
+def test_an_odd_row_costs_only_itself(tmp_path):
+    odd = incident(3, "scripts/b.py", why=reason(3))
+    odd["history"].append({"at": hi.t(4), "event": "fixes", "fixes": 5})
+    data = see(mind(tmp_path, told(incident()), odd), heart(reason(), ci()))
+    assert data["status"] == "read" and [i["title"] for i in data["incidents"]] == ["a.py in alpha"]
+    assert data["record"]["status"] == "partial"
+    assert "One incident on record could not be shown" in answers(data)[H.QUESTIONS[1]]
+    assert [r["owner"] for r in data["reasons"]] == ["owned", "unknown"]
+
+
 def test_a_laptop_only_red_is_said_to_be_one(tmp_path):
     behind = hi.behind()
     data = see(mind(tmp_path), heart(behind))
@@ -144,19 +171,46 @@ def test_who_has_it_follows_the_record(tmp_path):
         return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
     waiting = who(fixed(incident(), merged=None))
     assert waiting["who"].startswith("Yes. The repair alpha#7 was open when last checked")
-    assert waiting["waits"] == "Review and merge alpha#7."
-    begun = who(inc.annotate(incident(), hi.t(4), tasks=["active/fix_a.md"]))
-    assert begun["who"] == "Yes. Its task has been started." and begun["waits"] == ""
+    begun = who(told(incident(), task="active/fix_a.md"))
+    assert begun["who"] == "Yes. Its task has been started."
     assert begun["tasks"][0]["url"].endswith("/blob/main/active/fix_a.md")
-    filed = who(inc.annotate(incident(), hi.t(4), tasks=["draft/m/maint_incident_x.md"]))
-    assert filed["who"].startswith("Not yet.") and "Name its task in a shift" in filed["waits"]
-    asked = who(inc.move(incident(), "awaiting-human", hi.t(4), "asked", question="Q3: Intended?"))
-    assert "Answer Q3: Intended? Use /questions." in asked["waits"]
+    assert who(told(incident(), task="draft/m/x.md"))["who"].startswith("Not yet.")
+
+
+# --- the next step is the pass's own (review items 1 and 2) ----------------------------------
+
+def test_a_merged_repair_that_did_not_hold_is_not_done(tmp_path):
+    rec = inc.move(fixed(incident()), "diagnosing", hi.t(9), "it still fails")
+    rec = told(rec, "Name its task in a shift.", task="draft/m/maint_incident_x.md")
+    data = see(mind(tmp_path, rec), heart(reason()))
+    said = answers(data)
+    assert "The repair alpha#7 did not hold" in said[H.QUESTIONS[1]]
+    assert "A task is filed, and nobody has started it." in said[H.QUESTIONS[1]]
+    assert "nobody has to write code" not in H.section(data)
+    assert "failed again after that" in said[H.QUESTIONS[2]]
+    assert said[H.QUESTIONS[3]].endswith("Name its task in a shift.")
+    assert "Who can start it" not in said[H.QUESTIONS[4]]
+
+
+def test_what_waits_is_what_the_pass_said_and_never_a_guess(tmp_path):
+    def waits(rec):
+        return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
+    assert waits(told(incident(), "Fix the red CI."))["waits"] == "Fix the red CI."
+    wait = waits(told(incident(), "The lane tries again.", human=False))
+    assert wait["waits"] == "Nothing that only you can do. Next: The lane tries again."
+    asked = inc.move(incident(), "awaiting-human", hi.t(4), "asked", question="Q3: Intended?")
+    assert waits(told(asked, "Answer Q3 (/questions)."))["waits"] == \
+        "Answer Q3 (/questions). Q3: Intended?"
+    for old in (incident(), {**incident(), "next": "x"}, {**incident(), "next": {"step": "x"}},
+                told(incident(), step=""), fixed(incident())):
+        row = waits(old)
+        assert row["waits"] == "The next step is not on record. Run /shift --recovery in a chat."
+        assert row["needs_you"] is None
 
 
 # --- awaiting validation -------------------------------------------------------------------
 
-def test_a_merged_fix_waits_for_a_named_run_with_the_command_as_text(tmp_path):
+def test_a_merged_fix_waits_for_a_named_run_and_names_the_door_that_starts_it(tmp_path):
     rec = fixed(incident())
     inc._log(rec, hi.t(9), "still open", why="run 2 has not finished")
     data = see(mind(tmp_path, rec), heart(reason()))
@@ -164,9 +218,9 @@ def test_a_merged_fix_waits_for_a_named_run_with_the_command_as_text(tmp_path):
     assert "is merged. It needs a run to confirm it" in said[H.QUESTIONS[1]]
     assert "must contain alpha#7 (commit abcdef1234)" in said[H.QUESTIONS[4]]
     assert "Still open because run 2 has not finished." in said[H.QUESTIONS[4]]
-    assert data["answers"][4]["lines"][0]["commands"] == ["pyauto-brain release validate"]
-    index, *_ = draw(data, tmp_path)
-    assert "<code>pyauto-brain release validate</code>" in index
+    assert "Who can start it: the nightly release" in said[H.QUESTIONS[4]]
+    assert "release rehearsal with /release" in said[H.QUESTIONS[4]]
+    assert "<code>" not in H.section(data)                          # no one command starts it
     assert data["last_recovery"]["incident"] is None
 
 
@@ -236,6 +290,9 @@ def test_no_record_an_unreadable_one_and_no_mind_are_told_apart(tmp_path):
     data = see(mind(tmp_path), heart())
     assert "no incident has been recorded yet" in data["last_recovery"]["words"]
     assert data["reasons"] == [] and data["record"]["status"] == "none"
+    empty = see(mind(tmp_path, text=""), heart(reason()))
+    assert empty["record"]["status"] == "unknown" and "it is empty" in empty["detail"]
+    assert "No incident is open" not in empty["detail"]
     broken = see(mind(tmp_path, text="{nonsense\n"), heart(reason()))
     assert broken["reasons"][0]["owner"] == "unknown"
     assert "Whether an incident is open is unknown" in broken["detail"]
@@ -281,20 +338,44 @@ def test_since_says_measured_only_when_heart_does(tmp_path):
 
 
 def test_impact_is_the_ship_gate_s_rule_and_no_wider(tmp_path):
+    def space(repo):
+        return {**ci(repo), "id": f"ws_ci:{repo}:Smoke", "key": "ws_ci",
+                "text": f"{repo}: Smoke failure on main"}
+
     def said(*reasons, **more):
         return see(mind(tmp_path), heart(*reasons, **more))["impact"]
     both = said(reason(), ci("beta"), ci("gamma"))
     assert both["red_main_ci"] == ["beta", "gamma"]
-    assert "blocks shipping a change to beta and gamma, or to a repository that they depend on. " \
+    assert "blocks shipping a change to beta and gamma, or to a library that they are built on. " \
            "Other repositories are not blocked by this." in both["words"]
-    assert "no repository is blocked from shipping" in said(reason())["words"]
+    # Heart's graph holds libraries only, so nothing answers for a workspace but itself.
+    alone = said(space("beta_ws"))
+    assert "blocks only a change to that workspace: beta_ws." in alone["words"]
+    assert "built on" not in alone["words"]
+    mixed = said(ci("beta"), space("beta_ws"))["words"]
+    assert "a change to beta, or to a library that it is built on. RED CI in a workspace" in mixed
+    assert "blocks shipping in none of them" in said(reason())["words"]
+    for words_ in (both["words"], alone["words"], said(reason())["words"]):
+        assert "leaves out CI in organ, developer and other repositories" in words_
     assert said(hi.behind("beta"))["red_main_ci"] == []             # a repository, but not its CI
-    old = {"reasons_detail": None, "red_reasons": ["beta: CI failure"], "verdict": "red"}
-    assert said(**old)["red_main_ci"] == ["beta"]                  # an older feed, without ids
+    old = {"reasons_detail": None, "verdict": "red"}               # an older feed, without ids
+    assert "a library that it is built on" in said(
+        **old, red_reasons=["beta: CI failure"])["words"]
+    assert "only a change to that workspace: beta" in said(
+        **old, red_reasons=["beta: Smoke failure on main"])["words"]
     unsure = said(reason(), unobserved=["lib_ci:delta", "lib_dirty:beta"])
     assert unsure["unknown_main_ci"] == ["delta"] and "does not cover the main CI of delta" in \
         unsure["words"]
     assert said()["words"] == ""
+
+
+def test_red_without_a_reason_is_unknown_and_not_silent(tmp_path):
+    data = see(mind(tmp_path), heart(verdict="red"))
+    said = answers(data)
+    assert tuple(said) == H.QUESTIONS and all("Unknown: Heart gives no reason" in x
+                                              for x in said.values())
+    assert data["impact"]["words"].startswith("Unknown: Heart gives no reason")
+    assert "/shift --recovery" in said[H.QUESTIONS[3]]
 
 
 # --- the timeline page, and hostile text -----------------------------------------------------------
@@ -328,14 +409,16 @@ EVIL = ('<script>alert(1)</script> [x](https://evil.example/a) https://evil.exam
 def test_hostile_text_from_the_record_and_the_feed_is_inert(tmp_path):
     rec = incident(why={**reason(), "text": EVIL})
     rec.update(owner=EVIL, question=EVIL, blocked_on=EVIL, tasks=["draft/../../x.md", EVIL],
+               next={"step": EVIL, "human": True, "task": EVIL},
                cause={"text": EVIL, "status": EVIL}, stage="blocked", repos=[EVIL],
                fixes=[{"repo": 'a"><script>', "number": 1, "merged_at": "", "merge_commit": EVIL}])
+    next(iter(rec["reasons"].values()))["id"] = EVIL
     next(iter(rec["reasons"].values()))["urls"] = ["https://evil.example/actions/runs/1",
                                                    "https://github.com/o/r/../../x"]
     for name in ("still open", "recovered", EVIL):
         inc._log(rec, hi.t(8), name, why=EVIL, still_red=[EVIL], heart=EVIL)
     doc = heart({**reason(), "text": EVIL, "run_url": "https://evil.example/actions/runs/1"},
-                ci(EVIL), unobserved=[f"lib_ci:{EVIL}"])
+                {**ci(EVIL), "id": EVIL}, unobserved=[f"lib_ci:{EVIL}"])
     data = see(mind(tmp_path, rec), doc)
     assert data["status"] == "read"
     index, page, feed = draw(data, tmp_path)
@@ -355,11 +438,16 @@ def test_the_section_needs_no_script_and_adds_no_style_or_copy_button(tmp_path):
     assert used <= {"organ-card", "lead", "work", "muted"}
 
 
-def test_a_long_list_is_cut_with_a_count(tmp_path):
+def test_what_is_cut_is_counted_and_on_the_page_it_links(tmp_path):
     names = [f"lib{n}" for n in range(H.SHOWN + 2)]
     data = see(mind(tmp_path), heart(*map(ci, names)))
     assert len(data["answers"][0]["lines"]) == len(names)
-    assert "2 more on the incidents page." in H.section(data)
+    assert f'<a href="{H.PAGE}">2 more on the incidents page</a>' in H.section(data)
+    _, page, _ = draw(data, tmp_path)
+    assert all(f"{n}: CI failure" in page for n in names)           # though no incident exists
+    data = see(mind(tmp_path, told(incident(), "Fix it.")), heart(reason()))
+    _, page, _ = draw(data, tmp_path)
+    assert "Fix it." in page and "as passed" in page
 
 
 def test_the_board_hands_over_the_heart_feed_it_already_read():

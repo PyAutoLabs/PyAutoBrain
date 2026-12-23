@@ -39,7 +39,14 @@ TRUSTED = ("owner", "member", "collaborator")
 SEARCHES = {"open PRs and issues", "merged PRs", "possible repairs", "GitHub"}
 #: Classes with no development work in them.
 NO_TASK = ("local_checkout", "stale_evidence")
-_HOME = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/actions/runs/\d+")
+#: Heart's keys for the main CI of a library and of a workspace, which a push starts.
+MAIN_CI = {"lib_ci": "library", "ws_ci": "workspace"}
+#: Who starts the run that shows a repair. No single command does, so none is given.
+RELEASE = ("the nightly release, unless something stops it first, or you, by asking for a "
+           "release rehearsal with /release. Either one builds test wheels from main and then "
+           "runs the release checks on them")
+BY_HAND = (", or you on GitHub. A re-run there tests that run's own old commit, so choose a "
+           "run that has the fix")
 _RUN_URL = re.compile(r"https://(?:api\.github\.com/repos|github\.com)/[\w.-]+/([\w.-]+)"
                       r"/actions/runs/\d+")
 
@@ -162,8 +169,9 @@ def _is_unit_test(check: str) -> bool:
 
 def validation(rec: dict) -> dict:
     """What must happen before `rec` can close, from the record alone: the checks still
-    to pass, the workflows, the fixes the run must contain, who can start it and the
-    commands, as text for the human. Nothing here or in the pass starts anything."""
+    to pass, the workflows, the fixes the run must contain, who or what starts it, and the
+    command where one does it all. All of it is text: neither this nor the pass starts
+    anything."""
     left = [e for e in rec["failures"].values() if e["state"] != "passed"]
     checks = sorted({e["check"] for e in left})
     fixes = [{"name": inc._name(f), "commit": str(f.get("merge_commit") or "")[:10],
@@ -173,28 +181,20 @@ def validation(rec: dict) -> dict:
            "words": "every check has passed"}
     if left and all(e["kind"] in inc.BY_READING for e in left):
         places = " and the ".join(rec["vantages"])
-        return {**out, "who": "whoever uses that machine" if any(
-                    e["kind"] == "checkout" for e in left) else "you",
+        return {**out, "who": "whoever uses that machine" if inc.LAPTOP in rec["vantages"]
+                else "Heart, at its next reading there",
                 "commands": ["pyauto-heart tick"] if inc.LAPTOP in rec["vantages"] else [],
                 "words": f"a newer full Heart reading from the {places} must not list it"}
     out["workflows"] = flows = sorted({f for e in left for f in e["cited"] or e["flows"]})
-    homes, release = {}, set()
-    for r in rec["reasons"].values():
-        for owner, repo in (m.groups() for u in r["urls"] if (m := _HOME.match(u))):
-            homes[repo] = f"{owner}/{repo}"
-            if _classify({**r, "key": r["id"].split(":")[0]})["cls"] == "release-scope":
-                release.add(repo)
-    for flow in flows:
-        repo, _, name = flow.partition("/")
-        if repo in release:
-            out["commands"].append("pyauto-brain release validate")
-        elif name and repo in homes and re.fullmatch(r"[\w .()-]+", name):
-            out["commands"] += [f'gh run list -R {homes[repo]} -w "{name}" -b main -L 1',
-                                f"gh run rerun RUN_ID -R {homes[repo]}"]
-    who = ["you, with a release rehearsal"] if release & {f.partition("/")[0] for f in flows} else []
-    if len(who) < len(flows):
-        who.append("you, or the next push to main of " + " and ".join(sorted(
-            {f.partition("/")[0] for f in flows} - release)) if homes else "you")
+    who = []
+    for e in left:
+        at = " and ".join(sorted({f.partition("/")[0] for f in e["cited"] or e["flows"]}))
+        why = [(r["id"].split(":")[0], r) for c in e["reasons"] if (r := rec["reasons"].get(c))]
+        who.append(RELEASE if any(_classify({**r, "key": k})["rule"] == "release-validation"
+                                  for k, r in why)
+                   else (f"the next push to main of {at}, which the merge of a fix there is"
+                         if at and any(k in MAIN_CI for k, _ in why)
+                         else "the workflow's own trigger, if it has one") + BY_HAND)
     named = " and ".join(f"{f['name']}" + (f" (commit {f['commit']})" if f["commit"] else "")
                          for f in fixes)
     more = f" and {len(checks) - 1} more" if len(checks) > 1 else ""
@@ -204,7 +204,7 @@ def validation(rec: dict) -> dict:
             + ("pass" if all(e["kind"] == "workflow" for e in left)
                else f"list {checks[0]}{more} as passed")
             + (f", and must contain {named}" if named else ""))
-    return {**out, "who": "; ".join(who), "commands": list(dict.fromkeys(out["commands"]))}
+    return {**out, "who": "; ".join(dict.fromkeys(who))}
 
 
 def _outcome(records: list[dict], after: list[dict], docs, now: str) -> None:
@@ -401,7 +401,7 @@ class _Pass:
         lane, did = self.lane_did or {}, lane_.did
         if self.writer:
             return {"none": "not filed yet: the maintenance writer comes after this pass",
-                    "do": "See this brief's Maintenance section for what the writer did."}
+                    "do": "The Maintenance section of the shift's brief says what the writer did."}
         if not lane_.lane:
             return {"none": "not filed: only the maintenance writer files this, and it does "
                             "not run here", "you": True,
@@ -540,7 +540,7 @@ class _Pass:
                 return self.question(rec, d, task)
             except Exception as exc:  # noqa: BLE001 - the incident is still recorded
                 why = f"not asked: {plain(exc, 120)}"
-        return rec, f"{ask} ({why})", "Answer the question below."
+        return rec, f"{ask} ({why})", f"Answer this: {ask}"
 
     def close(self, rec: dict, listed: bool) -> tuple[dict, str]:
         """(`rec`, why it stays open). Heart must not list it, from a place that saw
@@ -666,7 +666,12 @@ class _Pass:
                 if said[-1:] != [x["still"]]:
                     inc._log(rec, self.now, "still open", why=x["still"])
             row = self.row(rec, x)
-            self.records[rid] = inc.annotate(rec, self.now, owner=row["owner"])
+            # The page shows this, so it cannot disagree with the brief. The writer keeps a
+            # field that a row lacks, so a closed incident gets an empty one.
+            self.records[rid] = {
+                **inc.annotate(rec, self.now, owner=row["owner"]),
+                "next": {"step": plain(row["next"], 400), "task": x["path"],
+                         "human": bool(row["human"] or row["draft"])} if inc.is_open(rec) else {}}
             self.rows.append(row)
         self.rows.sort(key=lambda r: (not r["listed"], not r["question"]))
         return list(self.records.values())
@@ -690,7 +695,7 @@ class _Pass:
             step = f"None: {x['still']}."
         elif x["in_hand"]:
             step = (f"Review and merge {', '.join(wait)}; then" if wait else
-                    "The fix is merged. Nothing re-runs by itself:") + \
+                    "The fix is merged and not confirmed yet:") + \
                 (" a newer run must list the check as passed." if wait else
                  f" {validation(rec)['words']}.")
         elif not x["listed"]:

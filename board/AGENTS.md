@@ -185,8 +185,11 @@ worked, so the section is called Heart incidents. Its rules:
 - a missing, stale or unreadable input reads "unknown", never healthy or zero;
 - a RED reason that no open incident has is "unowned"; one whose incident is about an older
   run is not called owned;
-- what is blocked follows the development-ship rule (`AUTONOMY.md`, leg 4) and covers only the
-  main CI that Heart's verdict judges;
+- what waits for the human is the `next` that the recovery pass stored, never a guess. Without
+  it the page says that the step is not on record;
+- what is blocked follows the development-ship rule (`AUTONOMY.md`, leg 4). A RED library blocks
+  itself and the libraries it is built on; a RED workspace blocks only itself. It covers only the
+  main CI that Heart's verdict judges, and says so;
 - a duration is "measured" only where Heart's log is exact, else "approximate";
 - it makes no diagnosis and no GitHub call, and links only to GitHub.
 
