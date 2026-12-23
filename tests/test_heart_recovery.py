@@ -1110,9 +1110,34 @@ def test_a_checkouts_key_is_never_shown_to_a_person(seed, mind, tmp_path, capsys
         assert "alpha: 3 commit(s) behind origin" in text and "lib_behind" not in text, text
     found = _diagnose.diagnose(laptop, {}, [])
     assert "lib_behind" not in _diagnose.render(found, laptop)
+    # Nor by a reading that is only tried out: a new count, a new check, an old one.
+    def replayed(at, *rows):
+        doc = hi.doc(at, *rows, vantage="laptop")
+        doc["red_reasons"] = [r["text"] for r in rows]
+        (tmp_path / "r.json").write_text(json.dumps(doc))
+        capsys.readouterr()
+        inc.main(["--mind", str(mind), "--replay", str(tmp_path / "r.json")], mind)
+        return capsys.readouterr().out
+    out = replayed(hi.t(6), *rows, hi.behind("delta", 4))
+    assert "delta: 4 commit(s) behind origin (laptop)" in out and "lib_behind" not in out, out
+    clear = hi.doc(hi.t(7), vantage="laptop")
+    go(mind, clear, tmp_path)
+    assert only(record(mind))["stage"] == "verified"
+    out = replayed(hi.t(6), rows[0])
+    assert "already verified" in out and "lib_behind" not in out, out
     # The protection is as it was.
     assert _questions.sanitise("ask @someone", 50) == "ask someone"
     assert "@" not in rcv.plain("ask @someone")
+
+
+def test_a_checkouts_count_is_the_newest_readings(mind, tmp_path):
+    for hour, n in ((3, 3), (4, 10)):
+        row = hi.behind("alpha", n)
+        res = go(mind, {**hi.doc(hi.t(hour), row, vantage="laptop"),
+                        "red_reasons": [row["text"]]}, tmp_path)
+    text = rcv.section(res)
+    assert "alpha: 10 commit(s) behind origin (laptop)" in text and "3 commit" not in text
+    assert "10 commit" in only(only(record(mind))["reasons"].values())["text"]
 
 
 def test_the_watcher_loads_neither_the_pass_nor_the_reader():
@@ -1651,6 +1676,9 @@ STEPS = {
     "file": (lambda m, t: _ci_red(m, t, lane=OFF), True, "--green pick"),
     "look": (_look, True, "Find out whether someone works on it"),
     "name": (lambda m, t: go(m, red(), t), True, "Name its task in a shift."),
+    # Its task edits PyAutoMind, which `brief --check` refuses.
+    "chat": (lambda m, t: go(m, red(project="PyAutoMind", script="scripts/a.py"), t), True,
+             "Do its task in a chat"),
     "start": (lambda m, t: go(m, {**hi.doc(hi.t(3), hi.behind(), vantage="laptop"),
                                   "red_reasons": []}, t), True, "Report only."),
 }

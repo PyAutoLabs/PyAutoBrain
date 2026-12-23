@@ -818,6 +818,18 @@ def test_a_total_cap_bounds_every_tier_together(plain_mind):
     assert sum("cap 3 reached" in s["reason"] for s in res["skipped"]) == 7
 
 
+def test_a_total_cap_sets_no_mind_task_apart(plain_mind):
+    """The extra room for tasks that edit PyAutoMind is the maintenance writer's
+    only (PyAutoBrain#942): under a total cap they count like any other."""
+    fs = [_f(f"census:PyAutoMind:s{i}", repo="PyAutoMind", paths=[f"skills/s{i}.md"])
+          for i in range(3)] + [_f(f"census:ws_alpha:s{i}") for i in range(3)]
+    res = _file(plain_mind, fs, reads={"census": OK}, cap=2, total_cap=2)
+    assert len(res["filed"]) == 2 and not any(r.get("chat") for r in res["filed"])
+    assert sum("cap 2 reached" in s["reason"] for s in res["skipped"]) == 4
+    res = _file(plain_mind, fs, reads={"census": OK}, cap=2)     # the maintenance writer
+    assert any(r.get("chat") for r in res["filed"])
+
+
 def test_the_green_lane_passes_its_cap_as_a_total(plain_mind, monkeypatch):
     seen = []
     real = W.file_findings

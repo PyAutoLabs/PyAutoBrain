@@ -584,6 +584,11 @@ def shown(f: dict) -> str:
     return f"{f['error'] or rid} ({place})"
 
 
+def _unit_shown(u: dict) -> str:
+    """The key of a failure just read, or for a checkout what `shown` gives."""
+    return shown(u) if u["kind"] == "checkout" else u["key"]
+
+
 def names(failures) -> list[str]:
     """`shown` of each check among these failures, once, in the order of the checks."""
     return [words for _, words in sorted({f["check"]: shown(f) for f in failures}.items())]
@@ -632,6 +637,10 @@ def _take(rec: dict, u: dict, reading: dict, key: str = "") -> None:
     """Record failure `u` on `rec`, under `key` when it is already held there."""
     key = key or u["key"]
     e = rec["failures"].setdefault(key, _entry(u))
+    # What Heart says of a checkout has a count in it, so the newest reading's stands.
+    newest = u["kind"] == "checkout" and u["error"] and u["failed_at"] >= e["last_failed"]
+    if newest:
+        e["error"] = u["error"]
     # The same run read again is not newer evidence, whatever time it is read.
     if not e["last_failed"] or _is_news(u, e):
         e["last_failed"], e["unconfirmed"] = max(e["last_failed"], u["failed_at"]), ""
@@ -645,6 +654,8 @@ def _take(rec: dict, u: dict, reading: dict, key: str = "") -> None:
             row = rec["reasons"].setdefault(r["check"], {
                 "id": r["id"], "text": r["text"], "repo": r["repo"], "signatures": [],
                 "urls": []})
+            if newest:
+                row["text"] = r["text"]
             row["signatures"] = _add(row["signatures"], [r["signature"]])
             row["urls"] = _add(row["urls"], [r["url"]])
     rec["repos"] = sorted({*rec["repos"], u["project"]} - {""})
@@ -772,7 +783,7 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
         for u in units:
             _take(rec, u, reading)
         matched.setdefault(rec[KEY], []).extend(units)
-        act("joined", rec, ", ".join(sorted(u["key"] for u in units)))
+        act("joined", rec, ", ".join(sorted(map(_unit_shown, units))))
 
     for problem in reading["problems"]:
         act("unreadable", None, problem)
@@ -796,7 +807,7 @@ def observe(records: list[dict], reading: dict, blocked_ids=frozenset()) -> dict
     left, old = _not_already_closed(left, recs)
     for u, rec in old:
         act(f"already {rec['stage']}", rec,
-            f"{u['key']}: Heart still lists evidence from {u['failed_at']}")
+            f"{_unit_shown(u)}: Heart still lists evidence from {u['failed_at']}")
 
     # 2. A reason with no failure list, for a RED that incidents already own.
     for u in [u for u in left if _is_bare(u)]:

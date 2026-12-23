@@ -470,13 +470,16 @@ def _mind_prompt(paths, repos=("PyAutoMind",)) -> str:
 
 @pytest.mark.parametrize("paths,repos,said", [
     (["skills/a/SKILL.md"], ["PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
-    (["PyAutoMind/skills/a.md"], ["PyAutoArray", "PyAutoMind"], "PyAutoMind/skills/a.md"),
+    (["PyAutoMind/skills/a.md"], ["ws_b", "PyAutoMind"], "PyAutoMind/skills/a.md"),
     (["ledger/a.md", "AGENTS.md"], ["PyAutoMind"], "PyAutoMind/AGENTS.md"),
     ([], ["PyAutoMind"], "names no file"),
-    (["a.py"], ["PyAutoArray", "PyAutoMind"], "names no file"),
+    (["a.py"], ["ws_b", "PyAutoMind"], "names no file"),
     (["ledger/a.md", "open.md"], ["PyAutoMind"], ""),
-    (["PyAutoArray/a.py"], ["PyAutoMind", "PyAutoArray"], ""),   # only seen in PyAutoMind
-    (["skills/a/SKILL.md"], ["PyAutoArray"], ""),
+    (["ws_b/a.py"], ["PyAutoMind", "ws_b"], ""),   # only seen in PyAutoMind
+    (["skills/a/SKILL.md"], ["ws_b"], ""),
+    (["skills/a/SKILL.md"], ["`PyAutoMind`"], "PyAutoMind/skills/a/SKILL.md"),
+    (["skills/a/SKILL.md"], ["PyAutoLabs/PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
+    (["ledger/a.md:12", "open.md:3-9"], ["PyAutoMind"], ""),
 ])
 def test_which_mind_tasks_a_shift_can_finish_is_the_ledgers_own_rule(plain_mind, paths, repos,
                                                                      said):
@@ -486,6 +489,16 @@ def test_which_mind_tasks_a_shift_can_finish_is_the_ledgers_own_rule(plain_mind,
     if any(p.startswith("ledger/") for p in paths):   # a rule that cannot be read accepts nothing
         (plain_mind / "scripts" / "ledger_merge.py").unlink()
         assert "could not be read" in _brief.mind_task_why(text, plain_mind)
+
+
+@pytest.mark.parametrize("head", ["Target: ws_b, PyAutoMind\n", ""])
+def test_a_mind_task_is_known_without_a_repos_block(plain_mind, head):
+    """From every repo in `Target:`, or from the folder the prompt is filed in."""
+    f = plain_mind / "draft" / "bug" / "pyautomind" / "t.md"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"# T\n\n{head}\nFix `PyAutoMind/skills/a.md`.\n")
+    _, said = _brief.mind_findings("t", f, _with_ledger(plain_mind), True)
+    assert "it changes PyAutoMind/skills/a.md" in said[0]
 
 
 def test_check_says_a_mind_task_named_by_hand_cannot_be_finished(plain_mind, tmp_path):

@@ -50,10 +50,12 @@ RELEASE = ("you, by asking for a release rehearsal with /release. The nightly re
 KINDS = {
     "question": ("question", "questions"), "review": ("repair to merge", "repairs to merge"),
     "confirm": ("run to start", "runs to start"), "name": ("task to name", "tasks to name"),
+    "chat": ("task for a chat", "tasks for a chat"),
     "claimed": ("claimed", "claimed"), "picked": ("named in this brief", "named in this brief"),
     "look": ("task to look into", "tasks to look into"), "file": ("not filed", "not filed"),
     "elsewhere": ("not listed now", "not listed now"), "start": ("with no task", "with no task")}
 SEE = "See its status above: whether it waits for you is not judged here."
+CHAT = "Do its task in a chat: no shift worker can commit to PyAutoMind."
 STEP = 700                   # characters of a next step
 #: How a run ends that tested nothing to the end.
 UNFINISHED = {"cancelled", "skipped", "stale", "startup_failure", "action_required", ""}
@@ -794,6 +796,13 @@ class _Pass:
             said = "Its task is filed, and active.md does not list it."
         return kind, f"{said} {self.coverage(rec, x)}".strip()
 
+    def for_a_chat(self, path: str) -> bool:
+        """Is the task at `path` one that no shift can finish (`_brief.mind_task_why`)?"""
+        import _brief  # noqa: E402 — deferred: only an incident with a task needs it
+        f = self.mind / path
+        return f.is_file() and bool(_brief.mind_task_why(
+            f.read_text(encoding="utf-8", errors="replace"), self.mind, f))
+
     def row(self, rec: dict, x: dict) -> dict:
         """The words for one incident: who has it, what comes next, its task."""
         d, path, rows = x["d"], x["path"], list(rec["reasons"].values())
@@ -814,7 +823,9 @@ class _Pass:
         gone = (f"The {self.reading['vantage']} does not list it now, but it is not closed: "
                 f"{x['still']}.") if not x["listed"] else ""
         merge = f"Review and merge {', '.join(wait)}; then a newer run must list the check as passed."
-        name = f"Name its task in a shift. {first}"
+        # `brief --check` refuses a task that edits PyAutoMind (PyAutoBrain#942).
+        chat = bool(path) and self.for_a_chat(path)
+        name = f"{CHAT if chat else 'Name its task in a shift.'} {first}"
         if done:
             kind, step = "", f"None: {x['still']}."
         elif x["ask"]:
@@ -837,6 +848,8 @@ class _Pass:
             kind, step = "picked", SEE
         elif x["claimed"] or path.startswith("active/"):
             kind, step = "look", f"Find out whether someone works on it. {first}"
+        elif chat:
+            kind, step = "chat", name
         elif path:
             kind, step = "name", name
         else:

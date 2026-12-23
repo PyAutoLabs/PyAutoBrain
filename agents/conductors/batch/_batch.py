@@ -3687,7 +3687,7 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             passed.append((rel, "claimed in active.md"))
             continue
         # Filed for a chat: the worker's git hook refuses its commit.
-        why = _brief.mind_task_why(text, mind)
+        why = _brief.mind_task_why(text, mind, f)
         if why:
             passed.append((rel, why))
             continue

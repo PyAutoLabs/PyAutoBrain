@@ -1543,19 +1543,30 @@ def mind_refusal(repos: list[str], paths: list[str], mind: Path) -> str:
     return f"it changes {MIND_REPO}/{code[0]}; {cannot}" if code else ""
 
 
-def mind_task_why(text: str, mind: Path) -> str:
-    """`mind_refusal` for a prompt, from its `Repos:` (else `Target:`) and the
-    files it names: a generated one's `Paths:` line, which the maintenance
+def _prompt_repos(text: str, mind: Path, path: Path | None) -> list[str]:
+    """The repos a prompt says it changes, in its order: its `Repos:` block, else
+    every one its `Target:` names, else the folder it is filed in. A backtick or the
+    organisation in front of a name is left out."""
+    head = re.search(r"(?m)^Target:[ \t]*(.+)$", text)
+    found = re.findall(r"(?m)^- (\S+)", _repos_block({"text": text})) or \
+        (re.findall(r"[\w./-]+", head.group(1)) if head else [])
+    if not found and path:
+        found = [parse_prompt(path, mind).get("target") or ""]
+    return [re.sub(r"(?i)^pyautolabs/", "", r.strip("`:,")) for r in found]
+
+
+def mind_task_why(text: str, mind: Path, path: Path | None = None) -> str:
+    """`mind_refusal` for a prompt (filed at `path`), from its `_prompt_repos` and
+    the files it names: a generated one's `Paths:` line, which the maintenance
     writer gives it, else every path in the text."""
-    repos = re.findall(r"(?m)^- (\S+)", _repos_block({"text": text})) or \
-        re.findall(r"(?m)^Target:[ \t]*(\S+)", text)[:1]
     if source_key(text):
         line = _PATHS_LINE_RE.search(text)
         paths = re.findall(r"`([^`]+)`", line.group(1)) if line else []
     else:
         paths = [t for t in dict.fromkeys(_TICKED_RE.findall(text) + _BARE_PATH_RE.findall(text))
                  if _path_parts(t)]
-    return mind_refusal(repos, paths, mind)
+    paths = [re.sub(r"(?::\d+(?:-\d+)?)+$", "", p) for p in paths]  # `open.md:12`
+    return mind_refusal(_prompt_repos(text, mind, path), paths, mind)
 
 
 def mind_findings(name: str, path: Path, mind: Path,
@@ -1566,7 +1577,7 @@ def mind_findings(name: str, path: Path, mind: Path,
     on a generated one."""
     text = path.read_text(encoding="utf-8", errors="replace")
     generated = bool(source_key(text))
-    why = mind_task_why(text, mind) if generated or maintenance else ""
+    why = mind_task_why(text, mind, path) if generated or maintenance else ""
     line = [f"brief.tasks: {name} cannot be finished in a shift — {why}"] if why else []
     return (line, []) if generated and maintenance else ([], line)
 

@@ -537,6 +537,8 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   not written. Every op is checked before any is applied.
 - **Counted:** each cause once, by its kind of next step (`KINDS` in `_recovery.py`): for
   example "3 questions, 2 repairs to merge, 9 tasks to name, 4 claimed".
+  An incident whose task edits PyAutoMind counts as "task for a chat" and is never
+  to be named: no shift can finish it (PyAutoBrain#942).
 - **Fixed, not confirmed.** Once every recorded fix is merged the incident is
   `awaiting-validation`. The section then says which check must pass, in which workflow,
   with which fixes and commits (`validation`), and who or what starts that run. No single
@@ -565,7 +567,7 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   nothing, so the human is asked.
 - **In words** (PyAutoBrain#942): a checkout's stored check is a key (`lib_behind:alpha@laptop`). A person
   sees Heart's sentence and the machine, "alpha: 3 commit(s) behind origin (laptop)"
-  (`_incidents.shown`), in the brief, the digest, `incidents.md` and `batch incidents`.
+  (`_incidents.shown`), with the newest reading's count, in the brief, the digest, `incidents.md` and `batch incidents`.
 - **Shown:** ten incidents, then a count. `batch recovery --json` lists them all.
 - **A failure of the pass** is said in the section and never stops the brief.
 
@@ -1088,7 +1090,7 @@ already open alike, anything with a `Source-key:` header.
 - **PyAutoMind files are for a chat** (PyAutoBrain#942). A worker's git hook refuses every
   commit in PyAutoMind; a worker can only hand the orchestrator an op on a
   ledger file. So a prompt whose fix edits any other PyAutoMind file, or that
-  names none there, is filed and never named (`_brief.mind_refusal`; the
+  names none there (a grouped finding with one such part too), is filed and never named (`_brief.mind_refusal`; the
   accepted paths are `ledger_merge.is_ledger_path` of the `--mind` checkout,
   which `shift_ledger.py` uses). It is listed as passed over with the file. It takes no
   slot: the writer files these after the rest, up to the tier's number again,
