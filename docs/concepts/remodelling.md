@@ -350,3 +350,19 @@ read again. They do not change the state.
 Moves are followed commit by commit. Git finds one by similarity, so a file
 rewritten in the commit that moves it becomes a new finding. If new files later take
 both old names, that new pair cannot be recorded. Two different problems in the same pair share one row.
+
+## The Remodelling process
+
+Remodelling (architecture orchestrator) is registered in `config/physiology.yaml`
+with status `building`. No brief can name it yet, and nothing runs it.
+
+| Part of the contract | Value |
+| --- | --- |
+| Source | The reviews a brief names under `reviews:`. |
+| Executor | `review`. It reads and reports. |
+| Unattended merges | None. The registry refuses a merge tier for a `review` executor, whatever its status. |
+
+A review is named as `<library> <base>..<tip>`, with commit IDs of 12 to 40
+characters. It can run when the library is in the Mind's `repos.yaml`, its checkout
+holds both commits, the base is behind the tip and the tip is on `origin/main`.
+Each library can be named once.

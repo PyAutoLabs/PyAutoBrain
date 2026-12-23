@@ -363,6 +363,7 @@ PAIRED_NAMES = (
     "Homeostasis (maintenance orchestrator)",
     "Metabolism (science orchestrator)",
     "Adaptation (experiment orchestrator)",
+    "Remodelling (architecture orchestrator)",
     "Autonomic (master orchestrator)",
 )
 

@@ -5,7 +5,7 @@ is typed; `bin/physiology_sync.py` renders it into generated blocks and
 `--check` fails when one drifts. These tests are the phase's witness:
 
 - `--check` exits 0 on the branch and 1 after a hand edit inside any block;
-- `pyauto-brain physiology` lists the four processes and Autonomic (master
+- `pyauto-brain physiology` lists the five processes and Autonomic (master
   orchestrator) with status;
 - the names in the yaml equal the paired names in ORGANISM.md.
 """
@@ -34,6 +34,7 @@ PAIRED = {
     "homeostasis": "Homeostasis (maintenance orchestrator)",
     "metabolism": "Metabolism (science orchestrator)",
     "adaptation": "Adaptation (experiment orchestrator)",
+    "remodelling": "Remodelling (architecture orchestrator)",
     "autonomic": "Autonomic (master orchestrator)",
 }
 
@@ -59,7 +60,7 @@ def _sync(*args) -> subprocess.CompletedProcess:
 
 # --------------------------------------------------------------- registry ---
 
-def test_registry_holds_four_processes_and_autonomic_with_their_paired_names():
+def test_registry_holds_five_processes_and_autonomic_with_their_paired_names():
     entries = _entries()
     assert [e["name"] for e in entries] == list(PAIRED)
     assert {e["name"]: physiology_sync.label(e) for e in entries} == PAIRED
@@ -67,7 +68,8 @@ def test_registry_holds_four_processes_and_autonomic_with_their_paired_names():
     assert [n for n, k in kinds.items() if k == "supervisor"] == ["autonomic"]
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
-                      "adaptation": "live", "autonomic": "building"}
+                      "adaptation": "live", "remodelling": "building",
+                      "autonomic": "building"}
 
 
 def test_no_entry_merges_judge_unattended_and_only_live_processes_merge():
@@ -140,6 +142,12 @@ def test_a_missing_marker_pair_is_named(tmp_path):
     (("merge-tiers: [notify, glance]", "merge-tiers: [notify, judge]"),
      "`judge` never merges unattended"),
     (("executor: campaign", "executor: cron"), "executor must be one of"),
+    # A read-only review never merges, before or after it goes live.
+    (("executor: review\n    merge-tiers: []", "executor: review\n    merge-tiers: [notify]"),
+     "executor review is read-only and never merges"),
+    (("status: building\n    sources: [reviews]\n    executor: review\n    merge-tiers: []",
+      "status: live\n    sources: [reviews]\n    executor: review\n    merge-tiers: [glance]"),
+     "executor review is read-only and never merges"),
     (("    code: \"\"\n", ""), "missing code"),
     (("    role: \"Will run science work.\"\n",
       "    role: \"Will run science work.\"\n    colour: red\n"), "unknown key colour"),

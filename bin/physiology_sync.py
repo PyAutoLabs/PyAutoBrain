@@ -3,8 +3,8 @@
 
 config/physiology.yaml is the single source of process identity: Growth (dev
 orchestrator), Homeostasis (maintenance orchestrator), Metabolism (science
-orchestrator), Adaptation (experiment orchestrator) and Autonomic
-(master orchestrator). This script renders it into the marked generated blocks that
+orchestrator), Adaptation (experiment orchestrator), Remodelling (architecture
+orchestrator) and Autonomic (master orchestrator). This script renders it into the marked generated blocks that
 show those names, modelled on PyAutoMind's `scripts/repos_sync.py`:
 
   * ORGANISM.md                            — the process list in "Physiology:
@@ -48,7 +48,9 @@ KEYS = ("name", "display", "descriptive", "role", "kind", "status", "sources",
         "executor", "merge-tiers", "board", "goals-prefix", "code")
 KINDS = ("process", "supervisor")
 STATUSES = ("live", "planned", "building")
-EXECUTORS = ("pr-worker", "ral-packet", "campaign")
+EXECUTORS = ("pr-worker", "ral-packet", "campaign", "review")
+#: Executors that only read and report. They never merge, whatever their status.
+READ_ONLY_EXECUTORS = ("review",)
 TIERS = ("notify", "glance", "judge")
 
 MD_BEGIN = "<!-- physiology_sync:begin -->"
@@ -116,6 +118,8 @@ def load(brain: Path) -> list[dict]:
                 problems.append(f"{where}: `judge` never merges unattended")
             if e["merge-tiers"] and (e["status"] != "live" or e["kind"] != "process"):
                 problems.append(f"{where}: only a live process may merge unattended")
+            if e["merge-tiers"] and e["executor"] in READ_ONLY_EXECUTORS:
+                problems.append(f"{where}: executor {e['executor']} is read-only and never merges")
         if e["kind"] == "process" and e["executor"] not in EXECUTORS:
             problems.append(f"{where}: executor must be one of {', '.join(EXECUTORS)}")
         if e["kind"] == "supervisor" and e["executor"]:

@@ -4,7 +4,7 @@ pyauto-brain physiology reflexes [--replay <slot dir>] [--review-at <iso>] [--js
     — Autonomic (master orchestrator)'s reflexes and their set points; with
     --replay, what they would have said on a recorded shift.
 
-A read-only surface over config/physiology.yaml: the four processes and Autonomic
+A read-only surface over config/physiology.yaml: the five processes and Autonomic
 (master orchestrator), each with its paired name, kind, status, executor,
 unattended merge tiers and task sources. It decides nothing and starts
 nothing. ORGANISM.md "Physiology: processes and Life" says what the layer is.
