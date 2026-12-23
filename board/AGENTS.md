@@ -174,6 +174,26 @@ cannot be measured yet. "No longer reported" is never "fixed".
 `--state` select other formats. `--apply --out <dir>` writes the published
 artifacts. `.github/workflows/brain_board.yml` owns scheduled publication.
 
+**Heart incidents** (PyAutoBrain#933). `board/_heart_incidents.py` answers why Heart is RED,
+who has it, what was done, what waits for the human and what would show it is over. It joins
+the Mind's `batches/incidents/incidents.jsonl` to the Heart `board.json` this render has already
+read. `homeostasis/incidents.html` lists every incident step by step, and `activity.json`
+carries the same facts as `heart_incidents`. "Recovery" on this page means whether a merged fix
+worked, so the section is called Heart incidents. Its rules:
+
+- Heart's verdict is shown as Heart's, with its time, and is never inferred;
+- a missing, stale or unreadable input reads "unknown", never healthy or zero;
+- a RED reason that no open incident has is "unowned"; one whose incident is about an older
+  run is not called owned;
+- "Is anything waiting for me?" always gives the `next` that the recovery pass stored, with the
+  time of that pass, and never concludes that nothing waits.
+  It is called out of date after 24 h, or when its task has moved;
+- what is blocked follows the development-ship rule (`AUTONOMY.md`, leg 4). A RED library blocks
+  itself and the libraries it is built on; a RED workspace blocks only itself. It covers only the
+  main CI that Heart's verdict judges, and says so;
+- a duration is "measured" only where Heart's log is exact, else "approximate";
+- it makes no diagnosis and no GitHub call, and links only to GitHub.
+
 **Did a fix work** (PyAutoBrain#903). `board/_homeostasis_recovery.py` joins each
 closed Mind task that carries a finding's key to its pull requests and to what the
 history read after they merged. The page's "Did it help?", `homeostasis/fixes.html`

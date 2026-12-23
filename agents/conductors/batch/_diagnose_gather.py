@@ -546,6 +546,7 @@ def _known(reads: _Reads, since: str, now: str, failures: list[dict], mind: Path
     common = ("{__typename number title bodyText createdAt state authorAssociation url "
               "author{__typename} repository{name}")
     shape = (f"... on Issue{common}}} ... on PullRequest{common} mergedAt "
+             "mergeCommit{oid} "
              "files(first:30){totalCount nodes{path}}}")
 
     def ask(name):
@@ -574,6 +575,7 @@ def _known(reads: _Reads, since: str, now: str, failures: list[dict], mind: Path
             "title": str(r.get("title") or ""), "body": str(r.get("bodyText") or "")[:6000],
             "opened_at": r.get("createdAt"), "url": str(r.get("url") or ""),
             "merged_at": r.get("mergedAt") if inc._stamp(r.get("mergedAt")) <= now else None,
+            "merge_commit": str(_map(r.get("mergeCommit")).get("oid") or ""),
             "state": str(r.get("state") or "").lower(),
             "author_role": "bot" if _map(r.get("author")).get("__typename") == "Bot"
             else str(r.get("authorAssociation") or "").lower(), **_file_list(r)})
@@ -606,8 +608,8 @@ def _tasks(mind: Path | None, failures: list[dict], reads: _Reads) -> list[dict]
 
 
 def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
-    """Set `contains_fixes` of each passing run to the recorded fixes whose merge
-    commit is an ancestor of the commit it tested. An inferred commit proves nothing.
+    """Set `contains_fixes` of each run that passed or failed to the recorded fixes
+    whose merge commit is an ancestor of the commit it tested. An inferred commit proves nothing.
 
     Contained is not in effect: a fix that was reverted is still an ancestor. A merged
     PR that says `Reverts <repo>#<number>`, as GitHub's button writes, is looked for
@@ -645,8 +647,14 @@ def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
                 f"repos/{reads.owner}/{repo}/compare/{oid}...{sha}", "{status}")
             if said and said.get("status") in ("ahead", "identical"):
                 run["contains_fixes"].append(name)
-    _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] == "success"],
-          lambda run: None)
+    # A failed run closes nothing, so what is not known of one is no gap in the evidence,
+    # and it is compared last: the calls left go to the passing runs first.
+    for outcome in ("success", "failure"):
+        before = list(reads.unread)
+        _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] == outcome],
+              lambda run: None)
+        if outcome == "failure":
+            reads.unread[:] = before
 
 
 # --- gather -----------------------------------------------------------------------------------

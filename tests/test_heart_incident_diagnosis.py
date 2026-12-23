@@ -849,6 +849,43 @@ def test_nothing_later_than_the_reading_is_used(gh, tmp_path):
     assert not by_id(ev, 40) and by_id(ev, 30) and known["pull_requests"] == []
 
 
+def test_a_failed_run_not_shown_to_have_a_fix_is_no_gap_in_the_evidence(gh, tmp_path):
+    """`unread` stops every closing of the pass, and a failed run closes nothing."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    gh.broken = {"/compare/f{40}[.]{3}b{40}": (1, "", "HTTP 404")}
+    ev, _ = collect(mind=tmp_path, records=[rec])
+    assert ev["unread"] == [] and by_id(ev, 40)[0]["contains_fixes"] == [f"{LIB}#77"]
+    assert by_id(ev, 20)[0]["contains_fixes"] == []
+    gh.broken = {"/compare/f{40}[.]{3}c{40}": (1, "", "HTTP 404")}       # the passing run's
+    assert collect(mind=tmp_path, records=[rec])[0]["unread"]
+
+
+def test_passing_runs_are_compared_before_failed_ones(gh, tmp_path, monkeypatch):
+    """The calls are limited, and only a passing run can close an incident."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    real, seen = gather._Reads.api, []
+    monkeypatch.setattr(gather._Reads, "api", lambda self, part, path, *a, **k: (
+        seen.append(path[-1]) if "/compare/f" in path else None) or real(self, part, path, *a, **k))
+    collect(mind=tmp_path, records=[rec])
+    assert "c" in seen and "b" in seen and seen.index("b") > max(
+        i for i, x in enumerate(seen) if x == "c")
+
+
+def test_a_failed_run_is_shown_to_have_a_fix_too(gh, tmp_path, monkeypatch):
+    """Without that, no failure after a merge could show that the repair did not hold."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    real = gather._Reads.api
+    monkeypatch.setattr(gather._Reads, "api", lambda self, part, path, *a, **k: {
+        "status": "ahead"} if "/compare/f" in path else real(self, part, path, *a, **k))
+    ev, _ = collect(mind=tmp_path, records=[rec])
+    red = [r for r in ev["runs"] if r["conclusion"] == "failure" and r["commit_shas"].get(LIB)
+           and LIB not in r["shas_inferred"]]
+    assert red and all(r["contains_fixes"] == [f"{LIB}#77"] for r in red)
+
+
 def test_a_run_has_a_fix_only_when_its_commit_descends_from_it(gh, tmp_path):
     (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
     rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
@@ -1135,3 +1172,12 @@ def test_the_diagnosis_is_pure_and_neither_half_knows_a_fixture():
             assert not re.search(r"\.now\(|utcnow|\.today\(|write_text|\bopen\(", source)
             pure = source.split("def command(")[0]
             assert "_diagnose_gather as" not in pure and "read_text" not in pure
+
+
+def test_a_merged_pull_request_brings_its_commit(gh):
+    """The run that confirms a repair is told by the commit it must contain (#933)."""
+    gh.search = [{"__typename": "PullRequest", "number": 7, "title": "Fix", "url": "u",
+                  "createdAt": "2026-03-02T09:00:00Z", "repository": {"name": LIB},
+                  "mergedAt": None, "mergeCommit": {"oid": "e" * 40}}]
+    assert [p["merge_commit"] for p in collect()[1]["pull_requests"]] == ["e" * 40]
+    assert any("mergeCommit{oid}" in line and "is:open" in line for line in gh.calls)

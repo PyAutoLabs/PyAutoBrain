@@ -1116,10 +1116,13 @@ def _doubt(rec: dict, runs: list[dict], reading: dict | None, at: str) -> dict[s
             continue
         against, why, known = _against(e, runs, reading)
         against = max(at, known) if against == NEVER else against
+        listed = max((r["created_at"] for r in runs if _failed(_said(r, e["check"]))), default="")
         if against > max(e["last_failed"], e["doubted"]):
             e["doubted"], new[k] = against, why
             if e["state"] == "passed":
                 e["state"] = "failing"
+        # A run that lists the check as failed is more than a doubt.
+        e["last_failed"] = max(e["last_failed"], listed)
     return new
 
 
@@ -1385,9 +1388,18 @@ PAGE_HEADER = ("# Heart incidents\n\nGenerated from `incidents.jsonl`. An incide
                "|---|---|---|---|---|---|---|---|\n")
 
 
+PASS_H = 24            # a stored next step is out of date after this
+
+
+def _told(rec: dict) -> dict:
+    """The next step that the recovery pass stored with its time, or {}."""
+    told = rec["next"] if isinstance(rec.get("next"), dict) else {}
+    return told if is_open(rec) and told.get("step") and _stamp(told.get("at")) else {}
+
+
 def summary(rec: dict) -> dict[str, str]:
     """What a reader needs of one incident, as short texts."""
-    asked = _undecided(rec) if is_open(rec) else []
+    asked, told = _undecided(rec) if is_open(rec) else [], _told(rec)
     failing = [e for e in rec["failures"].values() if e["state"] == "failing"]
     checks = sorted({e["check"] for e in failing or rec["failures"].values()})
     marks = [m for m in ("recurring", "escalated") if rec["marks"].get(m)]
@@ -1398,7 +1410,10 @@ def summary(rec: dict) -> dict[str, str]:
             "failing": f"{len(failing)} of {len(rec['failures'])}: {checks[0] if checks else '-'}"
             + (f" and {len(checks) - 1} more" if len(checks) > 1 else ""),
             "cause": (rec.get("cause") or {}).get("text") or "not known",
-            "next": rec.get("question") or rec.get("blocked_on")
+            # This text is read long after it is written, so it says until when it holds.
+            "next": told and f"As of {_stamp(told['at'])} (out of date {PASS_H} h later, then run "
+            f"/shift --recovery): {told.get('facts') or ''} {told['step']}"
+            or rec.get("question") or rec.get("blocked_on")
             or (f"needs a human: {asked[0]}" + (
                 f" and {len(asked) - 1} more" if len(asked) > 1 else "") if asked else "")
             or ("none" if rec["merged_into"] else NEXT_STEP[rec["stage"]])}
@@ -1423,8 +1438,8 @@ def ops(records: list[dict], changed, base: list[dict], main: str) -> list[dict]
             continue  # another writer of the same reading got there first
         if row[KEY] in unread or now.get(row[KEY]) != was.get(row[KEY]):
             clash.append(row[KEY])
-        cells = [html.escape(re.sub(r"[|\s]+", " ", str(v)).strip()[:160], quote=False)
-                 for v in summary(row).values()]
+        cells = [html.escape(re.sub(r"[|\s]+", " ", str(v)).strip()[:600 if k == "next" else 160],
+                             quote=False) for k, v in summary(row).items()]
         out += [{"op": "jsonl-upsert", "path": JSONL, "key": KEY, "row": row},
                 {"op": "table-upsert", "path": PAGE, "key": row[KEY],
                  "row": "| " + " | ".join(cells) + " |", "header": PAGE_HEADER}]
