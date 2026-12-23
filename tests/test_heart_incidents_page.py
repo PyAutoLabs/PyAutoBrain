@@ -52,9 +52,10 @@ def incident(n=1, script="scripts/a.py", *, why=None, **more):
     return inc.move(hi.only(hi.see([], doc)["records"]), "diagnosing", hi.t(3), "first look")
 
 
-def told(rec, step="Read the failing run.", human=True, task=""):
+def told(rec, step="Read the failing run.", kind="start", task="", at=hi.t(11), **more):
     """`rec` with the next step as the recovery pass stores it."""
-    return {**rec, "next": {"step": step, "human": human, "task": task}}
+    return {**rec, "next": {"step": step, "kind": kind, "task": task, "at": at, "claim": "",
+                            "human": kind not in ("claimed", "picked"), "repair": "", **more}}
 
 
 def fixed(rec, merged=hi.t(6), number=7):
@@ -164,62 +165,96 @@ def test_a_laptop_only_red_is_said_to_be_one(tmp_path):
 
 def test_who_has_it_follows_the_record(tmp_path):
     home = mind(tmp_path)
-    (home / "active").mkdir()
-    (home / "active" / "fix_a.md").write_text("# Fix a\n")
+    for path in ("active/fix_a.md", "draft/x.md"):
+        (home / path).parent.mkdir()
+        (home / path).write_text("# Fix a\n")
+    (home / "active.md").write_text("## fix_a\n- prompt: active/fix_a.md\n")
 
     def who(rec):
         return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
     waiting = who(fixed(incident(), merged=None))
-    assert waiting["who"].startswith("Yes. The repair alpha#7 was open when last checked")
-    begun = who(told(incident(), task="active/fix_a.md"))
-    assert begun["who"] == "Yes. Its task has been started."
+    assert waiting["who"].startswith("The repair alpha#7 was open when last checked")
+    begun = who(told(incident(), "Its task is under way.", "claimed", "active/fix_a.md"))
+    assert begun["who"] == "Yes. Its task is under way." and begun["needs_you"] is False
     assert begun["tasks"][0]["url"].endswith("/blob/main/active/fix_a.md")
-    assert who(told(incident(), task="draft/m/x.md"))["who"].startswith("Not yet.")
+    assert who(told(incident(), kind="name", task="draft/x.md"))["who"].startswith("Not yet.")
 
 
 # --- the next step is the pass's own (review items 1 and 2) ----------------------------------
 
 def test_a_merged_repair_that_did_not_hold_is_not_done(tmp_path):
     rec = inc.move(fixed(incident()), "diagnosing", hi.t(9), "it still fails")
-    rec = told(rec, "Name its task in a shift.", task="draft/m/maint_incident_x.md")
-    data = see(mind(tmp_path, rec), heart(reason()))
+    data = see(mind(tmp_path, told(rec, repair="The repair alpha#7 did not hold.")), heart(reason()))
     said = answers(data)
-    assert "The repair alpha#7 did not hold" in said[H.QUESTIONS[1]]
-    assert "A task is filed, and nobody has started it." in said[H.QUESTIONS[1]]
-    assert "nobody has to write code" not in H.section(data)
-    assert "failed again after that" in said[H.QUESTIONS[2]]
-    assert said[H.QUESTIONS[3]].endswith("Name its task in a shift.")
-    assert "Who can start it" not in said[H.QUESTIONS[4]]
+    assert "The repair alpha#7 did not hold. Not yet." in said[H.QUESTIONS[1]]
+    # Without the pass's word for it, the page does not claim it.
+    said = answers(see(mind(tmp_path, told(rec)), heart(reason())))
+    assert "alpha#7 is merged, and no run has confirmed it." in said[H.QUESTIONS[1]]
+    assert "did not hold" not in said[H.QUESTIONS[1]]
 
 
-def test_what_waits_is_what_the_pass_said_and_never_a_guess(tmp_path):
+def test_what_waits_is_what_the_pass_said_with_its_time(tmp_path):
     def waits(rec):
         return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
-    assert waits(told(incident(), "Fix the red CI."))["waits"] == "Fix the red CI."
-    wait = waits(told(incident(), "The lane tries again.", human=False))
-    assert wait["waits"] == "Nothing that only you can do. Next: The lane tries again."
+    dated = "As of the pass on 2 Mar 2026, 11:00 UTC: "
+    assert waits(told(incident(), "Fix the red CI."))["waits"] == dated + "Fix the red CI."
     asked = inc.move(incident(), "awaiting-human", hi.t(4), "asked", question="Q3: Intended?")
     assert waits(told(asked, "Answer Q3 (/questions)."))["waits"] == \
-        "Answer Q3 (/questions). Q3: Intended?"
+        dated + "Answer Q3 (/questions). Q3: Intended?"
     for old in (incident(), {**incident(), "next": "x"}, {**incident(), "next": {"step": "x"}},
-                told(incident(), step=""), fixed(incident())):
+                told(incident(), step=""), fixed(incident()), told(incident(), at="")):
         row = waits(old)
         assert row["waits"] == "The next step is not on record. Run /shift --recovery in a chat."
-        assert row["needs_you"] is None
+        assert row["needs_you"] is True
+    # Neither a missing flag nor a kind that this version does not know frees the human.
+    for odd in ({"human": None}, {"kind": "new"}, {"kind": None}):
+        assert waits(told(incident(), **{"kind": "picked", **odd}))["needs_you"] is True
+
+
+@pytest.mark.parametrize("kind, task, claim, active, why", [
+    ("claimed", "active/gone.md", "", "## gone\n", "its task is no longer at active/gone.md"),
+    ("claimed", "active/fix_a.md", "", "", "active.md no longer claims its task"),
+    ("claimed", "", "alpha#5", "/alpha/issues/55\n", "active.md no longer claims its task"),
+    ("name", "active/fix_a.md", "", "## fix_a\n", "active.md claims its task now"),
+    ("claimed", "active/fix_a.md", "", "## fix_a\n", ""),
+    ("claimed", "", "alpha#5", "/alpha/issues/5\n", "")])
+def test_a_step_whose_task_moved_is_out_of_date(tmp_path, kind, task, claim, active, why):
+    rec = told(incident(), "Its task is under way.", kind, task, claim=claim)
+    home = mind(tmp_path, rec)
+    (home / "active").mkdir()
+    (home / "active" / "fix_a.md").write_text("# Fix a\n")
+    (home / "active.md").write_text(active)
+    row = see(home, heart(reason()))["incidents"][0]
+    assert row["needs_you"] is bool(why)
+    if why:
+        assert f"is out of date: {why}. Run /shift --recovery in a chat." in row["waits"]
+        assert "under way" not in row["who"] + row["waits"]
+
+
+def test_a_day_old_pass_no_longer_says_that_someone_else_acts(tmp_path):
+    def row(kind, now, doc):
+        rec = told(incident(), "x", kind, claim="")
+        return see(mind(tmp_path, rec), doc, now)["incidents"][0]
+    late = hi.t(12, day=3)
+    live = heart(reason(), at=hi.t(11, day=3))
+    assert row("picked", hi.t(12), heart(reason()))["needs_you"] is False
+    old = row("picked", late, live)
+    assert old["needs_you"] is True and "over 24 h ago, and Heart is not GREEN" in old["waits"]
+    assert row("picked", late, None)["needs_you"] is True           # Heart unknown is not GREEN
+    assert row("picked", late, heart(at=hi.t(11, day=3)))["needs_you"] is False
+    assert "As of the pass on 2 Mar" in row("start", late, live)["waits"]
 
 
 # --- awaiting validation -------------------------------------------------------------------
 
-def test_a_merged_fix_waits_for_a_named_run_and_names_the_door_that_starts_it(tmp_path):
+def test_a_merged_fix_waits_for_a_named_run(tmp_path):
     rec = fixed(incident())
     inc._log(rec, hi.t(9), "still open", why="run 2 has not finished")
     data = see(mind(tmp_path, rec), heart(reason()))
     said = answers(data)
-    assert "is merged. It needs a run to confirm it" in said[H.QUESTIONS[1]]
+    assert "is merged, and no run has confirmed it" in said[H.QUESTIONS[1]]
     assert "must contain alpha#7 (commit abcdef1234)" in said[H.QUESTIONS[4]]
     assert "Still open because run 2 has not finished." in said[H.QUESTIONS[4]]
-    assert "Who can start it: the nightly release" in said[H.QUESTIONS[4]]
-    assert "release rehearsal with /release" in said[H.QUESTIONS[4]]
     assert "<code>" not in H.section(data)                          # no one command starts it
     assert data["last_recovery"]["incident"] is None
 
@@ -357,6 +392,7 @@ def test_impact_is_the_ship_gate_s_rule_and_no_wider(tmp_path):
     assert "blocks shipping in none of them" in said(reason())["words"]
     for words_ in (both["words"], alone["words"], said(reason())["words"]):
         assert "leaves out CI in organ, developer and other repositories" in words_
+        assert "except in those that Heart does not watch" in words_    # `gate_deferred`
     assert said(hi.behind("beta"))["red_main_ci"] == []             # a repository, but not its CI
     old = {"reasons_detail": None, "verdict": "red"}               # an older feed, without ids
     assert "a library that it is built on" in said(
@@ -409,7 +445,8 @@ EVIL = ('<script>alert(1)</script> [x](https://evil.example/a) https://evil.exam
 def test_hostile_text_from_the_record_and_the_feed_is_inert(tmp_path):
     rec = incident(why={**reason(), "text": EVIL})
     rec.update(owner=EVIL, question=EVIL, blocked_on=EVIL, tasks=["draft/../../x.md", EVIL],
-               next={"step": EVIL, "human": True, "task": EVIL},
+               next={"step": EVIL, "human": True, "task": EVIL, "at": hi.t(11), "kind": EVIL,
+                     "claim": EVIL, "repair": EVIL},
                cause={"text": EVIL, "status": EVIL}, stage="blocked", repos=[EVIL],
                fixes=[{"repo": 'a"><script>', "number": 1, "merged_at": "", "merge_commit": EVIL}])
     next(iter(rec["reasons"].values()))["id"] = EVIL

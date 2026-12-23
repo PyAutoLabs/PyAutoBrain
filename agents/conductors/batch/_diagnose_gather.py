@@ -608,8 +608,8 @@ def _tasks(mind: Path | None, failures: list[dict], reads: _Reads) -> list[dict]
 
 
 def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
-    """Set `contains_fixes` of each passing run to the recorded fixes whose merge
-    commit is an ancestor of the commit it tested. An inferred commit proves nothing.
+    """Set `contains_fixes` of each run that passed or failed to the recorded fixes
+    whose merge commit is an ancestor of the commit it tested. An inferred commit proves nothing.
 
     Contained is not in effect: a fix that was reverted is still an ancestor. A merged
     PR that says `Reverts <repo>#<number>`, as GitHub's button writes, is looked for
@@ -647,7 +647,7 @@ def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
                 f"repos/{reads.owner}/{repo}/compare/{oid}...{sha}", "{status}")
             if said and said.get("status") in ("ahead", "identical"):
                 run["contains_fixes"].append(name)
-    _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] == "success"],
+    _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] in ("success", "failure")],
           lambda run: None)
 
 

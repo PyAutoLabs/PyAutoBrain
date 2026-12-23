@@ -1116,10 +1116,13 @@ def _doubt(rec: dict, runs: list[dict], reading: dict | None, at: str) -> dict[s
             continue
         against, why, known = _against(e, runs, reading)
         against = max(at, known) if against == NEVER else against
+        listed = max((r["created_at"] for r in runs if _failed(_said(r, e["check"]))), default="")
         if against > max(e["last_failed"], e["doubted"]):
             e["doubted"], new[k] = against, why
             if e["state"] == "passed":
                 e["state"] = "failing"
+        # A run that lists the check as failed is more than a doubt.
+        e["last_failed"] = max(e["last_failed"], listed)
     return new
 
 
@@ -1385,6 +1388,11 @@ PAGE_HEADER = ("# Heart incidents\n\nGenerated from `incidents.jsonl`. An incide
                "|---|---|---|---|---|---|---|---|\n")
 
 
+def _told(rec: dict) -> dict:
+    """The next step that the recovery pass stored, or {}."""
+    return rec["next"] if isinstance(rec.get("next"), dict) else {}
+
+
 def summary(rec: dict) -> dict[str, str]:
     """What a reader needs of one incident, as short texts."""
     asked = _undecided(rec) if is_open(rec) else []
@@ -1398,7 +1406,8 @@ def summary(rec: dict) -> dict[str, str]:
             "failing": f"{len(failing)} of {len(rec['failures'])}: {checks[0] if checks else '-'}"
             + (f" and {len(checks) - 1} more" if len(checks) > 1 else ""),
             "cause": (rec.get("cause") or {}).get("text") or "not known",
-            "next": rec.get("question") or rec.get("blocked_on")
+            # What the recovery pass told the human, where it did.
+            "next": is_open(rec) and str(_told(rec).get("step") or "") or rec.get("question") or rec.get("blocked_on")
             or (f"needs a human: {asked[0]}" + (
                 f" and {len(asked) - 1} more" if len(asked) > 1 else "") if asked else "")
             or ("none" if rec["merged_into"] else NEXT_STEP[rec["stage"]])}

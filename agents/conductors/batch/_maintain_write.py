@@ -396,7 +396,12 @@ def active_text(mind: Path) -> str:
 
 def started(path: str, active: str) -> bool:
     """Someone works on this prompt: it is in `active/`, or `active.md` claims it."""
-    return path.startswith("active/") or bool(path) and re.search(
+    return path.startswith("active/") or claimed(path, active)
+
+
+def claimed(path: str, active: str) -> bool:
+    """`active.md` claims this prompt, wherever its file is."""
+    return bool(path) and re.search(
         rf"(?m)^## {re.escape(Path(path).stem)}\s*$|/{re.escape(Path(path).name)}\b",
         active) is not None
 

@@ -849,6 +849,19 @@ def test_nothing_later_than_the_reading_is_used(gh, tmp_path):
     assert not by_id(ev, 40) and by_id(ev, 30) and known["pull_requests"] == []
 
 
+def test_a_failed_run_is_shown_to_have_a_fix_too(gh, tmp_path, monkeypatch):
+    """Without that, no failure after a merge could show that the repair did not hold."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    real = gather._Reads.api
+    monkeypatch.setattr(gather._Reads, "api", lambda self, part, path, *a, **k: {
+        "status": "ahead"} if "/compare/f" in path else real(self, part, path, *a, **k))
+    ev, _ = collect(mind=tmp_path, records=[rec])
+    red = [r for r in ev["runs"] if r["conclusion"] == "failure" and r["commit_shas"].get(LIB)
+           and LIB not in r["shas_inferred"]]
+    assert red and all(r["contains_fixes"] == [f"{LIB}#77"] for r in red)
+
+
 def test_a_run_has_a_fix_only_when_its_commit_descends_from_it(gh, tmp_path):
     (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
     rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]

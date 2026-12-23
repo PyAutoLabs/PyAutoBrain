@@ -12,7 +12,8 @@ nothing else, diagnoses nothing and starts nothing. The rules:
 - a RED reason is unowned when no open incident has it. One whose incident is about
   an older run is said to be unread, because the same sentence can hide another failure;
 - the next step of an incident is the one the recovery pass stored (`next`), which is what
-  its brief says. This module works none out, and "nothing" is never its own guess;
+  its brief says, shown with the time of that pass. This module works none out. It only
+  says that a step is out of date: its task has moved, or it is a day old and left it to others;
 - `What this blocks` is Heart's development-ship rule (`AUTONOMY.md`, leg 4);
 - every text from the record or the feed goes through `_Read.text`, is escaped when
   drawn, and may link to https://github.com/ only.
@@ -35,7 +36,10 @@ PAGE = "incidents.html"
 VERDICTS = ("red", "yellow", "stale", "green")
 RECOVER = "/shift --recovery"
 NOT_JUDGED = (" Heart's verdict leaves out CI in organ, developer and other repositories that do "
-              "not gate a release. RED CI there also blocks shipping there.")
+              "not gate a release. RED CI there also blocks shipping there, except in those that "
+              "Heart does not watch, such as profiling and assistants: the checks of the pull "
+              "request decide there.")
+PASS_H = 24            # how long a pass can say that somebody else acts next
 QUESTIONS = ("Why is Heart RED?", "Is somebody dealing with it?", "What has been done?",
              "Is anything waiting for me?", "What would show it is over?")
 STAGES = {
@@ -230,12 +234,9 @@ class _Read:
         fixes = [{"name": self.text(f["name"], 80), "merged_at": f["merged_at"] or None,
                   "commit": self.text(f["commit"], 10), "url": self.pull(f["name"])}
                  for f in proof["fixes"]]
-        told = rec.get("next") if isinstance(rec.get("next"), dict) else {}
-        step = self.text(told.get("step"), 400) if isinstance(told.get("human"), bool) else ""
-        tasks = [{"path": self.text(t), "url": self.task(t),
-                  "started": self.rcv.mwr.started(str(t), self.active)}
-                 for t in ([told.get("task")] if step else rec["tasks"])
-                 if t and isinstance(t, str)]
+        told = self.told(rec)
+        tasks = [{"path": t, "url": self.task(t), "claimed": self.rcv.mwr.claimed(t, self.active)}
+                 for t in ([told["task"]] if told["current"] else rec["tasks"]) if self.there(t)]
         notes = [h for h in rec["history"] if h["event"] == "still open"]
         ended = next((h for h in rec["history"] if h["event"] == "recovered"), {})
         out = {
@@ -254,7 +255,8 @@ class _Read:
             "cause_status": self.text((rec["cause"] or {}).get("status"), 20),
             "fixes": fixes, "tasks": tasks, "question": self.text(rec["question"], 300),
             "blocked_on": self.text(rec["blocked_on"]),
-            "next": step, "needs_you": told["human"] if step else None,
+            "next": told["words"], "next_as_of": told["at"], "next_is_current": told["current"],
+            "next_kind": self.text(told["kind"], 20), "needs_you": told["you"], "repair": told["repair"],
             "over_when": self.text(proof["words"], 500), "who_can_start": self.text(proof["who"]),
             "commands": [str(page._public(c)) for c in proof["commands"]],
             "unit_tests": proof["unit_tests"],
@@ -270,43 +272,68 @@ class _Read:
         repo, _, number = str(name).partition("#")
         return _url(f"https://github.com/{repo if '/' in repo else f'{self.org}/{repo}'}/pull/{number}")
 
-    def task(self, path) -> str:
-        ok = re.fullmatch(r"(?:draft|active|complete)/[\w./-]+\.md", str(path)) \
+    def there(self, path) -> bool:
+        return bool(re.fullmatch(r"(?:draft|active|complete)/[\w./-]+\.md", str(path))) \
             and ".." not in str(path) and (self.mind / str(path)).is_file()
-        return _url(f"https://github.com/{self.org}/PyAutoMind/blob/main/{path}") if ok else ""
+
+    def task(self, path) -> str:
+        return _url(f"https://github.com/{self.org}/PyAutoMind/blob/main/{path}") \
+            if self.there(path) else ""
+
+    def told(self, rec: dict) -> dict:
+        """The next step that the last pass stored, with its time, or why it is of no use.
+        Without a current one the human is needed."""
+        old = self.inc._told(rec)
+        at, step = page._time(old.get("at")), self.text(old.get("step"), self.rcv.STEP)
+        task, claim = str(old.get("task") or ""), str(old.get("claim") or "")
+        repo, _, number = claim.partition("#")
+        claimed = self.rcv.mwr.claimed(task, self.active) or bool(claim) and re.search(
+            rf"{re.escape(repo)}/issues/{re.escape(number)}(?![\w/])", self.active) is not None
+        acts = bool(self.rcv.KINDS.get(str(old.get("kind")))) and old.get("human") is False
+        run = f"Run {RECOVER} in a chat."
+        out = {"at": page._iso(at), "current": False, "you": True, "task": "", "repair": "",
+               "kind": ""}
+        if not step or not at or at > self.now + timedelta(minutes=5):
+            return dict(out, at=None, words=f"The next step is not on record. {run}")
+        why = (f"its task is no longer at {self.text(task)}" if task and not self.there(task) else
+               "active.md no longer claims its task" if old.get("kind") == "claimed" and not claimed
+               else "active.md claims its task now" if old.get("kind") in ("name", "look") and claimed
+               else f"it left the work to others over {PASS_H} h ago, and Heart is not GREEN"
+               if acts and self.now - at > timedelta(hours=PASS_H)
+               and self.heart()["verdict"] != "green" else "")
+        if why:
+            return dict(out, words=f"The next step of the pass on {_when(old['at'])} is out of "
+                                   f"date: {why}. {run}")
+        return dict(out, current=True, you=not acts, task=task, kind=str(old.get("kind")),
+                    repair=self.text(old.get("repair"), 300),
+                    words=f"As of the pass on {_when(old['at'])}: {step}")
 
     def words(self, i: dict) -> dict:
         """The answers about one open incident: who, what was done, what waits."""
         merged = [f["name"] for f in i["fixes"] if f["merged_at"]]
         waiting = [f["name"] for f in i["fixes"] if not f["merged_at"]]
-        checked = f"when last checked, {_when(i['last_observed'])}"
-        failed = ""
+        # What the runs since the merge show is the pass's to say.
+        repair = (i["repair"] or f"The repair {page._join(merged)} is merged, and no run has "
+                  "confirmed it.") if merged else ""
         if waiting:
-            who = f"Yes. The repair {page._join(waiting)} was open {checked}."
+            who = (f"The repair {page._join(waiting)} was open when last checked, "
+                   f"{_when(i['last_observed'])}.")
         elif merged and i["stage"] == "awaiting-validation":
-            who = (f"The repair {page._join(merged)} is merged. It needs a run to confirm it, "
-                   "and nobody has to write code for it.")
+            who = repair
         else:
-            failed = (f"The repair {page._join(merged)} did not hold: the check failed again in a "
-                      "run that began after it merged. ") if merged and i["stage"] != "blocked" else ""
             home = f" It belongs to {i['owner']}." if i["owner"] not in ("", self.inc.OWNER) \
                 and i["owner"] not in merged and not i["owner"].endswith(".md") else ""
-            who = failed + (
+            who = f"{repair} " + (
                 f"It is blocked: {i['blocked_on']}." if i["stage"] == "blocked" else
-                "Yes. Its task has been started." if any(t["started"] for t in i["tasks"]) else
-                f"Yes. {i['owner']} has it." if re.search(r"#\d+$", i["owner"])
-                and i["owner"] not in merged else
-                f"Not yet.{home} " + ("A task is filed, and nobody has started it." if i["tasks"]
+                "Yes. " + self.rcv.KINDS[i["next_kind"]] if not i["needs_you"] else
+                f"Not yet.{home} " + ("A task is filed, and nobody has claimed it." if i["tasks"]
                                       else "No task or open repair is on record."))
         done = [f"Its cause is {i['cause_status']}: {i['cause']}." if i["cause"]
                 else "The failure is recorded, and no cause is confirmed."]
         done += ["A task is filed."] if i["tasks"] else []
         done += [f"{f['name']} merged {_when(f['merged_at'])}." for f in i["fixes"] if f["merged_at"]]
-        done += ["The check failed again after that."] if failed else []
-        waits = (f"The next step is not on record. Run {RECOVER} in a chat." if not i["next"] else
-                 ("" if i["needs_you"] else "Nothing that only you can do. Next: ") + i["next"]
-                 + (f" {i['question']}" if i["question"] else ""))
-        return {"who": who, "done": " ".join(done), "waits": waits}
+        waits = i["next"] + (f" {i['question']}" if i["question"] and i["next_is_current"] else "")
+        return {"who": who.strip(), "done": " ".join(done), "waits": waits}
 
     def timeline(self, rec: dict) -> list[dict]:
         """The record's own history in words, oldest first. Readings that only saw it
@@ -430,8 +457,7 @@ def _answers(heart: dict, record: dict, reasons: list, live: list) -> list[dict]
                   + (f" {UNIT_TESTS}" if i["unit_tests"] else "")
                   + (f" Still open because {i['still_open_because']}."
                      if i["still_open_because"] else "")
-                  + (f" Who can start it: {i['who_can_start']}."
-                     if i["stage"] == "awaiting-validation" or i["commands"] else ""),
+                  + (f" Who can do that: {i['who_can_start']}." if i["commands"] else ""),
                   code=i["commands"])
             for i in live] + [_line(r["text"], "Not known until it has an incident.") for r in lost]
     none = [_line("", f"Unknown: Heart gives no reason for its RED. {run}")]

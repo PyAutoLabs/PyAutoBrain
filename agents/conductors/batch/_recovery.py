@@ -42,9 +42,20 @@ NO_TASK = ("local_checkout", "stale_evidence")
 #: Heart's keys for the main CI of a library and of a workspace, which a push starts.
 MAIN_CI = {"lib_ci": "library", "ws_ci": "workspace"}
 #: Who starts the run that shows a repair. No single command does, so none is given.
-RELEASE = ("the nightly release, unless something stops it first, or you, by asking for a "
-           "release rehearsal with /release. Either one builds test wheels from main and then "
-           "runs the release checks on them")
+#: The nightly's own gate (`activity_gate.py`) counts changes in release repositories only.
+RELEASE = ("you, by asking for a release rehearsal with /release. The nightly release runs the "
+           "same checks, but only when a release repository has changed and nothing stops it, "
+           "so do not count on it")
+#: Every kind of next step, and who acts next without the human. "" is the human: this
+#: list is closed, and what is not on it, or not known, needs the human.
+KINDS = {
+    "claimed": "Its task is under way.",                  # `active.md` claims it
+    "picked": "The shift of this brief picks its task.",  # by the keep-Heart-green lane
+    "question": "", "review": "", "confirm": "", "elsewhere": "", "file": "", "look": "",
+    "name": "", "start": ""}
+STEP = 700                   # characters of a next step
+#: How a run ends that tested nothing to the end.
+UNFINISHED = {"cancelled", "skipped", "stale", "startup_failure", "action_required", ""}
 BY_HAND = (", or you on GitHub. A re-run there tests that run's own old commit, so choose a "
            "run that has the fix")
 _RUN_URL = re.compile(r"https://(?:api\.github\.com/repos|github\.com)/[\w.-]+/([\w.-]+)"
@@ -203,7 +214,9 @@ def validation(rec: dict) -> dict:
             f"a newer run of {' and of '.join(flows) or 'the failing workflow'} must finish and "
             + ("pass" if all(e["kind"] == "workflow" for e in left)
                else f"list {checks[0]}{more} as passed")
-            + (f", and must contain {named}" if named else ""))
+            + (f", and must contain {named}" if named else "")
+            + (". No later run settles that alone, because a newer passing run does not list the "
+               "check: restore it, or retire the incident" if inc._undecided(rec) else ""))
     return {**out, "who": "; ".join(dict.fromkeys(who))}
 
 
@@ -401,7 +414,8 @@ class _Pass:
         lane, did = self.lane_did or {}, lane_.did
         if self.writer:
             return {"none": "not filed yet: the maintenance writer comes after this pass",
-                    "do": "The Maintenance section of the shift's brief says what the writer did."}
+                    "do": "Read the Maintenance section of the shift's brief: it says whether "
+                          "the writer filed this."}
         if not lane_.lane:
             return {"none": "not filed: only the maintenance writer files this, and it does "
                             "not run here", "you": True,
@@ -409,9 +423,9 @@ class _Pass:
                           "its writer files this."}
         if did.startswith("deferred"):
             return {"none": f"not filed: the lane is at its cap of {lane.get('cap', '?')}",
-                    "do": "Nothing now: the lane tries it again at the next shift."}
+                    "do": "Compose the next shift: the lane tries it again there."}
         if "since left the backlog" in did:
-            return {"none": f"not filed: {did}", "do": "Nothing now: the writer files it again."}
+            return {"none": f"not filed: {did}", "do": "Compose the next shift: its writer files it again."}
         if "mentioned by" in did or "queue.md" in did:
             return {"none": f"not filed: {did}", "you": True,
                     "do": "Check that what the lane found covers this failure."}
@@ -458,16 +472,46 @@ class _Pass:
         if list(fixes.values()) != rec["fixes"]:
             rec = inc.record_fixes(rec, list(fixes.values()), self.now, ", ".join(fixes))
         waiting = [n for n, f in fixes.items() if not f.get("merged_at")]
-        last = max((max(e["last_failed"], e["doubted"]) for e in rec["failures"].values()
-                    if e["state"] == "failing"), default="")
         if waiting:
             return _step(rec, "pr-open", self.now, f"{', '.join(waiting)} is open"), True
-        if fixes and last <= max(f["merged_at"] for f in fixes.values()):
-            return _step(rec, "awaiting-validation", self.now, f"{', '.join(fixes)} merged"), True
+        failed, says = self.since(rec)
+        if fixes and not failed:
+            # A question about a check that no run lists stands until it is answered.
+            return rec if rec["stage"] == "awaiting-human" and inc._undecided(rec) else _step(rec, "awaiting-validation", self.now, f"{', '.join(fixes)} merged"), True
         if rec["stage"] in ("pr-open", "awaiting-validation"):
-            rec = _step(rec, "diagnosing", self.now, f"a run started {last} still fails after "
-                        f"{', '.join(fixes)} merged" if fixes else "its pull request is closed")
+            rec = _step(rec, "diagnosing", self.now, says if fixes else "its pull request is closed")
         return rec, False
+
+    def since(self, rec: dict) -> tuple[bool, str]:
+        """(did the check fail again since every fix merged, what the runs since then
+        say of the repair, in words). Only a run that has the fixes and lists the check
+        as failed shows that the repair did not hold."""
+        merged = [inc._stamp(f.get("merged_at")) for f in rec["fixes"]]
+        if not merged or not all(merged):
+            return False, ""
+        names, at = " and ".join(map(inc._name, rec["fixes"])), max(merged)
+        runs = [{**r, "contains": [inc._name(f) for f in rec["fixes"]]}
+                if r["contains"] is True else r for r in self.reading["attempts"]]
+        failing = [e for e in rec["failures"].values() if e["state"] == "failing"]
+
+        def lists(r, e):
+            return inc._failed(inc._said(r, e["check"])) or r["run"] in e["runs"] and (
+                e["kind"] == "check" or r["conclusion"] not in UNFINISHED)
+        new = [r for r in runs if r["created_at"] > at]
+        proof = next((r for r in new if not inc._fix_problem(rec, r)
+                      and any(lists(r, e) for e in failing)), None)
+        if proof:
+            return True, (f"The repair {names} did not hold: run {proof['run']}, which has it, "
+                          "lists the check as failed.")
+        ended = {r["created_at"] for r in new if r["conclusion"] in UNFINISHED}
+        if any(e["last_failed"] > at and (e["kind"] == "check" or e["last_failed"] not in ended)
+               for e in failing):
+            return True, (f"The check failed again in a run that began after {names} merged. That "
+                          "run is not shown to have the repair.")
+        if any(max(e["last_failed"], e["doubted"]) > at for e in failing):
+            return False, (f"A run since {names} merged did not finish this check, so the repair "
+                           "is not confirmed.")
+        return False, ""
 
     def file(self, wanted: list[tuple]) -> dict[str, str]:
         """File drafts, those with a question first: {incident: why none was filed}.
@@ -651,14 +695,17 @@ class _Pass:
             plan.append((rec, x))
         refused, self.rows = self.file(wanted), []
         for rec, x in plan:
+            rec = inc.record_passes(rec, (), self.now, self.reading)
             rid = rec[inc.KEY]
             x["path"] = x["path"] or (self.own_task(rec) if rid not in refused else "")
             x["none"] = refused.get(rid, x["none"])
             rec = inc.annotate(rec, self.now, tasks=inc._add(rec["tasks"], [x["path"]])
                                if x["path"] else [])
             x["question"] = x["ask"] = ""
-            if not (x["in_hand"] or x["claimed"]) and (x["listed"] or inc._undecided(rec)):
-                rec, x["question"], x["ask"] = self.question(rec, x["d"], x["path"])
+            free = not (x["in_hand"] or x["claimed"])
+            if inc._undecided(rec) or free and x["listed"]:
+                rec, x["question"], x["ask"] = self.question(rec, x["d"] if free else None,
+                                                             x["path"])
             rec, x["still"] = self.close(rec, x["listed"])
             if rec["stage"] == "awaiting-validation":
                 x["still"] = self.not_over(rec, x["listed"])
@@ -670,8 +717,9 @@ class _Pass:
             # field that a row lacks, so a closed incident gets an empty one.
             self.records[rid] = {
                 **inc.annotate(rec, self.now, owner=row["owner"]),
-                "next": {"step": plain(row["next"], 400), "task": x["path"],
-                         "human": bool(row["human"] or row["draft"])} if inc.is_open(rec) else {}}
+                "next": {"at": self.now, "kind": row["kind"], "step": plain(row["next"], STEP),
+                         "human": row["human"], "task": x["path"], "claim": x["claimed"],
+                         "repair": plain(self.since(rec)[1], 300)} if inc.is_open(rec) else {}}
             self.rows.append(row)
         self.rows.sort(key=lambda r: (not r["listed"], not r["question"]))
         return list(self.records.values())
@@ -691,48 +739,58 @@ class _Pass:
                 (r["repo"] for r in rows if r["repo"]), "") or next(
                 (m.group(1) for r in rows for u in r["urls"] if (m := _RUN_URL.match(u))),
                 "") or self.heart)
-        if rec["stage"] == "verified":
-            step = f"None: {x['still']}."
+        own, done, proof = self.own_task(rec), rec["stage"] == "verified", validation(rec)
+        under_way = bool(x["claimed"]) or mwr.claimed(path, self.active)
+        picked = path in ((self.lane_did or {}).get("picks") or []) and not x["more"]
+        gone = (f"The {self.reading['vantage']} does not list it now, but it is not closed: "
+                f"{x['still']}.") if not x["listed"] else ""
+        if done:
+            kind, step = "", f"None: {x['still']}."
+        elif x["ask"]:
+            kind, step = "question", x["ask"] + (
+                "" if x["in_hand"] or gone else f" {KINDS['claimed']}" if under_way else
+                f" Then name its task in a shift. {first}" if path else f" {first}")
+        elif x["in_hand"] and wait:
+            kind, step = "review", (f"Review and merge {', '.join(wait)}; then a newer run must "
+                                    "list the check as passed.")
         elif x["in_hand"]:
-            step = (f"Review and merge {', '.join(wait)}; then" if wait else
-                    "The fix is merged and not confirmed yet:") + \
-                (" a newer run must list the check as passed." if wait else
-                 f" {validation(rec)['words']}.")
-        elif not x["listed"]:
-            step = x["ask"] or (f"The {self.reading['vantage']} does not list it now, but it is "
-                                f"not closed: {x['still']}.")
+            kind, step = "confirm", (
+                f"The fix is merged and not confirmed yet. Who can start the run that shows it: "
+                f"{proof['who']}. {proof['words'][:1].upper()}{proof['words'][1:]}.")
+        elif under_way:
+            kind, step = "claimed", f"{gone} {KINDS['claimed']}"
+        elif gone:
+            kind, step = "elsewhere", f"{gone} Run /shift --recovery after Heart's next reading."
         elif x["left"]:
-            step = x["left"]["do"] + (f" {first}" if x["left"].get("you") else "")
-        elif self.started(path) or x["claimed"]:
-            step = f"{x['ask']} Its task is under way."
+            kind, step = "file", x["left"]["do"] + (f" {first}" if x["left"].get("you") else "")
+        elif picked:
+            kind, step = "picked", KINDS["picked"]
+        elif path.startswith("active/"):
+            kind, step = "look", ("Its task is in active/, but active.md does not claim it: find "
+                                  f"out whether someone works on it. {first}")
         elif path:
-            step = f"{x['ask']} {'Then name' if x['ask'] else 'Name'} its task in a shift. {first}"
+            kind, step = "name", f"Name its task in a shift. {first}"
         else:
-            step = f"{x['ask']} {first}"
-        own, done = self.own_task(rec), rec["stage"] == "verified"
-        proof = validation(rec) if rec["stage"] == "awaiting-validation" else {}
-        busy = self.started(path) or bool(x["claimed"])
-        mine = path == own != "" and not busy  # no shift names it by itself
+            kind, step = "start", first
+        mine = path == own != "" and not self.started(path) and not x["claimed"]
         lane = bool(x["left"]) and not x["left"].get("you")
-        gone = rec["tasks"][-1] if rec["tasks"] and not path else ""
+        lost = rec["tasks"][-1] if rec["tasks"] and not path else ""
         return {"incident": rec[inc.KEY], "stage": rec["stage"], "listed": x["listed"],
                 "new": rec[inc.KEY] not in self.was, "reasons": sorted(r["id"] for r in rows),
                 "checks": sorted({e["check"] for e in rec["failures"].values()}),
                 "owner": plain(owner) or "Heart", "next": step.strip(),
                 "task": path and path + " (filed now)" * (path in self.wrote) + x["more"] or (
                     x["none"] if x["claimed"] else
-                    f"{gone} is no longer in draft/ or active/" if gone else x["none"]),
-                "still open": x["still"] if proof else "", "validation": proof,
-                "who can start it": proof and proof["who"] + "".join(
-                    f"; {c}" for c in proof["commands"]) or "",
+                    f"{lost} is no longer in draft/ or active/" if lost else x["none"]),
+                "still open": x["still"] if rec["stage"] == "awaiting-validation" else "",
+                "validation": proof if rec["stage"] == "awaiting-validation" else {},
                 "question": x["question"], "run": d["run_url"] if d else "",
                 "cause": f"{rec['cause']['text']} ({rec['cause']['status']})"
                 if rec["cause"] else "not known",
                 "ready to close": own if done else x["instead"], "draft": mine,
-                "human": not done and not lane and bool(
-                    x["ask"] or wait or not (path or busy or x["in_hand"])),
-                "lane": lane, "backlog": bool(path and not mine and not busy),
-                "merged": bool(x["in_hand"] and not wait), "hand": bool(wait or busy)}
+                "kind": kind, "human": not done and not KINDS[kind], "lane": lane,
+                "backlog": kind in ("name", "look") and not mine, "picked": kind == "picked",
+                "merged": kind == "confirm", "hand": kind in ("claimed", "review")}
 
 
 def _commit(pull: dict) -> dict:
@@ -774,6 +832,7 @@ def _unrecorded(doc: dict, rows: list[dict], heart: str) -> list[dict]:
         c = _classify(r)
         out.setdefault(str(r.get("text")), {
             "incident": "", "checks": [str(r.get("text"))], "listed": True, "human": True,
+            "kind": "start",
             "draft": False, "hand": False, "question": "", "next": c["action"],
             "owner": "the laptop" if c["cls"] == "local-checkout" else c["repo"] or heart})
     return list(out.values())
@@ -867,7 +926,8 @@ def _count(rows: list[dict]) -> str:
          "have a task, which you must name in a shift"),
         ("lane", "waits for the lane or the maintenance writer to file its task",
          "wait for the lane or the maintenance writer to file their task"),
-        ("backlog", "has a task that nobody has started", "have a task that nobody has started"),
+        ("backlog", "has a task that nobody has claimed", "have a task that nobody has claimed"),
+        ("picked", "is picked by this brief's shift", "are picked by this brief's shift"),
         ("merged", "has a merged fix that no newer run has tested",
          "have a merged fix that no newer run has tested"),
         ("hand", "is in hand", "are in hand")) if (n := sum(bool(r.get(key)) for r in rows))]
@@ -898,7 +958,8 @@ def section(res: dict) -> str:
         head = f"Heart is {_places(res)}." + (
             f" {len(red)} cause{'s' * (len(red) > 1)}: {_count(red)}." if red else "")
     if len(rows) > len(red):
-        head += f" {len(rows) - len(red)} earlier incident(s) below."
+        rest = _count([r for r in rows if not r["listed"]])
+        head += f" {len(rows) - len(red)} earlier incident(s) below{': ' * bool(rest)}{rest}."
     L = [HEADING, "", head]
     if doc:
         L += [f"Read {inc._stamp(doc.get('observed_at') or doc.get('ts')) or 'at no known time'} "
@@ -926,9 +987,9 @@ def section(res: dict) -> str:
                                         if len(r["checks"]) > 1 else "")
         L += ["", f"- **{plain(r['incident'])}** ({plain(r['stage'])}{', new' * r['new']}): {what}"
               if r["incident"] else f"- **Not recorded**: {what}",
-              f"  - Owner: {plain(r['owner'])}", f"  - Next: {plain(r['next'], 400)}"]
+              f"  - Owner: {plain(r['owner'])}", f"  - Next: {plain(r['next'], STEP)}"]
         L += [f"  - {name.capitalize()}: {plain(r[name], 300)}" for name in (
-            "cause", "task", "question", "still open", "who can start it", "ready to close") if r.get(name)]
+            "cause", "task", "question", "still open", "ready to close") if r.get(name)]
         L += [f"  - Run: {r['run']}"] if _RUN_URL.fullmatch(r.get("run") or "") else []
     if len(rows) > SHOWN:
         L += ["", f"{len(rows) - SHOWN} more, each with an owner and a next step: "
