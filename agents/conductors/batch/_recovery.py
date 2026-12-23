@@ -50,10 +50,12 @@ RELEASE = ("you, by asking for a release rehearsal with /release. The nightly re
 KINDS = {
     "question": ("question", "questions"), "review": ("repair to merge", "repairs to merge"),
     "confirm": ("run to start", "runs to start"), "name": ("task to name", "tasks to name"),
+    "chat": ("task for a chat", "tasks for a chat"),
     "claimed": ("claimed", "claimed"), "picked": ("named in this brief", "named in this brief"),
     "look": ("task to look into", "tasks to look into"), "file": ("not filed", "not filed"),
     "elsewhere": ("not listed now", "not listed now"), "start": ("with no task", "with no task")}
 SEE = "See its status above: whether it waits for you is not judged here."
+CHAT = "Do its task in a chat: no shift worker can commit to PyAutoMind."
 STEP = 700                   # characters of a next step
 #: How a run ends that tested nothing to the end.
 UNFINISHED = {"cancelled", "skipped", "stale", "startup_failure", "action_required", ""}
@@ -634,9 +636,8 @@ class _Pass:
         flows = {f for e in rec["failures"].values() for f in e["cited"] or e["flows"]}
         going = [r["run"] for r in runs.values() if inc._flow(r) in flows and r["run"]
                  and not r["completed_at"]]
-        said = [w["why"] or (w["missing"].partition(": ")[2] if e["kind"] in inc.BY_READING else "")
-                for k, e in sorted(rec["failures"].items()) if (w := inc._weigh(
-                    rec, k, self.reading["attempts"], self.now, self.reading))["missing"]]
+        said = [w["why"] for k in sorted(rec["failures"]) if (w := inc._weigh(
+            rec, k, self.reading["attempts"], self.now, self.reading))["missing"]]
         why = ("the evidence is stale" if self.reading["stale"] else
                "part of the evidence could not be read" if self.evidence.get("unread") else
                f"run {going[-1]} has not finished" if going else
@@ -767,12 +768,13 @@ class _Pass:
             return None if any(whose is None and not keys or whose and test.startswith(f"{which}[")
                                for whose, which in said) else False
         gaps, unknown = [], False
-        for c in sorted({e["check"] for e in rec["failures"].values() if e["state"] == "failing"}
-                        - lane.covers):
+        words = {e["check"]: inc.shown(e) for e in rec["failures"].values()
+                 if e["state"] == "failing"}
+        for c in sorted(words.keys() - lane.covers):
             says = [named(t, c) for t in texts]
             if True not in says:
                 unknown |= vague or None in says
-                gaps += [] if vague or None in says else [c]
+                gaps += [] if vague or None in says else [words[c]]
         return " ".join(filter(None, [gaps and f"No task names {', '.join(gaps[:5])}" + (
             f" and {len(gaps) - 5} more" if len(gaps) > 5 else "") + ".",
             unknown and "Which checks its task covers is not on record."]))
@@ -794,6 +796,13 @@ class _Pass:
             said = "Its task is filed, and active.md does not list it."
         return kind, f"{said} {self.coverage(rec, x)}".strip()
 
+    def for_a_chat(self, path: str) -> bool:
+        """Is the task at `path` one that no shift can finish (`_brief.mind_task_why`)?"""
+        import _brief  # noqa: E402 — deferred: only an incident with a task needs it
+        f = self.mind / path
+        return f.is_file() and bool(_brief.mind_task_why(
+            f.read_text(encoding="utf-8", errors="replace"), self.mind, f))
+
     def row(self, rec: dict, x: dict) -> dict:
         """The words for one incident: who has it, what comes next, its task."""
         d, path, rows = x["d"], x["path"], list(rec["reasons"].values())
@@ -814,7 +823,9 @@ class _Pass:
         gone = (f"The {self.reading['vantage']} does not list it now, but it is not closed: "
                 f"{x['still']}.") if not x["listed"] else ""
         merge = f"Review and merge {', '.join(wait)}; then a newer run must list the check as passed."
-        name = f"Name its task in a shift. {first}"
+        # `brief --check` refuses a task that edits PyAutoMind (PyAutoBrain#942).
+        chat = bool(path) and self.for_a_chat(path)
+        name = f"{CHAT if chat else 'Name its task in a shift.'} {first}"
         if done:
             kind, step = "", f"None: {x['still']}."
         elif x["ask"]:
@@ -837,6 +848,8 @@ class _Pass:
             kind, step = "picked", SEE
         elif x["claimed"] or path.startswith("active/"):
             kind, step = "look", f"Find out whether someone works on it. {first}"
+        elif chat:
+            kind, step = "chat", name
         elif path:
             kind, step = "name", name
         else:
@@ -844,7 +857,7 @@ class _Pass:
         lost = rec["tasks"][-1] if rec["tasks"] and not path else ""
         return {"incident": rec[inc.KEY], "stage": rec["stage"], "listed": x["listed"],
                 "new": rec[inc.KEY] not in self.was, "reasons": sorted(r["id"] for r in rows),
-                "checks": sorted({e["check"] for e in rec["failures"].values()}),
+                "checks": inc.names(rec["failures"].values()),
                 "owner": plain(owner) or "Heart", "next": step.strip(),
                 "task": path and path + " (filed now)" * (path in self.wrote) + x["more"] or (
                     x["none"] if x["claimed"] else

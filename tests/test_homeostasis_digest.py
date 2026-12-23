@@ -95,6 +95,14 @@ def test_legacy_and_growth_only_records(tmp_path):
     assert not _digest.validate(text)
 
 
+def test_tasks_for_a_chat_that_wait_are_counted():
+    line = "- a (k): deferred — 3 judge task(s) for a chat filed this run; next run\n"
+    said = _digest._deferral_summary(
+        "## Maintenance\n### Skipped by the writer (2)\n" + line
+        + "- b (k2): deferred — judge cap 3 reached; next run\n")
+    assert "tasks for a chat deferred 1 finding." in said and "human review deferred 1" in said
+
+
 @pytest.mark.parametrize("source", ["", "## Maintenance\n### Skipped by the writer (2)\n- one\n"])
 def test_no_false_zero_from_missing_or_incomplete_writer(source):
     assert "unavailable" in _digest._deferral_summary(source)

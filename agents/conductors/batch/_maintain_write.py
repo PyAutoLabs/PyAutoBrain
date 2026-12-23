@@ -42,6 +42,10 @@ repo Heart lists as missing, or over the block's top-N cut, is never closed
   `active/` prompt another key owns (`stem_taken`). A slug is not unique, and
   a reused name would close the new task onto an old record — another key's,
   or a re-filed key's own.
+- **PyAutoMind files.** No shift worker commits to PyAutoMind, so a finding
+  whose fix edits a file there that the shift ledger does not take
+  (`_brief.mind_refusal`) is filed for a chat: never named by a brief, and
+  counted apart, up to the same number again per tier, so it takes no slot.
 - **Dedupe.** The key mark, the `Source-key:` header, `_green`'s legacy
   `<!-- heart-key: … -->` mark or a mention in `draft/`, `active/` or
   `queue.md`, or a state row that already filed it. At most `caps[tier]`
@@ -557,10 +561,23 @@ def fix_repo(f) -> str:
     return str((f.evidence or {}).get("path_repo") or "") or f.repo
 
 
+def repos_of(f, also=()) -> list[str]:
+    """The repos a prompt's `Repos:` lists, the lead key's first, then where
+    the fix lands: never every repo that shows the finding."""
+    owner = str((f.evidence or {}).get("path_repo") or "") if f.source == "noise" else ""
+    return [r for r in dict.fromkeys([f.repo, owner, *map(fix_repo, also)]) if r]
+
+
 def lead_of(group: list):
     """The finding a group is filed as: one seen in the repo its fix lands in,
     else the first (rank order)."""
     return next((f for f in group if fix_repo(f) == f.repo), group[0])
+
+
+def _for_chat(group: list, mind: Path) -> str:
+    """Why no shift can finish the group's one prompt (`_brief.mind_refusal`), or ""."""
+    f = lead_of(group)
+    return _brief.mind_refusal(repos_of(f, [g for g in group if g is not f]), f.paths, mind)
 
 
 GROUP_WITNESS = ("every `Source-key:` of this prompt is absent from the next `main` run's "
@@ -581,10 +598,8 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     title = f"{lead}: {(ev.get('text') or f.summary)[:90]}"
     head = [f"# {title}", "", f"Type: {WORK_TYPE}", f"Target: {target}"]
     owner = str(ev.get("path_repo") or "") if f.source == "noise" else ""
-    repos = ["Repos:", f"- {f.repo}"] if f.repo else []
-    repos += [f"- {owner}"] if owner and owner != f.repo else []
-    listed = {f.repo, owner}
-    repos += [f"- {r}" for r in dict.fromkeys(map(fix_repo, also)) if r not in listed]
+    repos = [f"- {r}" for r in repos_of(f, also)]
+    repos = ["Repos:", *repos] if repos else []
     head += [] if also else repos
     head += [f"Difficulty: {difficulty}", "Autonomy: supervised",
              f"Priority: {prompt_priority(f)}", "Status: draft", f"Filed: {today}",
@@ -1014,11 +1029,16 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     filed until a newer reading (`settled`, default
     `_closings.recently_closed`).
 
+    A finding that no shift can fix, because it edits PyAutoMind
+    (`_brief.mind_refusal`), is filed after the others and outside `cap`, up to
+    the same number per tier again; its row has `chat`, why. Under `total_cap`
+    (the keep-Heart-green lane) nothing is set apart.
+
     `order` (`_turns.policy`) gives the `judge` slots to the longest-waiting
     kinds; None keeps `rank`'s order.
 
     Returns {known: [{path, keys, shifts, first}], filed: [{key, also, path, tier, unattended, difficulty, lane,
-    refiled_from?}], skipped: [{key, source, reason}], cleared: [keys],
+    refiled_from?, chat?}], skipped: [{key, source, reason}], cleared: [keys],
     closed: [{key, path, record, reason}], hold}."""
     mind = Path(mind)
     now = now or _dt.datetime.now(_dt.timezone.utc)
@@ -1026,7 +1046,6 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
     caps = caps_of(DEFAULT_CAPS if cap is None else cap)
     res = {"filed": [], "skipped": [], "cleared": [], "closed": [], "hold": "",
            "cap": _brief.caps_text(caps), "caps": caps, "notes": [], "known": []}
-    per_tier: dict = {}
     hold = write_hold(mind) if guard else ""
     if hold:
         res["hold"] = hold
@@ -1134,25 +1153,32 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             continue
         if ready:
             waiting.append(ready)
-    slots: dict = {}   # {kind: judge slots given}
+    # What no shift can fix is filed too, but after the rest and by a count of its own: a
+    # slot it took would be one the brief cannot use.
+    chat = {} if total_cap is not None else {
+        lead_of(g).key: why for g in waiting if (why := _for_chat(g, mind))}
+    waiting.sort(key=lambda g: lead_of(g).key in chat)
+    per_tier: dict = {}   # {(tier, for a chat): filed}
+    slots: dict = {False: {}, True: {}}   # {for a chat: {kind: judge slots given}}
     while waiting:
-        i = 0
+        i, apart = 0, lead_of(waiting[0]).key in chat
         if (order and lead_of(waiting[0]).tier_floor == "judge"
-                and per_tier.get("judge", 0) < caps.get("judge", 0)):
+                and per_tier.get(("judge", apart), 0) < caps.get("judge", 0)):
             import _turns  # noqa: E402
-            judged = [n for n, g in enumerate(waiting) if lead_of(g).tier_floor == "judge"]
+            judged = [n for n, g in enumerate(waiting) if lead_of(g).tier_floor == "judge"
+                      and (lead_of(g).key in chat) == apart]
             i = judged[_turns.next_turn(
                 [[lead_of(waiting[n]).key, *(g.key for g in waiting[n])] for n in judged],
-                order, slots)]
+                order, slots[apart])]
         ready = waiting.pop(i)
         f = lead_of(ready)
         also = [g for g in ready if g is not f]
         refusal = ""
         if total_cap is not None and len(res["filed"]) >= total_cap:
             refusal = f"deferred — cap {total_cap} reached; next run"
-        elif per_tier.get(f.tier_floor, 0) >= caps.get(f.tier_floor, 0):
-            refusal = (f"deferred — {f.tier_floor} cap {caps.get(f.tier_floor, 0)} reached; "
-                       "next run")
+        elif per_tier.get((f.tier_floor, apart), 0) >= (n := caps.get(f.tier_floor, 0)):
+            refusal = (f"deferred — {n} {f.tier_floor} task(s) for a chat filed this run"
+                       if apart else f"deferred — {f.tier_floor} cap {n} reached") + "; next run"
         else:
             if records is None:
                 records = complete_keys(mind)
@@ -1174,14 +1200,16 @@ def file_findings(findings, reads: dict, mind: Path, *, cap=None, total_cap=None
             state["keys"][g.key].update(filed=c["rel"], filed_at=today, tier=f.tier_floor)
         for g in also:
             skip(g, f"same message as {f.key}: filed together as {c['rel']}")
-        per_tier[f.tier_floor] = per_tier.get(f.tier_floor, 0) + 1
+        per_tier[f.tier_floor, apart] = per_tier.get((f.tier_floor, apart), 0) + 1
         if order and f.tier_floor == "judge":
-            slots[_turns.kind(f.key)] = slots.get(_turns.kind(f.key), 0) + 1
+            given, k = slots[apart], _turns.kind(f.key)
+            given[k] = given.get(k, 0) + 1
         res["filed"].append({"key": f.key, "path": c["rel"], "tier": f.tier_floor,
                              "unattended": c["unattended"],
                              "difficulty": c["difficulty"], "lane": c["lane"],
                              **({"also": [g.key for g in also]} if also else {}),
-                             **({"refiled_from": closed_as[0]} if closed_as else {})})
+                             **({"refiled_from": closed_as[0]} if closed_as else {}),
+                             **({"chat": chat[f.key]} if apart else {})})
     res["known"] = count_causes(state, met, docs, shift, today,
                                 {f.key for f in findings} | present | (carried or set()),
                                 reads)
@@ -1276,6 +1304,7 @@ def render(res: dict) -> str:
     L += [f"  {r['path']}  [{r['tier']}, Unattended {r['unattended']}, "
           f"{r['difficulty']}, lane {r['lane']}]  {r['key']}"
           + (f"  (re-filed; closed as {r['refiled_from']})" if r.get("refiled_from") else "")
+          + ("  (for a chat, outside the cap)" if r.get("chat") else "")
           for r in res["filed"]] or ["  none"]
     if res.get("hold"):
         L += ["", f"Write refused: {res['hold']}"]

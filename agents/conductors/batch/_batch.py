@@ -3364,6 +3364,10 @@ def _main_brief(mind: Path, a) -> int:
             f = _brief._resolve(mind, t)
             if f is not None:
                 errs, warns, notes = _brief.organ_findings(Path(t).stem, f, mind)
+                no, said = _brief.mind_findings(Path(t).stem, f, mind,
+                                                t in _brief.tasks_of(maint_view or {}))
+                if (no or said) and not errs:   # it answers what the organ rule left open
+                    errs, warns, notes = no, said, []
                 res["errors"] += errs
                 res["warnings"] += warns
                 res["notes"] += notes
@@ -3618,7 +3622,8 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
     already open alike. A prompt is passed over, with why, when its source
     is unread, stale or partial this run (`_maintain_write.unusable`), when the
     fresh read no longer lists its key, when `active.md` claims it, when it is
-    blocked or done, when a claim in `active.md` holds one of its repos
+    blocked or done, when it edits PyAutoMind files a shift worker cannot
+    (`_brief.mind_refusal`), when a claim in `active.md` holds one of its repos
     (`repo_claim`), when its tier is outside `tiers`, when its key needs RAL
     or a human (`ral`: key → `_maintain.needs_ral_reason`), or past its
     tier's cap. Order: cheapest tier first (glance before judge, so one shift
@@ -3680,6 +3685,11 @@ def pick_generated(mind: Path, reads: dict, present: set, cap,
             continue
         if f.stem in claimed:
             passed.append((rel, "claimed in active.md"))
+            continue
+        # Filed for a chat: the worker's git hook refuses its commit.
+        why = _brief.mind_task_why(text, mind, f)
+        if why:
+            passed.append((rel, why))
             continue
         g = grade(f, mind)
         held = repo_claim(sections, f.stem, g["declared_repos"])
@@ -3909,6 +3919,7 @@ def maintenance_section(res: dict) -> str:
     L += [f"- {r['path']} [{r['tier']}] {r['key']}"
           + (f" (+{len(r['also'])} with the same message)" if r.get("also") else "")
           + (f" (listed again after {r['refiled_from']})" if r.get("refiled_from") else "")
+          + (" (for a chat, outside the cap)" if r.get("chat") else "")
           for r in w["filed"]] or ["- none"]
     if w.get("hold"):
         L.append(f"- write held: {w['hold']}")

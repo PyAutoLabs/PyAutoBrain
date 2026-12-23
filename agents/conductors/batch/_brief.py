@@ -1496,6 +1496,94 @@ def organ_findings(name: str, path: Path, mind: Path) -> tuple[list[str], list[s
                      + " — not the watcher, writer or release path; passes"]
 
 
+# --- the Mind rule: what no shift can finish (PyAutoBrain#942) ---------------------
+
+#: The repo no shift worker commits to (`bin/worker_git_hooks/pre-commit`).
+MIND_REPO = "PyAutoMind"
+_PATHS_LINE_RE = re.compile(r"(?m)^Paths:[ \t]*(`.+)$")
+
+
+def mind_refusal(repos: list[str], paths: list[str], mind: Path) -> str:
+    """Why no shift can finish a task that edits PyAutoMind, or "".
+
+    A worker's commit there is refused by its git hook. All it can do is hand
+    the orchestrator an op on a ledger file, so the accepted paths are the
+    ledger's own (`ledger_merge.is_ledger_path` of the checkout at `mind`,
+    which `shift_ledger.py` judges by), never a copy.
+
+    `repos` is in the prompt's order: a path with no repo in front of it is in
+    the first. A task whose every path is in another repo, and that PyAutoMind
+    only showed first, passes. One that names no PyAutoMind file, or whose
+    accepted paths cannot be read, does not: a task that may be one no shift
+    can finish is never named."""
+    from _sizing import KNOWN_REPOS, normalise_repo  # noqa: E402 — on sys.path
+    me, names = normalise_repo(MIND_REPO), [normalise_repo(r) for r in repos if r]
+    if me not in names:
+        return ""
+    mine = []
+    for p in paths:
+        head, sep, rest = p.partition("/")
+        owner = normalise_repo(head) if sep else ""
+        if owner not in KNOWN_REPOS and owner not in names:
+            owner, rest = names[0], p
+        if owner == me:
+            mine.append(rest)
+    cannot = (f"a shift worker cannot commit to {MIND_REPO}, only hand in changes to its "
+              "ledger files: do it in a chat")
+    if not mine:
+        return "" if paths and names[0] == me else \
+            f"it changes {MIND_REPO} and names no file there; {cannot}"
+    import _mind_writer  # noqa: E402 — deferred: only a Mind task needs it
+    try:
+        accepts = _mind_writer._ledger_merge(mind).is_ledger_path
+        code = [p for p in mine if not accepts(p)]
+    except Exception as exc:  # noqa: BLE001 — unread is not accepted
+        return (f"it changes {MIND_REPO}/{mine[0]}, and which files the ledger accepts could "
+                f"not be read ({type(exc).__name__}); {cannot}")
+    return f"it changes {MIND_REPO}/{code[0]}; {cannot}" if code else ""
+
+
+def _prompt_repos(text: str, mind: Path, path: Path | None) -> list[str]:
+    """The repos a prompt says it changes, in its order: its `Repos:` block, else
+    every one its `Target:` names, else the folder it is filed in. A backtick or an
+    owner in front of a name (`owner/repo`) is left out."""
+    from _sizing import KNOWN_REPOS, normalise_repo  # noqa: E402 — on sys.path
+    head = re.search(r"(?m)^Target:[ \t]*(.+)$", text)
+    found = re.findall(r"(?m)^- (\S+)", _repos_block({"text": text})) or \
+        (re.findall(r"[\w./-]+", head.group(1)) if head else [])
+    if not found and path:
+        found = [parse_prompt(path, mind).get("target") or ""]
+    found = [r.strip("`:,") for r in found]
+    return [r if normalise_repo(r) in KNOWN_REPOS else r.partition("/")[2] or r for r in found]
+
+
+def mind_task_why(text: str, mind: Path, path: Path | None = None) -> str:
+    """`mind_refusal` for a prompt (filed at `path`), from its `_prompt_repos` and
+    the files it names: a generated one's `Paths:` line, which the maintenance
+    writer gives it, else every path in the text."""
+    if source_key(text):
+        line = _PATHS_LINE_RE.search(text)
+        paths = re.findall(r"`([^`]+)`", line.group(1)) if line else []
+    else:
+        paths = [t for t in dict.fromkeys(_TICKED_RE.findall(text) + _BARE_PATH_RE.findall(text))
+                 if _path_parts(t)]
+    paths = [re.sub(r"(?::\d+(?:-\d+)?)+$", "", p) for p in paths]  # `open.md:12`
+    return mind_refusal(_prompt_repos(text, mind, path), paths, mind)
+
+
+def mind_findings(name: str, path: Path, mind: Path,
+                  maintenance: bool) -> tuple[list[str], list[str]]:
+    """(errors, warnings) of the Mind rule for one named task. A maintenance
+    shift refuses a generated prompt no shift can finish. It warns on a
+    hand-written one, whose paths may only be cited, and any other shift warns
+    on a generated one."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    generated = bool(source_key(text))
+    why = mind_task_why(text, mind, path) if generated or maintenance else ""
+    line = [f"brief.tasks: {name} cannot be finished in a shift — {why}"] if why else []
+    return (line, []) if generated and maintenance else ([], line)
+
+
 def _repos_block(p: dict) -> str:
     m = re.search(r"^Repos:\n((?:- .+\n)+)", p.get("text") or "", re.M)
     return m.group(1) if m else ""

@@ -1153,13 +1153,14 @@ def _deferral_summary(record: str) -> str:
     reasons = {}
     for line in entries:
         match = re.search(r"\): deferred — (?:(judge|glance) )?cap \d+ reached", line)
-        if match:
-            tier = match[1] or "overall"
+        chat = re.search(r"\): deferred — \d+ \w+ task\(s\) for a chat filed", line)
+        if match or chat:
+            tier = "chat" if chat else match[1] or "overall"
             reasons[tier] = reasons.get(tier, 0) + 1
     if not reasons:
         return "No findings were recorded as deferred by a filing limit."
     labels = {"judge": "changes needing human review", "glance": "routine changes",
-              "overall": "all new work"}
+              "overall": "all new work", "chat": "tasks for a chat"}
     return " ".join(f"The limit on {labels[tier]} deferred {count} "
                     f"{'finding' if count == 1 else 'findings'}."
                     for tier, count in reasons.items())

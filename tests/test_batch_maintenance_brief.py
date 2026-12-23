@@ -417,6 +417,115 @@ def test_brief_check_prints_the_claimed_repo_warning(plain_mind, demo_repos, tmp
                             "demo_workspace claimed by") for w in warns), warns
 
 
+# --- tasks that edit PyAutoMind ------------------------------------------------------
+
+#: A ledger rule of the test's own, so a copy of the real list would fail here.
+LEDGER_RULE = """\
+def is_ledger_path(path):
+    return path.startswith("ledger/") or path == "open.md"
+"""
+
+
+def _with_ledger(mind: Path) -> Path:
+    (mind / "scripts").mkdir(exist_ok=True)
+    (mind / "scripts" / "ledger_merge.py").write_text(LEDGER_RULE)
+    return mind
+
+
+def _mind_rows(n: int, entry="skills/s{}/run.py") -> list[dict]:
+    return [dict(_row(i, "PyAutoMind", glance=False), entry=entry.format(i)) for i in range(n)]
+
+
+@pytest.mark.parametrize("cap", [1, 3])
+def test_a_task_that_edits_mind_is_filed_but_never_named_nor_given_a_slot(mind, tmp_path, cap):
+    """No worker can commit to PyAutoMind, so PyAutoMind#659 could not be done in a shift."""
+    _with_ledger(mind)
+    board = _board(_mind_rows(4) + [_row(i, f"ws_{i}", glance=False) for i in range(4)])
+    for again in (False, True):   # filed by this brief, then already open
+        rc, _, err = _new(tmp_path, mind, "--maintenance-cap", f"judge {cap}", board=board)
+        assert rc == 0, err
+        text = (tmp_path / "brief.md").read_text()
+        tasks = _brief.tasks_of(_parsed(tmp_path / "brief.md"))
+        assert len(tasks) == cap and not any("pyautomind" in t for t in tasks)
+        ours = sorted(p.relative_to(mind).as_posix()
+                      for p in mind.glob("draft/maintenance/pyautomind/*.md"))
+        assert len(ours) == min(4, cap * (2 if again else 1))     # still filed
+        passed = _subsection(text, "Passed over")
+        for rel in ours:
+            line, = [x for x in passed if x.startswith(f"- {rel}: ")]
+            assert "it changes PyAutoMind/skills/s" in line and "do it in a chat" in line
+        filed = _subsection(text, "Filed")
+        assert sum("ws_" in x for x in filed) == (cap if not again else min(cap, 4 - cap))
+        assert all(("outside the cap" in x) == ("pyautomind" in x) for x in filed)
+    # What waits is not said to wait for a slot, which would give its kind a turn.
+    assert not any("judge cap" in x and "PyAutoMind" in x
+                   for x in _subsection(text, "Skipped by the writer"))
+
+
+def _mind_prompt(paths, repos=("PyAutoMind",)) -> str:
+    return ("# T\n\nTarget: pyautomind\nRepos:\n" + "".join(f"- {r}\n" for r in repos)
+            + "Source-key: k\n\nBody.\n\n"
+            + ("Paths: " + ", ".join(f"`{p}`" for p in paths) + "\n" if paths else ""))
+
+
+@pytest.mark.parametrize("paths,repos,said", [
+    (["skills/a/SKILL.md"], ["PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
+    (["PyAutoMind/skills/a.md"], ["ws_b", "PyAutoMind"], "PyAutoMind/skills/a.md"),
+    (["ledger/a.md", "AGENTS.md"], ["PyAutoMind"], "PyAutoMind/AGENTS.md"),
+    ([], ["PyAutoMind"], "names no file"),
+    (["a.py"], ["ws_b", "PyAutoMind"], "names no file"),
+    (["ledger/a.md", "open.md"], ["PyAutoMind"], ""),
+    (["ws_b/a.py"], ["PyAutoMind", "ws_b"], ""),   # only seen in PyAutoMind
+    (["skills/a/SKILL.md"], ["ws_b"], ""),
+    (["skills/a/SKILL.md"], ["`PyAutoMind`"], "PyAutoMind/skills/a/SKILL.md"),
+    (["skills/a/SKILL.md"], ["owner/PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
+    (["ledger/a.md:12", "open.md:3-9"], ["PyAutoMind"], ""),
+])
+def test_which_mind_tasks_a_shift_can_finish_is_the_ledgers_own_rule(plain_mind, paths, repos,
+                                                                     said):
+    text = _mind_prompt(paths, repos)
+    why = _brief.mind_task_why(text, _with_ledger(plain_mind))
+    assert said in why and bool(why) == bool(said)
+    if any(p.startswith("ledger/") for p in paths):   # a rule that cannot be read accepts nothing
+        (plain_mind / "scripts" / "ledger_merge.py").unlink()
+        assert "could not be read" in _brief.mind_task_why(text, plain_mind)
+
+
+@pytest.mark.parametrize("head", ["Target: ws_b, PyAutoMind\n", ""])
+def test_a_mind_task_is_known_without_a_repos_block(plain_mind, head):
+    """From every repo in `Target:`, or from the folder the prompt is filed in."""
+    f = plain_mind / "draft" / "bug" / "pyautomind" / "t.md"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"# T\n\n{head}\nFix `PyAutoMind/skills/a.md`.\n")
+    _, said = _brief.mind_findings("t", f, _with_ledger(plain_mind), True)
+    assert "it changes PyAutoMind/skills/a.md" in said[0]
+
+
+def test_check_says_a_mind_task_named_by_hand_cannot_be_finished(plain_mind, tmp_path):
+    _with_ledger(plain_mind)
+    rc, _, err = _new(tmp_path, plain_mind, "--maintenance-cap", "1",
+                      board=_board([*_mind_rows(1), ROWS[1]]))
+    assert rc == 0, err
+    brief = tmp_path / "brief.md"
+    rel = next(plain_mind.glob("draft/maintenance/pyautomind/*.md"))
+    clean = brief.read_text()
+    assert not [e for e in json.loads(_check(tmp_path, brief, plain_mind)[1])["errors"]]
+    brief.write_text(clean.replace("  - tasks:", "  - tasks:\n    - "
+                                   + rel.relative_to(plain_mind).as_posix(), 1))
+    rc, out, _ = _check(tmp_path, brief, plain_mind)
+    res = json.loads(out)
+    line, = [e for e in res["errors"] if rel.stem in e]
+    assert rc != 0 and "cannot be finished in a shift" in line and "do it in a chat" in line
+    assert not [n for n in res["notes"] if n.startswith("organ rule") and rel.stem in n]
+    # A hand-written one may only cite the path, and another shift is not a maintenance one.
+    hand = plain_mind / "draft" / "hand.md"
+    hand.write_text(HAND.replace("ws_a", "PyAutoMind") + "Trim `skills/a/SKILL.md`.\n")
+    assert _brief.mind_findings("hand", hand, plain_mind, False) == ([], [])
+    for got in (_brief.mind_findings("hand", hand, plain_mind, True),
+                _brief.mind_findings(rel.stem, rel, plain_mind, False)):
+        assert got[0] == [] and "cannot be finished in a shift" in got[1][0]
+
+
 # --- backlog: scoped + sources ------------------------------------------------------
 
 def _rec(name, *, key="", tier="glance", epic=""):
