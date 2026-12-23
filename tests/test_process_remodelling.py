@@ -167,3 +167,20 @@ def test_the_digest_says_what_each_named_review_waits_for(workspace):
     brief = brief_of(f"library_a {first}..{third}", f"library_b {first}..{third}")
     lines = pr.PROCESS.digest_line(brief, mind).splitlines()
     assert lines[0].endswith("can run") and "no checkout" in lines[1]
+
+
+def test_completed_reviews_are_read_from_the_minds_main(workspace):
+    mind, _, (first, second, _, _) = workspace
+    git(mind, "init", "-q", "-b", "main")
+    (mind / "batches").mkdir()
+    record = mind / "batches" / "2026-12-23-am.md"
+    record.write_text("nothing yet\n")
+    git(mind, "add", "-A")
+    git(mind, "commit", "-qm", "before")
+    git(mind, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert pr.reviewed(mind, "library_a") == []
+    record.write_text(f"- library_a {first[:12]}..{second[:12]} — completed: none\n")
+    git(mind, "commit", "-qam", "digest")
+    git(mind, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(mind, "reset", "-q", "--hard", "HEAD~1")
+    assert pr.reviewed(mind, "library_a") == [second[:12]]

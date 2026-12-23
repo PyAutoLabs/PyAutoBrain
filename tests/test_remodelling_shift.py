@@ -344,6 +344,10 @@ def test_a_failed_launch_and_a_dry_shift_are_results_too(tmp_path):
     shift.tick(0)
     shift.tick(3)
     assert "it could not start; no login" in shift.lines()[0]
+    # It used no session.
+    assert shift.counters["sessions"] == 0
+    brief = _brief.parse(shift.brief.read_text())["brief"]
+    assert orch.process_used(brief, shift.counters)["remodelling"]["sessions"] == 0
     (tmp_path / "dry").mkdir()
     dry = Shift(tmp_path / "dry")
     dry.spawner = orch.FakeSpawner(seconds=0.05)
@@ -369,7 +373,7 @@ def test_the_session_is_told_its_range_and_denied_every_write(tmp_path):
     assert helped.returncode == 0
 
 
-def test_reviews_run_one_at_a_time_and_hold_their_tokens(tmp_path):
+def two_libraries(tmp_path):
     shift = Shift(tmp_path, budget=4_000_000)
     (first,) = shift.names
     subprocess.run(["cp", "-r", tmp_path / LIBRARY, tmp_path / "library_b"], check=True)
@@ -378,6 +382,11 @@ def test_reviews_run_one_at_a_time_and_hold_their_tokens(tmp_path):
     repos.write_text(repos.read_text() + "  library_b:\n    github: example-org/library_b\n")
     text = shift.brief.read_text()
     shift.brief.write_text(text.replace(first, f"{first}\n        - {second}"))
+    return shift, first, second
+
+
+def test_reviews_run_one_at_a_time_and_hold_their_tokens(tmp_path):
+    shift, first, second = two_libraries(tmp_path)
     shift.tick(0)
     shift.tick(3)
     assert shift.spawner.reviews == [first]
@@ -406,3 +415,102 @@ def test_a_task_waiting_on_the_human_does_not_hold_a_review(tmp_path, monkeypatc
     monkeypatch.setattr(orch, "prm_waits", lambda *a, **k: {"draft/a/b/mine.md": "green PR"})
     out = shift.tick(0)
     assert out["startable"] == ["mine"] and shift.spawner.reviews == shift.names
+
+
+def test_one_launch_is_tried_a_tick(tmp_path):
+    shift, first, second = two_libraries(tmp_path)
+    tried = []
+
+    def broken(rec, *_args):
+        tried.append(rec["name"])
+        raise RuntimeError("no login")
+
+    shift.spawner.spawn_review = broken
+    shift.tick(0)
+    assert tried == [first]
+    assert shift.counters["review_holds"] == {second: "another review could not start"}
+    shift.tick(3)
+    assert tried == [first, second] and shift.counters["sessions"] == 0
+
+
+def test_an_expired_login_holds_the_launch(tmp_path):
+    shift = Shift(tmp_path)
+    shift.spawner.real = True
+    shift.spawner.login_probe = lambda: {"state": "expired"}
+    shift.tick(0)
+    assert "login had expired" in shift.lines()[0] and shift.spawner.reviews == []
+    shift.spawner.login_probe = lambda: {"state": "ok"}
+    shift.tick(3)
+    assert shift.spawner.reviews == shift.names
+
+
+def test_a_task_another_limit_refuses_leaves_the_review_alone(tmp_path):
+    shift = running(tmp_path, workers=1)
+    text = shift.brief.read_text()
+    shift.brief.write_text(text.replace(
+        "      - share: 50\n",
+        "      - share: 50\n      - tasks:\n        - draft/feature/pyautobrain/none.md\n", 1))
+    shift.spawner.real = True
+    shift.spawner.login_probe = lambda: {"state": "ok"}
+    out = orch.tick(shift.brief, shift.mind, home=shift.home, now=NOW + _dt.timedelta(minutes=3),
+                    grace_s=0, spawner=shift.spawner, agents=shift.agents,
+                    tokens=lambda _s: 1000, token_reserve=5_000_000)
+    assert "token" in out["refused"][0]["why"] and shift.spawner.stopped == []
+    assert shift.counters["reviews"][shift.names[0]]["state"] == "running"
+
+
+def test_a_launched_session_is_on_record_at_once(tmp_path, monkeypatch):
+    shift, first, _ = two_libraries(tmp_path)
+    write = orch._write_counters
+    seen = []
+
+    def spy(slot, counters):
+        write(slot, counters)
+        rec = (counters.get("reviews") or {}).get(first) or {}
+        seen.append((rec.get("agent_id"), "review-1" in counters["usage"]))
+        if rec.get("agent_id"):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(orch, "_write_counters", spy)
+    with pytest.raises(KeyboardInterrupt):
+        shift.tick(0)
+    assert seen[-1] == ("review1", True)
+    assert shift.counters["reviews"][first]["agent_id"] == "review1"
+
+
+def test_a_fault_in_a_review_never_breaks_the_tick(tmp_path, monkeypatch):
+    shift = Shift(tmp_path, tasks=["t1"])
+
+    def broken(*_args, **_kw):
+        raise OSError("disk")
+
+    monkeypatch.setattr(_reviews.pr.PROCESS, "report", broken, raising=False)
+    monkeypatch.setattr(_reviews, "_hold", lambda *a, **k: "")
+    out = shift.tick(0)
+    assert [w["task"] for w in out["spawned"]] == ["t1"]
+    assert "could not start it: OSError: disk" in shift.lines()[0]
+    monkeypatch.undo()
+    (tmp_path / "poll").mkdir()
+    shift = running(tmp_path / "poll")
+    monkeypatch.setattr(orch, "_attention_liveness", broken)
+    assert shift.tick(3)["action"] == "ticked"
+    assert "could not be read" in shift.counters["reviews"][shift.names[0]]["error"]
+
+
+def test_a_library_a_worker_holds_is_left_alone(tmp_path, monkeypatch):
+    shift = Shift(tmp_path)
+    monkeypatch.setattr(orch, "_library_holder",
+                        lambda _c, live, *_a: (LIBRARY, "t1") if live else None)
+    live = {"t1": {"task": "t1"}}
+    assert "claimed by t1" in _reviews._claimed(orch, None, {}, live, LIBRARY, NOW)
+    assert _reviews._claimed(orch, None, {}, {}, LIBRARY, NOW) == ""
+    monkeypatch.setattr(_reviews, "_claimed",
+                        lambda _o, _c, _n, live, *_a: "held" if live == {} else "no leases")
+    shift.tick(0)
+    assert shift.counters["review_holds"] == {shift.names[0]: "held"}
+
+
+def test_an_unread_review_never_holds_a_task(tmp_path):
+    counters = {"usage": {}, "usage_unavailable": [], "tokens": 0}
+    orch._measure(counters, "review-1", "x", lambda _s: None, kind="review", task="r")
+    assert counters["usage_unavailable"] == []

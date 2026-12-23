@@ -1398,7 +1398,7 @@ def _measure(counters: dict, key: str, sid: str | None, tokens, *, kind: str,
         entry["unreadable"] = int(entry.get("unreadable") or 0) + 1
         if entry["unreadable"] >= UNREADABLE_READS:
             entry["unmeasured"] = True
-        elif kind != "attention" and key not in counters["usage_unavailable"]:
+        elif kind not in ("attention", "review") and key not in counters["usage_unavailable"]:
             counters["usage_unavailable"].append(key)
     else:
         entry.update(usage)
@@ -2686,7 +2686,7 @@ def process_used(brief: dict, counters: dict, known: dict | None = None) -> dict
         if p in out:
             out[p]["merges"] += 1
     if _brief.REMODELLING in out:
-        out[_brief.REMODELLING]["sessions"] += len(counters.get("reviews") or {})
+        out[_brief.REMODELLING]["sessions"] += _reviews.launched(counters)
     return out
 
 
@@ -3571,6 +3571,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # the token budget cannot; neither can a parked or dropped one.
     startable: list[str] = []
     final: set[str] = set()
+    crowded: set[str] = set()      # only a running review is in their way
     if hold and not paused:
         startable = [task_id(m["path"]) for m in members
                      if not settled(task_id(m["path"]), m)]
@@ -3605,7 +3606,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                     refused.append({"task": task, "why": "its stopped session is still ending"})
                     startable.append(task)
                 continue
-            if len(live) + len(_reviews.running(counters)) >= max_workers:
+            if len(live) >= max_workers:
                 refused.append({"task": task, "why": f"max-workers {max_workers} reached"})
                 final.add(task)
                 continue
@@ -3643,6 +3644,13 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                     # Its own share refuses it: judged after the allocator (below).
                     own_refused.append((member, member_proc[task], *own))
                     continue
+            if len(live) + len(_reviews.running(counters)) >= max_workers:
+                # Nothing else refuses it: the review gives up its slot below.
+                refused.append({"task": task, "why": f"max-workers {max_workers} reached: "
+                                                    "a review is giving up its slot"})
+                startable.append(task)
+                crowded.add(task)
+                continue
             # The reservation this worker holds: in a multi-process shift the
             # larger of the shift's and its process's, so both checks bind.
             held_reserve = max(reserve, proc_reserve(member_proc[task])) if multi else reserve
@@ -3788,18 +3796,17 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         _write_counters(slot, counters)
     # Remodelling (architecture orchestrator) takes only room nothing else wants.
     # A running review gives up its worker slot to a task that needs one.
-    crowded = {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
-    if crowded and _reviews.running(counters):
+    if crowded:
         reviews["ended"] = (reviews.get("ended") or []) + _end_reviews(
             slot, counters, mind, now, "a task needed its worker slot", agents, tokens,
             getattr(spawner, "run", None))
-        startable += sorted(crowded)
     if _brief.REMODELLING in _brief.processes_of(brief):
         # A task that waits only on the human's /prm does not want the room.
+        full = {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
         name = _reviews.start(
             sys.modules[__name__], slot, counters, brief, mind, now, spawner,
-            review_at=_brief._iso((shift or {}).get("review_at") or ""), live=len(live),
-            waiting=(set(startable) | crowded) - set(counters["prm_waits"]), paused=paused,
+            review_at=_brief._iso((shift or {}).get("review_at") or ""), live=live,
+            waiting=(set(startable) | full) - set(counters["prm_waits"]), paused=paused,
             login_expired=(login or {}).get("state") == "expired")
         if name:
             reviews["started"] = name

@@ -85,7 +85,7 @@ def _behind(repo: Path, old: str, new: str) -> bool:
 def reviewed(mind: Path, library: str) -> list[str]:
     """The tips already reviewed for a library: from its findings, and from the
     batch records, which also hold the reviews that found nothing."""
-    from _remodelling_findings import load
+    from _remodelling_findings import _exists, load
 
     tips = [
         review["tip"]
@@ -96,8 +96,17 @@ def reviewed(mind: Path, library: str) -> list[str]:
     line = re.compile(
         rf"^- {re.escape(library)} [0-9a-f]+\.\.([0-9a-f]+) — {COMPLETED}:", re.M
     )
-    for record in sorted((Path(mind) / "batches").glob("*.md")):
-        tips += line.findall(record.read_text(encoding="utf-8", errors="replace"))
+    if _exists(mind, "origin/main", "batches"):
+        # A shift's Mind checkout is not pulled while it runs.
+        found = ("grep", "-h", "-F", "-e", f" — {COMPLETED}:", "origin/main")
+        try:
+            tips += line.findall(git(mind, *found, "--", "batches/*.md").decode())
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:  # 1 is no match
+                raise
+    else:
+        for record in sorted((Path(mind) / "batches").glob("*.md")):
+            tips += line.findall(record.read_text(encoding="utf-8", errors="replace"))
     return list(dict.fromkeys(tips))
 
 
@@ -130,7 +139,7 @@ def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
         return "the tip is not on origin/main", scope
     try:
         done = reviewed(mind, library)
-    except ValueError:
+    except (OSError, ValueError, subprocess.SubprocessError):
         return "the recorded findings cannot be read", scope
     if any(commits["tip"].startswith(tip) for tip in done):
         return "already reviewed to that tip", scope

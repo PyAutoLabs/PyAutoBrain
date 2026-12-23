@@ -36,6 +36,11 @@ def session_dir(slot: Path, n: int) -> Path:
     return Path(slot) / "reviews" / str(int(n))
 
 
+def launched(counters: dict) -> int:
+    """The review sessions this shift used. A launch that failed used none."""
+    return sum(not r.get("failed_launch") for r in (counters.get("reviews") or {}).values())
+
+
 def running(counters: dict) -> list[dict]:
     return [r for r in (counters.get("reviews") or {}).values() if r.get("state") in LIVE]
 
@@ -88,36 +93,44 @@ def poll(o, slot: Path, counters: dict, mind: Path, now: _dt.datetime, *, agents
     `why`, end them all. A finished assessment is recorded however it ends."""
     ended = []
     for rec in running(counters):
-        key = f"review-{rec['n']}"
-        alive, gone = o._attention_liveness(counters, rec, now, agents, tokens,
-                                            ukey=key, kind="review")
-        written = _read(session_dir(slot, rec["n"]) / ASSESSMENT_FILE) is not None
-        end = rec.get("pending_end") or why or ("finished" if written else "") or gone \
-            or o._attention.over_cap(rec, now) \
-            or ("" if rec.get("agent_id") else "no session ran")
-        if not end:
-            continue
-        if alive and rec.get("agent_id"):
-            ok, error = o._stop_session(slot, rec["agent_id"], run=run)
-            if not ok:
-                rec["stop_tries"] = int(rec.get("stop_tries") or 0) + 1
-                if not why and rec["stop_tries"] < STOP_TRIES:
-                    rec.update(state="stop_failed", pending_end=end)
-                    continue
-                rec["stop_error"] = o._stop_failure(rec["agent_id"], error, rec["stop_tries"])
-        rec.pop("pending_end", None)
-        rec.update(state="ended", end=end, ended=o._iso(now))
-        if key in counters["usage"]:
-            counters["usage"][key]["final"] = True
-        _record(o, slot, mind, rec)
-        ended.append({"name": rec["name"], "end": end, "error": rec.get("error", "")})
+        try:
+            _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why)
+        except Exception as e:  # noqa: BLE001 — a review never breaks the tick
+            rec["error"] = f"it could not be read: {type(e).__name__}: {e}"[:300]
     if ended:
         o._sum_tokens(counters)
     o._write_counters(slot, counters)
     return ended
 
 
-def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live: int,
+def _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why) -> None:
+    """`poll` for one live review."""
+    key = f"review-{rec['n']}"
+    alive, gone = o._attention_liveness(counters, rec, now, agents, tokens,
+                                        ukey=key, kind="review")
+    written = _read(session_dir(slot, rec["n"]) / ASSESSMENT_FILE) is not None
+    end = rec.get("pending_end") or why or ("finished" if written else "") or gone \
+        or o._attention.over_cap(rec, now) \
+        or ("" if rec.get("agent_id") else "no session ran")
+    if not end:
+        return
+    if alive and rec.get("agent_id"):
+        ok, error = o._stop_session(slot, rec["agent_id"], run=run)
+        if not ok:
+            rec["stop_tries"] = int(rec.get("stop_tries") or 0) + 1
+            if not why and rec["stop_tries"] < STOP_TRIES:
+                rec.update(state="stop_failed", pending_end=end)
+                return
+            rec["stop_error"] = o._stop_failure(rec["agent_id"], error, rec["stop_tries"])
+    rec.pop("pending_end", None)
+    rec.update(state="ended", end=end, ended=o._iso(now))
+    if key in counters["usage"]:
+        counters["usage"][key]["final"] = True
+    _record(o, slot, mind, rec)
+    ended.append({"name": rec["name"], "end": end, "error": rec.get("error", "")})
+
+
+def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live: dict,
           waiting, paused: bool, login_expired: bool) -> str:
     """Why no review may start on this tick, whichever one is next."""
     if paused:
@@ -128,7 +141,7 @@ def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live:
         return "other work was waiting: " + ", ".join(sorted(waiting)[:3])
     if running(counters):
         return "another review was running"
-    if live >= _brief.cap_of(brief, "max-workers"):
+    if len(live) >= _brief.cap_of(brief, "max-workers"):
         return "every worker slot was in use"
     if review_at is None or (review_at - now).total_seconds() \
             < MINUTES * 60 + o.TICK_INTERVAL_S:
@@ -149,20 +162,39 @@ def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live:
     return ""
 
 
-def _claimed(o, claims, counters: dict, library: str, now) -> str:
+def _claimed(o, claims, counters: dict, live: dict, library: str, now) -> str:
     """Who is working on the library, or why that cannot be told."""
     if claims and claims.get("error"):
         return "the Mind's claims could not be read"
     claim = ((claims or {}).get("repos") or {}).get(o._repo_key(library))
-    holder = o._library_holder(counters, {}, "", [library], now)
+    holder = o._library_holder(counters, live, "", [library], now)
     by = claim[1] if claim else holder[1] if holder else ""
     return f"{library} is claimed by {by}" if by else ""
+
+
+def _login_expired(o, spawner) -> bool:
+    """Asked just before a launch: a shift with no task to start never asks."""
+    if not getattr(spawner, "real", False):
+        return False
+    probe = getattr(spawner, "login_probe", None) or o._login.probe
+    return probe().get("state") == "expired"
 
 
 def start(o, slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datetime,
           spawner, **room) -> str:
     """Start the next named review that can run. Returns its name, or "".
     Every other review not yet tried gets its reason in `review_holds`."""
+    try:
+        return _start(o, slot, counters, brief, mind, now, spawner, **room)
+    except Exception as e:  # noqa: BLE001 — a review never breaks the tick
+        why = f"the watcher could not start it: {type(e).__name__}: {e}"[:300]
+        done = counters.get("reviews") or {}
+        counters["review_holds"] = {n: why for n in pr.named(brief) if n not in done}
+        o._write_counters(slot, counters)
+        return ""
+
+
+def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
     done = counters.setdefault("reviews", {})
     left = [name for name in pr.named(brief) if name not in done]
     if not left:
@@ -175,18 +207,20 @@ def start(o, slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datet
         holds.update(dict.fromkeys(left, why))
         o._write_counters(slot, counters)
         return ""
-    claims, started = o.origin_claims(mind), ""
-    for review in pr.PROCESS.admits(pr.PROCESS.report(mind, brief), brief)[0]:
+    claims, started, tried = o.origin_claims(mind), "", ""
+    for review in pr.PROCESS.report(mind, brief):
         name = review["name"]
         if name in done:
             continue
-        if started:
-            holds[name] = "another review was running"
-            continue
-        why = _claimed(o, claims, counters, review["library"], now)
+        # One launch a tick, whether or not it works.
+        why = tried or review["reason"] \
+            or _claimed(o, claims, counters, room["live"], review["library"], now)
+        if not why and _login_expired(o, spawner):
+            why = tried = "the CLI login had expired"
         if why:
             holds[name] = why
             continue
+        tried = "another review was running"
         rec = {**{k: review[k] for k in ("name", "library", "base", "tip", "repo")},
                "n": len(done) + 1, "key": f"review:{name}", "started": o._iso(now),
                "state": "running", "session_minutes": MINUTES, "session_tokens": TOKENS}
@@ -197,17 +231,18 @@ def start(o, slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datet
             rec["agent_id"] = spawner.spawn_review(rec, slot, slot / "leases").get("agent_id")
         except Exception as e:  # noqa: BLE001 — a failed launch is that review's result
             rec.update(state="ended", end="it could not start", ended=o._iso(now),
-                       error=str(e)[:300])
+                       error=str(e)[:300], failed_launch=True)
+            counters["sessions"] -= 1
+            tried = "another review could not start"
+            o._write_counters(slot, counters)
             continue
         started = name
         if rec["agent_id"]:
             counters["usage"][f"review-{rec['n']}"] = {
                 "kind": "review", "task": rec["key"], "process": pr.PROCESS.NAME,
                 "total": None, "reserve": TOKENS}
-    for review in pr.PROCESS.report(mind, brief) if len(done) + len(holds) < len(
-            pr.named(brief)) else ():
-        if review["name"] not in done and review["name"] not in holds:
-            holds[review["name"]] = review["reason"]
+        # At once: a session the counters do not name is never stopped.
+        o._write_counters(slot, counters)
     o._write_counters(slot, counters)
     return started
 

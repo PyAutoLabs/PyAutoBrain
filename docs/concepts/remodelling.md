@@ -389,7 +389,8 @@ review is tried once a shift. It waits while:
 - every worker slot, or its share of sessions, is used;
 - its share or the shift holds fewer than 500,000 tokens;
 - fewer than 45 minutes, plus one watcher interval, are left;
-- another task holds or claims that library.
+- another task holds or claims that library;
+- the CLI login has expired.
 
 If a task needs a worker slot while a review runs, the review is stopped and the
 task gets the slot. Unused share can move to a process that has work, so a busy
@@ -403,7 +404,7 @@ aside for attention sessions first.
 | Part of the contract | Value |
 | --- | --- |
 | Executor | `review`. It reads and reports. |
-| Limits | 45 minutes and 500,000 tokens. The watcher stops it at either. |
+| Limits | 45 minutes and 500,000 tokens. The watcher stops it at either. A Codex session reports its tokens only when it ends, so only the time limit stops one. |
 | Unattended merges | None. The registry refuses a merge tier for this executor. |
 
 The session has no lease, PR or close-out. Its settings deny edits, Git writes,
@@ -412,7 +413,8 @@ GitHub tokens are blanked. Those rules match commands. They are not a sandbox: a
 script could still write a file.
 
 It leaves a report and an assessment in the slot. The watcher runs discovery again,
-checks both as `record` does and queues the findings for the Mind. A result that
+checks both as `record` does and queues the findings for the Mind. That delays one
+tick, by 14 seconds for 245 PyAutoGalaxy commits and 54 for 1,000 PyAutoFit ones. A result that
 fails a check records nothing. No task is filed, and proposals wait for a ruling.
 
 The digest lists every named review, including one that found nothing. That line is

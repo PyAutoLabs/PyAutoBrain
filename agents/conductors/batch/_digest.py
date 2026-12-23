@@ -2222,7 +2222,8 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
         p = (picks.get(w.get("task")) or {}).get("process")
         if p and not str(w.get("key") or "").startswith("launch-"):
             started[p] = started.get(p, 0) + 1
-    started[_brief.REMODELLING] = len(counters.get("reviews") or {})
+    import _reviews  # noqa: E402 — deferred: it imports `_brief`
+    started[_brief.REMODELLING] = _reviews.launched(counters)
     out = []
     for name, t in totals.items():
         label = _brief.PROCESSES[name]["label"] if name in _brief.PROCESSES else name
