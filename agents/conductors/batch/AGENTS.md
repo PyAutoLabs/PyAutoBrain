@@ -538,6 +538,15 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **Counted:** "in hand" is work someone has started: an open pull request, a task in
   `active/`, or a task or issue that `active.md` claims. Tasks nobody has started, and
   merged fixes that no run has tested, are counted apart.
+- **Fixed, not confirmed.** Once every recorded fix is merged the incident is
+  `awaiting-validation`. The section then says which check must pass, in which workflow,
+  with which fixes and commits (`validation`), who can start that run and the command.
+  That command is text for the human: the pass never starts a run or waits for one. Why
+  the incident is still open is noted as a `still open` line when it changes: a run in
+  progress, a skipped check, a pass without the fix, stale or unread evidence.
+- **Once closed,** a `recovered` line records what else ended in the same pass, what Heart
+  still listed as RED and Heart's own verdict. `first_seen` is when Heart's log first shows
+  the reason RED, unless another incident had the same reason since then.
 - **Shown:** ten incidents, then a count. `batch recovery --json` lists them all.
 - **A failure of the pass** is said in the section and never stops the brief.
 

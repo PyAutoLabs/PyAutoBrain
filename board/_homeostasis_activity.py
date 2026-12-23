@@ -668,6 +668,8 @@ def _links_of(shift: dict, blob: str) -> dict:
 def feed(data: dict, blob: str) -> dict:
     out = {"schema_version": SCHEMA_VERSION, "process": "homeostasis",
            "generated": _iso(data["generated"]), "live_for_minutes": LIVE_FOR_MIN}
+    if data.get("incidents"):
+        out["heart_incidents"] = data["incidents"]
     if data.get("error"):
         return dict(out, status="unread", headline="Shift records could not be read",
                     detail="", decisions=None, latest=None, running=None, shifts=[])
@@ -845,6 +847,18 @@ def _page(theme, title: str, body: list, *, script: str = "", style: str = "") -
         *body, f"<script>{theme.JS}{script}</script>", "</body></html>"]) + "\n"
 
 
+def _heart_section(data: dict) -> list[str]:
+    """Why Heart is RED and who has it. Its fault never costs the page its shifts."""
+    if not data.get("incidents"):
+        return []
+    import _heart_incidents as incidents
+    try:
+        return [incidents.section(data["incidents"])]
+    except Exception as exc:  # noqa: BLE001
+        return ['<h2 id="heart-incidents">Heart incidents</h2><p>Unknown: they could not be drawn '
+                f"at this refresh ({html.escape(exc.__class__.__name__)}).</p>"]
+
+
 def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: str) -> str:
     base = f"https://github.com/{org}"
     panel = theme.orchestration_panel(
@@ -861,7 +875,7 @@ def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: 
             '<section class="organ-card lead"><h2>The shift records could not be read</h2>'
             "<p>This page has no current information. It will be rebuilt at the next refresh."
             f"</p><p>{_a(f'{base}/PyAutoMind/tree/main/batches', 'Read the records on GitHub →')}"
-            "</p></section>"), footer])
+            "</p></section>"), *_heart_section(data), footer])
     body, latest = [panel], data["latest"]
     if latest:
         body.append(f'<div class="meta"><span>Last shift finished {html.escape(_when(latest["ended"]))}'
@@ -878,6 +892,7 @@ def render_index(data: dict, theme, *, org: str, repo: str, boards: dict, blob: 
         items += f"<li>{len(todo) - 6} more in the shift pages below</li>"
     body.append(f'<section class="organ-card lead" id="decisions"><h2>{html.escape(heading)}</h2>'
                 f"<p>{html.escape(text)}</p>{f'<ul>{items}</ul>' if items else ''}</section>")
+    body += _heart_section(data)
     body.append('<div class="organ-grid">' + "".join(
         f'<article class="organ-card"><h3>{html.escape(h)}</h3><p>{html.escape(t)}</p></article>'
         for h, t in cards(data)) + "</div>")
@@ -1024,6 +1039,13 @@ def write(data: dict, out: Path, theme, *, org: str, repo: str, boards: dict,
     pages = {"index.html": render_index(data, theme, org=org, repo=repo, boards=boards, blob=blob),
              "activity.json": json.dumps(feed(data, blob), indent=2) + "\n"}
     shifts = data.get("shifts") or []
+    if data.get("incidents"):
+        import _heart_incidents as incidents
+        try:
+            pages[incidents.PAGE] = incidents.render_page(data["incidents"], theme, boards)
+        except Exception as exc:  # noqa: BLE001 - the link must lead somewhere
+            pages[incidents.PAGE] = _page(theme, "Heart incidents", [
+                f"<p>Unknown: they could not be drawn ({html.escape(exc.__class__.__name__)}).</p>"])
     if not data.get("error"):
         pages["archive.html"] = render_archive(data, theme, boards)
         if _has_fixes(data):

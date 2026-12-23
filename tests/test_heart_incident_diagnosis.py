@@ -1135,3 +1135,12 @@ def test_the_diagnosis_is_pure_and_neither_half_knows_a_fixture():
             assert not re.search(r"\.now\(|utcnow|\.today\(|write_text|\bopen\(", source)
             pure = source.split("def command(")[0]
             assert "_diagnose_gather as" not in pure and "read_text" not in pure
+
+
+def test_a_merged_pull_request_brings_its_commit(gh):
+    """The run that confirms a repair is told by the commit it must contain (#933)."""
+    gh.search = [{"__typename": "PullRequest", "number": 7, "title": "Fix", "url": "u",
+                  "createdAt": "2026-03-02T09:00:00Z", "repository": {"name": LIB},
+                  "mergedAt": None, "mergeCommit": {"oid": "e" * 40}}]
+    assert [p["merge_commit"] for p in collect()[1]["pull_requests"]] == ["e" * 40]
+    assert any("mergeCommit{oid}" in line and "is:open" in line for line in gh.calls)

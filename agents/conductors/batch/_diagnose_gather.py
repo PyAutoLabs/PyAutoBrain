@@ -546,6 +546,7 @@ def _known(reads: _Reads, since: str, now: str, failures: list[dict], mind: Path
     common = ("{__typename number title bodyText createdAt state authorAssociation url "
               "author{__typename} repository{name}")
     shape = (f"... on Issue{common}}} ... on PullRequest{common} mergedAt "
+             "mergeCommit{oid} "
              "files(first:30){totalCount nodes{path}}}")
 
     def ask(name):
@@ -574,6 +575,7 @@ def _known(reads: _Reads, since: str, now: str, failures: list[dict], mind: Path
             "title": str(r.get("title") or ""), "body": str(r.get("bodyText") or "")[:6000],
             "opened_at": r.get("createdAt"), "url": str(r.get("url") or ""),
             "merged_at": r.get("mergedAt") if inc._stamp(r.get("mergedAt")) <= now else None,
+            "merge_commit": str(_map(r.get("mergeCommit")).get("oid") or ""),
             "state": str(r.get("state") or "").lower(),
             "author_role": "bot" if _map(r.get("author")).get("__typename") == "Bot"
             else str(r.get("authorAssociation") or "").lower(), **_file_list(r)})

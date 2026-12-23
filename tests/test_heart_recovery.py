@@ -1415,3 +1415,134 @@ def test_a_slow_fetch_is_asked_to_stop_and_then_killed(mind, tmp_path, monkeypat
     assert said.exists() is not deaf and (took >= 1.5) is deaf
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+# --- verified recovery (phase 6, PyAutoBrain#933) ----------------------------------------------
+
+EP = "autofit_test:scripts/graphical/ep_conformance/ep_laplace.py"
+
+
+def december(at, *, merged=True, contains=True, checks=None):
+    """The 19 December RED read again at `at`: its fix, and the runs begun by then."""
+    later, doc = hi.load("hi16", "later.json"), saved("hi16")
+    fix = {**later["fixes"][0], "author_role": "member", "files": [], "body": f"Repairs {EP}"}
+    fix.update({} if merged else {"merged_at": None})
+    name = f"{fix['repo']}#{fix['number']}"
+    for r in hi.later_runs("hi16"):
+        if r["created_at"] <= at:
+            done = r["completed_at"] <= at
+            doc["runs"].append({
+                **r, "completed_at": r["completed_at"] if done else "",
+                "conclusion": r["conclusion"] if done else "",
+                "contains_fixes": [name] if r["contains_fixes"] and contains else [],
+                "checks": (checks if checks is not None and r["contains_fixes"] else r["checks"])
+                if done else {}})
+    return {**doc, "ts": at, "observed_at": at, "known": {"pull_requests": [fix]}}
+
+
+def cleared(doc):
+    return {**doc, "verdict": "green", "reasons_detail": [], "red_reasons": [], "failures": [],
+            "unobserved": []}
+
+
+def test_19_december_awaits_validation_and_closes_only_on_the_run_with_the_fix(mind, tmp_path):
+    go(mind, december("2026-12-19T03:05:10Z", merged=False), tmp_path)
+    assert only(record(mind))["stage"] == "pr-open"
+    res = go(mind, december("2026-12-19T10:13:15Z"), tmp_path)
+    row = only(res["rows"])
+    proof = row["validation"]
+    assert row["stage"] == "awaiting-validation" and "Heart still lists it" in row["still open"]
+    assert proof["checks"] == [EP] and proof["workflows"] == ["PyAutoHeart/Release Integrate"]
+    assert proof["fixes"][0]["commit"] == "9633c900c9" and "9633c900c9" in proof["words"]
+    assert proof["who"] == "you, with a release rehearsal"
+    assert "  - Who can start it: you, with a release rehearsal; pyauto-brain release validate" \
+        in rcv.section(res)
+    running = go(mind, december("2026-12-20T02:45:00Z"), tmp_path)
+    assert "run 50570731893 has not finished" in only(running["rows"])["still open"]
+    assert only(record(mind))["stage"] == "awaiting-validation"
+    row = only(go(mind, cleared(december("2026-12-20T03:19:44Z")), tmp_path)["rows"])
+    assert row["stage"] == "verified" and "50570731893" in row["next"]
+    assert only(record(mind))["resolved_at"] == "2026-12-20T03:19:04Z"
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"contains": False}, "is not shown to contain"),
+    ({"checks": {EP: "skipped"}}, "passed with it skipped"),
+    ({"checks": {}}, "per-check results are not given"),
+    ({"unread": [{"part": "run 1", "why": "failed"}]}, "part of the evidence could not be read"),
+    ({"late": 7}, "the evidence is stale")])
+def test_what_is_no_proof_leaves_it_open_with_the_reason(mind, tmp_path, change, says):
+    go(mind, december("2026-12-19T10:13:15Z"), tmp_path)
+    at = "2026-12-20T03:19:44Z"
+    doc = cleared(december(at, **{k: v for k, v in change.items() if k in ("contains", "checks")}))
+    doc["unread"] = change.get("unread", [])
+    now = inc._time(at) + dt.timedelta(hours=change.get("late", 0))
+    row = only(go(mind, doc, tmp_path, now=now)["rows"])
+    assert row["stage"] == "awaiting-validation" and says in row["still open"]
+    notes = [h["why"] for h in only(record(mind))["history"] if h["event"] == "still open"]
+    assert says in notes[-1]
+    before = len(only(record(mind))["history"])
+    go(mind, doc, tmp_path, now=now + dt.timedelta(minutes=5))
+    assert len(only(record(mind))["history"]) == before             # said once
+
+
+def test_the_pass_starts_nothing_that_it_names(mind, tmp_path, monkeypatch):
+    go(mind, december("2026-12-19T03:05:10Z", merged=False), tmp_path)
+    real, ran = subprocess.run, []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: ran.append(cmd) or real(cmd, *a, **k))
+    go(mind, december("2026-12-19T10:13:15Z"), tmp_path)
+    assert ran and all(str(c[0]).endswith("git") for c in ran)
+
+
+def test_a_repository_s_own_workflow_gets_a_command_with_its_real_address(mind, tmp_path):
+    doc = red(known={"pull_requests": [pull(merged=hi.t(2, minute=30))]}, at=hi.t(3))
+    doc["reasons_detail"] = [hi.reason(
+        "ws_ci:hub", "hub: CI failure", repo="hub", workflow="Integrate",
+        run_url="https://github.com/org/hub/actions/runs/1")]
+    doc["red_reasons"] = ["hub: CI failure"]
+    proof = only(go(mind, doc, tmp_path)["rows"])["validation"]
+    assert proof["commands"] == ['gh run list -R org/hub -w "Integrate" -b main -L 1',
+                                 "gh run rerun RUN_ID -R org/hub"]
+    assert "next push to main of hub" in proof["who"]
+
+
+def test_a_recovery_notes_what_else_ended_and_what_is_still_red(mind, tmp_path):
+    other = red(5, project="beta", script="scripts/b.py", error="KeyError: 'z'")
+    both = red()
+    both["failures"] += other["failures"]
+    both["runs"] += other["runs"]
+    both["reasons_detail"].append({**other["reasons_detail"][0], "id": "validation_failed:install",
+                                   "text": "install verification failed: B"})
+    go(mind, both, tmp_path)
+    ids = {r[inc.KEY] for r in record(mind)}
+    good = run(6, hi.t(5), "success", checks={hi.SCRIPT: "passed", "beta:scripts/b.py": "passed"})
+    after = green(hi.t(6), *both["runs"], good)
+    after["reasons_detail"] = [hi.reason("lib_ci:gamma", "gamma: CI failure", repo="gamma")]
+    after.update(verdict="red", red_reasons=["gamma: CI failure"])
+    go(mind, after, tmp_path)
+    done = [r for r in record(mind) if r["stage"] == "verified"]
+    assert {r[inc.KEY] for r in done} == ids and len(ids) == 2
+    for rec in done:
+        note = only([h for h in rec["history"] if h["event"] == "recovered"])
+        assert note["recovered_with"] == sorted(ids - {rec[inc.KEY]})
+        assert note["still_red"] == ["gamma: CI failure"] and note["heart"] == "red"
+
+
+def test_when_it_began_is_heart_s_and_never_another_incident_s(mind, tmp_path):
+    def seen(doc, exact=True):
+        doc["reasons_detail"][0].update(first_seen=hi.t(1), first_seen_exact=exact)
+        return doc
+    go(mind, seen(red()), tmp_path)
+    assert only(record(mind))["first_seen"] == {"at": hi.t(1), "exact": True}
+    # The same reason over another failure: Heart's log cannot tell the two apart.
+    go(mind, seen(red(4, script="scripts/z.py", error="KeyError: 'q'", start=hi.t(4),
+                      at=hi.t(5))), tmp_path)
+    assert sorted("first_seen" in r for r in record(mind)) == [False, True]
+
+
+def test_a_unit_test_is_marked_as_one_that_no_run_confirms():
+    def proof(script):
+        rec = hi.only(hi.see([], hi.failing(hi.t(9), 1, hi.t(8), hi.fail(script, hi.ATTR, 1)))[
+            "records"])
+        return rcv.validation(rec)["unit_tests"]
+    assert proof("tests/test_x.py::test_y") and not proof("scripts/a.py")

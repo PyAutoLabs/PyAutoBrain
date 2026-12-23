@@ -34,6 +34,7 @@ from _state import build_state  # noqa: E402
 import _hygiene_ledger as ledger  # noqa: E402
 # Homeostasis (maintenance orchestrator): `batch maintain`'s findings and their
 # Mind status, opt-in per render (PyAutoBrain#747).
+import _heart_incidents as heart_incidents  # noqa: E402
 import _homeostasis as homeostasis  # noqa: E402
 import _homeostasis_activity as activity  # noqa: E402
 # Its daily history of raw findings (PyAutoBrain#900).
@@ -680,6 +681,10 @@ def collect():
                                               lambda endpoint: gh_json([endpoint])),
                              address=address)
                         if address and homeostasis.enabled() else None)
+    # Why Heart is RED and who has it, from the Heart board read above.
+    if data["activity"] is not None:
+        data["activity"]["incidents"] = heart_incidents.collect(
+            repo_path(PYAUTO_ROOT, "PyAutoMind"), heart_board, now, org)
     # Whether merged fixes worked. After `record_maintenance`, so today's
     # reading counts and new evidence is kept on today's line.
     if data["activity"] is not None and kept is not None:

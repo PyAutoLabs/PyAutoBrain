@@ -39,6 +39,7 @@ TRUSTED = ("owner", "member", "collaborator")
 SEARCHES = {"open PRs and issues", "merged PRs", "possible repairs", "GitHub"}
 #: Classes with no development work in them.
 NO_TASK = ("local_checkout", "stale_evidence")
+_HOME = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/actions/runs/\d+")
 _RUN_URL = re.compile(r"https://(?:api\.github\.com/repos|github\.com)/[\w.-]+/([\w.-]+)"
                       r"/actions/runs/\d+")
 
@@ -151,6 +152,71 @@ def evidence_for(doc: dict, records: list[dict], mind: Path, now, saved: bool, n
                      "closed: " + "; ".join(f"{u['part']} ({u['why']})" for u in unread[:3]))
     return (seen_by(doc), known, not SEARCHES & {u["part"] for u in unread},
             seen_by(other) if other else {})
+
+
+# --- what would show it is over ---------------------------------------------------------
+
+def _is_unit_test(check: str) -> bool:
+    return ".py::" in check
+
+
+def validation(rec: dict) -> dict:
+    """What must happen before `rec` can close, from the record alone: the checks still
+    to pass, the workflows, the fixes the run must contain, who can start it and the
+    commands, as text for the human. Nothing here or in the pass starts anything."""
+    left = [e for e in rec["failures"].values() if e["state"] != "passed"]
+    checks = sorted({e["check"] for e in left})
+    fixes = [{"name": inc._name(f), "commit": str(f.get("merge_commit") or "")[:10],
+              "merged_at": inc._stamp(f.get("merged_at"))} for f in rec["fixes"]]
+    out = {"checks": checks, "workflows": [], "fixes": fixes, "who": "", "commands": [],
+           "unit_tests": any(_is_unit_test(e["check"]) and e["kind"] != "workflow" for e in left),
+           "words": "every check has passed"}
+    if left and all(e["kind"] in inc.BY_READING for e in left):
+        places = " and the ".join(rec["vantages"])
+        return {**out, "who": "whoever uses that machine" if any(
+                    e["kind"] == "checkout" for e in left) else "you",
+                "commands": ["pyauto-heart tick"] if inc.LAPTOP in rec["vantages"] else [],
+                "words": f"a newer full Heart reading from the {places} must not list it"}
+    out["workflows"] = flows = sorted({f for e in left for f in e["cited"] or e["flows"]})
+    homes, release = {}, set()
+    for r in rec["reasons"].values():
+        for owner, repo in (m.groups() for u in r["urls"] if (m := _HOME.match(u))):
+            homes[repo] = f"{owner}/{repo}"
+            if _classify({**r, "key": r["id"].split(":")[0]})["cls"] == "release-scope":
+                release.add(repo)
+    for flow in flows:
+        repo, _, name = flow.partition("/")
+        if repo in release:
+            out["commands"].append("pyauto-brain release validate")
+        elif name and repo in homes and re.fullmatch(r"[\w .()-]+", name):
+            out["commands"] += [f'gh run list -R {homes[repo]} -w "{name}" -b main -L 1',
+                                f"gh run rerun RUN_ID -R {homes[repo]}"]
+    who = ["you, with a release rehearsal"] if release & {f.partition("/")[0] for f in flows} else []
+    if len(who) < len(flows):
+        who.append("you, or the next push to main of " + " and ".join(sorted(
+            {f.partition("/")[0] for f in flows} - release)) if homes else "you")
+    named = " and ".join(f"{f['name']}" + (f" (commit {f['commit']})" if f["commit"] else "")
+                         for f in fixes)
+    more = f" and {len(checks) - 1} more" if len(checks) > 1 else ""
+    if left:
+        out["words"] = (
+            f"a newer run of {' and of '.join(flows) or 'the failing workflow'} must finish and "
+            + ("pass" if all(e["kind"] == "workflow" for e in left)
+               else f"list {checks[0]}{more} as passed")
+            + (f", and must contain {named}" if named else ""))
+    return {**out, "who": "; ".join(who), "commands": list(dict.fromkeys(out["commands"]))}
+
+
+def _outcome(records: list[dict], after: list[dict], docs, now: str) -> None:
+    """Note on each incident of `after` that this pass closed what else it closed and
+    what Heart still lists as RED, with Heart's own verdict as it was read."""
+    was = {r[inc.KEY]: r["stage"] for r in records}
+    done = [r for r in after if r["stage"] == "verified" != was.get(r[inc.KEY], "verified")]
+    red = sorted({plain(x["text"]) for doc in docs if doc for x in _reds(doc)})
+    for rec in done:
+        inc._log(rec, now, "recovered", still_red=red,
+                 heart=plain(next(filter(None, docs), {}).get("verdict"), 20).lower(),
+                 recovered_with=sorted(r[inc.KEY] for r in done if r is not rec))
 
 
 # --- writing ------------------------------------------------------------------------
@@ -365,7 +431,8 @@ class _Pass:
             if r["kind"] == "pull request" and r["author_role"] in TRUSTED and r["name"] in pulls:
                 p = pulls[r["name"]]
                 fixes.append({"repo": str(p["repo"]), "number": int(p["number"]),
-                              "merged_at": inc._stamp(p.get("merged_at"))})
+                              "merged_at": inc._stamp(p.get("merged_at")),
+                              **_commit(p)})
             elif r["kind"] == "issue":
                 held, prompt = self.claim(r["url"])
                 task, claimed = task or prompt, claimed or (r["name"] if held else "")
@@ -383,10 +450,11 @@ class _Pass:
             if f.get("merged_at"):
                 continue
             if name in pulls:
-                fixes[name] = {**f, "merged_at": inc._stamp(pulls[name].get("merged_at"))}
+                fixes[name] = {**f, "merged_at": inc._stamp(pulls[name].get("merged_at")),
+                               **_commit(pulls[name])}
             elif self.searched:  # neither open nor merged since the failing run began
                 del fixes[name]
-        fixes.update({inc._name(f): f for f in found})
+        fixes.update({inc._name(f): {**fixes.get(inc._name(f), {}), **f} for f in found})
         if list(fixes.values()) != rec["fixes"]:
             rec = inc.record_fixes(rec, list(fixes.values()), self.now, ", ".join(fixes))
         waiting = [n for n, f in fixes.items() if not f.get("merged_at")]
@@ -493,6 +561,37 @@ class _Pass:
         why = f"passed in run {', '.join(runs)}" if runs else "gone from a newer full reading"
         return inc.move(rec, "verified", self.now, why, reading=self.reading), why
 
+    def first_seen(self, rec: dict) -> dict:
+        """`rec` with when Heart's own log first shows its reasons RED, noted once. Not
+        where another incident had the same reason since then: the log cannot tell the
+        two apart, and the start would be the other one's."""
+        ids = {r["id"] for r in rec["reasons"].values()}
+        rows = [r for r in _reds(self.evidence) if r.get("id") in ids]
+        times = [inc._stamp(r.get("first_seen")) for r in rows]
+        start = min(filter(None, times), default="")
+        shared = any(ids & {r["id"] for r in o["reasons"].values()}
+                     and (inc.is_open(o) or (o["resolved_at"] or o["history"][-1]["at"]) >= start)
+                     for i, o in self.records.items() if i != rec[inc.KEY])
+        if rec.get("first_seen") or not start or shared:
+            return rec
+        return {**rec, "first_seen": {"at": start, "exact": len(rows) == len(ids) and all(
+            r.get("first_seen_exact") is True for r in rows) and all(times)}}
+
+    def not_over(self, rec: dict, listed: bool) -> str:
+        """Why an incident whose fixes are merged stays open, in words."""
+        runs = {r["run"]: r for r in self.reading["attempts"]}
+        flows = {f for e in rec["failures"].values() for f in e["cited"] or e["flows"]}
+        going = [r["run"] for r in runs.values() if inc._flow(r) in flows and r["run"]
+                 and not r["completed_at"]]
+        said = [w["why"] or (w["missing"].partition(": ")[2] if e["kind"] in inc.BY_READING else "")
+                for k, e in sorted(rec["failures"].items()) if (w := inc._weigh(
+                    rec, k, self.reading["attempts"], self.now, self.reading))["missing"]]
+        why = ("the evidence is stale" if self.reading["stale"] else
+               "part of the evidence could not be read" if self.evidence.get("unread") else
+               f"run {going[-1]} has not finished" if going else
+               next(filter(None, said), "") or "no run since the last failure has passed")
+        return ("Heart still lists it, and " if listed else "") + plain(why)
+
     def work(self, records: list[dict], blocked: set) -> list[dict]:
         """The record after this pass; `rows` gets one row per open incident."""
         self.was = {r[inc.KEY] for r in records}
@@ -514,6 +613,7 @@ class _Pass:
             d = found.get(rec[inc.KEY])
             listed = bool(keys & rec["failures"].keys()) or \
                 inc._heart_says(rec, self.reading)[0] == "listed"
+            rec = self.first_seen(rec) if listed else rec
             if listed and rec["stage"] == "detected":
                 rec = _step(rec, "diagnosing", self.now, "first-pass diagnosis: "
                             + (d["status"] if d else "could not run"))
@@ -560,6 +660,11 @@ class _Pass:
             if not (x["in_hand"] or x["claimed"]) and (x["listed"] or inc._undecided(rec)):
                 rec, x["question"], x["ask"] = self.question(rec, x["d"], x["path"])
             rec, x["still"] = self.close(rec, x["listed"])
+            if rec["stage"] == "awaiting-validation":
+                x["still"] = self.not_over(rec, x["listed"])
+                said = [h.get("why") for h in rec["history"] if h["event"] == "still open"]
+                if said[-1:] != [x["still"]]:
+                    inc._log(rec, self.now, "still open", why=x["still"])
             row = self.row(rec, x)
             self.records[rid] = inc.annotate(rec, self.now, owner=row["owner"])
             self.rows.append(row)
@@ -586,7 +691,8 @@ class _Pass:
         elif x["in_hand"]:
             step = (f"Review and merge {', '.join(wait)}; then" if wait else
                     "The fix is merged. Nothing re-runs by itself:") + \
-                " a newer run must list the check as passed."
+                (" a newer run must list the check as passed." if wait else
+                 f" {validation(rec)['words']}.")
         elif not x["listed"]:
             step = x["ask"] or (f"The {self.reading['vantage']} does not list it now, but it is "
                                 f"not closed: {x['still']}.")
@@ -599,6 +705,7 @@ class _Pass:
         else:
             step = f"{x['ask']} {first}"
         own, done = self.own_task(rec), rec["stage"] == "verified"
+        proof = validation(rec) if rec["stage"] == "awaiting-validation" else {}
         busy = self.started(path) or bool(x["claimed"])
         mine = path == own != "" and not busy  # no shift names it by itself
         lane = bool(x["left"]) and not x["left"].get("you")
@@ -610,6 +717,9 @@ class _Pass:
                 "task": path and path + " (filed now)" * (path in self.wrote) + x["more"] or (
                     x["none"] if x["claimed"] else
                     f"{gone} is no longer in draft/ or active/" if gone else x["none"]),
+                "still open": x["still"] if proof else "", "validation": proof,
+                "who can start it": proof and proof["who"] + "".join(
+                    f"; {c}" for c in proof["commands"]) or "",
                 "question": x["question"], "run": d["run_url"] if d else "",
                 "cause": f"{rec['cause']['text']} ({rec['cause']['status']})"
                 if rec["cause"] else "not known",
@@ -618,6 +728,11 @@ class _Pass:
                     x["ask"] or wait or not (path or busy or x["in_hand"])),
                 "lane": lane, "backlog": bool(path and not mine and not busy),
                 "merged": bool(x["in_hand"] and not wait), "hand": bool(wait or busy)}
+
+
+def _commit(pull: dict) -> dict:
+    sha = str(pull.get("merge_commit") or "")
+    return {"merge_commit": sha} if re.fullmatch(r"[0-9a-f]{7,64}", sha) else {}
 
 
 def _finding(rec: dict, d: dict):
@@ -713,6 +828,7 @@ def run(mind: Path, *, heart_json: str = "", now=None, hold: str = "", shift: st
             res.update(rows=rows, stale=p.reading["stale"])
             notes += [f"line {x['line']} of the record not read ({x['why']}); it is kept"
                       for x in problems]
+            _outcome(records, after, (doc, other), now)
             was = {r[inc.KEY]: r for r in records}
             changed = [r[inc.KEY] for r in after if was.get(r[inc.KEY]) != r]
             if res["hold"] or not changed:
@@ -807,7 +923,7 @@ def section(res: dict) -> str:
               if r["incident"] else f"- **Not recorded**: {what}",
               f"  - Owner: {plain(r['owner'])}", f"  - Next: {plain(r['next'], 400)}"]
         L += [f"  - {name.capitalize()}: {plain(r[name], 300)}" for name in (
-            "cause", "task", "question", "ready to close") if r.get(name)]
+            "cause", "task", "question", "still open", "who can start it", "ready to close") if r.get(name)]
         L += [f"  - Run: {r['run']}"] if _RUN_URL.fullmatch(r.get("run") or "") else []
     if len(rows) > SHOWN:
         L += ["", f"{len(rows) - SHOWN} more, each with an owner and a next step: "
