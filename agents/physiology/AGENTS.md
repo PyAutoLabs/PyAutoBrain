@@ -36,6 +36,12 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `nothing-ran` row when the same slot and programme has an experiment row (the
   step ran after all). Nothing writes `changes` or `also_used_by` yet; later
   phases fill them. Escape every text field you render.
+- `_remodelling_discovery.py`, `_remodelling_judgement.py`, `_remodelling_findings.py` —
+  Remodelling reviews: find repeated joint edits in Git, check a reviewer's
+  assessment against them, and remember each finding with the human's rulings in
+  Mind's `batches/remodelling/findings.jsonl`. A finding's state is worked out from
+  its reviews and rulings, never stored. `_remodelling.py` is the phase 1 pilot.
+  How to use them: `docs/concepts/remodelling.md`.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the

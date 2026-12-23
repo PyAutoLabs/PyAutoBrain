@@ -290,3 +290,59 @@ the same assessment, with a placeholder prediction, gave the same decisions.
   Emcee and Zeus, because it had one more coordinated edit.
 - The best evidence for NSS was a fix that missed one copy. Discovery does not
   report those.
+
+## Remember findings and rulings
+
+A review is useful later only if its result, and what the human said about it,
+can be found again. The record is one JSON line per pair of files in each
+library, in the Mind's `batches/remodelling/findings.jsonl`.
+
+```bash
+F="python3 agents/physiology/_remodelling_findings.py --mind ../PyAutoMind"
+$F record PyAutoFit ../PyAutoFit report.json assessment.json --write
+$F list --library PyAutoFit --repo ../PyAutoFit
+$F rule "ID" defer --words "Not worth it yet." --source "chat 2026-12-23" --write
+```
+
+Without `--write` nothing changes. With it, only that one file changes. Commit it
+with `prompt_sync_push`, like any other Mind state.
+
+`record` reads the report and the assessment, not the output of the judgement
+script, and checks every claim against Git again. It needs a clone with full
+history. Recording the same review twice adds nothing.
+
+`rule` takes `approve`, `defer` or `decline`, in the human's own words, with a
+GitHub comment URL or `chat YYYY-MM-DD` as the source. A comment is fetched and
+must hold those words. Rulings are refused inside a shift. Approval is recorded
+only. Nothing acts on it until phase 8.
+
+### What a finding's state means
+
+The state is worked out from the reviews and rulings each time.
+
+| State | Meaning |
+| --- | --- |
+| `awaiting-ruling` | The latest review proposes a change and the human has not ruled. |
+| `noted` | The latest review proposes nothing. No ruling is needed. |
+| `approved`, `deferred`, `declined` | The last ruling, which still stands. |
+| `reopened` | A later review cites a cost the human had not seen when ruling. |
+
+A deferred finding reopens on any newly cited commit. A declined one needs another
+correction. An approval stands. `--reopen-on` changes this for one ruling. A second
+opinion on the same commits never reopens a finding. The earlier rulings and
+reviews always stay in the row.
+
+### When a review is left out
+
+- **A file moved.** The finding keeps its first name and gains the new paths. If
+  two recorded findings now match one pair, nothing is written and both are named.
+- **The review is old.** It is left out if a later review of that finding exists.
+- **The order is unknown.** Missing history or a diverged branch leaves it out.
+- **The record cannot be read.** One bad line or unknown version stops all writes.
+
+`list --repo` also says whether the files changed since the last review. It says
+`unknown` when the clone cannot tell. Changed files mean the evidence should be
+read again. They do not change the state.
+
+Git finds a move by similarity, so a file rewritten as it moves becomes a new
+finding. Two different problems in the same pair share one row.
