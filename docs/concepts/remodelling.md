@@ -1,5 +1,6 @@
-# Remodelling pilot
+# Remodelling reviews
 
+## Review the MeasurementSet conversion
 Review one question. Are the forward and adjoint transforms still maintaining
 separate copies of the MeasurementSet sign conversion? This pilot prints a JSON
 report. It does not import the libraries, run scientific calculations, change
@@ -87,3 +88,73 @@ of how often actionable findings recur. Keep reviews manual for now. Before
 considering a recurring process, have a human select a second historical
 example with a known maintenance cost and assess it without revealing the
 outcome to the reviewer. Phase 2 requires a human decision.
+
+## Discover review areas from Git history
+
+Use the phase 2 scanner when you have a repository and a range of commits
+but no particular routine in mind. It runs locally with Python 3.10 or later
+and Git. It writes JSON to standard output. It cannot file tasks, dispatch
+work or decide whether code should be shared.
+
+From the Brain checkout, run the two historical examples with a local
+PyAutoArray checkout. Replace the checkout path if your layout differs.
+
+```bash
+python3 agents/physiology/_remodelling_discovery.py ../PyAutoArray 1482dd987193 8ebbd89514b9
+python3 agents/physiology/_remodelling_discovery.py ../PyAutoArray 627576cf960f cf3bb23eb146
+python3 -m pytest -q tests/test_remodelling_discovery.py
+```
+
+The two revisions are separate arguments. Git selects commits reachable from
+the tip and absent from the base, newest first in topological order, excluding
+merges. Only local committed objects are read. Check the resolved revisions,
+`gaps` and `skipped` before interpreting an empty report.
+
+| Option | Default | What happens at the limit |
+| --- | ---: | --- |
+| `--commits` | 100 | Older commits are omitted and a gap is recorded. |
+| `--files` | 500 | Counts eligible file revisions across commits. An incomplete commit contributes no pairs. |
+| `--width` | 20 | A commit touching more Python paths is recorded once as broad churn. No sources from it are parsed. |
+| `--size` | 256000 | A larger source blob on either side excludes that edit. Units are bytes. |
+
+Git still enumerates path metadata to identify wide commits and renames.
+The limits bound source inspection. They do not guarantee wall time. Very
+wide changes can hide important fixes. Examine them separately before
+increasing the width, as the number of possible pairs grows quadratically.
+
+The scanner compares syntax trees, disregarding comments and formatting.
+It skips additions, deletions, non-regular files, common generated paths
+and headers, and files it cannot parse. Git-detected renames link earlier
+edits to newer paths. The event retains the path at the time. Renames with
+extensive rewrites and divergent branch histories may break that link.
+
+A lead needs two joint edits plus at least one supporting observation.
+These include repeated changes to named functions on both sides, a direct
+absolute import between them, matching sequences of syntax node types,
+shared literal lookup keys, more conditional branches or a single returned
+call. A shared key can come from an ordinary dictionary. Branch counts miss
+some kinds of control flow. A similar syntax tree says nothing about units
+or numerical equivalence. Use the recorded symbols and commits to check the
+interpretation. Array ordering is by path and carries no priority.
+
+### Worked example
+
+The first range covered 37 non-merge commits and inspected 93 file revisions.
+It returned 19 pairs, including 11 involving tests. One further repeated pair
+had no supporting signal. This is a useful reminder that a production change
+and its regression test often belong together.
+
+In `autoarray/inversion/mesh/interpolator/`, both `51a1f1fd` and `8ebbd895`
+changed `_sibson_numba.py` and `sibson.py`. The evidence points to
+`_sibson_from_tables` and `_sibson_single_from_tables`. The first change
+corrected internal-edge weights. The second handled failed rows. A reviewer
+could check whether both backends share the same boundary and fallback tests.
+Keep the implementations separate pending scientific and performance evidence.
+
+The second range was a line-ending conversion affecting 222 Python paths
+across the repository. It yielded no leads. The width limit excluded it
+before parsing. The small formatting replay in the test suite exercises
+the separate syntax comparison.
+
+Neither example ran science code. Deciding whether an intervention is worth
+its cost belongs to the subsequent human-reviewed assessment.
