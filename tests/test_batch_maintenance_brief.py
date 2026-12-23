@@ -478,7 +478,7 @@ def _mind_prompt(paths, repos=("PyAutoMind",)) -> str:
     (["ws_b/a.py"], ["PyAutoMind", "ws_b"], ""),   # only seen in PyAutoMind
     (["skills/a/SKILL.md"], ["ws_b"], ""),
     (["skills/a/SKILL.md"], ["`PyAutoMind`"], "PyAutoMind/skills/a/SKILL.md"),
-    (["skills/a/SKILL.md"], ["PyAutoLabs/PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
+    (["skills/a/SKILL.md"], ["owner/PyAutoMind"], "PyAutoMind/skills/a/SKILL.md"),
     (["ledger/a.md:12", "open.md:3-9"], ["PyAutoMind"], ""),
 ])
 def test_which_mind_tasks_a_shift_can_finish_is_the_ledgers_own_rule(plain_mind, paths, repos,

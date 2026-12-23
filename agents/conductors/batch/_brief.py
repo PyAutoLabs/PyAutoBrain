@@ -1545,14 +1545,16 @@ def mind_refusal(repos: list[str], paths: list[str], mind: Path) -> str:
 
 def _prompt_repos(text: str, mind: Path, path: Path | None) -> list[str]:
     """The repos a prompt says it changes, in its order: its `Repos:` block, else
-    every one its `Target:` names, else the folder it is filed in. A backtick or the
-    organisation in front of a name is left out."""
+    every one its `Target:` names, else the folder it is filed in. A backtick or an
+    owner in front of a name (`owner/repo`) is left out."""
+    from _sizing import KNOWN_REPOS, normalise_repo  # noqa: E402 — on sys.path
     head = re.search(r"(?m)^Target:[ \t]*(.+)$", text)
     found = re.findall(r"(?m)^- (\S+)", _repos_block({"text": text})) or \
         (re.findall(r"[\w./-]+", head.group(1)) if head else [])
     if not found and path:
         found = [parse_prompt(path, mind).get("target") or ""]
-    return [re.sub(r"(?i)^pyautolabs/", "", r.strip("`:,")) for r in found]
+    found = [r.strip("`:,") for r in found]
+    return [r if normalise_repo(r) in KNOWN_REPOS else r.partition("/")[2] or r for r in found]
 
 
 def mind_task_why(text: str, mind: Path, path: Path | None = None) -> str:
