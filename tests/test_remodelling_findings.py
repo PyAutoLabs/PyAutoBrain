@@ -15,7 +15,7 @@ from _remodelling_discovery import discover
 sys.path.pop(0)
 
 PAIR = ["chain_a.py", "chain_b.py"]
-ID = "PyAutoFit:chain_a.py|chain_b.py"
+ID = "library_a:chain_a.py|chain_b.py"
 CHAT = "chat 2026-12-23"
 UNHASHABLE = json.dumps({**dict.fromkeys(findings.RULING, ""), "ruling": []})
 # Enough shared lines for Git to recognise a move with a small edit.
@@ -90,7 +90,7 @@ class History:
 
     def record(self, *given, repo=None):
         new, left_out = findings.updates(
-            repo or self.repo, "PyAutoFit", *given, self.rows, "main"
+            repo or self.repo, "library_a", *given, self.rows, "main"
         )
         self.text = findings.apply(self.text, new)
         return left_out
@@ -205,7 +205,7 @@ def test_two_records_for_one_pair_are_reported_not_merged(recorded):
     moved, _, tip = move(recorded)
     other = json.loads(json.dumps(recorded.rows[ID]))
     other.update(
-        id=findings.finding_id("PyAutoFit", moved), paths=moved, former_paths=[]
+        id=findings.finding_id("library_a", moved), paths=moved, former_paths=[]
     )
     recorded.text = findings.apply(recorded.text, [other])
     before = recorded.text
@@ -299,16 +299,16 @@ def test_a_deleted_file_adds_no_second_finding(recorded):
 def test_other_libraries_are_not_compared(recorded):
     before = recorded.rows[ID]
     new, left_out = findings.updates(
-        recorded.repo, "PyAutoLens", *recorded.first, recorded.rows, "main"
+        recorded.repo, "library_b", *recorded.first, recorded.rows, "main"
     )
     # The same review of another library is that library's own finding.
-    assert [row["id"] for row in new] == [findings.finding_id("PyAutoLens", PAIR)]
+    assert [row["id"] for row in new] == [findings.finding_id("library_b", PAIR)]
     assert left_out == {} and recorded.rows[ID] == before
 
 
 def test_a_result_that_would_not_read_back_is_refused(recorded):
     with pytest.raises(findings.Refused, match="not be readable"):
-        findings.apply(recorded.text, [{"id": "PyAutoFit:x|y"}])
+        findings.apply(recorded.text, [{"id": "library_a:x|y"}])
 
 
 def test_a_forged_report_is_refused(recorded):
@@ -352,7 +352,7 @@ def test_an_edited_claim_is_checked_against_git_again(recorded):
         (lambda line: line + line, "a second row"),
         (lambda line: line.replace('"version": 1', '"version": 2'), "version 2"),
         (lambda line: line.replace('"former_paths"', '"former"'), "unknown fields"),
-        (lambda line: line.replace(f'"{ID}"', '"PyAutoFit:x|y"'), "bad id"),
+        (lambda line: line.replace(f'"{ID}"', '"library_a:x|y"'), "bad id"),
         (lambda line: line.replace('"propose"', '"approved"', 1), "bad reviews"),
         (lambda line: line.replace('"rulings": []', '"rulings": [{}]'), "bad rulings"),
         (
@@ -388,7 +388,7 @@ def test_a_ruling_needs_the_humans_words_and_source(
 
 
 def test_a_comment_must_hold_the_ruling(recorded):
-    url = "https://github.com/PyAutoLabs/PyAutoBrain/issues/946#issuecomment-1"
+    url = "https://github.com/example-org/example/issues/946#issuecomment-1"
 
     def gh(argv, stdin):
         body = {"body": "Defer it.", "created_at": "2026-12-23T10:00:00Z", "html_url": url}
@@ -454,33 +454,33 @@ def test_command_line_previews_then_writes_one_file(recorded, tmp_path, capsys):
     mind = tmp_path / "mind"
     mind.mkdir()
     (mind / "repos.yaml").write_text(
-        "repos:\n  PyAutoFit:\n    github: PyAutoLabs/PyAutoFit\n"
+        "repos:\n  library_a:\n    github: example-org/library_a\n"
     )
     given = []
     for name, value in zip(("report", "assessment"), recorded.first):
         given.append(str(tmp_path / f"{name}.json"))
         Path(given[-1]).write_text(json.dumps(value))
-    record = ["--mind", str(mind), "record", "PyAutoFit", str(recorded.repo), *given]
+    record = ["--mind", str(mind), "record", "library_a", str(recorded.repo), *given]
     path = mind / findings.FINDINGS_JSONL
     git(recorded.repo, "update-ref", "refs/remotes/origin/main", "main")
-    git(recorded.repo, "remote", "add", "origin", "https://github.com/x/PyAutoLens.git")
+    git(recorded.repo, "remote", "add", "origin", "https://github.com/x/library_b.git")
     with pytest.raises(SystemExit):
         findings.main(record)
-    assert "a clone of PyAutoLens" in capsys.readouterr().err
-    git(recorded.repo, "remote", "set-url", "origin", "git@github.com:x/PyAutoFit.git")
+    assert "a clone of library_b" in capsys.readouterr().err
+    git(recorded.repo, "remote", "set-url", "origin", "git@github.com:x/library_a.git")
     assert findings.main(record) == 0
     assert not path.exists()
     assert findings.main([*record, "--write"]) == 0
     assert path.read_text() == recorded.text
     rule = ["--mind", str(mind), "rule", ID, "defer", "--words", "Later.", "--source", CHAT]
     assert findings.main([*rule, "--write"]) == 0
-    listing = ["--mind", str(mind), "list", "--library", "PyAutoFit"]
+    listing = ["--mind", str(mind), "list", "--library", "library_a"]
     capsys.readouterr()
     assert findings.main([*listing, "--repo", str(recorded.repo), "--tip", "HEAD"]) == 0
     assert capsys.readouterr().out.split() == ["deferred", ID] + (
         "files since review: unchanged".split()
     )
-    record[record.index("PyAutoFit")] = "PyAutoFti"
+    record[record.index("library_a")] = "library_x"
     with pytest.raises(SystemExit):
         findings.main(record)
 
