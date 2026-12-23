@@ -17,6 +17,7 @@ sys.path.pop(0)
 PAIR = ["chain_a.py", "chain_b.py"]
 ID = "PyAutoFit:chain_a.py|chain_b.py"
 CHAT = "chat 2026-12-23"
+UNHASHABLE = json.dumps({**dict.fromkeys(findings.RULING, ""), "ruling": []})
 # Enough shared lines for Git to recognise a move with a small edit.
 FILLER = "".join(f"LIMIT_{i} = {i}\n" for i in range(30))
 
@@ -89,7 +90,7 @@ class History:
 
     def record(self, *given, repo=None):
         new, left_out = findings.updates(
-            repo or self.repo, "PyAutoFit", *given, self.rows
+            repo or self.repo, "PyAutoFit", *given, self.rows, "main"
         )
         self.text = findings.apply(self.text, new)
         return left_out
@@ -235,14 +236,94 @@ def test_a_review_older_than_the_last_one_is_left_out(history):
 
 
 def test_a_review_that_cannot_be_ordered_is_left_out(recorded):
-    git(recorded.repo, "checkout", "-q", "-b", "side", recorded.base)
+    row = json.loads(recorded.text)
+    row["reviews"][-1]["tip"] = "0" * 40
+    recorded.text = before = json.dumps(row) + "\n"
     names = ["other_a.py", "other_b.py"]
     base = commit(recorded.repo, pair(0, names))
     edits = [commit(recorded.repo, pair(n, names)) for n in (1, 2)]
-    before = recorded.text
-    side = review(recorded.repo, base, edits[-1], edits, paths=names)
-    assert "cannot compare" in recorded.record(*side)[" and ".join(names)]
+    later = review(recorded.repo, base, edits[-1], edits, paths=names)
+    assert "cannot compare" in recorded.record(*later)[" and ".join(names)]
     assert recorded.text == before
+
+
+def test_only_what_is_on_main_is_recorded(recorded):
+    git(recorded.repo, "checkout", "-q", "-b", "side")
+    third = commit(recorded.repo, pair(3))
+    side = review(recorded.repo, recorded.base, third, [third])
+    with pytest.raises(findings.Refused, match="not on main"):
+        recorded.record(*side)
+
+
+def test_a_file_that_takes_a_moved_files_name_is_another_finding(recorded):
+    recorded.rule("defer")
+    moved, _, _ = move(recorded)
+    other = "".join(f"def other_{i}(z):\n    return z * {i}\n" for i in range(30))
+
+    def edit(n):
+        code = f"{other}def convert(chain):\n    return chain.get('draws', {n})\n"
+        return commit(recorded.repo, {**pair(n, moved), "chain_a.py": code})
+
+    base, *edits = [edit(n) for n in (4, 5, 6)]
+    left_out = recorded.record(*review(recorded.repo, base, edits[-1], edits))
+    assert "now about other files" in left_out[" and ".join(PAIR)]
+    assert findings.state(recorded.rows[ID]) == "deferred"
+    recorded.record(*review(recorded.repo, base, edits[-1], edits, paths=moved))
+    (row,) = recorded.rows.values()
+    assert (row["paths"], findings.state(row)) == (moved, "reopened")
+
+
+def test_a_move_then_a_rewrite_is_followed(recorded):
+    moved, _, _ = move(recorded)
+    for n in range(1, 5):
+        lines = [f"NEW_{i} = {i * 7}" if i < n * 8 else f"LIMIT_{i} = {i}" for i in range(30)]
+        lines += ["def convert(chain):", f"    return chain.get('draws', {n})", ""]
+        code = "\n".join(lines)
+        tip = commit(recorded.repo, dict.fromkeys(moved, code))
+    assert recorded.record(
+        *review(recorded.repo, recorded.base, tip, [tip], paths=moved)
+    ) == {}
+    assert list(recorded.rows) == [ID]
+
+
+def test_a_deleted_file_adds_no_second_finding(recorded):
+    (recorded.repo / "chain_a.py").unlink()
+    tip = commit(recorded.repo, {"notes.txt": "gone"})
+    (lead,) = discover(recorded.repo, recorded.base, tip)["leads"]
+    before = recorded.text
+    gone = review(recorded.repo, recorded.base, tip, [], list(lead["paths"]), "preserve")
+    assert "not in the reviewed tip" in recorded.record(*gone)[" and ".join(lead["paths"])]
+    assert recorded.text == before
+
+
+def test_other_libraries_are_not_compared(recorded):
+    before = recorded.rows[ID]
+    new, left_out = findings.updates(
+        recorded.repo, "PyAutoLens", *recorded.first, recorded.rows, "main"
+    )
+    # The same review of another library is that library's own finding.
+    assert [row["id"] for row in new] == [findings.finding_id("PyAutoLens", PAIR)]
+    assert left_out == {} and recorded.rows[ID] == before
+
+
+def test_a_result_that_would_not_read_back_is_refused(recorded):
+    with pytest.raises(findings.Refused, match="not be readable"):
+        findings.apply(recorded.text, [{"id": "PyAutoFit:x|y"}])
+
+
+def test_a_forged_report_is_refused(recorded):
+    report, assessment = json.loads(json.dumps(recorded.first))
+    report["leads"][0]["events"][0]["commit"] = "f" * 40
+    assessment["findings"][0]["costs"][0]["commit"] = "f" * 40
+    assessment["findings"][0]["costs"].pop()
+    with pytest.raises(findings.Refused, match="does not give this report"):
+        recorded.record(report, assessment)
+
+
+def test_a_report_without_commits_is_refused(recorded):
+    report = discover(recorded.repo, "nowhere", "nowhere")
+    with pytest.raises(findings.Refused, match="no resolved base"):
+        recorded.record(report, {"reviewer": "replay", "findings": []})
 
 
 def test_stale_evidence_is_flagged_and_unknown_stays_unknown(recorded):
@@ -273,6 +354,11 @@ def test_an_edited_claim_is_checked_against_git_again(recorded):
         (lambda line: line.replace('"former_paths"', '"former"'), "unknown fields"),
         (lambda line: line.replace(f'"{ID}"', '"PyAutoFit:x|y"'), "bad id"),
         (lambda line: line.replace('"propose"', '"approved"', 1), "bad reviews"),
+        (lambda line: line.replace('"rulings": []', '"rulings": [{}]'), "bad rulings"),
+        (
+            lambda line: line.replace('"rulings": []', f'"rulings": [{UNHASHABLE}]'),
+            "bad rulings",
+        ),
     ],
 )
 def test_an_unreadable_record_stops_every_write(recorded, tmp_path, damage, message):
@@ -310,7 +396,14 @@ def test_a_comment_must_hold_the_ruling(recorded):
 
     with pytest.raises(findings.Refused, match="does not hold"):
         recorded.rule("defer", "Approve it.", url, gh=gh)
+    with pytest.raises(findings.Refused, match="was posted on"):
+        recorded.rule("defer", "Defer it.", url, gh=gh, day="1999-01-01")
     assert recorded.rule("defer", "Defer it.", url, gh=gh)
+    third = commit(recorded.repo, pair(3))
+    recorded.record(*review(recorded.repo, recorded.base, third, [third]))
+    with pytest.raises(findings.Refused, match="already recorded"):
+        recorded.rule("defer", "Defer", url, gh=gh)
+    assert findings.state(recorded.rows[ID]) == "reopened"
     assert recorded.rows[ID]["rulings"][0]["day"] == "2026-12-23"
 
 
@@ -333,6 +426,17 @@ def test_only_a_proposal_can_be_approved(history):
 def test_repeating_a_ruling_adds_nothing(recorded):
     assert recorded.rule("defer")
     assert recorded.rule("defer") is None
+    recorded.rule("approve", "Yes.")
+    with pytest.raises(findings.Refused, match="already recorded"):
+        recorded.rule("defer")
+    assert findings.state(recorded.rows[ID]) == "approved"
+    # Everything any review cited has been seen, not only the latest review.
+    report, assessment = recorded.first
+    assessment = json.loads(json.dumps({**assessment, "reviewer": "another"}))
+    assessment["findings"][0]["costs"].pop()
+    recorded.record(report, assessment)
+    recorded.rule("defer", "On reflection, later.")
+    assert findings.state(recorded.rows[ID]) == "deferred"
 
 
 def test_the_op_is_one_the_mind_writer_accepts(recorded):
@@ -358,6 +462,12 @@ def test_command_line_previews_then_writes_one_file(recorded, tmp_path, capsys):
         Path(given[-1]).write_text(json.dumps(value))
     record = ["--mind", str(mind), "record", "PyAutoFit", str(recorded.repo), *given]
     path = mind / findings.FINDINGS_JSONL
+    git(recorded.repo, "update-ref", "refs/remotes/origin/main", "main")
+    git(recorded.repo, "remote", "add", "origin", "https://github.com/x/PyAutoLens.git")
+    with pytest.raises(SystemExit):
+        findings.main(record)
+    assert "a clone of PyAutoLens" in capsys.readouterr().err
+    git(recorded.repo, "remote", "set-url", "origin", "git@github.com:x/PyAutoFit.git")
     assert findings.main(record) == 0
     assert not path.exists()
     assert findings.main([*record, "--write"]) == 0
@@ -373,3 +483,15 @@ def test_command_line_previews_then_writes_one_file(recorded, tmp_path, capsys):
     record[record.index("PyAutoFit")] = "PyAutoFti"
     with pytest.raises(SystemExit):
         findings.main(record)
+
+
+def test_a_second_file_with_a_moved_files_name_is_not_followed(history):
+    def move_to(name, n):
+        (history.repo / "chain_a.py").rename(history.repo / name)
+        return commit(history.repo, {"step.txt": str(n)})
+
+    start = history.edits[-1]
+    move_to("first.py", 1)
+    commit(history.repo, {"chain_a.py": "def other(z):\n    return z\n" * 9})
+    end = move_to("second.py", 2)
+    assert findings.renames(history.repo, start, end) == {"chain_a.py": "first.py"}

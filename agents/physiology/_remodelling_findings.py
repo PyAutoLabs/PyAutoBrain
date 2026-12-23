@@ -10,7 +10,8 @@ The id is the pair's paths when it was first recorded. It stays the same when a
 file moves: `paths` follows the move and `former_paths` keeps the old names.
 
 A review is rebuilt from the discovery report and the reviewer's assessment
-(`judge`), so an edited result cannot be recorded. Unknown is null. An
+(`judge`), and discovery is run again to check the report, so an edited report or
+result cannot be recorded. Unknown is null. An
 unreadable line or an unknown version stops every write.
 
 Reads committed Git objects and the Mind file. `--write` changes that one file
@@ -19,12 +20,15 @@ and commits nothing.
 
 import argparse
 import json
+import os
 import re
 import subprocess
+import warnings
+from datetime import date
 from pathlib import Path
 
 import process_adaptation as pa  # puts the batch directory on the path
-from _remodelling_discovery import git
+from _remodelling_discovery import discover, git
 from _remodelling_judgement import COSTS, judge
 
 FINDINGS_JSONL = "batches/remodelling/findings.jsonl"
@@ -95,7 +99,7 @@ def _ruling_ok(ruling):
     return (
         isinstance(ruling, dict)
         and set(ruling) == RULING
-        and ruling["ruling"] in STATES
+        and ruling["ruling"] in list(STATES)
         and isinstance(ruling["words"], str)
         and bool(ruling["words"].strip())
         and isinstance(ruling["source"], str)
@@ -104,7 +108,7 @@ def _ruling_ok(ruling):
         and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", ruling["day"]))
         and _commits([ruling["tip"]])
         and _commits(ruling["seen"])
-        and ruling["reopen_on"] in REOPEN_KINDS
+        and ruling["reopen_on"] in list(REOPEN_KINDS)
     )
 
 
@@ -235,12 +239,23 @@ def stale(repo, row, tip):
 
 
 def renames(repo, old, new):
-    """{old path: new path} for files Git sees as moved between two commits."""
-    fields = git(
-        repo, "diff", "--name-status", "-z", "-M", "--diff-filter=R", old, new
-    ).decode("utf-8", "surrogateescape")
-    parts = fields.split("\0")[:-1]
-    return dict(zip(parts[1::3], parts[2::3]))
+    """{path at `old`: path at `new`} for files moved between two commits.
+
+    Followed commit by commit, as discovery does, so a new file that takes a moved
+    file's name is not mistaken for it.
+    """
+    log = ("log", "--reverse", "--topo-order", "--no-merges", "--format=")
+    find = ("--name-status", "-z", "-M", "-l100", "--diff-filter=R")
+    fields = git(repo, *log, *find, f"{old}..{new}").decode("utf-8", "surrogateescape")
+    parts = [part for part in fields.split("\0") if part.strip()]
+    now = {}
+    for source, target in zip(parts[1::3], parts[2::3]):
+        first = next((path for path, at in now.items() if at == source), None)
+        if first is not None:
+            now[first] = target
+        elif source not in now:
+            now[source] = target
+    return now
 
 
 def _compare(repo, reviewed, tip):
@@ -271,25 +286,57 @@ def _review(outcome, finding):
     }
 
 
-def updates(repo, library, report, assessment, rows):
+def check_report(repo, report, main):
+    """Refuse a report whose tip is not on `main` or that discovery, run again on
+    this clone, does not give."""
+    base, tip, limits = (report.get(key) for key in ("base", "tip", "limits"))
+    if not _commits([base, tip]) or not isinstance(limits, dict):
+        raise Refused("the report has no resolved base and tip")
+    on_main = is_ancestor(repo, tip, main)
+    if on_main is None:
+        raise Refused(f"cannot tell whether {tip[:12]} is on {main}: fetch full history")
+    if not on_main:
+        raise Refused(f"{tip[:12]} is not on {main}: review only what is on it")
+    options = {{"bytes_per_blob": "size"}.get(key, key): n for key, n in limits.items()}
+    try:
+        again = json.loads(json.dumps(discover(repo, base, tip, **options)))
+    except TypeError as error:
+        raise Refused("the report has unknown limits") from error
+    if again != json.loads(json.dumps(report)):
+        raise Refused("discovery on this clone does not give this report: run it again")
+
+
+def _exists(repo, tip, path):
+    try:
+        git(repo, "cat-file", "-e", f"{tip}:{path}")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def updates(repo, library, report, assessment, rows, main="origin/main"):
     """(upsert rows that record this review, {pair: why it was left out})."""
     outcome = judge(repo, report, assessment)
+    check_report(repo, report, main)
     rows = [row for row in rows.values() if row["library"] == library]
     order = {
         tip: _compare(repo, tip, outcome["tip"])
         for tip in {row["reviews"][-1]["tip"] for row in rows}
     }
-    out, left_out, taken = [], {}, {}
+    out, left_out = [], {}
     for finding in outcome["findings"]:
         paths, review = finding["paths"], _review(outcome, finding)
         if any(review in row["reviews"] for row in rows):
             continue
         name = " and ".join(paths)
+        gone = [path for path in paths if not _exists(repo, outcome["tip"], path)]
+        if gone:
+            left_out[name] = f"not in the reviewed tip: {', '.join(gone)}"
+            continue
         found = [
             row
             for row in rows
-            if row["paths"] == paths
-            or _same_pair(row, paths, *order[row["reviews"][-1]["tip"]])
+            if _same_pair(row, paths, *order[row["reviews"][-1]["tip"]])
         ]
         if len(found) > 1:
             left_out[name] = "matches several recorded findings: " + ", ".join(
@@ -302,7 +349,7 @@ def updates(repo, library, report, assessment, rows):
         if None in compared:
             left_out[name] = (
                 "cannot compare with an earlier review: use a clone with full "
-                "history and a tip on the same branch"
+                "history"
             )
             continue
         if not found:
@@ -323,12 +370,9 @@ def updates(repo, library, report, assessment, rows):
             )
             continue
         (old,) = found
-        if old[KEY] in taken:
-            left_out[name] = f"{old[KEY]} already matched {taken[old[KEY]]}"
-        elif not compared[0]:
+        if not compared[0]:
             left_out[name] = "stale: a later review of this finding is recorded"
         else:
-            taken[old[KEY]] = name
             new = {KEY: old[KEY], "reviews": [review]}
             if paths != old["paths"]:
                 new.update(paths=paths, former_paths=[old["paths"]])
@@ -364,6 +408,10 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
     fault = pa._day_fault(day)
     if fault:
         raise Refused(f"the ruling's day {fault}")
+    if not match["chat"]:
+        apart = date.fromisoformat(day) - date.fromisoformat(comment["day"])
+        if abs(apart.days) > 1:
+            raise Refused(f"the comment was posted on {comment['day']}, not {day}")
     latest = row["reviews"][-1]
     if ruling == "approve" and latest["decision"] != "propose":
         raise Refused("the latest review does not propose a change to approve")
@@ -378,7 +426,16 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
     }
     if new["reopen_on"] not in REOPEN_KINDS:
         raise Refused(f"reopen on one of {', '.join(REOPEN_KINDS)}")
-    return None if new in row["rulings"][-1:] else {KEY: row[KEY], "rulings": [new]}
+    if new in row["rulings"][-1:]:
+        return None
+    # One statement rules once. Replayed after new evidence or another ruling, it
+    # would answer something the human had not seen when they made it.
+    for old in row["rulings"]:
+        if old["source"] == new["source"] and (
+            not match["chat"] or pa._norm(old["words"]) == pa._norm(new["words"])
+        ):
+            raise Refused("that statement is already recorded: a new ruling needs new words")
+    return {KEY: row[KEY], "rulings": [new]}
 
 
 # --- writing -------------------------------------------------------------------
@@ -407,12 +464,17 @@ def apply(text, new_rows):
     return text
 
 
-def _library(mind, name):
+def _library(mind, name, repo):
+    """`name`, when the Mind knows it and `repo` is a clone of it."""
     from _repo_paths import manifest_field
 
     known = manifest_field((mind / "repos.yaml").read_text(encoding="utf-8"), "github")
     if name not in known:
         raise Refused(f"{name} is not in the Mind's repos.yaml")
+    url = git(repo, "remote", "get-url", "origin").decode().strip()
+    cloned = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
+    if cloned.lower() != known[name].rsplit("/")[-1].lower():
+        raise Refused(f"{repo} is a clone of {cloned}, not {name}")
     return name
 
 
@@ -454,6 +516,8 @@ def main(argv=None):
     show.add_argument("--library", help="only this library; required with --repo")
     show.add_argument("--tip", default="origin/main")
     args = parser.parse_args(argv)
+    # Old source files can warn when parsed. That says nothing about the review.
+    warnings.simplefilter("ignore", SyntaxWarning)
     if args.verb == "list" and args.repo and not args.library:
         parser.error("--repo needs --library")
     left_out = {}
@@ -467,7 +531,7 @@ def main(argv=None):
         if args.verb == "record":
             new, left_out = updates(
                 args.repo,
-                _library(args.mind, args.library),
+                _library(args.mind, args.library, args.repo),
                 _load_json(args.report),
                 _load_json(args.assessment),
                 rows,
@@ -484,7 +548,9 @@ def main(argv=None):
         result = apply(text, new)
         if args.write and new:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(result, encoding="utf-8")
+            fresh = path.with_suffix(".tmp")
+            fresh.write_text(result, encoding="utf-8")
+            os.replace(fresh, path)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
     for name, why in left_out.items():

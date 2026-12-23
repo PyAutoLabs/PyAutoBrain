@@ -308,12 +308,14 @@ Without `--write` nothing changes. With it, only that one file changes. Commit i
 with `prompt_sync_push`, like any other Mind state.
 
 `record` reads the report and the assessment, not the output of the judgement
-script, and checks every claim against Git again. It needs a clone with full
-history. Recording the same review twice adds nothing.
+script. It runs discovery again and refuses a report that differs, then checks the
+assessment against it. It needs a clone of that library with full history, and the
+reviewed tip must be on `origin/main`. Recording the same review twice adds nothing.
 
 `rule` takes `approve`, `defer` or `decline`, in the human's own words, with a
 GitHub comment URL or `chat YYYY-MM-DD` as the source. A comment is fetched and
-must hold those words. Rulings are refused inside a shift. Approval is recorded
+must hold those words, but nothing checks who wrote it or reads the rest of it. One
+statement rules once: replaying it after new evidence is refused. Rulings are refused inside a shift. Approval is recorded
 only. Nothing acts on it until phase 8.
 
 ### What a finding's state means
@@ -337,12 +339,14 @@ reviews always stay in the row.
 - **A file moved.** The finding keeps its first name and gains the new paths. If
   two recorded findings now match one pair, nothing is written and both are named.
 - **The review is old.** It is left out if a later review of that finding exists.
-- **The order is unknown.** Missing history or a diverged branch leaves it out.
+- **A file is gone.** A pair with a file that is not in the reviewed tip is left out.
+- **The order is unknown.** Missing history leaves it out.
 - **The record cannot be read.** One bad line or unknown version stops all writes.
 
 `list --repo` also says whether the files changed since the last review. It says
 `unknown` when the clone cannot tell. Changed files mean the evidence should be
 read again. They do not change the state.
 
-Git finds a move by similarity, so a file rewritten as it moves becomes a new
-finding. Two different problems in the same pair share one row.
+Moves are followed commit by commit. Git finds one by similarity, so a file
+rewritten in the commit that moves it becomes a new finding. If new files later take
+both old names, that new pair cannot be recorded. Two different problems in the same pair share one row.
