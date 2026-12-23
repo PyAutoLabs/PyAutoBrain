@@ -7,10 +7,11 @@ evidence is incomplete and never promotes a finding. It files and edits nothing.
 import argparse
 import ast
 import json
+import re
 import subprocess
 from pathlib import Path
 
-from _remodelling_discovery import git, symbols
+from _remodelling_discovery import git, is_test, symbols
 
 LEVELS = ("low", "medium", "high")
 CHOICES = {
@@ -21,14 +22,36 @@ CHOICES = {
     "risk": LEVELS,
 }
 COSTS = ("correction", "coordination")
-TEXT = ("smallest_change", "keep_current", "reason")
-LISTS = ("costs", "callers", "differences", "checks", "investigate")
+TEXT = ("reason", "keep_current", "smallest_change", "prediction")
+ALWAYS = TEXT[:2]  # the others may be blank unless a change is proposed
+NOTES = ("differences", "checks", "investigate")
+LISTS = ("costs", "callers", *NOTES)
 MAX_PROPOSALS = 5
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def is_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate_report(report):
+    require(
+        isinstance(report, dict)
+        and isinstance(report.get("leads"), list)
+        and isinstance(report.get("gaps"), list)
+        and "test_pairs_excluded" in report,
+        "the report is not from the current discovery script: run discovery again",
+    )
+    # The tip reaches Git, so accept nothing but a resolved commit ID.
+    require(
+        not report["leads"]
+        or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", str(report.get("tip"))),
+        "the report has no resolved tip commit",
+    )
 
 
 def validate(finding, label):
@@ -39,17 +62,28 @@ def validate(finding, label):
         set(finding) == expected,
         f"{label}: missing or unknown fields {sorted(set(finding) ^ expected)}",
     )
+    require(
+        isinstance(finding["paths"], list)
+        and len(finding["paths"]) == 2
+        and all(map(is_text, finding["paths"])),
+        f"{label}: paths must be two file paths",
+    )
     for field, options in CHOICES.items():
         require(finding[field] in options, f"{label}: {field} must be one of {options}")
     for field in TEXT:
-        text = finding[field]
-        require(isinstance(text, str) and text.strip(), f"{label}: {field} is empty")
+        needed = field in ALWAYS or finding["decision"] == "propose"
+        require(
+            is_text(finding[field]) or (not needed and finding[field] == ""),
+            f"{label}: {field} is empty",
+        )
     for field in LISTS:
         require(isinstance(finding[field], list), f"{label}: {field} must be a list")
+    for field in NOTES:
+        require(all(map(is_text, finding[field])), f"{label}: {field} has a blank entry")
 
 
 def verified_costs(finding, lead, label):
-    """Match each cost to a joint edit of a named symbol on both sides."""
+    """Match each cost to a joint edit of the stated symbol on both sides."""
     found = {kind: [] for kind in COSTS}
     for cost in finding["costs"]:
         require(
@@ -57,6 +91,7 @@ def verified_costs(finding, lead, label):
             f"{label}: a cost needs commit, kind, symbols and note",
         )
         sha = str(cost["commit"])
+        require(is_text(cost["note"]), f"{label}: the cost in {sha} has no note")
         require(cost["kind"] in COSTS, f"{label}: cost kind must be one of {COSTS}")
         events = [e for e in lead["events"] if e["commit"].startswith(sha)]
         require(
@@ -73,7 +108,6 @@ def verified_costs(finding, lead, label):
         require(
             isinstance(named, list)
             and len(named) == 2
-            and "<module>" not in named
             and all(name in side for name, side in zip(named, sides)),
             f"{label}: {named} were not both edited in {sha}",
         )
@@ -82,25 +116,25 @@ def verified_costs(finding, lead, label):
 
 
 def caller_exists(repo, tip, caller):
-    """Look for the call by name. Types and dynamic dispatch are not resolved."""
+    """Look for the name, called or passed on. Types are not resolved."""
     try:
         module = ast.parse(git(repo, "show", f"{tip}:{caller['path']}"))
     except (OSError, subprocess.SubprocessError, SyntaxError, ValueError):
         return False
     function = dict(symbols(module)).get(caller["symbol"])
     return function is not None and any(
-        isinstance(call, ast.Call)
-        and ast.unparse(call.func).split(".")[-1] == caller["calls"]
-        for call in ast.walk(function)
+        caller["calls"] in (getattr(node, "id", None), getattr(node, "attr", None))
+        for node in ast.walk(function)
+        if isinstance(node, (ast.Name, ast.Attribute))
     )
 
 
-def check_callers(finding, lead, repo, tip, label):
-    edited = {
-        name.split(".")[-1]
-        for event in lead["events"]
-        for edit in event["edits"].values()
-        for name in edit["symbols"]
+def check_callers(finding, repo, tip, label):
+    """Tie each caller to a routine whose cost was cited."""
+    costly = {
+        name.removesuffix(".__init__").split(".")[-1]
+        for cost in finding["costs"]
+        for name in cost["symbols"]
     }
     result = {"verified": [], "unverified": []}
     for caller in finding["callers"]:
@@ -110,7 +144,11 @@ def check_callers(finding, lead, repo, tip, label):
             and all(isinstance(value, str) for value in caller.values()),
             f"{label}: a caller needs path, symbol and calls",
         )
-        found = caller["calls"] in edited and caller_exists(repo, tip, caller)
+        found = (
+            caller["calls"] in costly
+            and not is_test(caller["path"])
+            and caller_exists(repo, tip, caller)
+        )
         result["verified" if found else "unverified"].append(caller)
     return result
 
@@ -120,7 +158,7 @@ def holds(finding, costs, callers, gaps):
     checks = (
         (gaps, "discovery evidence is incomplete"),
         (not any(costs.values()), "no demonstrated cost"),
-        (not callers["verified"], "no verified caller"),
+        (not finding["callers"], "no caller stated"),
         (callers["unverified"], "a stated caller could not be verified"),
         (not finding["checks"], "no equivalence checks named"),
         (
@@ -145,6 +183,7 @@ def merit(result):
 
 
 def judge(repo, report, assessment):
+    validate_report(report)
     require(
         isinstance(assessment, dict)
         and set(assessment) == {"reviewer", "findings"}
@@ -162,7 +201,7 @@ def judge(repo, report, assessment):
         require(paths in leads, f"{label}: {paths} is not an unassessed lead")
         lead = leads.pop(paths)
         costs = verified_costs(finding, lead, label)
-        callers = check_callers(finding, lead, repo, report.get("tip"), label)
+        callers = check_callers(finding, repo, report["tip"], label)
         held = []
         if finding["decision"] == "propose":
             held = holds(finding, costs, callers, report["gaps"])
@@ -185,10 +224,15 @@ def judge(repo, report, assessment):
     proposed = [r for r in results if r["decision"] == "propose"]
     for result in proposed:
         result["rank"] = 1 + sum(merit(other) > merit(result) for other in proposed)
-    for result in proposed:
-        if result["rank"] > MAX_PROPOSALS:
-            result.update(decision="defer", rank=None)
-            result["held"].append(f"ranked below the first {MAX_PROPOSALS}")
+    # Decide before changing any, so a tied group is kept or deferred together.
+    beyond = [
+        result
+        for result in proposed
+        if sum(merit(other) >= merit(result) for other in proposed) > MAX_PROPOSALS
+    ]
+    for result in beyond:
+        result.update(decision="defer", rank=None)
+        result["held"].append(f"outside the first {MAX_PROPOSALS}, counting ties")
     order = ("propose", "defer", "preserve")
     results.sort(
         key=lambda r: (order.index(r["decision"]), r["rank"] or 0, r["paths"])
@@ -216,6 +260,6 @@ if __name__ == "__main__":
             json.loads(args.report.read_text(encoding="utf-8")),
             json.loads(args.assessment.read_text(encoding="utf-8")),
         )
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(outcome, indent=2))

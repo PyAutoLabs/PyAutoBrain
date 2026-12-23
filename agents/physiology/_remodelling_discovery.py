@@ -261,7 +261,9 @@ def discover(repo, base, tip, *, commits=100, files=500, width=20, size=256000):
             continue
         if "file budget exhausted" in gaps:
             break  # never count part of a commit
-        tests = sorted(edit.path for edit in edits.values() if is_test(edit.path))
+        tests = sorted(
+            path for _, path, _, after, _ in rows if is_test(path) and int(after, 16)
+        )
         for left, right in itertools.combinations(sorted(edits), 2):
             a, b = edits[left], edits[right]
             arrows = []
