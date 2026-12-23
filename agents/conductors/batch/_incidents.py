@@ -574,6 +574,28 @@ def is_open(rec: dict) -> bool:
     return rec["stage"] not in ("verified", "retired") and not rec["merged_into"]
 
 
+def shown(f: dict) -> str:
+    """The check of a failure, for a person. That of one machine's checkout is a key
+    (`lib_behind:alpha@laptop`) whose `@` no page or comment prints, so it is given as
+    what Heart said of it and the machine: "alpha: 3 commit(s) behind origin (laptop)"."""
+    if f["kind"] != "checkout":
+        return f["check"]
+    rid, _, place = f["check"].rpartition("@")
+    return f"{f['error'] or rid} ({place})"
+
+
+def names(failures) -> list[str]:
+    """`shown` of each check among these failures, once, in the order of the checks."""
+    return [words for _, words in sorted({f["check"]: shown(f) for f in failures}.items())]
+
+
+def _reasons_shown(rec: dict, ids) -> list[str]:
+    """Heart's reason ids, those of a checkout as `shown` gives them."""
+    words = {e["check"].rpartition("@")[0]: shown(e) for e in rec["failures"].values()
+             if e["kind"] == "checkout"}
+    return [words.get(i, i) for i in ids]
+
+
 def _undecided(rec: dict) -> list[str]:
     """Checks a passing run no longer runs. No later run will settle them alone."""
     return [f"{e['check']}: {e['unconfirmed']}" for e in rec["failures"].values()
@@ -984,7 +1006,7 @@ def _absence(rec: dict, reading: dict, act) -> None:
     if says == "unjudged" and rec["unjudged"] != ids:
         rec["unjudged"] = ids
         _log(rec, reading["at"], "not judged", reasons=ids, vantage=reading["vantage"])
-        act("not judged", rec, ", ".join(ids))
+        act("not judged", rec, ", ".join(_reasons_shown(rec, ids)))
     elif says in ("listed", "clear") and not reading["stale"]:
         rec["unjudged"] = []
 
@@ -1071,8 +1093,8 @@ def _weigh(rec: dict, key: str, runs: list[dict], now: str, reading: dict | None
     if e["kind"] in BY_READING:
         lacking = _not_clear(rec, e, reading)
         if lacking:
-            out["missing"] = (f"{key}: needs a newer full reading without it from "
-                              + " and from ".join(lacking))
+            out["why"] = "needs a newer full reading without it from " + " and from ".join(lacking)
+            out["missing"] = f"{shown(e)}: {out['why']}"
         return out
     against, out["why"], _ = _against(e, runs, reading)
     out["against"] = against
@@ -1131,8 +1153,8 @@ def missing_evidence(rec: dict, runs, now, reading: dict | None = None) -> list[
     rows, now = _runs(runs) + (reading or {}).get("attempts", []), _stamp(now)
     why = [f"the reading could not be read whole: {p}" for p in (reading or {}).get("problems", [])]
     says, ids = _heart_says(rec, reading) if reading else ("unseen", [])
-    why += [f"Heart could not judge {i}" for i in (rec["unjudged"] if says == "unseen" else ids
-                                                   if says == "unjudged" else [])]
+    why += [f"Heart could not judge {i}" for i in _reasons_shown(
+        rec, rec["unjudged"] if says == "unseen" else ids if says == "unjudged" else [])]
     why += [f"{_name(f)} is not merged" for f in rec["fixes"] if not _stamp(f.get("merged_at"))]
     return why + [w for k in sorted(rec["failures"])
                   if (w := _weigh(rec, k, rows, now, reading)["missing"])]
@@ -1401,7 +1423,7 @@ def summary(rec: dict) -> dict[str, str]:
     """What a reader needs of one incident, as short texts."""
     asked, told = _undecided(rec) if is_open(rec) else [], _told(rec)
     failing = [e for e in rec["failures"].values() if e["state"] == "failing"]
-    checks = sorted({e["check"] for e in failing or rec["failures"].values()})
+    checks = names(failing or rec["failures"].values())
     marks = [m for m in ("recurring", "escalated") if rec["marks"].get(m)]
     stage = f"merged into {rec['merged_into']}" if rec["merged_into"] else rec["stage"]
     return {"incident": rec[KEY], "stage": " ".join([stage, *(f"({m})" for m in marks)]),

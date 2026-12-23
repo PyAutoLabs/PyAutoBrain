@@ -634,9 +634,8 @@ class _Pass:
         flows = {f for e in rec["failures"].values() for f in e["cited"] or e["flows"]}
         going = [r["run"] for r in runs.values() if inc._flow(r) in flows and r["run"]
                  and not r["completed_at"]]
-        said = [w["why"] or (w["missing"].partition(": ")[2] if e["kind"] in inc.BY_READING else "")
-                for k, e in sorted(rec["failures"].items()) if (w := inc._weigh(
-                    rec, k, self.reading["attempts"], self.now, self.reading))["missing"]]
+        said = [w["why"] for k in sorted(rec["failures"]) if (w := inc._weigh(
+            rec, k, self.reading["attempts"], self.now, self.reading))["missing"]]
         why = ("the evidence is stale" if self.reading["stale"] else
                "part of the evidence could not be read" if self.evidence.get("unread") else
                f"run {going[-1]} has not finished" if going else
@@ -767,12 +766,13 @@ class _Pass:
             return None if any(whose is None and not keys or whose and test.startswith(f"{which}[")
                                for whose, which in said) else False
         gaps, unknown = [], False
-        for c in sorted({e["check"] for e in rec["failures"].values() if e["state"] == "failing"}
-                        - lane.covers):
+        words = {e["check"]: inc.shown(e) for e in rec["failures"].values()
+                 if e["state"] == "failing"}
+        for c in sorted(words.keys() - lane.covers):
             says = [named(t, c) for t in texts]
             if True not in says:
                 unknown |= vague or None in says
-                gaps += [] if vague or None in says else [c]
+                gaps += [] if vague or None in says else [words[c]]
         return " ".join(filter(None, [gaps and f"No task names {', '.join(gaps[:5])}" + (
             f" and {len(gaps) - 5} more" if len(gaps) > 5 else "") + ".",
             unknown and "Which checks its task covers is not on record."]))
@@ -844,7 +844,7 @@ class _Pass:
         lost = rec["tasks"][-1] if rec["tasks"] and not path else ""
         return {"incident": rec[inc.KEY], "stage": rec["stage"], "listed": x["listed"],
                 "new": rec[inc.KEY] not in self.was, "reasons": sorted(r["id"] for r in rows),
-                "checks": sorted({e["check"] for e in rec["failures"].values()}),
+                "checks": inc.names(rec["failures"].values()),
                 "owner": plain(owner) or "Heart", "next": step.strip(),
                 "task": path and path + " (filed now)" * (path in self.wrote) + x["more"] or (
                     x["none"] if x["claimed"] else

@@ -26,6 +26,7 @@ import _shift_fixtures as sf
 from _helpers import hold_clock
 from _shift_fixtures import BRAIN, _batch
 import _brief  # noqa: E402
+import _diagnose  # noqa: E402
 import _diagnose_gather as gather  # noqa: E402
 import _digest  # noqa: E402
 import _green  # noqa: E402
@@ -1081,6 +1082,37 @@ def test_the_digest_gives_each_row_and_where_it_stands_now(seed, mind, tmp_path,
     assert "not in the record on main" in "\n".join(_digest.recovery_lines(brief, None))
     assert "### Recovery" in _digest.build(_brief.parse(brief)["brief"], tmp_path / "s.md", {},
                                            health=lambda *a, **k: {}, mind=seed, record=brief)
+
+
+def test_a_checkouts_key_is_never_shown_to_a_person(seed, mind, tmp_path, capsys):
+    """The digest of 2026-12-23 said "lib_behind:PyAutoArraylaptop and 2 more": the key's
+    `@` is stripped from what may be posted, so the words are Heart's and not the key."""
+    rows = [hi.behind(r, n) for r, n in (("alpha", 3), ("beta", 2), ("gamma", 2))]
+    laptop = hi.doc(hi.t(3), *rows, vantage="laptop")
+    laptop["red_reasons"] = [r["text"] for r in rows]
+    res = go(mind, laptop, tmp_path)
+    rec, words = only(record(mind)), "alpha: 3 commit(s) behind origin (laptop) and 2 more"
+    assert "lib_behind:alpha@laptop" in rec["reasons"]          # the stored key stays
+    sf.commit(mind)
+    sf.git(mind, "push", "-q", "origin", "HEAD:main")
+    sf.git(seed, "fetch", "-q", "origin")
+    brief = rcv.section(res)
+    digest = "\n".join(_digest.recovery_lines("# B\n\n" + brief, seed))
+    assert inc.main(["--mind", str(mind)], mind) == 0
+    shown = {"brief": brief, "digest": digest, "page": (mind / inc.PAGE).read_text(),
+             "batch incidents": capsys.readouterr().out}
+    for where, text in shown.items():
+        assert words in text and "lib_behind" not in text, (where, text)
+    # Nor when it is read from elsewhere, or what is missing is said.
+    away = go(mind, green(hi.t(4)), tmp_path)
+    blind = go(mind, hi.doc(hi.t(5), vantage="laptop", unobserved=["lib_behind:alpha"]), tmp_path)
+    for text in map(rcv.section, (away, blind)):
+        assert "alpha: 3 commit(s) behind origin" in text and "lib_behind" not in text, text
+    found = _diagnose.diagnose(laptop, {}, [])
+    assert "lib_behind" not in _diagnose.render(found, laptop)
+    # The protection is as it was.
+    assert _questions.sanitise("ask @someone", 50) == "ask someone"
+    assert "@" not in rcv.plain("ask @someone")
 
 
 def test_the_watcher_loads_neither_the_pass_nor_the_reader():

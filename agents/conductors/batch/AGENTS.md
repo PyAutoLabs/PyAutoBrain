@@ -563,6 +563,9 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **"Did not hold"** is said only when a run that has the repair lists the check as failed. A
   cancelled run leaves the repair unconfirmed. A passing run that no longer lists the check settles
   nothing, so the human is asked.
+- **In words** (PyAutoBrain#942): a checkout's stored check is a key (`lib_behind:alpha@laptop`). A person
+  sees Heart's sentence and the machine, "alpha: 3 commit(s) behind origin (laptop)"
+  (`_incidents.shown`), in the brief, the digest, `incidents.md` and `batch incidents`.
 - **Shown:** ten incidents, then a count. `batch recovery --json` lists them all.
 - **A failure of the pass** is said in the section and never stops the brief.
 
@@ -1082,6 +1085,16 @@ already open alike, anything with a `Source-key:` header.
   claimed in `active.md`; blocked (`Blocked-by:` or `Status: blocked`) or
   done; a tier outside `tiers:`; a key that needs RAL or a human; past its
   tier's cap.
+- **PyAutoMind files are for a chat** (PyAutoBrain#942). A worker's git hook refuses every
+  commit in PyAutoMind; a worker can only hand the orchestrator an op on a
+  ledger file. So a prompt whose fix edits any other PyAutoMind file, or that
+  names none there, is filed and never named (`_brief.mind_refusal`; the
+  accepted paths are `ledger_merge.is_ledger_path` of the `--mind` checkout,
+  which `shift_ledger.py` uses). It is listed as passed over with the file. It takes no
+  slot: the writer files these after the rest, up to the tier's number again,
+  marked "for a chat, outside the cap". `brief --check` refuses one named by
+  hand in a maintenance shift, and warns on one in any other shift and on a
+  hand-written prompt that names such a file. The keep-Heart-green lane is unchanged.
 - **Needs RAL or a human.** A finding `_maintain.needs_ral_reason` flags is
   filed `Unattended: never`, never named, and listed under `### Needs RAL or
   a human (N)` with its reason, so it never just vanishes.

@@ -473,7 +473,9 @@ def _one(rec: dict, units: list[dict], ev: _Evidence, known: dict) -> dict:
     cls, owner, basis = _place(fails, ev)
     runs = sorted({n for f in fails for n in f.runs})
     urls = [str(ev.run(n)["url"]) for n in runs if ev.run(n).get("url")]
-    d = {"incident": rec[inc.KEY], "checks": checks, "status": UNKNOWN, "cause": "", "proof": [],
+    d = {"incident": rec[inc.KEY], "checks": checks,
+         "names": [inc.shown(u) for u in sorted(units, key=lambda u: u["check"])],
+         "status": UNKNOWN, "cause": "", "proof": [],
          "error": next((f.error for f in fails if f.error), ""), "run_url": (urls or [""])[-1],
          "class": cls, "class_status": "guess" if cls else UNKNOWN, "owner": owner,
          "owner_why": basis, "question": "", "suspects": suspects, "notes": []}
@@ -568,8 +570,8 @@ def render(found: list[dict], evidence: dict, top: int = 5) -> str:
            == "green" else f"{len(found)} incident(s) in the reading"]
     for d in found:
         out += ["", f"{d['incident']}  {d['stage']}",
-                f"  failing: {line(', '.join(d['checks'][:3]))}"
-                + (f" and {len(d['checks']) - 3} more" if len(d["checks"]) > 3 else ""),
+                f"  failing: {line(', '.join(d['names'][:3]))}"
+                + (f" and {len(d['names']) - 3} more" if len(d["names"]) > 3 else ""),
                 f"  error: {line(d['error']) or 'not known'}",
                 f"  run: {line(d['run_url']) or 'none cited'}",
                 f"  cause ({d['status']}): {line(d['cause']) or 'not known'}"]
