@@ -824,7 +824,7 @@ def test_a_total_cap_sets_no_mind_task_apart(plain_mind):
     fs = [_f(f"census:PyAutoMind:s{i}", repo="PyAutoMind", paths=[f"skills/s{i}.md"])
           for i in range(3)] + [_f(f"census:ws_alpha:s{i}") for i in range(3)]
     res = _file(plain_mind, fs, reads={"census": OK}, cap=2, total_cap=2)
-    assert len(res["filed"]) == 2 and not any(r.get("chat") for r in res["filed"])
+    assert [r["key"] for r in res["filed"]] == ["census:PyAutoMind:s0", "census:PyAutoMind:s1"]
     assert sum("cap 2 reached" in s["reason"] for s in res["skipped"]) == 4
     res = _file(plain_mind, fs, reads={"census": OK}, cap=2)     # the maintenance writer
     assert any(r.get("chat") for r in res["filed"])
