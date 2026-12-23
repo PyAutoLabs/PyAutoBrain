@@ -137,12 +137,17 @@ some kinds of control flow. A similar syntax tree says nothing about units
 or numerical equivalence. Use the recorded symbols and commits to check the
 interpretation. Array ordering is by path and carries no priority.
 
+Pairs that include a test file are not leads. A change and its regression test
+often belong together. The scanner counts them in `test_pairs_excluded` and
+lists the tests changed alongside each joint edit under `tests`. It recognises
+test files by directory (`test`, `tests` or `test_*`) and `conftest.py`, because
+PyAutoFit has production modules named `test_mode.py` and `test_mode_bypass.py`.
+
 ### Worked example
 
 The first range covered 37 non-merge commits and inspected 93 file revisions.
-It returned 19 pairs, including 11 involving tests. One further repeated pair
-had no supporting signal. This is a useful reminder that a production change
-and its regression test often belong together.
+It returned 8 leads and excluded 11 pairs involving tests. One further repeated
+pair had no supporting signal.
 
 In `autoarray/inversion/mesh/interpolator/`, both `51a1f1fd` and `8ebbd895`
 changed `_sibson_numba.py` and `sibson.py`. The evidence points to
@@ -158,3 +163,130 @@ the separate syntax comparison.
 
 Neither example ran science code. Deciding whether an intervention is worth
 its cost belongs to the subsequent human-reviewed assessment.
+
+## Judge the leads
+
+Discovery reports what changed together. A named reviewer then decides what, if
+anything, to do about it. The reviewer reads the code and writes an assessment.
+A second script checks that assessment against the evidence and ranks what is
+left. It files nothing and edits nothing.
+
+```bash
+python3 agents/physiology/_remodelling_discovery.py ../PyAutoFit BASE TIP > report.json
+python3 agents/physiology/_remodelling_judgement.py ../PyAutoFit report.json assessment.json
+```
+
+### Write an assessment
+
+The file holds a `reviewer` name and a list of `findings`. Assess only the leads
+you have read. The rest appear under `unassessed`. An empty list of findings is
+a valid result, and there is no target number of proposals. Every finding has
+all of these fields. `smallest_change` and `prediction` may be empty strings
+unless you propose a change.
+
+| Field | What to write |
+| --- | --- |
+| `paths` | The two paths, exactly as the lead gives them. |
+| `decision` | `preserve`, `defer` or `propose`. |
+| `reason` | Why you chose that decision. |
+| `smallest_change` | The least that would remove the cost. |
+| `keep_current` | The best case for leaving the code alone. |
+| `prediction` | What should be measurably simpler afterwards. |
+| `differences` | Differences between the two sides that must survive. |
+| `behaviour` | `unchanged`, `unknown` or `changes`, for the smallest change. |
+| `confidence`, `impact`, `risk` | `low`, `medium` or `high`. |
+| `costs` | Joint edits that show the cost. See below. |
+| `callers` | Objects with `path`, `symbol` and `calls`. See below. |
+| `checks` | The equivalence checks the change would need. |
+| `investigate` | Behaviour or scientific questions to route separately. |
+
+Each cost has a `commit` from the lead, a `kind`, the two `symbols` edited (one
+per side, in path order) and a `note`. Use `correction` when one fault had to be
+fixed on both sides. Use `coordination` when a feature or interface change had to
+reach both. Leave out joint edits that were unrelated, or that only touched
+imports or formatting. For a change outside any function the symbol is
+`<module>`.
+
+Each caller names a function at the tip (`path` and `symbol`) and the routine it
+uses (`calls`). That routine must be one of the symbols cited as a cost. Give its
+last name only, or the class name for a constructor. Passing a function on, as in
+`vmap(convert)`, counts. The script cannot find callers outside a function or
+constructors reached through `cls(...)`, and does not accept test files. A cost
+in `<module>` therefore cannot support a proposal by itself.
+
+If part of a change would alter behaviour, describe the part that would not as
+the smallest change and list the rest under `investigate`.
+
+### What the script does with it
+
+It refuses the whole file if a pair is not a lead, if a commit is not a joint
+edit of the named symbols, or if a field is missing or blank. It defers a
+proposal when:
+
+- discovery reported gaps;
+- no cost or no equivalence check is given;
+- no caller is stated, or a stated caller cannot be found;
+- behaviour may change, or the risk is high. Both need independent investigation.
+
+It never turns `preserve` or `defer` into a proposal. The original decision stays
+in the output beside the reason it was held.
+
+Proposals are compared by number of corrections, then coordinated edits,
+confidence, impact and lower risk. There is no combined score. Equal proposals
+share a rank. At most five are kept. A tied group that would pass that limit is
+deferred together.
+
+The script cannot tell whether a commit was really a correction, whether the
+list of callers is complete, or whether two routines are equivalent. Those are
+the reviewer's claims, and a person should check them before any handoff. It
+also sees only joint edits. A fix that reached one copy and missed the other
+leaves no joint edit to cite.
+
+### Worked example: a blind second case
+
+A person chose this case for its known cost. In PyAutoFit, the Emcee and Zeus
+searches each converted a sampler chain into samples. Both had paired parameters
+with the wrong log posteriors, so the reported best fit was wrong. A fresh
+reviewer received a copy of the history ending at `a7f2aa9885bd`, before the code
+was consolidated, and was not told what to look for. The rules were committed
+first, in `c28064f`.
+
+```bash
+python3 agents/physiology/_remodelling_discovery.py ../PyAutoFit d7cf9d49fbbd a7f2aa9885bd --commits 1500 --files 4000
+```
+
+Discovery read 350 commits and returned 84 leads. The reviewer read about ten of
+them closely in the code and wrote 12 findings: one proposal, four deferred and
+seven preserved. The other 72 leads have no written finding.
+
+| Finding | Result | What happened later |
+| --- | --- | --- |
+| Emcee and Zeus chain conversion | Proposed, rank 1. `00d74e32` fixed the same fault twice. | Consolidated in `8889f3e8` and `8e7d8017`. |
+| NSS copy of the likelihood guards | Held, because behaviour would change. The reviewer suspected that models with assertions failed. | `aeadaae4` removed the copy and fixed that failure. |
+| Beta and Gamma constructors | Held. The script could not find the constructor's caller. | Not consolidated by December 2026. |
+
+The reviewer listed Zeus's fallback for an empty chain as a difference to keep,
+and asked separately whether Emcee should have one. The real consolidation did
+give Emcee the fallback, which is a behaviour change.
+
+This is one case, chosen because a cost was known to exist. It shows that the
+method can find such a cost. It does not show how often it would find one, or how
+many it misses. The reviewer had also been told that earlier phases found nothing
+worth changing. No PyAutoFit code or tests were run.
+
+The replay and a separate code review led to corrections after the result was
+known: constructors and functions passed on can be verified as callers, callers
+must use a routine whose cost was cited, and a prediction is required. Rechecking
+the same assessment, with a placeholder prediction, gave the same decisions.
+
+### Known limits
+
+- One commit can create many leads. Three commits accounted for much of the list
+  of search pairs, and edits to imports inflate the number of joint edits.
+- A cause shared by several files has to be written against one pair.
+- A completed consolidation still looks like repeated joint work.
+- Counting commits before confidence and impact can favour a minor change. With a
+  verified caller, the low-impact Beta and Gamma proposal would have outranked
+  Emcee and Zeus, because it had one more coordinated edit.
+- The best evidence for NSS was a fix that missed one copy. Discovery does not
+  report those.

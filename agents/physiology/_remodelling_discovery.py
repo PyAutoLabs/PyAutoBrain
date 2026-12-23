@@ -59,6 +59,14 @@ def changes(repo, commit):
             ) and mode.startswith("100")
 
 
+def is_test(path):
+    """Judge by directory. Production modules such as test_mode.py also exist."""
+    *folders, name = Path(path).parts
+    return name == "conftest.py" or any(
+        folder in ("test", "tests") or folder.startswith("test_") for folder in folders
+    )
+
+
 def tree(repo, blob, limit):
     if int(git(repo, "cat-file", "-s", blob)) > limit:
         raise ValueError("byte limit")
@@ -167,6 +175,7 @@ def discover(repo, base, tip, *, commits=100, files=500, width=20, size=256000):
     report = dict(
         leads=[],
         pairs_without_signals=0,
+        test_pairs_excluded=0,
         skipped=[],
         gaps=[],
         renames=[],
@@ -252,6 +261,9 @@ def discover(repo, base, tip, *, commits=100, files=500, width=20, size=256000):
             continue
         if "file budget exhausted" in gaps:
             break  # never count part of a commit
+        tests = sorted(
+            path for _, path, _, after, _ in rows if is_test(path) and int(after, 16)
+        )
         for left, right in itertools.combinations(sorted(edits), 2):
             a, b = edits[left], edits[right]
             arrows = []
@@ -266,17 +278,20 @@ def discover(repo, base, tip, *, commits=100, files=500, width=20, size=256000):
                     "imports": arrows,
                     "same_shape": bool(a.shapes & b.shapes),
                     "shared_lookup_keys": sorted(a.keys & b.keys),
+                    "tests": tests,
                 }
             )
     for paths, events in sorted(pairs.items()):
         if len(events) >= 2:
             reasons = selection_reasons(events)
-            if reasons:
+            if not reasons:
+                report["pairs_without_signals"] += 1
+            elif any(is_test(path) for event in events for path in event["edits"]):
+                report["test_pairs_excluded"] += 1
+            else:
                 report["leads"].append(
                     {"paths": paths, "evidence": reasons, "events": events}
                 )
-            else:
-                report["pairs_without_signals"] += 1
     return report
 
 
