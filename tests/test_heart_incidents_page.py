@@ -22,6 +22,7 @@ import _heart_incidents as H  # noqa: E402
 import test_heart_incidents as hi  # noqa: E402
 from _shift_fixtures import _batch  # noqa: E402,F401
 import _incidents as inc  # noqa: E402
+import _recovery as rcv  # noqa: E402
 
 RUN = "https://github.com/org/hub/actions/runs/{}"
 BOARDS = {"brain": "https://o.github.io/PyAutoBrain/"}
@@ -175,10 +176,9 @@ def test_who_has_it_follows_the_record(tmp_path):
     waiting = who(fixed(incident(), merged=None))
     assert waiting["who"].startswith("The repair alpha#7 was open when last checked")
     lists = 'active.md lists its task as "building".'
-    begun = who(told(incident(), "x", "claimed", "active/fix_a.md", facts=lists))
+    begun = who(told(incident(), rcv.SEE, "claimed", "active/fix_a.md", facts=lists))
     assert begun["who"] == f"As of the pass on 2 Mar 2026, 11:00 UTC: {lists}"
-    assert begun["waits"] == ("Nothing is on record as waiting for you, as of the pass on "
-                              "2 Mar 2026, 11:00 UTC.") and "needs_you" not in begun
+    assert begun["waits"] == begun["next"] == f"As of the pass on 2 Mar 2026, 11:00 UTC: {rcv.SEE}"
     assert begun["tasks"][0]["url"].endswith("/blob/main/active/fix_a.md")
     assert who(told(incident(), kind="name", task="draft/x.md"))["who"].endswith("A task is filed.")
 

@@ -647,8 +647,9 @@ def _prove_fixes(reads: _Reads, runs: list[dict], records) -> None:
                 f"repos/{reads.owner}/{repo}/compare/{oid}...{sha}", "{status}")
             if said and said.get("status") in ("ahead", "identical"):
                 run["contains_fixes"].append(name)
-    # A failed run closes nothing, so what is not known of one is no gap in the evidence.
-    for outcome in ("failure", "success"):
+    # A failed run closes nothing, so what is not known of one is no gap in the evidence,
+    # and it is compared last: the calls left go to the passing runs first.
+    for outcome in ("success", "failure"):
         before = list(reads.unread)
         _each(reads, "recorded fixes", prove, [r for r in runs if r["conclusion"] == outcome],
               lambda run: None)

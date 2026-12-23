@@ -13,8 +13,8 @@ nothing else, diagnoses nothing and starts nothing. The rules:
   an older run is said to be unread, because the same sentence can hide another failure;
 - the next step of an incident is the one the recovery pass stored (`next`), which is what
   its brief says, shown with the time of that pass. This module works none out. It only
-  says that a step is out of date: its task has moved, or it is a day old. What the record does
-  not hold as waiting for the human is said as that, and never as "nobody is needed";
+  says that a step is out of date: its task has moved, or it is a day old. It never
+  concludes from the record that nothing waits for the human;
 - `What this blocks` is Heart's development-ship rule (`AUTONOMY.md`, leg 4);
 - every text from the record or the feed goes through `_Read.text`, is escaped when
   drawn, and may link to https://github.com/ only.
@@ -318,11 +318,9 @@ class _Read:
                 else "The failure is recorded, and no cause is confirmed."]
         done += ["A task is filed."] if i["tasks"] else []
         done += [f"{f['name']} merged {_when(f['merged_at'])}." for f in i["fixes"] if f["merged_at"]]
-        waits = i["next"] if not i["next_is_current"] or i["next_kind"] in self.rcv.WAITING else \
-            f"{self.rcv.NOTHING}, as of the pass on {_when(i['next_as_of'])}."
         asked = i["question"] if i["next_kind"] == "question" else ""
         return {"who": " ".join(filter(None, [*who, i["facts"]])), "done": " ".join(done),
-                "waits": f"{waits} {asked}".strip()}
+                "waits": f"{i['next']} {asked}".strip()}
 
     def timeline(self, rec: dict) -> list[dict]:
         """The record's own history in words, oldest first. Readings that only saw it

@@ -46,16 +46,14 @@ MAIN_CI = {"lib_ci": "library", "ws_ci": "workspace"}
 RELEASE = ("you, by asking for a release rehearsal with /release. The nightly release runs the "
            "same checks, but only when a release repository has changed and nothing stops it, "
            "so do not count on it")
-#: Every kind of next step, and how the headline counts it. The first four wait for the
-#: human. Of the others the record says only what it holds, never that nobody is needed.
+#: Every kind of next step, and how the headline counts it.
 KINDS = {
     "question": ("question", "questions"), "review": ("repair to merge", "repairs to merge"),
     "confirm": ("run to start", "runs to start"), "name": ("task to name", "tasks to name"),
     "claimed": ("claimed", "claimed"), "picked": ("named in this brief", "named in this brief"),
     "look": ("task to look into", "tasks to look into"), "file": ("not filed", "not filed"),
     "elsewhere": ("not listed now", "not listed now"), "start": ("with no task", "with no task")}
-WAITING = tuple(KINDS)[:4]
-NOTHING = "Nothing is on record as waiting for you"
+SEE = "See its status above: whether it waits for you is not judged here."
 STEP = 700                   # characters of a next step
 #: How a run ends that tested nothing to the end.
 UNFINISHED = {"cancelled", "skipped", "stale", "startup_failure", "action_required", ""}
@@ -737,26 +735,47 @@ class _Pass:
         self.rows.sort(key=lambda r: (not r["listed"], not r["question"]))
         return list(self.records.values())
 
-    def uncovered(self, rec: dict, x: dict) -> list[str]:
-        """The failing checks that no task about this incident covers, if it has a task."""
-        lane, about = x["lane"], [p for p in {x["path"], *x["lane"].prompts} if p]
-        held = [r for r in (x["d"] or {}).get("repairs") or [] if r["name"] in (
-            x["path"], x["claimed"]) and r["match"] == "known"]
-        if self.own_task(rec) or not (about or x["claimed"]) or any(
-                r["how"] == "names the failing run" for r in held) or lane.covers >= {
-                    r["id"] for r in rec["reasons"].values()}:
-            return []
-        texts = [self.docs.get(p, "") for p in about] + [
+    def coverage(self, rec: dict, x: dict) -> str:
+        """The failing checks that no task about this incident names, in words, or that it
+        cannot be told. "" if they are all named, or if there is no task."""
+        lane, own = x["lane"], self.own_task(rec)
+        tasks = [p for p in {x["path"], own, *lane.prompts} if p]
+        if not (tasks or x["claimed"]) or lane.covers >= {r["id"] for r in rec["reasons"].values()}:
+            return ""
+        texts = [self.docs.get(p, "") for p in tasks] + [
             f"{i.get('title')} {i.get('body')}" for i in self.known.get("issues") or []
             if f"{i.get('repo')}#{i.get('number')}" == x["claimed"]]
+        vague = any(r["how"] == "names the failing run" and r["match"] == "known"
+                    and r["name"] in (x["path"], x["claimed"])
+                    for r in (x["d"] or {}).get("repairs") or []) or not any(texts)
 
-        def names(text, check):  # a generated one is about its own keys only
+        def named(text, check):
+            """True, False, or None: it names the script and not whose, or not which test."""
+            head, _, test = check.partition("::")
+            project, _, script = head.partition(":")
             keys = mwr.source_keys_of(text) or mwr.generated_keys(text)
-            return check.partition("::")[0] in map(mwr.key_check, keys) if keys else \
-                check.partition(":")[2].partition("::")[0] in text
-        return sorted(c for c in {e["check"] for e in rec["failures"].values()
-                                  if e["state"] == "failing"} - lane.covers
-                      if (not any(names(t, c) for t in texts) if ".py" in c else lane.covers))
+            if f'"{plain(check, 160)}"' in text:  # as `_finding` lists it
+                return True
+            if ".py" not in check:
+                return check in text or (False if lane.covers else None)
+            if keys and not mwr.of_incident(text):  # a generated one is about its keys only
+                return head in map(mwr.key_check, keys)
+            said = [(m[1] and inc._check(f"{m[1]}:{script}") == head, m[2]) for m in re.finditer(
+                rf"(?<![\w.-])(?:([\w.-]+)[:/])?{re.escape(script)}(?:::([\w:.-]+))?(?!\w)", text)]
+            if any(whose and which in (None, test) for whose, which in said):
+                return True
+            return None if any(whose is None and not keys or whose and test.startswith(f"{which}[")
+                               for whose, which in said) else False
+        gaps, unknown = [], False
+        for c in sorted({e["check"] for e in rec["failures"].values() if e["state"] == "failing"}
+                        - lane.covers):
+            says = [named(t, c) for t in texts]
+            if True not in says:
+                unknown |= vague or None in says
+                gaps += [] if vague or None in says else [c]
+        return " ".join(filter(None, [gaps and f"No task names {', '.join(gaps[:5])}" + (
+            f" and {len(gaps) - 5} more" if len(gaps) > 5 else "") + ".",
+            unknown and "Which checks its task covers is not on record."]))
 
     def on_record(self, rec: dict, x: dict) -> tuple[str, str]:
         """(claimed | picked | "", what the record holds of its task, in words)."""
@@ -773,9 +792,7 @@ class _Pass:
                                     "launched is not recorded here.")
         elif path:
             said = "Its task is filed, and active.md does not list it."
-        left = self.uncovered(rec, x)
-        return kind, (said + (f" No task covers {', '.join(left[:5])}" + (
-            f" and {len(left) - 5} more" if len(left) > 5 else "") + "." if left else "")).strip()
+        return kind, f"{said} {self.coverage(rec, x)}".strip()
 
     def row(self, rec: dict, x: dict) -> dict:
         """The words for one incident: who has it, what comes next, its task."""
@@ -811,13 +828,13 @@ class _Pass:
                 f"The fix is merged and not confirmed yet. Who can start the run that shows it: "
                 f"{proof['who']}. {proof['words'][:1].upper()}{proof['words'][1:]}.")
         elif held == "claimed":
-            kind, step = "claimed", f"{gone} {NOTHING}."
+            kind, step = "claimed", f"{gone} {SEE}"
         elif gone:
             kind, step = "elsewhere", f"{gone} Run /shift --recovery after Heart's next reading."
         elif x["left"]:
             kind, step = "file", x["left"]["do"] + (f" {first}" if x["left"].get("you") else "")
         elif held:
-            kind, step = "picked", f"{NOTHING}."
+            kind, step = "picked", SEE
         elif x["claimed"] or path.startswith("active/"):
             kind, step = "look", f"Find out whether someone works on it. {first}"
         elif path:
@@ -1024,7 +1041,8 @@ def section(res: dict) -> str:
                                         if len(r["checks"]) > 1 else "")
         L += ["", f"- **{plain(r['incident'])}** ({plain(r['stage'])}{', new' * r['new']}): {what}"
               if r["incident"] else f"- **Not recorded**: {what}",
-              f"  - Owner: {plain(r['owner'])}", f"  - Next: {plain(r['next'], STEP)}"]
+              f"  - Owner: {plain(r['owner'])}", "  - Next: " + plain(r["next"], STEP).replace(
+                  "See its status above", "See its status in the Record line")]
         L += [f"  - Record: {plain(r['on record'], STEP)} (as of {res['at']})"] \
             if r.get("on record") else []
         L += [f"  - {name.capitalize()}: {plain(r[name], 300)}" for name in (

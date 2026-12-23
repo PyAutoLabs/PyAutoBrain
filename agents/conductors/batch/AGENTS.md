@@ -551,8 +551,9 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
   gives what they hold, with the time of the pass: the `status:` under which `active.md` lists the
   task (its own block only, never a mention in another), or that this brief names the task, and
   that a launch is not recorded there. A shadow or preview brief stores no pick. The line also
-  names the failing checks that no task covers. A question, a repair to merge, a run to start and
-  a task to name wait for the human; else "Nothing is on record as waiting for you".
+  gives the failing checks that no task names with their project, or says that this is not on
+  record. For a claimed task and one that this brief names, the step points to that line and says
+  that whether it waits for the human is not judged.
 - **A merged repair** waits for a run. The nightly release starts only when a release repository
   has changed, so a `/release` rehearsal is the sure way to confirm one.
 - **The next step** of each open incident is stored on it as `next`: the `Next` line of this

@@ -861,6 +861,18 @@ def test_a_failed_run_not_shown_to_have_a_fix_is_no_gap_in_the_evidence(gh, tmp_
     assert collect(mind=tmp_path, records=[rec])[0]["unread"]
 
 
+def test_passing_runs_are_compared_before_failed_ones(gh, tmp_path, monkeypatch):
+    """The calls are limited, and only a passing run can close an incident."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    real, seen = gather._Reads.api, []
+    monkeypatch.setattr(gather._Reads, "api", lambda self, part, path, *a, **k: (
+        seen.append(path[-1]) if "/compare/f" in path else None) or real(self, part, path, *a, **k))
+    collect(mind=tmp_path, records=[rec])
+    assert "c" in seen and "b" in seen and seen.index("b") > max(
+        i for i, x in enumerate(seen) if x == "c")
+
+
 def test_a_failed_run_is_shown_to_have_a_fix_too(gh, tmp_path, monkeypatch):
     """Without that, no failure after a merge could show that the repair did not hold."""
     (rec,) = inc.observe([], inc.read(world(), NOW))["records"]

@@ -1412,7 +1412,7 @@ def summary(rec: dict) -> dict[str, str]:
             "cause": (rec.get("cause") or {}).get("text") or "not known",
             # This text is read long after it is written, so it says until when it holds.
             "next": told and f"As of {_stamp(told['at'])} (out of date {PASS_H} h later, then run "
-            f"/shift --recovery): {told['step']} {told.get('facts') or ''}".strip()
+            f"/shift --recovery): {told.get('facts') or ''} {told['step']}"
             or rec.get("question") or rec.get("blocked_on")
             or (f"needs a human: {asked[0]}" + (
                 f" and {len(asked) - 1} more" if len(asked) > 1 else "") if asked else "")
@@ -1438,7 +1438,7 @@ def ops(records: list[dict], changed, base: list[dict], main: str) -> list[dict]
             continue  # another writer of the same reading got there first
         if row[KEY] in unread or now.get(row[KEY]) != was.get(row[KEY]):
             clash.append(row[KEY])
-        cells = [html.escape(re.sub(r"[|\s]+", " ", str(v)).strip()[:400 if k == "next" else 160],
+        cells = [html.escape(re.sub(r"[|\s]+", " ", str(v)).strip()[:600 if k == "next" else 160],
                              quote=False) for k, v in summary(row).items()]
         out += [{"op": "jsonl-upsert", "path": JSONL, "key": KEY, "row": row},
                 {"op": "table-upsert", "path": PAGE, "key": row[KEY],

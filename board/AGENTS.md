@@ -185,10 +185,9 @@ worked, so the section is called Heart incidents. Its rules:
 - a missing, stale or unreadable input reads "unknown", never healthy or zero;
 - a RED reason that no open incident has is "unowned"; one whose incident is about an older
   run is not called owned;
-- what waits for the human is the `next` that the recovery pass stored, with the time of that pass.
-  It is called out of date after 24 h, or when its task has moved. Where the pass recorded nothing
-  that waits, the page says "Nothing is on record as waiting for you", and never that nobody is
-  needed;
+- "Is anything waiting for me?" always gives the `next` that the recovery pass stored, with the
+  time of that pass, and never concludes that nothing waits.
+  It is called out of date after 24 h, or when its task has moved;
 - what is blocked follows the development-ship rule (`AUTONOMY.md`, leg 4). A RED library blocks
   itself and the libraries it is built on; a RED workspace blocks only itself. It covers only the
   main CI that Heart's verdict judges, and says so;
