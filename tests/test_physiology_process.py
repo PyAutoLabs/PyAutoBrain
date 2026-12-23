@@ -73,7 +73,7 @@ def test_a_matching_process_line_is_read_and_accepted():
     ("  - process: growth\n  - goals:\n    - 1. maintenance: x\n" + MAINTENANCE_BLOCK,
      "growth but the brief has a `maintenance:` block"),
     ("  - process: metabolism\n  - goals:\n    - 1. x\n", "metabolism — not live yet"),
-    ("  - process: remodelling\n  - goals:\n    - 1. x\n", "remodelling — not live yet"),
+    ("  - process: remodelling\n  - goals:\n    - 1. x\n", "remodelling — Remodelling (architecture orchestrator) runs only as a block"),
     ("  - process: adaptation\n  - goals:\n    - 1. x\n",
      "adaptation — Adaptation (experiment orchestrator) runs only as a block under processes:"),
     ("  - process: life\n  - goals:\n    - 1. x\n", "life — not a process"),
@@ -95,7 +95,7 @@ def test_an_unknown_process_line_still_tags_by_the_shape():
 
 
 def test_the_live_processes_come_from_the_registry():
-    assert _physiology.LIVE_PROCESSES == ("growth", "homeostasis", "adaptation")
+    assert _physiology.LIVE_PROCESSES == ("growth", "homeostasis", "adaptation", "remodelling")
     assert _brief.LIVE_PROCESSES is _physiology.LIVE_PROCESSES
 
 

@@ -72,7 +72,7 @@ PROCESSES = {
         'display': 'Remodelling',
         'descriptive': 'architecture orchestrator',
         'kind': 'process',
-        'status': 'building',
+        'status': 'live',
         'executor': 'review',
         'merge_tiers': (),
         'sources': ('reviews',),
@@ -95,7 +95,7 @@ PROCESSES = {
     },
 }
 #: The live processes: the values a brief's `process:` line may take.
-LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation')
+LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation', 'remodelling')
 # physiology_sync:end
 
 

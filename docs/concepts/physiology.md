@@ -28,7 +28,7 @@ together, as in "Growth (dev orchestrator)".
 | **Homeostasis (maintenance orchestrator)** | Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work. | live |
 | **Metabolism (science orchestrator)** | Will run science work. | planned |
 | **Adaptation (experiment orchestrator)** | Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. | live |
-| **Remodelling (architecture orchestrator)** | Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. | building |
+| **Remodelling (architecture orchestrator)** | Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. | live |
 <!-- physiology_sync:end -->
 
 A **shift** is one unattended working session: you write a short plan for it
@@ -41,8 +41,8 @@ and so does the Mind's dashboard while a shift is running.
 
 Testing is part of Homeostasis, not a process of its own.
 
-Remodelling (architecture orchestrator) is still being built, so no shift can run
-it. [Remodelling reviews](remodelling.md) explains what it does.
+Remodelling (architecture orchestrator) runs only the reviews a brief names, in room
+nothing else wants. [Remodelling reviews](remodelling.md) explains it.
 
 ## Autonomic (master orchestrator)
 

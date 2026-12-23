@@ -2077,7 +2077,7 @@ def review_forecast(counters: dict) -> int | str:
 #: The usage rows a process's totals count: its picks' workers and their
 #: PRs' close-outs. Attention sessions are the shift's own (their
 #: sub-budget is carved out of the whole), never a process's.
-PROCESS_USAGE_KINDS = ("worker", "closeout")
+PROCESS_USAGE_KINDS = ("worker", "closeout", "review")
 
 
 def process_totals(counters: dict, brief: dict | None) -> dict:
@@ -2100,9 +2100,9 @@ def process_totals(counters: dict, brief: dict | None) -> dict:
         if of(task) in out:
             out[of(task)]["picks"] += 1
     for u in (counters.get("usage") or {}).values():
-        p = of(u.get("task"))
+        p = u.get("process") or of(u.get("task"))
         if p in out and u.get("kind") in PROCESS_USAGE_KINDS:
-            out[p]["sessions"] += int(u.get("kind") == "worker")
+            out[p]["sessions"] += int(u.get("kind") in ("worker", "review"))
             out[p]["tokens"] += int(u.get("total") or 0)
     for pr in merged_prs(counters):
         process = of(pr["task"])
@@ -2134,6 +2134,17 @@ PROCESS_SECTION_PREFIX = "### Process: "
 
 #: The heading of an Adaptation-only shift's steps section (phase 15d).
 ADAPTATION_SECTION = "### Adaptation steps"
+
+
+#: The heading of a Remodelling-only shift's reviews.
+REVIEWS_SECTION = "### Remodelling reviews"
+
+
+def review_lines(brief: dict, counters: dict) -> list[str]:
+    """What each review a `remodelling:` block names found, or why it did not
+    run. A shadow shift runs none."""
+    import _reviews  # noqa: E402 — deferred: it imports `_brief`
+    return _reviews.digest_lines(brief, counters)
 
 
 def step_state(url: str, counters: dict) -> str:
@@ -2195,7 +2206,9 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     which gets its steps section."""
     if not _brief.is_multi(brief):
         steps = adaptation_lines(brief, counters, mind)
-        return ["", ADAPTATION_SECTION] + steps if steps else []
+        reviews = review_lines(brief, counters)
+        return (["", ADAPTATION_SECTION] + steps if steps else []) \
+            + (["", REVIEWS_SECTION] + reviews if reviews else [])
     totals = process_totals(counters, brief)
     forecast = process_forecast(counters, brief)
     budget = brief.get("review-minutes", {}).get("value", "?")
@@ -2209,6 +2222,7 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
         p = (picks.get(w.get("task")) or {}).get("process")
         if p and not str(w.get("key") or "").startswith("launch-"):
             started[p] = started.get(p, 0) + 1
+    started[_brief.REMODELLING] = len(counters.get("reviews") or {})
     out = []
     for name, t in totals.items():
         label = _brief.PROCESSES[name]["label"] if name in _brief.PROCESSES else name
@@ -2233,6 +2247,8 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
                 for m in moves if m.get("to") == name]
         if name == _brief.ADAPTATION:
             out += adaptation_lines(brief, counters, mind)
+        if name == _brief.REMODELLING:
+            out += review_lines(brief, counters)
     unassigned = len(merged_prs(counters)) - sum(t["merges"] for t in totals.values())
     if unassigned:
         out.extend(["", f"Unassigned merges across the shift: {unassigned}"])

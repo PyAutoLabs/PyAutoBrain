@@ -44,9 +44,9 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   How to use them: `docs/concepts/remodelling.md`.
 - `process_remodelling.py` — Remodelling (architecture orchestrator): the reviews a
   brief's `remodelling:` block names (`<library> <base>..<tip>`), why each cannot
-  run, and the digest line. Its executor, `review`, only reads, and the registry
-  refuses it a merge tier. Its status is `building`, so `brief --check` refuses the
-  block and nothing dispatches it.
+  run, and a planner that prints the lines to name. Its executor, `review`, only
+  reads, and the registry refuses it a merge tier. The batch conductor's
+  `_reviews.py` runs them.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the
@@ -78,8 +78,7 @@ Epic physiology-life phase 3: each answer delegates to the batch conductor's exi
 code, and the watcher's tick does not call these modules for decisions yet. A brief's
 `process:` line (`_brief.process_of`) and the event, counter and digest tags say which
 process a shift runs as. Adaptation (experiment orchestrator) is live only as a block
-under `processes:`. Metabolism (science orchestrator) is planned and has no module. Remodelling
-(architecture orchestrator) is building and no brief can run it. Autonomic (master orchestrator) is not a
+under `processes:`. Metabolism (science orchestrator) is planned and has no module. Autonomic (master orchestrator) is not a
 process. Life names the processes running together, one cycle per shift (renamed
 2026-12-08; it was the master's name). Never write a bare `life` identifier: it
 matches `lifecycle`.

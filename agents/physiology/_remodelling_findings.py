@@ -160,11 +160,15 @@ def read(text):
     return rows, problems
 
 
-def load(mind):
-    """The recorded rows. Refuses when any line cannot be read."""
+def load(mind, ref=None):
+    """The recorded rows, in the working tree or at `ref` when the Mind is a Git
+    checkout that has it. Refuses when any line cannot be read."""
     path = Path(mind) / FINDINGS_JSONL
     try:
-        text = path.read_text(encoding="utf-8")
+        if ref and _exists(mind, ref, FINDINGS_JSONL):
+            text = git(mind, "show", f"{ref}:{FINDINGS_JSONL}").decode("utf-8")
+        else:
+            text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:

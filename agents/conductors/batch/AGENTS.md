@@ -1943,6 +1943,16 @@ and `--stream` (`_reflexes.watcher_silence`), never by the tick itself.
 `pyauto-brain physiology reflexes --replay <slot>` runs a recorded slot's
 `tick.log` through the reflexes.
 
+**Remodelling (architecture orchestrator) reviews.** `_reviews.py` runs the reviews
+a brief's `remodelling:` block names, and nothing without one. `_tick_body` polls a
+live one after attention, and starts the next after `_pass` and the allocator, when
+no task is startable. A review has no lease, pick, PR or close-out: its state is
+`counters["reviews"]`, its files `reviews/<n>/`, its usage kind `review`. It counts
+toward `max-workers`, `max-sessions` and its own share, and is stopped when a task is
+refused by `max-workers`. It runs with `ATTENTION_BLANK_ENV` blanked and
+`REVIEW_DENY`. It holds `early_close_ready`, and STOP, the shift's end, the late
+sweep and an early close end it. `docs/concepts/remodelling.md` has the rules.
+
 **Autonomic (master orchestrator)'s attention (physiology-life phases 5a and
 5b).** `agents/physiology/_attention.py` holds attention's rules and record;
 the tick calls it. After `_record_events` (which now returns the new events),

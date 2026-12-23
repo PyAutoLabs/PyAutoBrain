@@ -68,7 +68,7 @@ def test_registry_holds_five_processes_and_autonomic_with_their_paired_names():
     assert [n for n, k in kinds.items() if k == "supervisor"] == ["autonomic"]
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
-                      "adaptation": "live", "remodelling": "building",
+                      "adaptation": "live", "remodelling": "live",
                       "autonomic": "building"}
 
 
@@ -145,8 +145,8 @@ def test_a_missing_marker_pair_is_named(tmp_path):
     # A read-only review never merges, before or after it goes live.
     (("executor: review\n    merge-tiers: []", "executor: review\n    merge-tiers: [notify]"),
      "executor review is read-only and never merges"),
-    (("status: building\n    sources: [reviews]\n    executor: review\n    merge-tiers: []",
-      "status: live\n    sources: [reviews]\n    executor: review\n    merge-tiers: [glance]"),
+    (("status: live\n    sources: [reviews]\n    executor: review\n    merge-tiers: []",
+      "status: building\n    sources: [reviews]\n    executor: review\n    merge-tiers: [glance]"),
      "executor review is read-only and never merges"),
     (("    code: \"\"\n", ""), "missing code"),
     (("    role: \"Will run science work.\"\n",
