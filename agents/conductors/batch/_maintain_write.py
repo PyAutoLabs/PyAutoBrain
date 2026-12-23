@@ -396,14 +396,24 @@ def active_text(mind: Path) -> str:
 
 def started(path: str, active: str) -> bool:
     """Someone works on this prompt: it is in `active/`, or `active.md` claims it."""
-    return path.startswith("active/") or claimed(path, active)
-
-
-def claimed(path: str, active: str) -> bool:
-    """`active.md` claims this prompt, wherever its file is."""
-    return bool(path) and re.search(
+    return path.startswith("active/") or bool(path) and re.search(
         rf"(?m)^## {re.escape(Path(path).stem)}\s*$|/{re.escape(Path(path).name)}\b",
         active) is not None
+
+
+def listed(path: str, issue: str, active: str) -> tuple[bool, str]:
+    """(does `active.md` list this prompt or `<repo>#<number>` as a task, its `status:`).
+    Only a task's own heading, `prompt:` or `issue:` line counts, and no mention of it in
+    another block. For what is said of a task: `started` decides what is held."""
+    repo, _, number = issue.partition("#")
+    own = ([rf"\A## {re.escape(Path(path).stem)}[ \t]*$",
+            rf"^- prompt:.*(?<![\w.-]){re.escape(Path(path).name)}(?![\w-])"] if path else []) + (
+        [rf"^- issue:.*/{re.escape(repo)}/issues/{re.escape(number)}(?![\w/])"] if issue else [])
+    for block in re.split(r"(?m)^(?=## )", active):
+        if block.startswith("## ") and any(re.search(p, block, re.M) for p in own):
+            said = re.search(r"(?m)^- status:[ \t]*(.*)$", block)
+            return True, said.group(1).strip() if said else ""
+    return False, ""
 
 
 def key_check(key: str) -> str:

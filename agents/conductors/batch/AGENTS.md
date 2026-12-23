@@ -535,9 +535,8 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **The record on main.** Main is fetched before the pass and again at the write, 30 s
   at most each. If a row changed between them the pass is redone once, then reported and
   not written. Every op is checked before any is applied.
-- **Counted:** "in hand" is work someone has started: an open pull request, or a task
-  or issue that `active.md` claims. Tasks nobody has claimed, and
-  merged fixes that no run has tested, are counted apart.
+- **Counted:** each cause once, by its kind of next step (`KINDS` in `_recovery.py`): for
+  example "3 questions, 2 repairs to merge, 9 tasks to name, 4 claimed".
 - **Fixed, not confirmed.** Once every recorded fix is merged the incident is
   `awaiting-validation`. The section then says which check must pass, in which workflow,
   with which fixes and commits (`validation`), and who or what starts that run. No single
@@ -548,13 +547,18 @@ alone (`/shift --recovery`): no brief, issue or launch. The watcher never runs i
 - **Once closed,** a `recovered` line records what else ended in the same pass, what Heart
   still listed as RED and Heart's own verdict. `first_seen` is when Heart's log first shows
   the reason RED, unless another incident had the same reason since then.
-- **The human is needed** unless the pass can name who acts next without them. `KINDS` in
-  `_recovery.py` is the whole list: a task or issue that `active.md` claims, and a draft that this
-  brief's lane picked. A merged repair is not on it: the nightly release starts only when a
-  release repository has changed, so a `/release` rehearsal is the sure way to confirm one.
+- **No text says that the human is not needed.** The records cannot show it. The `Record` line
+  gives what they hold, with the time of the pass: the `status:` under which `active.md` lists the
+  task (its own block only, never a mention in another), or that this brief names the task, and
+  that a launch is not recorded there. A shadow or preview brief stores no pick. The line also
+  names the failing checks that no task covers. A question, a repair to merge, a run to start and
+  a task to name wait for the human; else "Nothing is on record as waiting for you".
+- **A merged repair** waits for a run. The nightly release starts only when a release repository
+  has changed, so a `/release` rehearsal is the sure way to confirm one.
 - **The next step** of each open incident is stored on it as `next`: the `Next` line of this
-  section, its kind, the task, the time of the pass, and what the runs since the merge say of the
-  repair. `incidents.md` and the Homeostasis page show that step and work out none of their own.
+  section, its `Record` line, its kind, the task, the time of the pass, and what the runs since the
+  merge say of the repair. `incidents.md` and the Homeostasis page show those with their time and
+  work out none of their own. After 24 h they are out of date.
 - **"Did not hold"** is said only when a run that has the repair lists the check as failed. A
   cancelled run leaves the repair unconfirmed. A passing run that no longer lists the check settles
   nothing, so the human is asked.

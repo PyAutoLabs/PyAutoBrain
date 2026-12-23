@@ -54,8 +54,8 @@ def incident(n=1, script="scripts/a.py", *, why=None, **more):
 
 def told(rec, step="Read the failing run.", kind="start", task="", at=hi.t(11), **more):
     """`rec` with the next step as the recovery pass stores it."""
-    return {**rec, "next": {"step": step, "kind": kind, "task": task, "at": at, "claim": "",
-                            "human": kind not in ("claimed", "picked"), "repair": "", **more}}
+    return {**rec, "next": {"step": step, "kind": kind, "task": task, "at": at, "facts": "",
+                            "repair": "", **more}}
 
 
 def fixed(rec, merged=hi.t(6), number=7):
@@ -109,7 +109,8 @@ def test_the_questions_come_in_order_and_each_is_answered(tmp_path):
     said = answers(data)
     assert "a.py in alpha. Cause not known yet." in said[H.QUESTIONS[0]]
     assert "beta: CI failure: Unowned" in said[H.QUESTIONS[0]]
-    assert "Not yet." in said[H.QUESTIONS[1]] and "Nobody yet. Run /shift --recovery" in said[H.QUESTIONS[1]]
+    assert "No task or open repair is on record." in said[H.QUESTIONS[1]]
+    assert "No open incident has it. Run /shift --recovery" in said[H.QUESTIONS[1]]
     assert "Run /shift --recovery" in said[H.QUESTIONS[3]]
     assert "hub/Integrate must finish and list alpha:scripts/a.py as passed" in said[H.QUESTIONS[4]]
     index, _, feed = draw(data, tmp_path)
@@ -168,16 +169,18 @@ def test_who_has_it_follows_the_record(tmp_path):
     for path in ("active/fix_a.md", "draft/x.md"):
         (home / path).parent.mkdir()
         (home / path).write_text("# Fix a\n")
-    (home / "active.md").write_text("## fix_a\n- prompt: active/fix_a.md\n")
 
     def who(rec):
         return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
     waiting = who(fixed(incident(), merged=None))
     assert waiting["who"].startswith("The repair alpha#7 was open when last checked")
-    begun = who(told(incident(), "Its task is under way.", "claimed", "active/fix_a.md"))
-    assert begun["who"] == "Yes. Its task is under way." and begun["needs_you"] is False
+    lists = 'active.md lists its task as "building".'
+    begun = who(told(incident(), "x", "claimed", "active/fix_a.md", facts=lists))
+    assert begun["who"] == f"As of the pass on 2 Mar 2026, 11:00 UTC: {lists}"
+    assert begun["waits"] == ("Nothing is on record as waiting for you, as of the pass on "
+                              "2 Mar 2026, 11:00 UTC.") and "needs_you" not in begun
     assert begun["tasks"][0]["url"].endswith("/blob/main/active/fix_a.md")
-    assert who(told(incident(), kind="name", task="draft/x.md"))["who"].startswith("Not yet.")
+    assert who(told(incident(), kind="name", task="draft/x.md"))["who"].endswith("A task is filed.")
 
 
 # --- the next step is the pass's own (review items 1 and 2) ----------------------------------
@@ -186,7 +189,7 @@ def test_a_merged_repair_that_did_not_hold_is_not_done(tmp_path):
     rec = inc.move(fixed(incident()), "diagnosing", hi.t(9), "it still fails")
     data = see(mind(tmp_path, told(rec, repair="The repair alpha#7 did not hold.")), heart(reason()))
     said = answers(data)
-    assert "The repair alpha#7 did not hold. Not yet." in said[H.QUESTIONS[1]]
+    assert "The repair alpha#7 did not hold. No task or open repair is on record." in said[H.QUESTIONS[1]]
     # Without the pass's word for it, the page does not claim it.
     said = answers(see(mind(tmp_path, told(rec)), heart(reason())))
     assert "alpha#7 is merged, and no run has confirmed it." in said[H.QUESTIONS[1]]
@@ -197,52 +200,38 @@ def test_what_waits_is_what_the_pass_said_with_its_time(tmp_path):
     def waits(rec):
         return see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
     dated = "As of the pass on 2 Mar 2026, 11:00 UTC: "
-    assert waits(told(incident(), "Fix the red CI."))["waits"] == dated + "Fix the red CI."
+    assert waits(told(incident(), "Fix the red CI.", "name"))["waits"] == dated + "Fix the red CI."
     asked = inc.move(incident(), "awaiting-human", hi.t(4), "asked", question="Q3: Intended?")
-    assert waits(told(asked, "Answer Q3 (/questions)."))["waits"] == \
+    assert waits(told(asked, "Answer Q3 (/questions).", "question"))["waits"] == \
         dated + "Answer Q3 (/questions). Q3: Intended?"
     for old in (incident(), {**incident(), "next": "x"}, {**incident(), "next": {"step": "x"}},
                 told(incident(), step=""), fixed(incident()), told(incident(), at="")):
         row = waits(old)
         assert row["waits"] == "The next step is not on record. Run /shift --recovery in a chat."
-        assert row["needs_you"] is True
-    # Neither a missing flag nor a kind that this version does not know frees the human.
-    for odd in ({"human": None}, {"kind": "new"}, {"kind": None}):
-        assert waits(told(incident(), **{"kind": "picked", **odd}))["needs_you"] is True
+        assert row["facts"] == ""
 
 
-@pytest.mark.parametrize("kind, task, claim, active, why", [
-    ("claimed", "active/gone.md", "", "## gone\n", "its task is no longer at active/gone.md"),
-    ("claimed", "active/fix_a.md", "", "", "active.md no longer claims its task"),
-    ("claimed", "", "alpha#5", "/alpha/issues/55\n", "active.md no longer claims its task"),
-    ("name", "active/fix_a.md", "", "## fix_a\n", "active.md claims its task now"),
-    ("claimed", "active/fix_a.md", "", "## fix_a\n", ""),
-    ("claimed", "", "alpha#5", "/alpha/issues/5\n", "")])
-def test_a_step_whose_task_moved_is_out_of_date(tmp_path, kind, task, claim, active, why):
-    rec = told(incident(), "Its task is under way.", kind, task, claim=claim)
-    home = mind(tmp_path, rec)
-    (home / "active").mkdir()
-    (home / "active" / "fix_a.md").write_text("# Fix a\n")
-    (home / "active.md").write_text(active)
-    row = see(home, heart(reason()))["incidents"][0]
-    assert row["needs_you"] is bool(why)
-    if why:
-        assert f"is out of date: {why}. Run /shift --recovery in a chat." in row["waits"]
-        assert "under way" not in row["who"] + row["waits"]
+def test_a_step_whose_task_moved_is_out_of_date(tmp_path):
+    lists = 'active.md lists its task as "building".'
+    rec = told(incident(), "x", "claimed", "active/gone.md", facts=lists)
+    row = see(mind(tmp_path, rec), heart(reason()))["incidents"][0]
+    assert "is out of date: its task is no longer at active/gone.md. Run /shift --recovery" \
+        in row["waits"] and lists not in row["who"]
 
 
-def test_a_day_old_pass_no_longer_says_that_someone_else_acts(tmp_path):
-    def row(kind, now, doc):
-        rec = told(incident(), "x", kind, claim="")
-        return see(mind(tmp_path, rec), doc, now)["incidents"][0]
+@pytest.mark.parametrize("kind", ["claimed", "picked", "name", "confirm"])
+@pytest.mark.parametrize("verdict", ["red", "green", None])
+def test_a_day_old_step_is_out_of_date_whatever_heart_reads(tmp_path, kind, verdict):
+    home = mind(tmp_path, told(incident(), "Do this.", kind, facts="On record."))
     late = hi.t(12, day=3)
-    live = heart(reason(), at=hi.t(11, day=3))
-    assert row("picked", hi.t(12), heart(reason()))["needs_you"] is False
-    old = row("picked", late, live)
-    assert old["needs_you"] is True and "over 24 h ago, and Heart is not GREEN" in old["waits"]
-    assert row("picked", late, None)["needs_you"] is True           # Heart unknown is not GREEN
-    assert row("picked", late, heart(at=hi.t(11, day=3)))["needs_you"] is False
-    assert "As of the pass on 2 Mar" in row("start", late, live)["waits"]
+    doc = verdict and heart(*[reason()] * (verdict == "red"), at=hi.t(11, day=3))
+    old = see(home, doc, late)["incidents"][0]
+    assert old["waits"] == old["next"] == (
+        "The next step of the pass on 2 Mar 2026, 11:00 UTC is out of date: it is over 24 h old. "
+        "Run /shift --recovery in a chat.")
+    assert "On record." not in old["who"]
+    new = see(home, doc, hi.t(10, day=3))["incidents"][0]
+    assert "out of date" not in new["waits"] and "On record." in new["who"]
 
 
 # --- awaiting validation -------------------------------------------------------------------
@@ -446,7 +435,7 @@ def test_hostile_text_from_the_record_and_the_feed_is_inert(tmp_path):
     rec = incident(why={**reason(), "text": EVIL})
     rec.update(owner=EVIL, question=EVIL, blocked_on=EVIL, tasks=["draft/../../x.md", EVIL],
                next={"step": EVIL, "human": True, "task": EVIL, "at": hi.t(11), "kind": EVIL,
-                     "claim": EVIL, "repair": EVIL},
+                     "facts": EVIL, "repair": EVIL},
                cause={"text": EVIL, "status": EVIL}, stage="blocked", repos=[EVIL],
                fixes=[{"repo": 'a"><script>', "number": 1, "merged_at": "", "merge_commit": EVIL}])
     next(iter(rec["reasons"].values()))["id"] = EVIL

@@ -13,7 +13,8 @@ nothing else, diagnoses nothing and starts nothing. The rules:
   an older run is said to be unread, because the same sentence can hide another failure;
 - the next step of an incident is the one the recovery pass stored (`next`), which is what
   its brief says, shown with the time of that pass. This module works none out. It only
-  says that a step is out of date: its task has moved, or it is a day old and left it to others;
+  says that a step is out of date: its task has moved, or it is a day old. What the record does
+  not hold as waiting for the human is said as that, and never as "nobody is needed";
 - `What this blocks` is Heart's development-ship rule (`AUTONOMY.md`, leg 4);
 - every text from the record or the feed goes through `_Read.text`, is escaped when
   drawn, and may link to https://github.com/ only.
@@ -39,7 +40,6 @@ NOT_JUDGED = (" Heart's verdict leaves out CI in organ, developer and other repo
               "not gate a release. RED CI there also blocks shipping there, except in those that "
               "Heart does not watch, such as profiling and assistants: the checks of the pull "
               "request decide there.")
-PASS_H = 24            # how long a pass can say that somebody else acts next
 QUESTIONS = ("Why is Heart RED?", "Is somebody dealing with it?", "What has been done?",
              "Is anything waiting for me?", "What would show it is over?")
 STAGES = {
@@ -96,7 +96,6 @@ class _Read:
         self.mind, self.now, self.org = Path(mind), now, org
         self.doc = heart if isinstance(heart, dict) else {}
         self.records, self.record = self.read_record()
-        self.active = _recovery.mwr.active_text(self.mind)
 
     def text(self, value, limit: int = 200) -> str:
         """Untrusted text as one plain line: no link, mark, tag or local path."""
@@ -235,8 +234,8 @@ class _Read:
                   "commit": self.text(f["commit"], 10), "url": self.pull(f["name"])}
                  for f in proof["fixes"]]
         told = self.told(rec)
-        tasks = [{"path": t, "url": self.task(t), "claimed": self.rcv.mwr.claimed(t, self.active)}
-                 for t in ([told["task"]] if told["current"] else rec["tasks"]) if self.there(t)]
+        tasks = [{"path": t, "url": self.task(t)} for t in (
+            [told["task"]] if told["current"] else rec["tasks"]) if self.there(t)]
         notes = [h for h in rec["history"] if h["event"] == "still open"]
         ended = next((h for h in rec["history"] if h["event"] == "recovered"), {})
         out = {
@@ -256,7 +255,7 @@ class _Read:
             "fixes": fixes, "tasks": tasks, "question": self.text(rec["question"], 300),
             "blocked_on": self.text(rec["blocked_on"]),
             "next": told["words"], "next_as_of": told["at"], "next_is_current": told["current"],
-            "next_kind": self.text(told["kind"], 20), "needs_you": told["you"], "repair": told["repair"],
+            "next_kind": told["kind"], "facts": told["facts"], "repair": told["repair"],
             "over_when": self.text(proof["words"], 500), "who_can_start": self.text(proof["who"]),
             "commands": [str(page._public(c)) for c in proof["commands"]],
             "unit_tests": proof["unit_tests"],
@@ -281,59 +280,49 @@ class _Read:
             if self.there(path) else ""
 
     def told(self, rec: dict) -> dict:
-        """The next step that the last pass stored, with its time, or why it is of no use.
-        Without a current one the human is needed."""
-        old = self.inc._told(rec)
-        at, step = page._time(old.get("at")), self.text(old.get("step"), self.rcv.STEP)
-        task, claim = str(old.get("task") or ""), str(old.get("claim") or "")
-        repo, _, number = claim.partition("#")
-        claimed = self.rcv.mwr.claimed(task, self.active) or bool(claim) and re.search(
-            rf"{re.escape(repo)}/issues/{re.escape(number)}(?![\w/])", self.active) is not None
-        acts = bool(self.rcv.KINDS.get(str(old.get("kind")))) and old.get("human") is False
-        run = f"Run {RECOVER} in a chat."
-        out = {"at": page._iso(at), "current": False, "you": True, "task": "", "repair": "",
-               "kind": ""}
-        if not step or not at or at > self.now + timedelta(minutes=5):
+        """The next step that the last pass stored, with its time, or why it is of no use."""
+        old, run = self.inc._told(rec), f"Run {RECOVER} in a chat."
+        at, task = page._time(old.get("at")), str(old.get("task") or "")
+        out = {"at": page._iso(at), "current": False, "task": "", "repair": "", "kind": "",
+               "facts": ""}
+        if not at or at > self.now + timedelta(minutes=5):
             return dict(out, at=None, words=f"The next step is not on record. {run}")
-        why = (f"its task is no longer at {self.text(task)}" if task and not self.there(task) else
-               "active.md no longer claims its task" if old.get("kind") == "claimed" and not claimed
-               else "active.md claims its task now" if old.get("kind") in ("name", "look") and claimed
-               else f"it left the work to others over {PASS_H} h ago, and Heart is not GREEN"
-               if acts and self.now - at > timedelta(hours=PASS_H)
-               and self.heart()["verdict"] != "green" else "")
+        when = f"the pass on {_when(old['at'])}"
+        why = f"it is over {self.inc.PASS_H} h old" if self.now - at > timedelta(
+            hours=self.inc.PASS_H) else f"its task is no longer at {self.text(task)}" \
+            if task and not self.there(task) else ""
         if why:
-            return dict(out, words=f"The next step of the pass on {_when(old['at'])} is out of "
-                                   f"date: {why}. {run}")
-        return dict(out, current=True, you=not acts, task=task, kind=str(old.get("kind")),
+            return dict(out, words=f"The next step of {when} is out of date: {why}. {run}")
+        facts = self.text(old.get("facts"), self.rcv.STEP)
+        return dict(out, current=True, task=task, kind=self.text(old.get("kind"), 20),
                     repair=self.text(old.get("repair"), 300),
-                    words=f"As of the pass on {_when(old['at'])}: {step}")
+                    facts=facts and f"As of {when}: {facts}",
+                    words=f"As of {when}: {self.text(old['step'], self.rcv.STEP)}")
 
     def words(self, i: dict) -> dict:
         """The answers about one open incident: who, what was done, what waits."""
         merged = [f["name"] for f in i["fixes"] if f["merged_at"]]
         waiting = [f["name"] for f in i["fixes"] if not f["merged_at"]]
         # What the runs since the merge show is the pass's to say.
-        repair = (i["repair"] or f"The repair {page._join(merged)} is merged, and no run has "
-                  "confirmed it.") if merged else ""
-        if waiting:
-            who = (f"The repair {page._join(waiting)} was open when last checked, "
-                   f"{_when(i['last_observed'])}.")
-        elif merged and i["stage"] == "awaiting-validation":
-            who = repair
-        else:
-            home = f" It belongs to {i['owner']}." if i["owner"] not in ("", self.inc.OWNER) \
-                and i["owner"] not in merged and not i["owner"].endswith(".md") else ""
-            who = f"{repair} " + (
-                f"It is blocked: {i['blocked_on']}." if i["stage"] == "blocked" else
-                "Yes. " + self.rcv.KINDS[i["next_kind"]] if not i["needs_you"] else
-                f"Not yet.{home} " + ("A task is filed, and nobody has claimed it." if i["tasks"]
-                                      else "No task or open repair is on record."))
+        who = [f"The repair {page._join(waiting)} was open when last checked, "
+               f"{_when(i['last_observed'])}." if waiting else
+               i["repair"] or f"The repair {page._join(merged)} is merged, and no run has "
+               "confirmed it." if merged else ""]
+        if not waiting and i["stage"] != "awaiting-validation":
+            who += [f"It is blocked: {i['blocked_on']}." if i["stage"] == "blocked" else "",
+                    f"It belongs to {i['owner']}." if i["owner"] not in ("", self.inc.OWNER, *merged)
+                    and not i["owner"].endswith(".md") else "",
+                    "" if i["facts"] else "A task is filed." if i["tasks"] else
+                    "No task or open repair is on record."]
         done = [f"Its cause is {i['cause_status']}: {i['cause']}." if i["cause"]
                 else "The failure is recorded, and no cause is confirmed."]
         done += ["A task is filed."] if i["tasks"] else []
         done += [f"{f['name']} merged {_when(f['merged_at'])}." for f in i["fixes"] if f["merged_at"]]
-        waits = i["next"] + (f" {i['question']}" if i["question"] and i["next_is_current"] else "")
-        return {"who": who.strip(), "done": " ".join(done), "waits": waits}
+        waits = i["next"] if not i["next_is_current"] or i["next_kind"] in self.rcv.WAITING else \
+            f"{self.rcv.NOTHING}, as of the pass on {_when(i['next_as_of'])}."
+        asked = i["question"] if i["next_kind"] == "question" else ""
+        return {"who": " ".join(filter(None, [*who, i["facts"]])), "done": " ".join(done),
+                "waits": f"{waits} {asked}".strip()}
 
     def timeline(self, rec: dict) -> list[dict]:
         """The record's own history in words, oldest first. Readings that only saw it
@@ -447,7 +436,7 @@ def _answers(heart: dict, record: dict, reasons: list, live: list) -> list[dict]
     links = {i["id"]: [f["url"] for f in i["fixes"]] + [t["url"] for t in i["tasks"]] for i in live}
     run = f"Run {RECOVER} in a chat."
     who = gap + [_line(i["title"], i["who"], *links[i["id"]]) for i in live] + [
-        _line(r["text"], f"{'Unknown' if r['owner'] == 'unknown' else 'Nobody yet'}. {run}", r["run"])
+        _line(r["text"], f"{'Unknown' if r['owner'] == 'unknown' else 'No open incident has it'}. {run}", r["run"])
         for r in lost]
     done = gap + [_line(i["title"], i["done"]) for i in live] + [
         _line(r["text"], "Nothing is on record.") for r in lost]
@@ -576,7 +565,7 @@ def render_page(data: dict, theme, boards: dict) -> str:
                  ("Lasted" if i["resolved_at"] else "Open for", i["duration"] or "not a recovery"),
                  ("Cause", f"{i['cause']} ({i['cause_status']})" if i["cause"] else "not confirmed"),
                  ("Repair", page._join([f["name"] for f in i["fixes"]]) or "none on record")]
-        facts += [("Next", i["waits"]), ("Over when", i["over_when"])] if i["open"] else []
+        facts += [("On record", i["who"]), ("Next", i["next"]), ("Over when", i["over_when"])] if i["open"] else []
         links = [page._a(u, f"Run {u.rpartition('/')[2]}") for u in i["runs"][-3:]] + [
             page._a(f["url"], f["name"]) for f in i["fixes"] if f["url"]] + [
             page._a(t["url"], "Task") for t in i["tasks"] if t["url"]]

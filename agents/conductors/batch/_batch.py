@@ -3457,7 +3457,10 @@ def recovery_pass(mind: Path, a, lane: dict | None = None) -> tuple[str, str]:
     (`_recovery.run`), which `brief --new` runs before it allocates tasks. It
     writes only where `write_hold` allows, on a shadow compose too, as the
     maintenance writer does. `lane` is what the keep-Heart-green lane did just
-    before. A failure is text in the section."""
+    before; a brief that starts nothing has none of its picks. A failure is text in
+    the section."""
+    if lane and (not a.out or a.shadow):
+        lane = {**lane, "picks": []}
     try:
         import _recovery  # noqa: E402 — heart-recovery phase 5; never from the tick
         text = _recovery.section(_recovery.run(

@@ -849,6 +849,18 @@ def test_nothing_later_than_the_reading_is_used(gh, tmp_path):
     assert not by_id(ev, 40) and by_id(ev, 30) and known["pull_requests"] == []
 
 
+def test_a_failed_run_not_shown_to_have_a_fix_is_no_gap_in_the_evidence(gh, tmp_path):
+    """`unread` stops every closing of the pass, and a failed run closes nothing."""
+    (rec,) = inc.observe([], inc.read(world(), NOW))["records"]
+    rec["fixes"] = [{"repo": LIB, "number": 77, "merged_at": "2026-03-02T09:00:00Z"}]
+    gh.broken = {"/compare/f{40}[.]{3}b{40}": (1, "", "HTTP 404")}
+    ev, _ = collect(mind=tmp_path, records=[rec])
+    assert ev["unread"] == [] and by_id(ev, 40)[0]["contains_fixes"] == [f"{LIB}#77"]
+    assert by_id(ev, 20)[0]["contains_fixes"] == []
+    gh.broken = {"/compare/f{40}[.]{3}c{40}": (1, "", "HTTP 404")}       # the passing run's
+    assert collect(mind=tmp_path, records=[rec])[0]["unread"]
+
+
 def test_a_failed_run_is_shown_to_have_a_fix_too(gh, tmp_path, monkeypatch):
     """Without that, no failure after a merge could show that the repair did not hold."""
     (rec,) = inc.observe([], inc.read(world(), NOW))["records"]

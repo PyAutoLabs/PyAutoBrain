@@ -10,6 +10,7 @@ shared Mind. Nothing here reads a real Heart, GitHub or Mind.
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 import os
@@ -213,8 +214,7 @@ def test_the_same_red_over_three_composes_is_one_incident_task_and_question(seed
     assert seen[0] == seen[1] == seen[2]
     ids, tasks, questions = seen[0]
     assert len(ids) == len(tasks) == 3 and len(questions) == 2
-    assert ("3 need your answer or action; 3 have a task, which you must name in a shift."
-            in (tmp_path / "brief.md").read_text())
+    assert " 3 causes: 2 questions, 1 task to name." in (tmp_path / "brief.md").read_text()
 
 
 def test_a_second_pass_in_the_same_worktree_changes_nothing(mind, tmp_path):
@@ -765,22 +765,23 @@ CI_RED = {"red_reasons": ["alpha: CI failure"], "reasons_detail": [hi.reason(
 OFF = {"findings": [], "note": "lane off (--green off)", "cap": 3}
 
 
-@pytest.mark.parametrize("lane, writer, says, step, human", [
+@pytest.mark.parametrize("lane, writer, says, step", [
     ({**lane_result("deferred — cap 3 reached; next brief"), "cap": 3}, False,
-     "not filed: the lane is at its cap of 3", "tries it again there", True),
-    (OFF, False, "not filed: lane off (--green off)", "`--green pick`", True),
-    (OFF, True, "the maintenance writer comes after this pass", "Maintenance section", True),
-    (None, False, "not filed: no lane ran here", "`--green pick`", True),
+     "not filed: the lane is at its cap of 3", "tries it again there"),
+    (OFF, False, "not filed: lane off (--green off)", "`--green pick`"),
+    (OFF, True, "the maintenance writer comes after this pass", "Maintenance section"),
+    (None, False, "not filed: no lane ran here", "`--green pick`"),
     (lane_result("mentioned by draft/x.md — not filed"), False,
-     "mentioned by draft/x.md", "covers this failure", True)])
-def test_a_red_the_lane_can_file_gets_no_incident_draft(mind, tmp_path, lane, writer, says, step,
-                                                        human):
+     "mentioned by draft/x.md", "covers this failure"),
+    (lane_result("held by active/x.md, which is under way — not filed"), False,
+     "not filed: held by active/x.md", "`--green pick`")])
+def test_a_red_the_lane_can_file_gets_no_incident_draft(mind, tmp_path, lane, writer, says, step):
     doc = {**red(), **CI_RED, "runs": [run(1, hi.t(1), workflow="Tests", repo="alpha")]}
     res = go(mind, doc, tmp_path, lane=lane, writer=writer)
     row = only(res["rows"])
     assert drafts(mind) == [] and says in row["task"] and step in row["next"]
-    # Nobody is sure to file it, so each of them needs the human.
-    assert row["human"] is human and row["kind"] == "file"
+    assert "under way" not in rcv.section(res)
+    assert row["kind"] == "file" and " 1 cause: 1 not filed." in rcv.section(res)
 
 
 def test_an_organ_s_red_workflow_is_the_maintenance_writer_s(mind, tmp_path):
@@ -801,10 +802,10 @@ def test_a_prompt_the_lane_filed_owns_the_red_and_waits_in_the_backlog(mind, tmp
     res = go(mind, doc, tmp_path)
     row = only(res["rows"])
     assert row["owner"] == row["task"] == only(drafts(mind)) == "draft/bug/alpha/lane.md"
-    assert "1 cause: 1 needs your answer or action; 1 has a task that nobody has claimed." in rcv.section(res)
-    # Claimed in active.md, it is in hand.
+    assert " 1 cause: 1 task to name." in rcv.section(res)
+    # Claimed in active.md, it is counted as that.
     (mind / "active.md").write_text("## lane\n- prompt: draft/bug/alpha/lane.md\n")
-    assert "1 cause: 1 is in hand." in rcv.section(go(mind, doc, tmp_path))
+    assert " 1 cause: 1 claimed." in rcv.section(go(mind, doc, tmp_path))
 
 
 def test_the_compose_hands_the_lane_s_result_to_the_pass(mind, tmp_path, monkeypatch):
@@ -857,7 +858,7 @@ def test_an_active_task_that_names_the_failure_owns_it(mind, tmp_path, monkeypat
     monkeypatch.setattr(_diagnose, "diagnose", found)
     row = only(go(mind, red(known=known), tmp_path)["rows"])
     assert row["owner"] == "active/their_repair.md" and drafts(mind) == []
-    assert "under way" in row["next"]
+    assert row["kind"] == "claimed" and "gives no status" in row["on record"]
 
 
 def test_naming_a_run_with_several_incidents_names_none_of_them(mind, tmp_path):
@@ -892,8 +893,7 @@ def test_three_drafts_a_compose_those_with_a_question_first(mind, tmp_path):
     assert len(first) == 2 and all("(filed now)" in r["task"] for r in first)
     late = [r for r in res["rows"] if r["task"].startswith("not filed: 3 per compose")]
     assert len(late) == 5 and all(r["owner"] and r["next"] for r in late)
-    assert "RED** on the published feed. 8 causes: " \
-        "8 need your answer or action; 3 have a task, which you must" in rcv.section(res)
+    assert "RED** on the published feed. 8 causes: 2 questions, 1 task to name, 5 with no task." in rcv.section(res)
     go(mind, doc, tmp_path)
     assert len(drafts(mind)) == 6
 
@@ -1209,7 +1209,7 @@ def test_a_started_incident_task_holds_its_checks(mind, tmp_path, where, route):
         assert route[0] != "--green" or f"Ready to close: {mine}" in text
         return
     assert lanes == [] and "which is under way" in text.partition("## Recovery")[0]
-    assert "1 is in hand" in text.partition("## Recovery")[2]
+    assert "1 cause: 1 claimed." in text.partition("## Recovery")[2]
     assert not [t for t in _brief.tasks_of(_brief.parse(text)["brief"]) if "incident" in t]
     # Another project's script of the same name is not held.
     held = mwr.held_checks(mind, mwr.corpus(mind)[0])
@@ -1320,13 +1320,13 @@ def test_a_state_seen_in_two_places_closes_only_when_both_are_clear(mind, tmp_pa
     assert row["stage"] == "verified" and "RED" not in text.split("\n")[2]
 
 
-def test_only_started_work_is_in_hand(mind, tmp_path):
+def test_an_open_and_a_merged_repair_are_counted_apart(mind, tmp_path):
     def head(**known):
         return rcv.section(go(mind, red(at=hi.t(5), known=known), tmp_path)).split("\n")[2]
     said = head(pull_requests=[pull()])
-    assert "1 needs your answer or action; 1 is in hand." in said
+    assert " 1 cause: 1 repair to merge." in said
     said = head(pull_requests=[pull(merged=hi.t(4))])
-    assert "1 cause: 1 needs your answer or action; 1 has a merged fix that no newer run has tested." in said
+    assert " 1 cause: 1 run to start." in said
 
 
 def test_an_issue_is_in_hand_once_active_md_claims_it(mind, tmp_path):
@@ -1335,13 +1335,20 @@ def test_an_issue_is_in_hand_once_active_md_claims_it(mind, tmp_path):
     (mind / "active.md").write_text(
         "## other\n- issue: https://github.com/org/alpha_lib/issues/55\n")
     res = go(mind, red(known=known), tmp_path, hold="a preview")
-    assert not only(res["rows"])["hand"]
+    assert only(res["rows"])["kind"] != "claimed"
     (mind / "active.md").write_text(
         "## fix-it\n- issue: https://github.com/org/alpha_lib/issues/5\n")
     row = only(go(mind, red(known=known), tmp_path)["rows"])
-    assert row["hand"] and not row["human"] and drafts(mind) == []
-    assert row["owner"] == "alpha_lib#5" and "active.md claims alpha_lib#5" in row["task"]
-    assert only(record(mind))["tasks"] == [] and "under way" in row["next"]
+    assert row["kind"] == "claimed" and drafts(mind) == []
+    assert row["owner"] == "alpha_lib#5" and "active.md names alpha_lib#5" in row["task"]
+    assert only(record(mind))["tasks"] == []
+    # A mention in another task's block holds it as before, and is not called a claim.
+    (mind / "active.md").write_text("## other\n- status: building\n- note: see "
+                                    "https://github.com/org/alpha_lib/issues/5\n")
+    row = only(go(mind, red(known=known), tmp_path)["rows"])
+    assert row["kind"] == "look" and drafts(mind) == [] and row["owner"] == "alpha_lib#5"
+    assert "names alpha_lib#5, and lists no task for it" in row["on record"]
+    assert "building" not in row["on record"]
 
 
 def test_only_failing_checks_are_counted_as_failing_now(mind, tmp_path):
@@ -1460,7 +1467,7 @@ def test_19_december_awaits_validation_and_closes_only_on_the_run_with_the_fix(m
     # The brief's own line: this fix alone starts no nightly, so the human is needed.
     line = next(x for x in rcv.section(res).splitlines() if x.startswith("  - Next: "))
     assert "with /release" in line and "only when a release repository has changed" in line
-    assert "list autofit_test:" in line and "commit 9633c900c9" in line and row["human"]
+    assert "list autofit_test:" in line and "commit 9633c900c9" in line and row["kind"] == "confirm"
     running = go(mind, december("2026-12-20T02:45:00Z"), tmp_path)
     assert "run 50570731893 has not finished" in only(running["rows"])["still open"]
     assert only(record(mind))["stage"] == "awaiting-validation"
@@ -1528,7 +1535,7 @@ def test_the_record_holds_the_next_step_of_the_brief(mind, tmp_path, doc):
     res = go(mind, doc(), tmp_path)
     row, held = only(res["rows"]), stored(mind)
     assert f"  - Next: {held['step']}" in rcv.section(res)
-    assert held["human"] is row["human"] and held["at"] == doc()["ts"]
+    assert (held["kind"], held["facts"]) == (row["kind"], row["on record"]) and held["at"] == doc()["ts"]
     assert not held["task"] or row["task"].startswith(held["task"])
 
 
@@ -1537,7 +1544,7 @@ def test_a_repair_that_failed_leaves_its_task_as_the_next_step(mind, tmp_path):
     go(mind, red(at=hi.t(5), known=merged), tmp_path)
     assert stored(mind)["kind"] == "confirm" and stored(mind)["task"] == ""
     go(mind, red(2, start=hi.t(6), at=hi.t(7), known=merged), tmp_path)
-    assert stored(mind)["human"] is True and stored(mind)["task"] in drafts(mind)
+    assert stored(mind)["kind"] == "name" and stored(mind)["task"] in drafts(mind)
     assert "its task in a shift" in stored(mind)["step"]
 
 
@@ -1564,7 +1571,8 @@ def _lane_draft(mind):
 
 
 def _claimed(mind, tmp_path):
-    (mind / "active.md").write_text("## lane\n- prompt: draft/lane.md\n")
+    (mind / "active.md").write_text("## lane\n- prompt: draft/lane.md\n"
+                                    "- status: building, see #7 `x`\n")
     _lane_draft(mind)
     return _ci_red(mind, tmp_path)
 
@@ -1598,20 +1606,21 @@ def _unlisted_pass(mind, tmp_path):
     return go(mind, green(hi.t(7), run(1, hi.t(1)), good), tmp_path)
 
 
-#: kind: (a pass that ends in it, does it need the human, what the page says).
+#: kind: (a pass that ends in it, does something wait, what it says).
 STEPS = {
-    "claimed": (_claimed, False, "Its task is under way."),
-    "picked": (_picked, False, "The shift of this brief picks its task."),
+    "claimed": (_claimed, False, "active.md lists its task as \"building, see 7 x\"."),
+    "picked": (_picked, False, f"The brief of {SLOT} names its task. Whether it was launched is not "
+               "recorded here."),
     "question": (_unlisted_pass, True, "Restore it, or retire the incident?"),
     "review": (lambda m, t: go(m, red(known={"pull_requests": [pull()]}), t), True,
                "Review and merge alpha_lib#77"),
     "confirm": (lambda m, t: go(m, red(at=hi.t(5), known=MERGED), t), True, "with /release"),
-    "elsewhere": (_elsewhere, True, "Run /shift --recovery after Heart's next reading."),
-    "file": (lambda m, t: _ci_red(m, t, lane=OFF), True, "--green pick"),
-    "look": (_look, True, "find out whether someone works on it"),
+    "elsewhere": (_elsewhere, False, "Run /shift --recovery after Heart's next reading."),
+    "file": (lambda m, t: _ci_red(m, t, lane=OFF), False, "--green pick"),
+    "look": (_look, False, "Find out whether someone works on it"),
     "name": (lambda m, t: go(m, red(), t), True, "Name its task in a shift."),
     "start": (lambda m, t: go(m, {**hi.doc(hi.t(3), hi.behind(), vantage="laptop"),
-                                  "red_reasons": []}, t), True, "Report only."),
+                                  "red_reasons": []}, t), False, "Report only."),
 }
 
 
@@ -1619,24 +1628,102 @@ def test_every_kind_of_next_step_has_an_entry():
     import inspect
     made = set(re.findall(r'kind, step = "(\w+)"', inspect.getsource(rcv._Pass.row)))
     assert set(STEPS) == set(rcv.KINDS) == made
-    assert {k for k, who in rcv.KINDS.items() if who} == {k for k, v in STEPS.items() if not v[1]}
+    assert set(rcv.WAITING) == {k for k, v in STEPS.items() if v[1]}
+
+
+#: What the record cannot show, so nothing may say it.
+BANNED = re.compile(r"(?i)under way|nothing that only you|\byes\b|picks its task|in hand"
+                    r"|needs?[_ ](?:you\b|your|the human)|nobody|not needed|human\"")
 
 
 @pytest.mark.parametrize("kind", STEPS)
-def test_the_human_is_needed_unless_the_pass_names_who_acts_next(mind, tmp_path, kind):
-    make, needs, says = STEPS[kind]
+def test_every_step_states_the_record_and_never_that_nobody_is_needed(mind, tmp_path, kind):
+    make, waits, says = STEPS[kind]
     res = make(mind, tmp_path)
-    row, page = only(res["rows"]), _page(mind, res["at"])
-    assert (row["kind"], row["human"], page["needs_you"]) == (kind, needs, needs)
-    assert says in row["next"] and says in page["waits"] and "As of the pass on" in page["waits"]
-    assert ("needs your answer or action" in rcv.section(res)) is needs
-    assert "Nothing that only you" not in page["waits"]
+    row, page, text = only(res["rows"]), _page(mind, res["at"]), rcv.section(res)
+    assert row["kind"] == kind and f": 1 {rcv.KINDS[kind][0]}." in text
+    dated = "s of the pass on 2 Mar 2026"
+    said = row["on record"] if kind in ("claimed", "picked") else row["next"]
+    assert says in said and says in page["next"] + page["who"] and says in text
+    assert dated in page["waits"] and dated in page["next"]
+    assert page["waits"].startswith("Nothing is on record as waiting for you, as of") is not waits
+    assert (says in page["waits"]) is waits
+    if row["on record"]:
+        assert row["on record"] in page["who"] and dated in page["who"]
+        assert f"Record: {row['on record']} (as of {res['at']})" in text
+    import _heart_incidents as H
+    seen = H.collect(mind, {"verdict": "red", "ts": res["at"], "reasons_detail": []},
+                     inc._time(res["at"]), "org")
+    for out in (text, json.dumps(res["rows"]), json.dumps(seen), H.section(seen),
+                (mind / inc.JSONL).read_text(), (mind / inc.PAGE).read_text()):
+        assert not BANNED.search(out), BANNED.search(out)
+
+
+def test_only_a_task_s_own_block_is_its_claim():
+    text = ("## other_task\n- prompt: active/other.md\n- status: wrong\n"
+            "- note: active/fix_a.md and /alpha/issues/5\n"
+            "## fix-a\n- issue: https://github.com/org/alpha/issues/5\n"
+            "- prompt: active/fix_a.md (phase 2)\n- status: PR open\n"
+            "## fix_b\n- note: x\n")
+    assert mwr.listed("active/fix_a.md", "", text) == (True, "PR open")
+    assert mwr.listed("", "alpha#5", text) == (True, "PR open")
+    assert mwr.listed("draft/fix_b.md", "", text) == (True, "")
+    assert mwr.listed("active/a.md", "alpha#55", text) == mwr.listed("", "", text) == (False, "")
+    assert mwr.listed("active/fix_a.md", "", text.partition("## fix-a")[0]) == (False, "")
+    assert mwr.started("draft/fix_a.md", text)                        # what is held is as it was
+
+
+@pytest.mark.parametrize("how", ["claimed", "picked", "name"])
+def test_the_checks_that_no_task_covers_are_named(mind, tmp_path, monkeypatch, how):
+    """A person's task names one of two failing scripts."""
+    path = "draft/theirs.md"
+    (mind / path).write_text(f"# Repair\n\n{hi.SCRIPT.partition(':')[2]} fails\n")
+    if how == "claimed":
+        (mind / "active.md").write_text(f"## theirs\n- prompt: {path}\n- status: building\n")
+    import _diagnose
+    real = _diagnose.diagnose
+    monkeypatch.setattr(_diagnose, "diagnose", lambda *a, **k: [{**d, "repairs": [{
+        "match": "known", "how": "names it", "kind": "task", "name": path, "title": "",
+        "state": "", "url": "", "author_role": ""}]} for d in real(*a, **k)])
+    doc = red()
+    doc["failures"].append(hi.fail("scripts/z.py", hi.ATTR, 1))
+    row = only(go(mind, doc, tmp_path, lane={**OFF, "picks": [path] * (how == "picked")})["rows"])
+    assert len(row["checks"]) == 2 and row["kind"] == how
+    assert row["on record"].endswith("No task covers alpha:scripts/z.py.")
+    assert "alpha:scripts/z.py" in _page(mind, hi.t(3))["who"]
+
+
+@pytest.mark.parametrize("more, keeps", [((), True), (("--shadow",), False)])
+def test_a_shadow_brief_stores_no_pick(mind, tmp_path, monkeypatch, more, keeps):
+    seen, path = [], _lane_draft(mind)
+    monkeypatch.setattr(_batch, "green_lane", lambda *a, **k: {
+        **lane_result("(picked)"), "picks": [path], "mode": "pick", "cap": 3, "note": "",
+        "hold": "", "closed": []})
+    monkeypatch.setattr(rcv, "run", lambda *a, **k: seen.append(k["lane"]) or {
+        "doc": {}, "other": {}, "why": "x", "rows": [], "notes": [], "wrote": [], "hold": "",
+        "error": "", "stale": False, "at": ""})
+    args = argparse.Namespace(heart_json="", at="", out=str(tmp_path / "b.md"), new=SLOT,
+                              shadow=bool(more), mind_explicit=True)
+    _batch.recovery_pass(mind, args, _batch.green_lane())
+    _batch.recovery_pass(mind, argparse.Namespace(**{**vars(args), "out": ""}), _batch.green_lane())
+    assert [x["picks"] for x in seen] == [[path] * keeps, []] and seen[0]["findings"]
+
+
+def test_an_open_question_waits_though_its_task_is_claimed(mind, tmp_path):
+    go(mind, saved("hi17"), tmp_path)
+    rec = next(r for r in record(mind) if r["stage"] == "awaiting-human")
+    (mind / "active.md").write_text(
+        f"## {Path(rec['next']['task']).stem}\n- prompt: {rec['next']['task']}\n- status: building\n")
+    row = next(r for r in go(mind, saved("hi17"), tmp_path)["rows"] if r["incident"] == rec[inc.KEY])
+    assert row["kind"] == "question" and row["next"].startswith("Answer Q")
+    assert 'lists its task as "building"' in row["on record"]
 
 
 def test_an_unstarted_lane_draft_needs_the_human(mind, tmp_path):
     _lane_draft(mind)
     row = only(_ci_red(mind, tmp_path)["rows"])
-    assert row["kind"] == "name" and row["human"] and _page(mind, hi.t(3))["needs_you"]
+    assert row["kind"] == "name"
+    assert "Name its task in a shift" in _page(mind, hi.t(3))["waits"]
 
 
 def test_a_check_that_no_run_lists_is_asked_about_once(mind, tmp_path):
@@ -1696,7 +1783,9 @@ def test_the_release_text_agrees_with_the_nightly_s_own_gate():
 def test_the_mind_s_page_gives_the_step_of_the_brief(mind, tmp_path):
     row = only(go(mind, red(at=hi.t(5), known=MERGED), tmp_path)["rows"])
     cell = (mind / inc.PAGE).read_text().strip().splitlines()[-1].split("|")[-2].strip()
-    assert cell and rcv.plain(row["next"], rcv.STEP).startswith(cell)
+    assert cell.startswith(f"As of {hi.t(5)} (out of date 24 h later, then run /shift "
+                           "--recovery): The fix is merged and not confirmed yet.")
+    assert len(cell) == 400 and row["kind"] == "confirm"
     assert inc.summary({**only(record(mind)), "next": "x"})["next"] == \
         inc.NEXT_STEP["awaiting-validation"]
 
