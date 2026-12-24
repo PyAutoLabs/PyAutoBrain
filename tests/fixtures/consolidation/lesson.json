@@ -1,0 +1,43 @@
+{
+  "author": "synthetic author",
+  "lessons": [
+    {
+      "id": "scale-moments-quadrature-order",
+      "claim": "Scale moments from quadrature match the reference integral to 1e-6.",
+      "kind": "general",
+      "why": "Too few nodes miss the narrow part of the tilted density.",
+      "assumptions": [
+        "The reference integral is itself accurate to better than 1e-6."
+      ],
+      "revisit_if": "The quadrature rule or its default number of nodes changes.",
+      "observations": [
+        {
+          "record": "PyAutoMind/complete/2026/12/scale-window.md",
+          "work": "Example/Library#101",
+          "outcome": "holds",
+          "limits": {
+            "n_quadrature": {
+              "min": 128,
+              "max": null
+            },
+            "prior": [
+              "Uniform"
+            ]
+          },
+          "quotes": [
+            "The scale moments match the reference integral to 1e-6 at `n_quadrature` >= 128 with a Uniform prior."
+          ]
+        }
+      ],
+      "memory": {
+        "search": "quadrature moments accuracy",
+        "read": [
+          "PyAutoMemory/wiki/methods/concepts/moment-matching.md"
+        ],
+        "relation": "related",
+        "page": "PyAutoMemory/wiki/methods/concepts/moment-matching.md",
+        "quote": "The number of quadrature nodes controls its accuracy."
+      }
+    }
+  ]
+}

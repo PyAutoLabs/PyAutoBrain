@@ -1,0 +1,376 @@
+"""Check lessons drawn from finished work and suggest what Memory should do.
+
+An author writes the lessons. This script checks each one against its record,
+merges repeats without widening their limits, separates a contradiction from a
+boundary and compares the result with Memory. It reads local checkouts only and
+writes nothing.
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from _metacognition import fields, is_number, is_text, require, texts
+
+BRAIN = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(BRAIN / "agents" / "faculties" / "memory"))
+import _memory as recall
+
+sys.path.pop(0)
+
+RECORDS = ("PyAutoMind/complete/", "PyAutoCortex/projects/", "PyAutoCortex/archive/")
+PAGE = re.compile(r"PyAutoMemory/wiki/([\w-]+)/(concepts|entities|sources)/[\w-]+\.md")
+#: Below this heading a record repeats what was asked for, not what happened.
+REQUEST = re.compile(r"^#+ .*\b(original|starting) (prompt|request)", re.I | re.M)
+WORK = re.compile(r"([\w.-]+)(?:/(?:pull|issues)/|#)(\d+)")
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w])")
+#: Memory asks for two or three pages per question, so the check asks for no more.
+CLOSEST = 3
+
+LESSON = {
+    "id", "claim", "kind", "why", "assumptions", "revisit_if", "observations", "memory",
+}
+OBSERVATION = {"record", "work", "outcome", "limits", "quotes"}
+MEMORY = {"search", "read", "relation", "page", "quote"}
+#: "project" stays in its record. "general" is guidance other work could reuse.
+KINDS = ("general", "project")
+OUTCOMES = ("holds", "fails")
+ACTIONS = {
+    "absent": "add",
+    "related": "amend",
+    "covered": "duplicate",
+    "contradicts": "seek judgment",
+}
+
+
+def flat(text):
+    """Records wrap their lines, so compare text without its line breaks."""
+    return " ".join(text.split())
+
+
+def numbers(text):
+    """Numbers in a quote, leaving out issue numbers and dates."""
+    text = re.sub(r"#\d+|\d{4}-\d{2}-\d{2}", " ", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    return {float(found) for found in NUMBER.findall(text)}
+
+
+def named(word, text):
+    """Whether a whole word is present, so LogUniform does not count as Uniform."""
+    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.I) is not None
+
+
+def validate_limit(value, label):
+    if isinstance(value, dict):
+        fields(value, ("min", "max"), label)
+        low, high = value["min"], value["max"]
+        require(
+            all(end is None or is_number(end, low=-1e300) for end in (low, high))
+            and (low, high) != (None, None)
+            and (None in (low, high) or low <= high),
+            f"{label}: min and max are numbers in order, or one of them is null",
+        )
+    else:
+        texts(value, label)
+
+
+def validate_lesson(lesson, label):
+    """Refuse a malformed lesson. Missing evidence is null or empty, not left out."""
+    fields(lesson, LESSON, label)
+    for name in ("id", "claim", "why", "revisit_if"):
+        require(is_text(lesson[name]), f"{label}: {name} is empty")
+    require(lesson["kind"] in KINDS, f"{label}: kind must be one of {KINDS}")
+    texts(lesson["assumptions"], f"{label}: assumptions", empty=True)
+    require(
+        isinstance(lesson["observations"], list) and lesson["observations"],
+        f"{label}: no observations",
+    )
+    for number, seen in enumerate(lesson["observations"], 1):
+        place = f"{label} observation {number}"
+        fields(seen, OBSERVATION, place)
+        require(
+            is_text(seen["record"])
+            and seen["record"].startswith(RECORDS)
+            and seen["record"].endswith(".md")
+            and ".." not in Path(seen["record"]).parts,
+            f"{place}: record must be a Markdown file under one of {RECORDS}",
+        )
+        require(
+            seen["work"] is None or (is_text(seen["work"]) and WORK.search(seen["work"])),
+            f"{place}: work names an issue or pull request, or is null",
+        )
+        require(seen["outcome"] in OUTCOMES, f"{place}: outcome must be one of {OUTCOMES}")
+        texts(seen["quotes"], f"{place}: quotes")
+        require(isinstance(seen["limits"], dict), f"{place}: limits must be an object")
+        for name, value in seen["limits"].items():
+            require(is_text(name), f"{place}: a limit has no name")
+            validate_limit(value, f"{place}: limit {name}")
+    memory = lesson["memory"]
+    fields(memory, MEMORY, f"{label} memory")
+    require(is_text(memory["search"]), f"{label}: say what was searched for in Memory")
+    texts(memory["read"], f"{label}: pages read", empty=True)
+    require(
+        memory["relation"] in tuple(ACTIONS), f"{label}: relation must be one of {tuple(ACTIONS)}"
+    )
+    require(
+        is_text(memory["page"]) and PAGE.fullmatch(memory["page"]),
+        f"{label}: page must be a concepts, entities or sources page in PyAutoMemory/wiki",
+    )
+    require(
+        memory["quote"] is None or is_text(memory["quote"]),
+        f"{label}: the Memory quote is text, or null",
+    )
+
+
+def merge(documents):
+    """Join lessons with one id. Only their observations may differ."""
+    merged = {}
+    for document in documents:
+        fields(document, ("author", "lessons"), "file")
+        require(is_text(document["author"]), "file: author is empty")
+        require(
+            isinstance(document["lessons"], list) and document["lessons"],
+            "file: no lessons",
+        )
+        for number, lesson in enumerate(document["lessons"], 1):
+            validate_lesson(lesson, f"lesson {number}")
+            known = merged.setdefault(
+                lesson["id"], {**lesson, "observations": [], "authors": []}
+            )
+            changed = sorted(
+                name for name in LESSON - {"observations"} if known[name] != lesson[name]
+            )
+            require(
+                not changed,
+                f"lesson {lesson['id']}: two versions differ in {', '.join(changed)}",
+            )
+            if document["author"] not in known["authors"]:
+                known["authors"].append(document["author"])
+            known["observations"] += [
+                seen for seen in lesson["observations"] if seen not in known["observations"]
+            ]
+    return list(merged.values())
+
+
+def read(root, path):
+    """The text of a file inside the workspace, or None."""
+    root = root.resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        return None
+    return target.read_text(encoding="utf-8", errors="replace")
+
+
+def check_observation(root, seen, claim):
+    """Faults against the record, and numbers the quotes give but the lesson omits."""
+    text = read(root, seen["record"])
+    if text is None:
+        return [f"{seen['record']} is not in the local checkout"], []
+    faults = []
+    heading = REQUEST.search(text)
+    outcome = flat(text[: heading.start()] if heading else text)
+    for quote in map(flat, seen["quotes"]):
+        if quote in outcome:
+            continue
+        faults.append(
+            f"quoted from the original request, not the outcome: {quote!r}"
+            if quote in flat(text)
+            else f"not in {seen['record']}: {quote!r}"
+        )
+    if seen["work"] is not None and work_id(seen) not in {
+        (repo.casefold(), number) for repo, number in WORK.findall(text)
+    }:
+        faults.append(f"{seen['work']} is not mentioned in {seen['record']}")
+    quoted = " ".join(seen["quotes"])
+    stated = numbers(quoted)
+    if not seen["limits"]:
+        faults.append("no limits recorded, so the lesson would read as always true")
+    used = numbers(claim)
+    for name, value in seen["limits"].items():
+        if isinstance(value, dict):
+            ends = {float(end) for end in value.values() if end is not None}
+            used |= ends
+            missing = [f"{end:g}" for end in sorted(ends - stated)]
+        else:
+            used |= numbers(" ".join(value))  # a name such as U(0,20)
+            missing = [word for word in value if not named(word, quoted)]
+        if missing:
+            faults.append(f"limit {name} is not in the quotes: {', '.join(missing)}")
+    return faults, sorted(stated - used)
+
+
+def work_id(seen):
+    """What counts as one piece of evidence: the named work, or else the record."""
+    if seen["work"] is None:
+        return seen["record"]
+    repo, number = WORK.search(seen["work"]).groups()
+    return repo.casefold(), number
+
+
+def apart(name, first, second):
+    """Whether two values of one limit share no ground."""
+    require(
+        isinstance(first, dict) == isinstance(second, dict),
+        f"limit {name}: one observation gives a range and another gives names",
+    )
+    if not isinstance(first, dict):
+        return not {t.casefold() for t in first} & {t.casefold() for t in second}
+    low = max(v["min"] if v["min"] is not None else float("-inf") for v in (first, second))
+    high = min(v["max"] if v["max"] is not None else float("inf") for v in (first, second))
+    return low > high
+
+
+def compare(observations):
+    """Sort each opposing pair into a boundary or a conflict."""
+    boundaries, conflicts = [], []
+    for good in (seen for seen in observations if seen["outcome"] == "holds"):
+        for bad in (seen for seen in observations if seen["outcome"] == "fails"):
+            shared = sorted(good["limits"].keys() & bad["limits"].keys())
+            separating = [
+                name for name in shared
+                if apart(name, good["limits"][name], bad["limits"][name])
+            ]
+            pair = {"holds": good["record"], "fails": bad["record"]}
+            if separating:
+                boundaries.append({**pair, "separated_by": separating})
+            else:
+                conflicts.append({
+                    **pair,
+                    # A condition only one record gives might explain the difference.
+                    "recorded_once": sorted(good["limits"].keys() ^ bad["limits"].keys()),
+                })
+    return boundaries, conflicts
+
+
+def closest_pages(root, search):
+    """The pages the Memory faculty ranks first, without indexes and logs."""
+    memory = root / "PyAutoMemory"
+    require(memory.is_dir(), f"no PyAutoMemory checkout in {root}")
+    found = recall.digest(search, memory, None, None, None)["pages"]
+    paths = (f"PyAutoMemory/{page['page']}" for page in found)
+    return [path for path in paths if PAGE.fullmatch(path)][:CLOSEST]
+
+
+def check_memory(root, memory):
+    """Faults in the comparison with Memory."""
+    faults = []
+    unread = [p for p in closest_pages(root, memory["search"]) if p not in memory["read"]]
+    if unread:
+        faults.append(f"close Memory pages were not read: {', '.join(unread)}")
+    absent = [path for path in memory["read"] if read(root, path) is None]
+    if absent:
+        faults.append(f"not in the local checkout: {', '.join(absent)}")
+    if memory["relation"] == "absent":
+        domain = (root / memory["page"]).parents[1]
+        if not domain.is_dir():
+            faults.append(f"Memory has no {domain.name} wiki")
+        return faults
+    page = read(root, memory["page"])
+    if memory["page"] not in memory["read"]:
+        faults.append(f"{memory['page']} is named but was not read")
+    if memory["quote"] is None:
+        faults.append(f"no quote from {memory['page']} supports '{memory['relation']}'")
+    elif page is not None and flat(memory["quote"]) not in flat(page):
+        faults.append(f"not in {memory['page']}: {memory['quote']!r}")
+    return faults
+
+
+def suggest(lesson, conflicts):
+    """The action and its reason. Only a lesson with no faults gets here."""
+    memory = lesson["memory"]
+    if conflicts:
+        return "seek judgment", "records disagree under limits that overlap"
+    if memory["relation"] == "contradicts":
+        return "seek judgment", f"disagrees with {memory['page']}"
+    if lesson["kind"] == "project":
+        return "leave in its record", "specific to one project"
+    return ACTIONS[memory["relation"]], f"Memory: {memory['relation']}"
+
+
+def link(path):
+    repo, _, rest = path.partition("/")
+    return f"https://github.com/PyAutoLabs/{repo}/blob/main/{rest}"
+
+
+def limits_of(lesson, outcome):
+    """The different sets of limits behind one outcome."""
+    found = []
+    for seen in lesson["observations"]:
+        if seen["outcome"] == outcome and seen["limits"] not in found:
+            found.append(seen["limits"])
+    return found
+
+
+def candidate(root, lesson):
+    """One lesson with its evidence, its limits and a suggestion."""
+    held, evidence = [], []
+    for seen in lesson["observations"]:
+        faults, left_out = check_observation(root, seen, lesson["claim"])
+        held += [fault for fault in faults if fault not in held]
+        evidence.append({
+            **seen,
+            "link": link(seen["record"]),
+            # For the reader: a condition may be among them.
+            "numbers_left_out": left_out,
+        })
+    held += check_memory(root, lesson["memory"])
+    boundaries, conflicts = compare(lesson["observations"])
+    works = {
+        outcome: {work_id(s) for s in lesson["observations"] if s["outcome"] == outcome}
+        for outcome in OUTCOMES
+    }
+    support = len(works["holds"] or works["fails"])
+    if conflicts:
+        confidence = "disputed"
+    else:
+        confidence = "repeated" if support > 1 else "seen once"
+    action, reason = (None, None) if held else suggest(lesson, conflicts)
+    return {
+        "id": lesson["id"],
+        "claim": lesson["claim"],
+        "kind": lesson["kind"],
+        "why": lesson["why"],
+        "assumptions": lesson["assumptions"],
+        "revisit_if": lesson["revisit_if"],
+        "authors": lesson["authors"],
+        "confidence": confidence,
+        # Each set of limits stays separate: nobody tested the space between them.
+        "holds_where": limits_of(lesson, "holds"),
+        "fails_where": limits_of(lesson, "fails"),
+        "boundaries": boundaries,
+        "conflicts": conflicts,
+        "evidence": evidence,
+        "memory": lesson["memory"],
+        "held": held,
+        "action": action,
+        "reason": reason,
+        "destination": (
+            lesson["memory"]["page"] if action in ACTIONS.values() else None
+        ),
+    }
+
+
+def consolidate(root, documents):
+    """Check every lesson. The output is a draft for a human to rule on."""
+    return {
+        "status": "draft: a human decides what Memory keeps",
+        "lessons": [candidate(root, lesson) for lesson in merge(documents)],
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lessons", type=Path, nargs="+", help="JSON written by an author")
+    parser.add_argument(
+        "--root", type=Path, default=BRAIN.parent,
+        help="folder holding the PyAutoMind, PyAutoCortex and PyAutoMemory checkouts",
+    )
+    args = parser.parse_args()
+    try:
+        loaded = [json.loads(path.read_text(encoding="utf-8")) for path in args.lessons]
+        outcome = consolidate(args.root, loaded)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(outcome, indent=2))

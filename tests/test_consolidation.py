@@ -1,0 +1,366 @@
+"""Replay a bounded lesson, a repeat, a contradiction and a boundary, offline."""
+
+import copy
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+BRAIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BRAIN / "agents" / "physiology"))
+import _consolidation as pilot
+
+sys.path.pop(0)
+
+FIXTURES = BRAIN / "tests/fixtures/consolidation"
+PAGE = "PyAutoMemory/wiki/methods/concepts/moment-matching.md"
+AT_LEAST_128 = {"n_quadrature": {"min": 128, "max": None}, "prior": ["Uniform"]}
+
+
+def load(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def run(*documents, root=FIXTURES):
+    return pilot.consolidate(root, documents)["lessons"]
+
+
+def files(root):
+    return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def document():
+    return load("lesson")
+
+
+@pytest.fixture
+def lesson(document):
+    return document["lessons"][0]
+
+
+@pytest.fixture
+def seen(lesson):
+    return lesson["observations"][0]
+
+
+# The witness
+
+
+def test_a_lesson_given_twice_and_a_contradiction_give_one_flagged_candidate():
+    before = files(FIXTURES)
+
+    found = run(load("lesson"), load("lesson"), load("repeat"), load("contradiction"))
+
+    assert len(found) == 1
+    (one,) = found
+    assert one["holds_where"] == [AT_LEAST_128]
+    assert one["held"] == []
+    assert [e["work"] for e in one["evidence"]] == [
+        f"Example/Library#{n}" for n in (101, 102, 103)
+    ]
+    assert all(e["link"].startswith("https://github.com/") for e in one["evidence"])
+    assert len(one["conflicts"]) == 2
+    assert one["confidence"] == "disputed"
+    assert one["action"] == "seek judgment"
+    assert files(FIXTURES) == before
+
+
+def test_the_command_prints_the_same_result_and_writes_nothing(tmp_path):
+    root = tmp_path / "root"
+    shutil.copytree(FIXTURES, root)
+    before = files(root)
+    script = BRAIN / "agents/physiology/_consolidation.py"
+    names = [str(root / f"{n}.json") for n in ("lesson", "contradiction")]
+
+    done = subprocess.run(
+        [sys.executable, str(script), "--root", str(root), *names],
+        capture_output=True, text=True, check=True,
+    )
+
+    assert json.loads(done.stdout)["lessons"] == run(load("lesson"), load("contradiction"))
+    assert files(root) == before
+
+
+def test_the_command_reports_a_bad_file_without_a_traceback(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    script = BRAIN / "agents/physiology/_consolidation.py"
+    done = subprocess.run([sys.executable, str(script), str(bad)], capture_output=True, text=True)
+    assert done.returncode == 2
+    assert "missing or unknown fields" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+# Repeats and confidence
+
+
+def test_the_same_observation_twice_is_still_seen_once():
+    (one,) = run(load("lesson"), load("lesson"))
+    assert len(one["evidence"]) == 1
+    assert one["confidence"] == "seen once"
+
+
+def test_a_second_piece_of_work_is_a_repeat():
+    (one,) = run(load("lesson"), load("repeat"))
+    assert one["confidence"] == "repeated"
+    assert one["holds_where"] == [AT_LEAST_128]
+    assert one["action"] == "amend"
+    assert one["destination"] == PAGE
+
+
+def test_two_records_of_one_pull_request_count_once(document, tmp_path):
+    root = tmp_path / "root"
+    shutil.copytree(FIXTURES, root)
+    record = root / "PyAutoMind/complete/2026/12/scale-window-repeat.md"
+    record.write_text(record.read_text().replace("pull/102", "pull/101"))
+    second = load("repeat")
+    second["lessons"][0]["observations"][0]["work"] = "Example/Library/pull/101"
+
+    (one,) = run(document, second, root=root)
+
+    assert one["held"] == []
+    assert one["confidence"] == "seen once"
+
+
+def test_different_limits_are_listed_apart_and_never_joined(document, lesson, seen):
+    other = copy.deepcopy(seen)
+    other["limits"]["n_quadrature"] = {"min": 128, "max": 128}
+    lesson["observations"].append(other)
+    (one,) = run(document)
+    assert one["holds_where"] == [seen["limits"], other["limits"]]
+
+
+def test_versions_of_a_lesson_must_agree(document):
+    second = load("repeat")
+    second["lessons"][0]["claim"] = "Scale moments always match."
+    with pytest.raises(ValueError, match="two versions differ in claim"):
+        run(document, second)
+
+
+# Boundary or contradiction
+
+
+def test_failure_outside_the_limits_is_a_boundary():
+    (one,) = run(load("lesson"), load("boundary"))
+    assert one["conflicts"] == []
+    assert [b["separated_by"] for b in one["boundaries"]] == [["n_quadrature"]]
+    assert one["fails_where"][0]["n_quadrature"] == {"min": 64, "max": 64}
+    assert one["action"] == "amend"
+
+
+def test_an_unrecorded_condition_cannot_excuse_a_contradiction(document):
+    contrary = load("contradiction")
+    del contrary["lessons"][0]["observations"][0]["limits"]["prior"]
+    (one,) = run(document, contrary)
+    assert one["conflicts"][0]["recorded_once"] == ["prior"]
+    assert one["action"] == "seek judgment"
+
+
+@pytest.mark.parametrize(
+    "first, second, expected",
+    [
+        ({"min": 128, "max": None}, {"min": None, "max": 64}, True),
+        ({"min": 128, "max": None}, {"min": 128, "max": 128}, False),
+        ({"min": 0, "max": 1}, {"min": 0.5, "max": 2}, False),
+        (["Uniform"], ["LogUniform"], True),
+        (["Uniform", "Normal"], ["uniform"], False),
+    ],
+)
+def test_apart(first, second, expected):
+    assert pilot.apart("x", first, second) is expected
+    assert pilot.apart("x", second, first) is expected
+
+
+def test_a_range_and_a_name_cannot_be_compared():
+    with pytest.raises(ValueError, match="a range and another gives names"):
+        pilot.apart("x", {"min": 1, "max": 2}, ["Uniform"])
+
+
+def test_a_failed_approach_is_a_lesson_too():
+    (one,) = run(load("boundary"))
+    assert one["holds_where"] == []
+    assert one["confidence"] == "seen once"
+    assert one["action"] == "amend"
+
+
+# Checks against the record
+
+
+def held(document):
+    (one,) = run(document)
+    assert one["action"] is None and one["destination"] is None
+    return " | ".join(one["held"])
+
+
+def test_an_invented_quote_is_held(document, seen):
+    seen["quotes"].append("It is always accurate.")
+    assert "not in PyAutoMind/complete/2026/12/scale-window.md" in held(document)
+
+
+def test_what_was_asked_for_is_not_what_happened(document, seen):
+    seen["quotes"] = [
+        "The scale moments must match the reference integral to 1e-6 at "
+        "`n_quadrature` >= 32 with a Uniform prior."
+    ]
+    seen["limits"]["n_quadrature"]["min"] = 32
+    assert "original request, not the outcome" in held(document)
+
+
+def test_a_widened_limit_is_held(document, seen):
+    seen["limits"]["n_quadrature"]["min"] = 64
+    assert "limit n_quadrature is not in the quotes: 64" in held(document)
+
+
+def test_a_name_must_be_a_whole_word(document, seen):
+    seen["limits"]["prior"] = ["form"]
+    assert "limit prior is not in the quotes: form" in held(document)
+
+
+def test_a_lesson_without_limits_is_held(document, seen):
+    seen["limits"] = {}
+    assert "always true" in held(document)
+
+
+def test_a_dropped_limit_is_shown_to_the_reader(document, seen):
+    del seen["limits"]["n_quadrature"]
+    (one,) = run(document)
+    assert one["evidence"][0]["numbers_left_out"] == [128.0]
+
+
+def test_the_tolerance_in_the_claim_is_not_left_out(document):
+    (one,) = run(document)
+    assert one["evidence"][0]["numbers_left_out"] == []
+
+
+def test_numbers_inside_a_name_are_not_left_out(document, seen):
+    seen["quotes"].append("U(0,20) gave 5 at 128")
+    seen["limits"]["prior"] = ["U(0,20)"]
+    (one,) = run(document)
+    assert one["evidence"][0]["numbers_left_out"] == [5.0]
+
+
+def test_a_missing_record_is_held(document, seen):
+    seen["record"] = "PyAutoMind/complete/2026/12/nowhere.md"
+    assert "nowhere.md is not in the local checkout" in held(document)
+
+
+def test_the_work_must_be_named_in_the_record(document, seen):
+    seen["work"] = "Example/Library#999"
+    assert "Example/Library#999 is not mentioned" in held(document)
+
+
+def test_work_may_be_unknown(document, seen):
+    seen["work"] = None
+    (one,) = run(document)
+    assert one["held"] == []
+
+
+def test_conflicts_are_shown_even_when_held(document, seen):
+    seen["quotes"].append("It is always accurate.")
+    (one,) = run(document, load("contradiction"))
+    assert one["held"] and one["conflicts"]
+
+
+def test_numbers():
+    text = "On 2026-12-19 #1882 gave 4.8e-10 at 128, -3 and 1,000 but not 16x."
+    assert pilot.numbers(text) == {4.8e-10, 128.0, -3.0, 1000.0}
+
+
+# Comparison with Memory
+
+
+@pytest.mark.parametrize(
+    "relation, action",
+    [("related", "amend"), ("covered", "duplicate"), ("contradicts", "seek judgment")],
+)
+def test_relation_decides_the_action(document, lesson, relation, action):
+    lesson["memory"]["relation"] = relation
+    (one,) = run(document)
+    assert one["action"] == action
+
+
+def test_a_new_page_is_an_addition(document, lesson):
+    new = "PyAutoMemory/wiki/methods/concepts/quadrature-order.md"
+    lesson["memory"].update(relation="absent", page=new, quote=None)
+    (one,) = run(document)
+    assert (one["action"], one["destination"]) == ("add", new)
+
+
+def test_a_new_page_needs_an_existing_wiki(document, lesson):
+    lesson["memory"].update(
+        relation="absent", quote=None, page="PyAutoMemory/wiki/cooking/concepts/soup.md"
+    )
+    assert "Memory has no cooking wiki" in held(document)
+
+
+def test_a_project_observation_stays_in_its_record(document, lesson):
+    lesson["kind"] = "project"
+    (one,) = run(document)
+    assert (one["action"], one["destination"]) == ("leave in its record", None)
+
+
+def test_close_pages_must_be_read(document, lesson):
+    lesson["memory"]["read"] = []
+    assert f"close Memory pages were not read: {PAGE}" in held(document)
+
+
+def test_logs_are_not_close_pages(lesson):
+    assert pilot.closest_pages(FIXTURES, lesson["memory"]["search"]) == [PAGE]
+
+
+def test_a_quote_must_be_on_the_page(document, lesson):
+    lesson["memory"]["quote"] = "Always use 64 nodes."
+    assert "Always use 64 nodes." in held(document)
+
+
+def test_a_relation_needs_a_quote(document, lesson):
+    lesson["memory"]["quote"] = None
+    assert "supports 'related'" in held(document)
+
+
+def test_memory_must_be_available(document, tmp_path):
+    shutil.copytree(FIXTURES / "PyAutoMind", tmp_path / "PyAutoMind")
+    with pytest.raises(ValueError, match="no PyAutoMemory checkout"):
+        run(document, root=tmp_path)
+
+
+# Malformed files
+
+
+@pytest.mark.parametrize(
+    "path, value, message",
+    [
+        (("claim",), " ", "claim is empty"),
+        (("kind",), "maybe", "kind must be one of"),
+        (("observations",), [], "no observations"),
+        (("observations", 0, "outcome"), "mostly", "outcome must be one of"),
+        (("observations", 0, "quotes"), [], "quotes must be a list"),
+        (("observations", 0, "work"), "a pull request", "work names an issue"),
+        (("observations", 0, "record"), "PyAutoMind/draft/a.md", "record must be"),
+        (("observations", 0, "record"), "PyAutoMind/complete/../a.md", "record must be"),
+        (("observations", 0, "limits", "n_quadrature"), {"min": 2, "max": 1}, "in order"),
+        (("observations", 0, "limits", "n_quadrature"), {"min": None, "max": None}, "in order"),
+        (("observations", 0, "limits", "n_quadrature"), {"min": True, "max": None}, "in order"),
+        (("observations", 0, "limits", "n_quadrature"), 128, "must be a list"),
+        (("memory", "relation"), ["related"], "relation must be one of"),
+        (("memory", "page"), "PyAutoMemory/wiki/methods/seed/a.md", "page must be"),
+        (("memory", "page"), "PyAutoMemory/wiki/methods/log.md", "page must be"),
+    ],
+)
+def test_malformed_lessons_are_refused(document, lesson, path, value, message):
+    place = lesson
+    for step in path[:-1]:
+        place = place[step]
+    place[path[-1]] = value
+    with pytest.raises(ValueError, match=message):
+        run(document)
+
+
+def test_unknown_fields_are_refused(document, lesson):
+    lesson["verdict"] = "true"
+    with pytest.raises(ValueError, match="verdict"):
+        run(document)
