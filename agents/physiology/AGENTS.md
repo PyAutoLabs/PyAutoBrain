@@ -55,8 +55,9 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
 - `_metacognition.py` — the Metacognition pilot, **software only** (human,
   2026-12-24): challenges the evidence behind our software and methods. It checks a
   comparison's controls (accuracy, sample, setup, repeats), then an independent
-  reviewer's judgement, and drafts one Adaptation card for a human. A claim about
-  science gets `out_of_scope` reasons and nothing else. It is separate from
+  reviewer's judgement, and drafts one Adaptation card for a human.
+  `_metacognition_recovery.py` holds the second claim form, sampler validation:
+  whether a method recovers a known answer. A claim about science gets `out_of_scope` reasons and nothing else. It is separate from
   Adaptation, which runs the experiments. Read-only, run by hand and not registered.
   Do not add scientific claims to it: a separate science process may do that one
   day. `metacognition_reviewer_template.md` is the reviewer's brief. How to use it:
@@ -71,6 +72,7 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   Read-only, run by hand and not a process. Do not add scientific lessons to it:
   a separate science process may do that one day. How to use it:
   `docs/concepts/consolidation.md`.
+- `_checks.py` — small checks on JSON fields, for the two software-only pilots above.
 - `_science_projects.py` — recognises a science project by name from `repos.yaml` and
   the Cortex's `projects.yaml`, for the two software-only pilots above.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report

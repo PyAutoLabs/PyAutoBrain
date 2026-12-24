@@ -69,6 +69,9 @@ Consider, where relevant:
 - Is an approximation used only where it was shown to hold?
 - How large is the effect against its spread, per case and per system?
 - What does an accuracy failure mean for the quantity that matters?
+- For a claim that a sampler recovers a known answer: is the answer known without
+  using that sampler? Are the problems as hard as real ones, with several peaks or
+  strong correlations where real ones have them? Were the settings tuned to them?
 
 The experiment must answer the software question, in a Pulse campaign (speed) or an
 Insight campaign (inference). Real data may be the test case. To judge whether an
@@ -76,7 +79,8 @@ answer is right, use a case where it is known, such as a simulation or a trusted
 reference. Do not propose an experiment whose main result would be scientific.
 
 Write <path to assessment.json> with the fields of
-`tests/fixtures/metacognition/assessment.json`. Mark what you inferred rather
+`tests/fixtures/metacognition/assessment.json`. If the claim has `kind`, use
+`recovery_assessment.json` in the same folder instead. Mark what you inferred rather
 than measured. Then run
 `python3 agents/physiology/_metacognition.py <claim.json> <assessment.json>` and
 fix format errors only. If it lists `held` reasons you disagree with, keep your

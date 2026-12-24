@@ -1,0 +1,70 @@
+{
+  "kind": "recovery",
+  "id": "example-sampler-recovery",
+  "claim": "Synthetic example: sampler_b recovers the known posterior of both test problems.",
+  "improves": "Library",
+  "decision": "Which sampler the library recommends.",
+  "producer": "sampler-session",
+  "evidence": {
+    "runs": "example/results/recovery.json",
+    "protocol": "example/protocol.md"
+  },
+  "method": "sampler_b",
+  "scope": [
+    "narrow peak",
+    "two peaks"
+  ],
+  "tolerance": {
+    "measure": "offset of the posterior mean from the known one, in units of the known width",
+    "limit": 0.5,
+    "at_least": 0.9,
+    "width": [
+      0.8,
+      1.25
+    ],
+    "set_before": true,
+    "evidence": "protocol"
+  },
+  "runs": [
+    {
+      "case": "narrow peak",
+      "truth": {
+        "kind": "analytic",
+        "from": "closed-form posterior"
+      },
+      "start": "prior",
+      "setup": {
+        "software": "example 1.0",
+        "settings": "500 live points"
+      },
+      "trials": 60,
+      "recovered": 60,
+      "left_out": 0,
+      "width_ratio": [
+        0.95,
+        1.08
+      ],
+      "evidence": "runs"
+    },
+    {
+      "case": "two peaks",
+      "truth": {
+        "kind": "reference",
+        "from": "a long run of sampler_a"
+      },
+      "start": "prior",
+      "setup": {
+        "software": "example 1.0",
+        "settings": "500 live points"
+      },
+      "trials": 60,
+      "recovered": 60,
+      "left_out": 0,
+      "width_ratio": [
+        0.9,
+        1.05
+      ],
+      "evidence": "runs"
+    }
+  ]
+}

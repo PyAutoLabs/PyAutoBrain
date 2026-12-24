@@ -1,0 +1,65 @@
+{
+  "reviewer": "independent-session",
+  "purpose": "software",
+  "purpose_reason": "It asks whether a sampler finds an answer that is already known.",
+  "observations": [
+    {
+      "text": "sampler_b was within the limit on 60 of 60 runs of the narrow peak and 8 of 8 of the two peaks.",
+      "evidence": [
+        "runs"
+      ]
+    }
+  ],
+  "assumptions": [
+    "Eight runs are enough to show that both peaks are always found."
+  ],
+  "checks": {
+    "convergence": "Every run reported convergence.",
+    "sample": "Two problems, one of them with only 8 runs.",
+    "priors": "Runs start from the full prior.",
+    "tests": "No test runs sampler_b on two peaks."
+  },
+  "conclusion": "sampler_b recovers the narrow peak. Eight runs do not settle the two peaks.",
+  "cases": [
+    "narrow peak"
+  ],
+  "uncertainties": [
+    "A peak missed once in ten runs would often go unseen."
+  ],
+  "experiment": {
+    "hypothesis": "sampler_b finds both peaks in at least 0.9 of runs.",
+    "change": "Run sampler_b on the two peaks with 60 new seeds.",
+    "measure": "Offset and width of the posterior on every run.",
+    "hold_fixed": [
+      "software",
+      "settings"
+    ],
+    "overturns_if": "The share within the limit is shown to be below 0.9.",
+    "supports_if": "The share within the limit is shown to be at least 0.9.",
+    "stop": "Stop after 60 runs. Do not add runs after seeing the result.",
+    "targets": "trials",
+    "accuracy_limit": 0.5,
+    "card": {
+      "compute": {
+        "packets": 0,
+        "partition": "none",
+        "cpu-hours": 0,
+        "gpu-hours": 0
+      },
+      "proposer": "samplers-faculty",
+      "routes": [
+        "insight"
+      ],
+      "limits": {
+        "wall-minutes": 20,
+        "memory-gb": 8,
+        "threads": 4
+      },
+      "runs": {
+        "enough": 60,
+        "why": "29 runs without a failure settle 0.9. 60 allow for two."
+      },
+      "dataset": "The example two-peak problem."
+    }
+  }
+}

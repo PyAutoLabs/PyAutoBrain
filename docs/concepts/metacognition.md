@@ -58,6 +58,9 @@ holds worked examples, this one included.
 
 ## Check a claim
 
+There are two forms. This one compares two methods on one metric. For whether a sampler
+finds a known answer, see [Check a sampler](#check-a-sampler).
+
 Write the claim and its evidence as JSON. `improves` names the repository in
 `repos.yaml` that the claim is about, and `decision` the software decision it supports.
 Then run the script from PyAutoBrain. This example is synthetic and has no accuracy
@@ -95,6 +98,45 @@ values must still be recorded.
 `contrary_cases` were measured properly and the candidate was not ahead.
 `proposed_test` addresses the first open control, starting with accuracy.
 
+## Check a sampler
+
+Use this form to ask whether a sampler, or another inference method, recovers an answer
+that was known beforehand. Set `kind` to `recovery`. This example is synthetic: one of
+its two problems was run only 8 times.
+
+```bash
+python3 agents/physiology/_metacognition.py --root tests/fixtures/metacognition \
+  tests/fixtures/metacognition/recovery_few_runs.json
+```
+
+`tolerance` is set by a human before the runs. It holds the `limit` on the error, the
+share of runs that must be inside it (`at_least`), and the allowed `width`. Each case
+gives how many independent runs were made (`trials`) and how many were inside the limit
+(`recovered`).
+
+| Control | Met when |
+| --- | --- |
+| `truth` | The answer is known without using this method: analytic, simulated or a reference. |
+| `tolerance` | It was set before the runs. |
+| `sample` | The case was measured. |
+| `start` | The runs started from the prior, not near the truth. |
+| `completed` | No run that was started was left out. |
+| `width` | The posterior's width was compared with the right one. |
+| `setup` | The software and settings were recorded. |
+| `trials` | There are enough runs to settle the share either way. |
+
+- **`width` matters because a posterior that is too wide always covers the truth.**
+  `width_ratio` is the reported width over the right one. Give the lowest and highest
+  over all runs and parameters, since an average hides errors that cancel. Where the right posterior is not
+  known, use the scatter of the estimates over simulated noise.
+- **`trials` allows a 5% chance of being wrong.** With no failures, a share of 0.9 needs
+  29 runs and 0.95 needs 59. So 8 out of 8 settles neither.
+- `at_least` must be from 0.5 to below 1, since no number of runs shows that a sampler always works.
+
+The readings are the same. Here `contrary_cases` were measured properly and the sampler
+was shown to miss too often, or gave a posterior of the wrong width. A review works the same way, with
+`recovery_assessment.json` as the example.
+
 ## Add an independent review
 
 The controls cannot judge whether the cases are representative or the limit is
@@ -118,7 +160,7 @@ belong to a Pulse or Insight campaign. There is no card while `held` gives a rea
 - the experiment does not test an open control;
 - the experiment changes the accuracy limit;
 - the experiment reports to neither Pulse nor Insight;
-- nobody has set an accuracy limit.
+- nobody has set an accuracy limit or, for a sampler, a range for the width.
 
 Adaptation accepts no card that reports to the Cortex, so one that does is refused.
 
@@ -131,11 +173,14 @@ A reviewer may always be stricter than the controls. Start one with
   linked evidence, since a scope that is too narrow hides an untested case.
 - Both arms can share an unrepresentative setup and still match. The reviewer has
   to ask whether the test resembles real use.
+- The sampler form has been tried on synthetic examples only.
 - Only `cases` and `accuracy_limit` are checked against the evidence. Read the
   reviewer's sentences and the draft card, which could still contradict them.
-- **Only a comparison of two methods on one metric fits the claim file.** A sampler's
-  coverage, an approximation's validity or a design decision is in scope but needs a
-  different form, which does not exist yet.
+- **Only the two forms above exist.** An approximation's validity or a design decision
+  is in scope but has no form yet.
+- A reference made with the sampler under test is caught only if its name is given.
+- The sampler form cannot tell whether runs were independent, whether the settings were
+  tuned to the test problems, or whether those problems are as hard as real ones.
 - The code cannot tell whether a proposed experiment is scientific. Read the card.
 - A spread within one job says nothing about differences between jobs or nodes.
 - The reviewer's independence is declared. Only a matching name is refused.

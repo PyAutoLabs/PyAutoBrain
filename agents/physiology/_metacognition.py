@@ -14,7 +14,9 @@ import json
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import _metacognition_recovery as recovery
 import process_adaptation as adaptation
+from _checks import fields, is_number, is_text, require, texts
 from _science_projects import plain, registry, science_names
 
 BRAIN = Path(__file__).resolve().parents[2]
@@ -23,9 +25,11 @@ MET, NOT_MET, MISSING = "met", "not met", "missing"
 #: In the order a test is proposed: a fast wrong answer makes the rest moot.
 CONTROLS = ("accuracy", "sample", "setup", "repeats")
 SETUP = ("hardware", "precision", "software", "problem_size", "timing")
+COMMON = {"id", "claim", "improves", "decision", "producer", "evidence", "scope"}
+#: A comparison of two methods on one metric. A claim whose `kind` is "recovery"
+#: says that one method recovers a known answer, and has its own form.
 CLAIM = {
-    "id", "claim", "improves", "decision", "producer", "evidence", "baseline", "candidate",
-    "metric", "scope", "accuracy", "intended", "runs",
+    *COMMON, "baseline", "candidate", "metric", "accuracy", "intended", "runs",
 }
 RUN = {"arm", "case", "setup", "low", "median", "high", "repeats", "accuracy", "evidence"}
 STANDS, NARROWED, NOT_SHOWN = "stands", "narrowed", "not shown"
@@ -78,42 +82,15 @@ OUTSIDE_LIMIT = {
 }
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def is_text(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def is_number(value, low=0.0):
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and low <= value <= 1e300
-    )
-
-
-def texts(value, label, empty=False):
-    require(
-        isinstance(value, list) and (value or empty) and all(map(is_text, value)),
-        f"{label} must be a list of nonempty text",
-    )
-
-
-def fields(value, expected, label):
-    require(isinstance(value, dict), f"{label}: expected an object")
-    require(
-        set(value) == set(expected),
-        f"{label}: missing or unknown fields {sorted(set(value) ^ set(expected))}",
-    )
+def is_recovery(claim):
+    return isinstance(claim, dict) and claim.get("kind") == "recovery"
 
 
 def validate_claim(claim):
     """Refuse a malformed claim. Evidence nobody recorded is null, not left out."""
-    fields(claim, CLAIM, "claim")
-    for name in ("id", "claim", "producer", "baseline", "candidate"):
+    recovers = is_recovery(claim)
+    fields(claim, COMMON | recovery.CLAIM if recovers else CLAIM, "claim")
+    for name in ("id", "claim", "producer"):
         require(is_text(claim[name]), f"claim: {name} is empty")
     require(
         (claim["improves"], claim["decision"]) == (None, None)
@@ -121,7 +98,6 @@ def validate_claim(claim):
         "claim: improves names a repository and decision the software decision at stake, "
         "or both are null when there is none",
     )
-    require(claim["baseline"] != claim["candidate"], "claim: the two arms are the same")
     evidence = claim["evidence"]
     require(
         isinstance(evidence, dict)
@@ -129,14 +105,25 @@ def validate_claim(claim):
         and all(map(adaptation.link_ok, evidence.values())),
         "claim: evidence must map names to https URLs or repo paths",
     )
+    texts(claim["scope"], "scope")
+    require(len(set(claim["scope"])) == len(claim["scope"]), "scope: a case is repeated")
+    if recovers:
+        recovery.validate(claim)
+    else:
+        validate_comparison(claim)
+
+
+def validate_comparison(claim):
+    evidence = claim["evidence"]
+    for name in ("baseline", "candidate"):
+        require(is_text(claim[name]), f"claim: {name} is empty")
+    require(claim["baseline"] != claim["candidate"], "claim: the two arms are the same")
     fields(claim["metric"], ("name", "unit", "better"), "metric")
     require(
         is_text(claim["metric"]["name"]) and is_text(claim["metric"]["unit"]),
         "metric: name and unit are required",
     )
     require(claim["metric"]["better"] in ("lower", "higher"), "metric: better is lower or higher")
-    texts(claim["scope"], "scope")
-    require(len(set(claim["scope"])) == len(claim["scope"]), "scope: a case is repeated")
     if claim["accuracy"] is not None:
         fields(claim["accuracy"], ("measure", "limit", "evidence"), "accuracy")
         require(is_text(claim["accuracy"]["measure"]), "accuracy: measure is empty")
@@ -205,7 +192,7 @@ def project_of(link, ours, science):
     if CORTEX in names:
         return "PyAutoCortex"
     for number, name in enumerate(names):
-        # A folder can share a project's name, as in cti/PyAutoCTI.
+        # A folder can share a project's name, as in survey/Library.
         if name in ours or (name in science and names[number + 1 : number + 2]
                             and names[number + 1] in ours):
             return None
@@ -297,8 +284,18 @@ def effect(claim, pair):
     return "candidate better" if below == lower_wins else "baseline better"
 
 
-def controls(claim):
-    """Check each case the claim covers, then say how much of it is left."""
+def controls_of(claim):
+    return recovery.CONTROLS if is_recovery(claim) else CONTROLS
+
+
+def limit_of(claim):
+    """The limit a human set, or None. An experiment may not change it."""
+    rule = claim["tolerance"] if is_recovery(claim) else claim["accuracy"]
+    return rule["limit"] if rule else None
+
+
+def compared_cases(claim):
+    """The effect and the state of each control, for each case the claim covers."""
     runs = {(run["arm"], run["case"]): run for run in claim["runs"]}
     cases = {}
     for case in claim["scope"]:
@@ -323,9 +320,16 @@ def controls(claim):
             "medians": [run["median"] for run in pair],
             "controls": {n: {"state": s, "why": why} for n, (s, why) in states.items()},
         }
+    return cases
+
+
+def controls(claim):
+    """Check each case the claim covers, then say how much of it is left."""
+    recovers = is_recovery(claim)
+    cases = recovery.cases(claim) if recovers else compared_cases(claim)
     open_controls = {
         name: affected
-        for name in CONTROLS
+        for name in controls_of(claim)
         if (affected := [
             case for case, found in cases.items()
             if found["controls"].get(name, {"state": MET})["state"] != MET
@@ -335,7 +339,8 @@ def controls(claim):
         case for case, found in cases.items()
         if all(c["state"] == MET for c in found["controls"].values())
     ]
-    supported = [c for c in controlled if cases[c]["effect"] == "candidate better"]
+    ahead = "recovers" if recovers else "candidate better"
+    supported = [c for c in controlled if cases[c]["effect"] == ahead]
     if len(supported) == len(cases):
         reading = STANDS
     else:
@@ -344,14 +349,18 @@ def controls(claim):
         "id": claim["id"],
         "claim": claim["claim"],
         "decision": claim["decision"],
+        **({"tolerance": claim["tolerance"]} if recovers else {}),
         "reading": reading,
         "supported_cases": supported,
-        # Measured properly, and the candidate was not ahead.
+        # Measured properly, and the method claimed for was not ahead or did not recover.
         "contrary_cases": [c for c in controlled if c not in supported],
         "open_controls": open_controls,
-        "intended_differences": claim["intended"],
+        "intended_differences": {} if recovers else claim["intended"],
         "cases": cases,
-        "proposed_test": proposed_test(claim, open_controls, cases),
+        "proposed_test": (
+            recovery.proposed_test(claim, open_controls)
+            if recovers else proposed_test(claim, open_controls, cases)
+        ),
     }
 
 
@@ -423,8 +432,8 @@ def validate_assessment(claim, assessment):
         "experiment: the same result cannot overturn and support the claim",
     )
     require(
-        experiment["targets"] is None or experiment["targets"] in CONTROLS,
-        f"experiment: targets must be null or one of {CONTROLS}",
+        experiment["targets"] is None or experiment["targets"] in controls_of(claim),
+        f"experiment: targets must be null or one of {controls_of(claim)}",
     )
     require(
         experiment["accuracy_limit"] is None or is_number(experiment["accuracy_limit"]),
@@ -440,7 +449,7 @@ def holds(claim, report, assessment):
     """Reasons the judgement cannot go to Adaptation as written."""
     beyond = [c for c in assessment["cases"] if c not in report["supported_cases"]]
     experiment, still_open = assessment["experiment"], report["open_controls"]
-    limit = claim["accuracy"]["limit"] if claim["accuracy"] else None
+    limit = limit_of(claim)
     routes = experiment["card"].get("routes")
     # A malformed list or an unknown route is for the card check to explain.
     known = isinstance(routes, list) and all(
@@ -461,6 +470,10 @@ def holds(claim, report, assessment):
             routes and not routes & CAMPAIGNS,
             "the experiment belongs to no Pulse or Insight campaign",
         ),
+        (
+            is_recovery(claim) and claim["tolerance"] and claim["tolerance"]["width"] is None,
+            "no range for the posterior width: a human sets one before an experiment",
+        ),
         (limit is None, "no accuracy limit: a human sets one before an experiment"),
     )
     return [reason for failed, reason in checks if failed]
@@ -468,14 +481,18 @@ def holds(claim, report, assessment):
 
 def card(claim, experiment):
     """The reviewer's experiment as an Adaptation card."""
-    accuracy = claim["accuracy"]
+    if is_recovery(claim):
+        limit = recovery.rule_text(claim["tolerance"])
+    else:
+        accuracy = claim["accuracy"]
+        limit = f"Accuracy limit, unchanged: {accuracy['measure']} at most {accuracy['limit']}."
     return {
         "hypothesis": experiment["hypothesis"],
         "protocol": (
             f"Software decision at stake: {claim['decision'].strip().rstrip('.')}. "
             f"Change: {experiment['change']} Measure: {experiment['measure']} "
             f"Hold fixed: {', '.join(experiment['hold_fixed'])}. "
-            f"Accuracy limit, unchanged: {accuracy['measure']} at most {accuracy['limit']}. "
+            f"{limit} "
             f"Overturned if: {experiment['overturns_if']} "
             f"Supported if: {experiment['supports_if']}"
         ),
