@@ -31,6 +31,13 @@ expected:
       appears in every smoke run by design.
     added: "2026-12-01"
   - warncls: log.WARNING
+    module: autofit.non_linear.initializer
+    msg: '^TEST MODE (?:<n>|\d+) \(reduced iterations\): Initial samples assigned .*$'
+    why: >-
+      PYAUTO_TEST_MODE announces that the initial samples carry made-up
+      likelihoods; it appears whenever test mode runs a sampler by design.
+    added: "2026-12-24"
+  - warncls: log.WARNING
     module: autofit.non_linear.search.runtime
     msg: '^The non-linear search is using multiprocessing \(number_of_cores>(?:<n>|\d+)\), but the following environment variables are not.*$'
     why: >-
