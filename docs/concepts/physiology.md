@@ -24,6 +24,11 @@ together, as in "Growth (dev orchestrator)".
 A process works for software or for science, never both. They may share code. (Human
 decision, 2026-12-24.)
 
+Two more are pilots, both for software only. You run them by hand, and they are not in
+the list below. [Metacognition](metacognition.md) challenges the evidence behind our
+software and methods. [Consolidation](consolidation.md) turns finished software work
+into lessons.
+
 <!-- physiology_sync:begin -->
 | Process | What it does | Status |
 |---|---|---|

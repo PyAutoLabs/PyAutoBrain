@@ -1,0 +1,92 @@
+[
+  {
+    "name": "a sampler recovers a known posterior",
+    "claim": "On simulated lenses with a black hole, sampler_b recovers the known posterior with fewer evaluations than sampler_a.",
+    "improves": "Library",
+    "decision": "Which sampler the library recommends.",
+    "evidence": "https://github.com/Example/library_inference/blob/main/results/known_posterior.json",
+    "reviewer": null,
+    "out_of_scope": null,
+    "why": "The answer is known in advance, so the test is of the sampler."
+  },
+  {
+    "name": "a galaxy contains a black hole",
+    "claim": "A model with a supermassive black hole fits this galaxy better than one without.",
+    "improves": null,
+    "decision": null,
+    "evidence": "https://github.com/Example/lens_survey/blob/main/output/run_5.json",
+    "reviewer": null,
+    "out_of_scope": "names no software decision",
+    "why": "The same sampler, used to learn about a galaxy."
+  },
+  {
+    "name": "a solver is timed on a real lens",
+    "claim": "solver_b is faster than solver_a on the inversion of an observed lens.",
+    "improves": "Library",
+    "decision": "Which solver is the default.",
+    "evidence": "https://github.com/Example/library_inference/blob/main/results/known_posterior.json",
+    "reviewer": "software",
+    "out_of_scope": null,
+    "why": "The lens is only the test case."
+  },
+  {
+    "name": "a sampler test run in a science project, not yet reviewed",
+    "claim": "On simulated lenses with a black hole, sampler_b recovers the known posterior with fewer evaluations than sampler_a.",
+    "improves": "Library",
+    "decision": "Which sampler the library recommends.",
+    "evidence": "https://github.com/Example/lens_survey/blob/main/output/run_5.json",
+    "reviewer": null,
+    "out_of_scope": "no reviewer has said the claim is software",
+    "why": "Where it ran does not settle the purpose, so it waits for a reviewer."
+  },
+  {
+    "name": "the same test, once a reviewer says it is software",
+    "claim": "On simulated lenses with a black hole, sampler_b recovers the known posterior with fewer evaluations than sampler_a.",
+    "improves": "Library",
+    "decision": "Which sampler the library recommends.",
+    "evidence": "https://github.com/Example/lens_survey/blob/main/output/run_5.json",
+    "reviewer": "software",
+    "out_of_scope": null,
+    "why": "The reviewer judged the purpose."
+  },
+  {
+    "name": "a mass model preferred for a survey, given a library's name",
+    "claim": "A power-law mass profile has a higher evidence than an isothermal one for these lenses.",
+    "improves": "Library",
+    "decision": "Which mass profile the library uses by default.",
+    "evidence": "https://github.com/Example/library_inference/blob/main/results/known_posterior.json",
+    "reviewer": "science",
+    "out_of_scope": "the reviewer said its purpose is science",
+    "why": "Every field looks like software. Only the reviewer can see that the claim is about the lenses."
+  },
+  {
+    "name": "the same claim without a reviewer",
+    "claim": "A power-law mass profile has a higher evidence than an isothermal one for these lenses.",
+    "improves": "Library",
+    "decision": "Which mass profile the library uses by default.",
+    "evidence": "https://github.com/Example/library_inference/blob/main/results/known_posterior.json",
+    "reviewer": null,
+    "out_of_scope": null,
+    "why": "A known limit: the code cannot read purpose, so an unreviewed reading settles nothing."
+  },
+  {
+    "name": "a software claim resting on a Cortex ledger",
+    "claim": "On simulated lenses with a black hole, sampler_b recovers the known posterior with fewer evaluations than sampler_a.",
+    "improves": "Library",
+    "decision": "Which sampler the library recommends.",
+    "evidence": "PyAutoCortex/projects/survey.md",
+    "reviewer": "software",
+    "out_of_scope": "in PyAutoCortex",
+    "why": "A reviewer cannot clear this. Cite the run or the benchmark instead."
+  },
+  {
+    "name": "a science project given as the software",
+    "claim": "sampler_b finds more substructure than sampler_a.",
+    "improves": "lens_survey",
+    "decision": "Which sampler the survey uses.",
+    "evidence": "https://github.com/Example/library_inference/blob/main/results/known_posterior.json",
+    "reviewer": "software",
+    "out_of_scope": "is a science project",
+    "why": "The choice serves one research project."
+  }
+]

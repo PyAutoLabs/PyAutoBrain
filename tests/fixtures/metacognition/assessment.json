@@ -1,5 +1,7 @@
 {
   "reviewer": "independent-session",
+  "purpose": "software",
+  "purpose_reason": "It decides a default in the library. The sources are only test cases.",
   "observations": [
     {
       "text": "mesh_b is faster on both sources and the spreads are separate.",

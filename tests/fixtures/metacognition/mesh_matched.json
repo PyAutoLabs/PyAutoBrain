@@ -1,6 +1,8 @@
 {
   "id": "example-mesh-speed",
   "claim": "Synthetic example: mesh_b evaluates the likelihood faster than mesh_a.",
+  "improves": "Library",
+  "decision": "Which mesh the library uses by default.",
   "producer": "timing-session",
   "evidence": {
     "timings": "example/results/timings.json",

@@ -60,7 +60,7 @@ def test_the_two_replays_differ_only_in_accuracy(matched, bare):
 
 
 def test_missing_accuracy_is_the_only_control_flagged(bare):
-    report = pilot.review(bare)
+    report = pilot.controls(bare)
     assert report["reading"] == pilot.NOT_SHOWN
     assert report["open_controls"] == {"accuracy": bare["scope"]}
     for case in report["cases"].values():
@@ -72,7 +72,7 @@ def test_missing_accuracy_is_the_only_control_flagged(bare):
 
 
 def test_a_well_supported_claim_stands(matched):
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert report["reading"] == pilot.STANDS
     assert report["supported_cases"] == matched["scope"]
     assert report["open_controls"] == {} and report["proposed_test"] is None
@@ -83,7 +83,7 @@ def test_a_well_supported_claim_stands(matched):
 
 def test_an_unmeasured_complex_source_narrows_the_claim(matched):
     matched["runs"] = [r for r in matched["runs"] if r["case"] != "complex source"]
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert report["reading"] == pilot.NARROWED
     assert report["supported_cases"] == ["simple source"]
     assert report["open_controls"] == {"sample": ["complex source"]}
@@ -92,24 +92,24 @@ def test_an_unmeasured_complex_source_narrows_the_claim(matched):
 
 def test_accuracy_outside_the_limit_is_not_met_rather_than_missing(matched):
     run_of(matched, "mesh_b", "complex source")["accuracy"] = 0.5
-    found = pilot.review(matched)["cases"]["complex source"]["controls"]["accuracy"]
+    found = pilot.controls(matched)["cases"]["complex source"]["controls"]["accuracy"]
     assert found["state"] == pilot.NOT_MET and "mesh_b" in found["why"]
 
 
 def test_a_failed_accuracy_is_not_answered_by_measuring_it_again(matched):
     run_of(matched, "mesh_b", "complex source")["accuracy"] = 0.5
-    test = pilot.review(matched)["proposed_test"]
+    test = pilot.controls(matched)["proposed_test"]
     assert test["cases"] == ["complex source"]
     assert "problem size" in test["measure"] and "problem_size" not in test["hold_fixed"]
     # Accuracy nobody recorded is asked for first.
     run_of(matched, "mesh_b", "simple source")["accuracy"] = None
-    test = pilot.review(matched)["proposed_test"]
+    test = pilot.controls(matched)["proposed_test"]
     assert test["cases"] == ["simple source"] and "problem_size" in test["hold_fixed"]
 
 
 def test_no_limit_asks_a_human_for_one(matched):
     matched["accuracy"] = None
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert report["reading"] == pilot.NOT_SHOWN
     assert "human sets" in report["proposed_test"]["before_running"]
 
@@ -118,7 +118,7 @@ def test_no_limit_asks_a_human_for_one(matched):
 def test_a_setup_difference_and_a_setup_gap_are_told_apart(matched, value, state):
     run = run_of(matched, "mesh_b", "simple source")
     run["setup"] = {**run["setup"], "precision": value}
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     found = report["cases"]["simple source"]["controls"]["setup"]
     assert found["state"] == state and "precision" in found["why"]
     assert report["reading"] == pilot.NARROWED
@@ -128,9 +128,9 @@ def test_an_intended_difference_is_allowed_and_shown(matched):
     for case in matched["scope"]:
         run = run_of(matched, "mesh_b", case)
         run["setup"] = {**run["setup"], "problem_size": "3000 source pixels"}
-    assert pilot.review(matched)["open_controls"] == {"setup": matched["scope"]}
+    assert pilot.controls(matched)["open_controls"] == {"setup": matched["scope"]}
     matched["intended"] = {"problem_size": "Each mesh uses what the limit needs."}
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert report["reading"] == pilot.STANDS
     assert report["intended_differences"] == matched["intended"]
 
@@ -139,7 +139,7 @@ def test_an_intended_difference_nobody_recorded_is_still_missing(matched):
     matched["intended"] = {"precision": "Deliberate."}
     for run in matched["runs"]:
         run["setup"] = {**run["setup"], "precision": None}
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert report["reading"] == pilot.NOT_SHOWN
     assert report["open_controls"] == {"setup": matched["scope"]}
 
@@ -151,14 +151,14 @@ def test_an_intended_difference_nobody_recorded_is_still_missing(matched):
 )
 def test_timings_need_repeats_and_a_spread(matched, change, state):
     run_of(matched, "mesh_a", "simple source").update(change)
-    case = pilot.review(matched)["cases"]["simple source"]
+    case = pilot.controls(matched)["cases"]["simple source"]
     assert case["controls"]["repeats"]["state"] == state
 
 
 def test_overlapping_and_reversed_timings_count_against_the_claim(matched):
     run_of(matched, "mesh_b", "simple source")["high"] = 100
     run_of(matched, "mesh_b", "complex source").update(low=80, median=81, high=82)
-    report = pilot.review(matched)
+    report = pilot.controls(matched)
     assert [c["effect"] for c in report["cases"].values()] == ["not separated", "baseline better"]
     assert report["contrary_cases"] == matched["scope"]
     assert report["reading"] == pilot.NOT_SHOWN
@@ -166,12 +166,12 @@ def test_overlapping_and_reversed_timings_count_against_the_claim(matched):
 
 def test_a_higher_is_better_metric_reverses_the_effect(matched):
     matched["metric"]["better"] = "higher"
-    assert {c["effect"] for c in pilot.review(matched)["cases"].values()} == {"baseline better"}
+    assert {c["effect"] for c in pilot.controls(matched)["cases"].values()} == {"baseline better"}
 
 
 def test_accuracy_is_tested_before_the_other_open_controls(bare):
     bare["runs"] = [r for r in bare["runs"] if r["case"] == "simple source"]
-    report = pilot.review(bare)
+    report = pilot.controls(bare)
     assert set(report["open_controls"]) == {"accuracy", "sample"}
     assert report["proposed_test"]["control"] == "accuracy"
 
@@ -200,18 +200,21 @@ def test_accuracy_is_tested_before_the_other_open_controls(bare):
         (("scope",), []),
         (("candidate",), "mesh_a"),
         (("verdict",), "accepted"),
+        (("improves",), None),
+        (("decision",), ""),
+        (("improves",), "Librarry"),
     ],
 )
 def test_a_malformed_claim_is_refused(matched, path, value):
     with pytest.raises(ValueError):
-        pilot.review(but(matched, path, value))
+        pilot.check(FIXTURES, but(matched, path, value))
 
 
 # The reviewer's judgement.
 
 
 def test_the_judgement_becomes_a_draft_card_adaptation_accepts(bare, assessment):
-    result = pilot.assess(bare, assessment)
+    result = pilot.check(FIXTURES, bare, assessment)
     assert result["held"] == []
     draft = result["handoff"]["card"]
     assert "human decides" in result["handoff"]["status"]
@@ -219,12 +222,13 @@ def test_the_judgement_becomes_a_draft_card_adaptation_accepts(bare, assessment)
     assert draft["compute"]["packets"] == 0
     assert draft["depends-on"] == sorted(bare["evidence"].values())
     assert "at most 0.1" in draft["protocol"]
+    assert bare["decision"] in draft["protocol"]
 
 
 def test_the_producer_cannot_review_their_own_claim(bare, assessment):
     assessment["reviewer"] = " Timing-Session "
     with pytest.raises(ValueError, match="own claim"):
-        pilot.assess(bare, assessment)
+        pilot.check(FIXTURES, bare, assessment)
 
 
 @pytest.mark.parametrize(
@@ -235,10 +239,12 @@ def test_the_producer_cannot_review_their_own_claim(bare, assessment):
         (("experiment", "targets"), None, "open control"),
         (("experiment", "accuracy_limit"), 1.0, "only a human"),
         (("experiment", "accuracy_limit"), None, "only a human"),
+        (("experiment", "card", "routes"), ["pulse", "cortex"], "not for software"),
+        (("experiment", "card", "routes"), ["memory"], "no Pulse or Insight campaign"),
     ],
 )
 def test_a_judgement_beyond_the_evidence_is_held(bare, assessment, path, value, reason):
-    result = pilot.assess(bare, but(assessment, path, value))
+    result = pilot.check(FIXTURES, bare, but(assessment, path, value))
     assert result["handoff"] is None
     assert any(reason in held for held in result["held"])
 
@@ -246,13 +252,13 @@ def test_a_judgement_beyond_the_evidence_is_held(bare, assessment, path, value, 
 def test_no_accuracy_limit_holds_the_experiment(bare, assessment):
     bare["accuracy"] = None
     assessment["experiment"]["accuracy_limit"] = None
-    result = pilot.assess(bare, assessment)
+    result = pilot.check(FIXTURES, bare, assessment)
     assert result["handoff"] is None and len(result["held"]) == 1
 
 
 def test_a_reviewer_may_be_stricter_than_the_controls(matched, assessment):
     assessment["experiment"]["targets"] = None
-    result = pilot.assess(matched, assessment)
+    result = pilot.check(FIXTURES, matched, assessment)
     assert result["report"]["reading"] == pilot.STANDS
     assert assessment["cases"] == [] and result["held"] == []
 
@@ -264,6 +270,9 @@ def test_a_reviewer_may_be_stricter_than_the_controls(matched, assessment):
         (("observations", 0, "evidence"), []),
         (("observations", 0, "evidence"), ["nowhere"]),
         (("checks", "priors"), ""),
+        (("purpose",), "both"),
+        (("purpose_reason",), ""),
+        (("purpose",), "science"),
         (("cases",), ["another source"]),
         (("experiment", "supports_if"),
          "mesh_b is not faster at the first resolution where both are inside the limit."),
@@ -276,7 +285,7 @@ def test_a_reviewer_may_be_stricter_than_the_controls(matched, assessment):
 )
 def test_a_malformed_assessment_is_refused(bare, assessment, path, value):
     with pytest.raises(ValueError):
-        pilot.assess(bare, but(assessment, path, value))
+        pilot.check(FIXTURES, bare, but(assessment, path, value))
 
 
 def test_the_recorded_jacobi_review_still_reads_as_written():
@@ -285,10 +294,72 @@ def test_the_recorded_jacobi_review_still_reads_as_written():
         json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
         for name in ("claim", "assessment")
     )
-    result = pilot.assess(claim, assessment)
+    result = pilot.check(FIXTURES, claim, assessment)
     assert result["report"]["reading"] == pilot.NARROWED
     assert len(result["report"]["supported_cases"]) == 3 and assessment["cases"] == []
     assert result["held"] == [] and result["handoff"]
+
+
+# Software only. What decides is the purpose of the work.
+
+
+BOUNDARY = json.loads((FIXTURES / "boundary.json").read_text(encoding="utf-8"))
+SCIENCE = {
+    "reviewer": "independent-session",
+    "purpose": "science",
+    "purpose_reason": "It says something about the lenses.",
+}
+
+
+@pytest.mark.parametrize("example", BOUNDARY, ids=lambda example: example["name"])
+def test_the_software_boundary(matched, assessment, example):
+    for name in ("claim", "improves", "decision"):
+        matched[name] = example[name]
+    matched["evidence"]["timings"] = example["evidence"]
+    assessment["experiment"]["targets"] = None
+    given = {None: [], "software": [assessment], "science": [SCIENCE]}[example["reviewer"]]
+    result = pilot.check(FIXTURES, matched, *given)
+    if example["out_of_scope"] is None:
+        assert "out_of_scope" not in result
+        assert ("reviewed" in result) == (example["reviewer"] is None)
+        assert result.get("report", result)["reading"] == pilot.STANDS
+    else:
+        # The evidence is well controlled, and it still gets no reading, test or card.
+        assert set(result) == {"id", "claim", "out_of_scope"}
+        assert any(example["out_of_scope"] in reason for reason in result["out_of_scope"])
+
+
+def test_a_reviewer_who_finds_science_judges_nothing_else(matched, assessment):
+    with pytest.raises(ValueError, match="unknown fields"):
+        pilot.check(FIXTURES, matched, {**assessment, "purpose": "science"})
+
+
+@pytest.mark.parametrize(
+    "link, repo",
+    [
+        ("https://github.com/Example/lens_survey/blob/main/a.json", "lens_survey"),
+        ("https://GitHub.com/Example/lens_survey.git", "lens_survey"),
+        ("https://raw.githubusercontent.com/Example/lens_survey/main/a.json", "lens_survey"),
+        ("https://api.github.com/repos/Example/lens_survey/contents/a", "lens_survey"),
+        ("https://example.github.io/PyAutoCortex/", "PyAutoCortex"),
+        ("organs/PyAutoCortex/projects/survey.md", "PyAutoCortex"),
+        ("PyAutoPulse/decisions/survey.md", "PyAutoPulse"),
+        ("https://example.org/lens_survey", None),
+        ("https://github.com/Example", None),
+    ],
+)
+def test_the_repository_behind_a_link(link, repo):
+    assert pilot.repo_of(link) == repo
+
+
+def test_the_recorded_jacobi_evidence_is_software_in_the_real_maps():
+    if not all((BRAIN.parent / name).is_file() for name in (
+        "PyAutoMind/repos.yaml", "PyAutoCortex/projects.yaml")):
+        pytest.skip("needs the PyAutoMind and PyAutoCortex checkouts")
+    claim = json.loads(
+        (BRAIN / "docs/research/metacognition_jacobi_2026_12_24/claim.json").read_text()
+    )
+    assert "out_of_scope" not in pilot.check(BRAIN.parent, claim)
 
 
 # The command line.
@@ -298,7 +369,8 @@ def test_the_command_repeats_and_leaves_its_inputs_alone(tmp_path):
     for name in ("mesh_without_accuracy", "assessment"):
         (tmp_path / f"{name}.json").write_bytes((FIXTURES / f"{name}.json").read_bytes())
     before = {p: p.read_bytes() for p in tmp_path.iterdir()}
-    command = [sys.executable, str(BRAIN / "agents/physiology/_metacognition.py"), *map(str, sorted(before, reverse=True))]
+    command = [sys.executable, str(BRAIN / "agents/physiology/_metacognition.py"), "--root", str(FIXTURES),
+               *map(str, sorted(before, reverse=True))]
     first, second = (subprocess.check_output(command, cwd=tmp_path) for _ in range(2))
     assert first == second and json.loads(first)["handoff"]
     assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
