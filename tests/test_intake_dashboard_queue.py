@@ -105,6 +105,17 @@ def test_queued_rows_show_a_star_and_the_planners_rank_only(tmp_path):
     assert page.count('class="star"') == len(STAR_RE.findall(page))
 
 
+def test_a_queued_prompt_which_moved_to_active_links_to_where_it_is(tmp_path):
+    """axle is queued as draft/feature/widgets/axle.md and lives in active/."""
+    mind = _mind(tmp_path)
+    c = _intake.census(mind)
+
+    for page in (_queue(_html(mind)), "\n".join(_intake._autopilot_md(c))):
+        assert "draft/feature/widgets/axle.md" not in page
+        assert "active/axle.md" in page
+        assert "draft/feature/widgets/sprockets.md" in page
+
+
 def test_rank_is_the_planners_order_not_the_heading_number(tmp_path):
     """`#n` comes from the planner's `read_queue` (kind: prompt entries in file
     order), not from the `## <n>.` the human typed."""
@@ -131,10 +142,10 @@ def test_every_task_row_copies_its_prompt_text(tmp_path):
         for row in rows:
             assert (f'<button class="copy" data-cmd="Use the start-dev skill. {ref}" '
                     'aria-label="Copy the AI command">📋</button>') in row, row
-    # The Queue rows carry the same copy text, under their queue.md ref.
+    # The Queue rows carry the same copy text, with the path the prompt is at now.
     box = _queue(page)
     assert box.count('<div class="task">') == 2
-    assert ('data-cmd="Use the start-dev skill. draft/feature/widgets/axle.md"') in box
+    assert ('data-cmd="Use the start-dev skill. active/axle.md"') in box
     # The copy handler is the shared one: async clipboard, textarea fallback.
     script = re.findall(r"<script>(.*?)</script>", page, re.S)[0]
     assert "navigator.clipboard.writeText" in script
@@ -296,5 +307,5 @@ def test_the_markdown_page_shows_goals_and_queue_read_only(tmp_path):
     assert "1. Land the flywheel rework" in goals
     queue = md[md.index("**Queue**"):md.index("**Questions**")]
     assert "1. [Sprockets first](draft/feature/widgets/sprockets.md)" in queue
-    assert "2. [" in queue and "](draft/feature/widgets/axle.md)" in queue
+    assert "2. [" in queue and "](active/axle.md)" in queue
     assert "<img" not in queue

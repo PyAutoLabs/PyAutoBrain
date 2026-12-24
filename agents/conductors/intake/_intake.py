@@ -201,15 +201,42 @@ def _shorten(words: list) -> str:
     return (out or " ".join(words[:TITLE_WORDS])) + "…"
 
 
+# A full stop that does not end a sentence: after one of these words, or after
+# a dotted abbreviation ("w.r.t.", "e.g.", "i.e.").
+_ABBREVIATIONS = {"al", "approx", "cf", "eq", "etc", "fig", "ref", "sec", "vs"}
+
+
+def _first_sentence(text: str) -> str:
+    for m in re.finditer(r"(?<=[a-z])[.?!]\s", text):
+        word = text[:m.start()].split()[-1].lstrip("([{'\"`").lower()
+        if text[m.start()] == "." and ("." in word or word in _ABBREVIATIONS):
+            continue
+        return text[:m.start()]
+    return text
+
+
+def _after_front_matter(lines: list) -> list:
+    """`lines` without a leading `---` … `---` YAML block, nor any header lines
+    between it and the first heading."""
+    start = next((i for i, line in enumerate(lines) if line.strip()), 0)
+    if lines and lines[start].strip() == "---":
+        for i in range(start + 1, len(lines)):
+            if lines[i].strip() == "---":
+                rest = lines[i + 1:]
+                return next((rest[n:] for n, line in enumerate(rest)
+                             if line.startswith("#")), rest)
+    return lines
+
+
 def _title(text: str) -> str:
     """First markdown heading, else first non-empty line, trimmed to a title."""
-    for line in text.splitlines():
+    for line in _after_front_matter(text.splitlines()):
         s = line.strip()
-        if not s:
+        if not s or re.fullmatch(r"-{3,}", s):
             continue
         s = s.lstrip("#").strip().rstrip(":").rstrip(".")
         # Keep it title-length: first sentence / ~12 words.
-        s = re.split(r"(?<=[a-z])[.?!]\s", s)[0]
+        s = _first_sentence(s)
         words = s.split()
         if not words:
             return "Untitled"
@@ -2687,12 +2714,19 @@ def _queue_star(path: str, ranks: dict) -> str:
 
 def _queued_rows(c: dict) -> list:
     """(rank, label, ref) for each live `queue.md` prompt, in the planner's
-    order: `read_queue` gives the refs, `read_queue_entries` their labels."""
+    order: `read_queue` gives the refs, `read_queue_entries` their labels. An
+    entry keeps its `draft/…` ref after its prompt moves to `active/`, so the
+    row takes the path the prompt is at now, or its link would be dead."""
+    active = {Path(r["path"]).name: r["path"] for r in c.get("in_flight") or []}
+    active.update({Path(e["prompt"]).name: e["prompt"]
+                   for e in c.get("parked") or [] if e.get("prompt")})
+    drafts = {r["path"] for r in c.get("records") or []}
     labels = {}
     for e in c.get("queue") or []:
         if e["kind"] == "prompt" and e["ref"]:
             labels.setdefault(e["ref"], e["label"])
-    return [(n, labels.get(ref, Path(ref).stem), ref)
+    return [(n, labels.get(ref, Path(ref).stem),
+             ref if ref in drafts else active.get(Path(ref).name, ref))
             for n, ref in enumerate(c.get("queue_order") or [], 1)]
 
 

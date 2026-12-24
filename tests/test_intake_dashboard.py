@@ -357,6 +357,20 @@ def test_check_covers_the_html_twin(tmp_path, capsys):
 # --------------------------------------------------------------------------- #
 # rendering safety
 # --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("text, title", [
+    ("# NFW gradient w.r.t. kappa_s alone is slow\n", "NFW gradient w.r.t. kappa_s alone is slow"),
+    ("# Scale lengths, e.g. of discs, drift. More.\n", "Scale lengths, e.g. of discs, drift"),
+    ("# Jacobi vs. raw PDIP\n", "Jacobi vs. raw PDIP"),
+    ("# Fix the plot. It is broken.\n", "Fix the plot"),
+    ("# Is the plot right? It looks odd\n", "Is the plot right"),
+    ("---\ntype: feature\nepic: gears\n---\n\n# Stack the gears\n", "Stack the gears"),
+    ("---\n\n# Under a rule\n", "Under a rule"),
+    ("---\nepic: gears\n---\n\nFiled: 2026-12-17\n\n# Oil the gears\n", "Oil the gears"),
+])
+def test_a_title_is_the_first_whole_sentence_of_the_prompt(text, title):
+    assert _intake._title(text) == title
+
+
 def test_a_prompt_titled_with_an_html_comment_cannot_swallow_the_page(tmp_path):
     """`_title` faithfully reports a leading `<!--`; unescaped it hides the rest."""
     mind = _mind(tmp_path, drafts={
