@@ -52,6 +52,11 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   run, and a planner that prints the lines to name. Its executor, `review`, only
   reads, and the registry refuses it a merge tier. The batch conductor's
   `_reviews.py` runs them.
+- `_metacognition.py` — the Metacognition pilot: checks a performance claim's
+  controls (accuracy, sample, setup, repeats), then an independent reviewer's
+  judgement, and drafts one Adaptation card for a human. Read-only, run by hand
+  and not a process. `metacognition_reviewer_template.md` is the reviewer's brief.
+  How to use it: `docs/concepts/metacognition.md`.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event
   deriver (no subprocess, no network), `watcher_silence` runs from outside the

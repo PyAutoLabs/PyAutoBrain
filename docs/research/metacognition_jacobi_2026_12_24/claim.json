@@ -1,0 +1,250 @@
+{
+  "id": "linear-solver-mapper-default-jacobi",
+  "claim": "Keep pdip_jacobi wherever a Mapper is present: on pixelized and mixed inversions it is stable, and pdip_raw costs 5 to 62 percent more per evaluation on the A100.",
+  "producer": "autolens_profiling linear-solver campaign session",
+  "evidence": {
+    "decision": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/linear-solver-mapper-default-jacobi.md",
+    "ledger": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/wiki/campaigns/lens/solver/linear_solver_accuracy_2026_09.md",
+    "timing-delaunay-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_delaunay_hst_gpu_v2026.10.7.1.json",
+    "accuracy-delaunay-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_delaunay_hst_gpu_v2026.10.7.1.json",
+    "timing-rectangular-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_rectangular_hst_gpu_v2026.10.7.1.json",
+    "accuracy-rectangular-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_rectangular_hst_gpu_v2026.10.7.1.json",
+    "timing-mixed-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_slam_mixed_hst_gpu_v2026.10.7.1.json",
+    "accuracy-mixed-gpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_slam_mixed_hst_gpu_v2026.10.7.1.json",
+    "timing-delaunay-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_delaunay_hst_v2026.10.7.1.json",
+    "accuracy-delaunay-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_delaunay_hst_v2026.10.7.1.json",
+    "timing-rectangular-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_rectangular_hst_v2026.10.7.1.json",
+    "accuracy-rectangular-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_rectangular_hst_v2026.10.7.1.json",
+    "timing-mixed-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/timing_summary_slam_mixed_hst_v2026.10.7.1.json",
+    "accuracy-mixed-cpu": "https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/results/lens/solver/accuracy_summary_slam_mixed_hst_v2026.10.7.1.json"
+  },
+  "baseline": "pdip_raw",
+  "candidate": "pdip_jacobi",
+  "metric": {
+    "name": "time per evaluation at batch 8",
+    "unit": "ms",
+    "better": "lower"
+  },
+  "scope": [
+    "delaunay_hst, A100",
+    "rectangular_hst, A100",
+    "slam_mixed_hst, A100",
+    "delaunay_hst, laptop CPU",
+    "rectangular_hst, laptop CPU",
+    "slam_mixed_hst, laptop CPU",
+    "wide-prior systems from early in a search",
+    "interferometer Mapper systems"
+  ],
+  "accuracy": {
+    "measure": "worst amp_rel_max_sig against the fnnls reference (criterion 2 of the pre-registered rule)",
+    "limit": 0.001,
+    "evidence": "ledger"
+  },
+  "intended": {},
+  "runs": [
+    {
+      "arm": "pdip_raw",
+      "case": "delaunay_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "delaunay_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 30.891759000951424,
+      "median": 30.900082871085033,
+      "high": 30.965294630732387,
+      "repeats": 3,
+      "accuracy": 2.3647405020199526e-08,
+      "evidence": "timing-delaunay-gpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "delaunay_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "delaunay_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 29.432879004161805,
+      "median": 29.435618867864832,
+      "high": 29.452407645294443,
+      "repeats": 3,
+      "accuracy": 6.197003987230872e-08,
+      "evidence": "timing-delaunay-gpu"
+    },
+    {
+      "arm": "pdip_raw",
+      "case": "rectangular_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "rectangular_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 37.82971276086755,
+      "median": 37.8418451291509,
+      "high": 37.92088574846275,
+      "repeats": 3,
+      "accuracy": 0.9564833404043045,
+      "evidence": "timing-rectangular-gpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "rectangular_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "rectangular_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 23.37489975616336,
+      "median": 23.377392266411334,
+      "high": 23.411689355270937,
+      "repeats": 3,
+      "accuracy": 1.0466328713451887,
+      "evidence": "timing-rectangular-gpu"
+    },
+    {
+      "arm": "pdip_raw",
+      "case": "slam_mixed_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "slam_mixed_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 37.13425688329153,
+      "median": 37.148996896576136,
+      "high": 37.20336762489751,
+      "repeats": 3,
+      "accuracy": 6.701176106256613e-08,
+      "evidence": "timing-mixed-gpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "slam_mixed_hst, A100",
+      "setup": {
+        "hardware": "A100",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "slam_mixed_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 32.42838548612781,
+      "median": 32.43730025133118,
+      "high": 32.49828738626093,
+      "repeats": 3,
+      "accuracy": 7.323341355289237e-08,
+      "evidence": "timing-mixed-gpu"
+    },
+    {
+      "arm": "pdip_raw",
+      "case": "delaunay_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "delaunay_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 659.1268124998351,
+      "median": 708.7968374999036,
+      "high": 1068.6702250000053,
+      "repeats": 3,
+      "accuracy": 2.362556267903314e-08,
+      "evidence": "timing-delaunay-cpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "delaunay_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "delaunay_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 652.5491124998553,
+      "median": 753.869825000038,
+      "high": 965.5537000001004,
+      "repeats": 3,
+      "accuracy": 6.197649552388271e-08,
+      "evidence": "timing-delaunay-cpu"
+    },
+    {
+      "arm": "pdip_raw",
+      "case": "rectangular_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "rectangular_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 1634.3425375000606,
+      "median": 1922.4457249999887,
+      "high": 2186.701712500053,
+      "repeats": 3,
+      "accuracy": 0.9564833404043237,
+      "evidence": "timing-rectangular-cpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "rectangular_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "rectangular_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 921.5698750001593,
+      "median": 1318.408750000117,
+      "high": 1613.1486125000265,
+      "repeats": 3,
+      "accuracy": 1.0466328713452033,
+      "evidence": "timing-rectangular-cpu"
+    },
+    {
+      "arm": "pdip_raw",
+      "case": "slam_mixed_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "slam_mixed_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 1330.6747250003355,
+      "median": 1330.9646749999047,
+      "high": 1427.9683624999961,
+      "repeats": 3,
+      "accuracy": 6.691106876158619e-08,
+      "evidence": "timing-mixed-cpu"
+    },
+    {
+      "arm": "pdip_jacobi",
+      "case": "slam_mixed_hst, laptop CPU",
+      "setup": {
+        "hardware": "laptop CPU",
+        "precision": "fp64",
+        "software": "tag 2026.10.7.1, PyAutoArray ccddfba6, jax 0.10.2",
+        "problem_size": "slam_mixed_hst: the same 8 systems in one batch, at three noise levels",
+        "timing": "steady wall per evaluation, compile excluded, interleaved rounds"
+      },
+      "low": 1122.8003750002244,
+      "median": 1159.2826000000969,
+      "high": 1170.4434250000304,
+      "repeats": 3,
+      "accuracy": 7.344666261746279e-08,
+      "evidence": "timing-mixed-cpu"
+    }
+  ]
+}
