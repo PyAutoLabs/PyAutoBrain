@@ -1,0 +1,96 @@
+{
+  "id": "example-mesh-speed",
+  "claim": "Synthetic example: mesh_b evaluates the likelihood faster than mesh_a.",
+  "producer": "timing-session",
+  "evidence": {
+    "timings": "example/results/timings.json",
+    "protocol": "example/protocol.md"
+  },
+  "baseline": "mesh_a",
+  "candidate": "mesh_b",
+  "metric": {
+    "name": "likelihood call",
+    "unit": "ms",
+    "better": "lower"
+  },
+  "scope": [
+    "simple source",
+    "complex source"
+  ],
+  "accuracy": {
+    "measure": "absolute log likelihood error against the converged reference",
+    "limit": 0.1,
+    "evidence": "protocol"
+  },
+  "intended": {},
+  "runs": [
+    {
+      "arm": "mesh_a",
+      "case": "simple source",
+      "setup": {
+        "hardware": "example GPU",
+        "precision": "fp64",
+        "software": "example 1.0",
+        "problem_size": "1500 source pixels",
+        "timing": "warm, compile excluded"
+      },
+      "low": 39,
+      "median": 40,
+      "high": 41,
+      "repeats": 20,
+      "accuracy": null,
+      "evidence": "timings"
+    },
+    {
+      "arm": "mesh_b",
+      "case": "simple source",
+      "setup": {
+        "hardware": "example GPU",
+        "precision": "fp64",
+        "software": "example 1.0",
+        "problem_size": "1500 source pixels",
+        "timing": "warm, compile excluded"
+      },
+      "low": 24,
+      "median": 25,
+      "high": 26,
+      "repeats": 20,
+      "accuracy": null,
+      "evidence": "timings"
+    },
+    {
+      "arm": "mesh_a",
+      "case": "complex source",
+      "setup": {
+        "hardware": "example GPU",
+        "precision": "fp64",
+        "software": "example 1.0",
+        "problem_size": "1500 source pixels",
+        "timing": "warm, compile excluded"
+      },
+      "low": 59,
+      "median": 60,
+      "high": 61,
+      "repeats": 20,
+      "accuracy": null,
+      "evidence": "timings"
+    },
+    {
+      "arm": "mesh_b",
+      "case": "complex source",
+      "setup": {
+        "hardware": "example GPU",
+        "precision": "fp64",
+        "software": "example 1.0",
+        "problem_size": "1500 source pixels",
+        "timing": "warm, compile excluded"
+      },
+      "low": 34,
+      "median": 35,
+      "high": 36,
+      "repeats": 20,
+      "accuracy": null,
+      "evidence": "timings"
+    }
+  ]
+}

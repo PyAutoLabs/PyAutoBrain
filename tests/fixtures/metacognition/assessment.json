@@ -1,0 +1,69 @@
+{
+  "reviewer": "independent-session",
+  "observations": [
+    {
+      "text": "mesh_b is faster on both sources and the spreads are separate.",
+      "evidence": [
+        "timings"
+      ]
+    },
+    {
+      "text": "The timing record holds no accuracy for either mesh.",
+      "evidence": [
+        "timings"
+      ]
+    }
+  ],
+  "assumptions": [
+    "The two meshes reach the same accuracy at 1500 source pixels."
+  ],
+  "checks": {
+    "convergence": "Not shown: no run at a higher source resolution.",
+    "sample": "One simple and one complex source, one noise realisation each.",
+    "priors": "Does not apply: the timings use a fixed model.",
+    "tests": "No test compares the two meshes."
+  },
+  "conclusion": "mesh_b runs faster at the same number of source pixels. Whether it is faster at the same accuracy is unknown.",
+  "cases": [],
+  "uncertainties": [
+    "mesh_b may need more source pixels on the complex source."
+  ],
+  "experiment": {
+    "hypothesis": "mesh_b stays faster than mesh_a on the complex source when both are inside the accuracy limit.",
+    "change": "Raise the source pixels of each mesh until it is inside the limit.",
+    "measure": "Log likelihood error and time per call for both meshes.",
+    "hold_fixed": [
+      "hardware",
+      "precision",
+      "software",
+      "timing"
+    ],
+    "overturns_if": "mesh_b is not faster at the first resolution where both are inside the limit.",
+    "supports_if": "mesh_b is faster there and the spreads are separate.",
+    "stop": "Stop at the first resolution where both meshes are inside the limit, or at 6000 source pixels.",
+    "targets": "accuracy",
+    "accuracy_limit": 0.1,
+    "card": {
+      "compute": {
+        "packets": 0,
+        "partition": "none",
+        "cpu-hours": 0,
+        "gpu-hours": 0
+      },
+      "proposer": "profiling-conductor",
+      "routes": [
+        "pulse"
+      ],
+      "limits": {
+        "wall-minutes": 20,
+        "memory-gb": 8,
+        "threads": 4
+      },
+      "runs": {
+        "enough": 20,
+        "why": "Matches the repeats of the original timings."
+      },
+      "dataset": "The example complex source."
+    }
+  }
+}
