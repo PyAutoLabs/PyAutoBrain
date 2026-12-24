@@ -5,10 +5,27 @@ a result only held above some quadrature order, the lesson has to say so. This i
 a pilot. It prints JSON for a human to rule on. It never writes to Memory and
 never changes a record.
 
+## Run a batch
+
+1. **Find records.** This lists finished work whose wording often marks a lesson.
+   It leaves out our own tooling and takes at most two records from one repository.
+
+   ```bash
+   python3 agents/physiology/_consolidation_finder.py --since 2026-12 > found.json
+   ```
+
+   Add `--done found.json` next time to skip the records already read.
+2. **Write the lessons.** Send a fresh session the author's brief in
+   `agents/physiology/consolidation_brief_template.md`.
+3. **Review them.** Send another fresh session the reviewer's brief. Do not skip
+   this: in the first batch every lesson passed the checks and five of seven
+   still claimed too much.
+4. **Check both files.** Add `--review review.json` to the command below.
+5. **Rule on each lesson.** Nothing reaches Memory until a human decides.
+
 ## Check a lesson
 
-An author reads completed records and writes the lessons as JSON. Run the script
-from PyAutoBrain, with one or more files. This example is synthetic. It gives the
+Run the script from PyAutoBrain, with one or more lesson files. This example is synthetic. It gives the
 same lesson from two pieces of work, then a record that disagrees.
 
 ```bash
@@ -37,7 +54,9 @@ everything else must match, so copy the earlier lesson when adding evidence.
 
 ## Repeats, boundaries and conflicts
 
-- **Repeats** count pieces of work. Two records of one pull request count once.
+- **Repeats** are counted in `pieces_of_work`. Two records of one pull request
+  count once. Two pieces of work can still share a data set, so this is not a
+  count of independent tests.
 - **A boundary** is a success and a failure whose limits do not overlap, such as
   128 nodes or more against 64.
 - **A conflict** is a success and a failure whose limits overlap. If only one
@@ -58,19 +77,23 @@ the space between them.
 
 ## When evidence is missing
 
-A lesson with a fault gets no action. `held` lists the reasons:
+A lesson with a fault gets no action. `reviewed` is false until a reviewer has
+judged it. `held` lists the reasons:
 
 - a quote is not in the record, or comes from the original request and so says
   what was wanted, not what happened;
 - a limit is not in the quotes, or no limits were given;
 - the record is not in the local copy, or does not mention the work;
 - one of the three closest Memory pages was not read;
-- the quote from Memory is missing or not on the page.
+- the quote from Memory is missing or not on the page;
+- the reviewer narrowed or rejected it. `should_say` gives the new wording.
 
 ## What it cannot see
 
-- It checks that the words are there, not that they support the lesson. Read the
-  quotes.
+- It checks that the words are there, not that they support the lesson. A limit
+  passes even if the quote gives it for a different result.
+- It trusts the record. If the record is wrong or vague, so is the lesson.
+- It cannot see evidence the author left out.
 - `numbers_left_out` lists numbers in the quotes that the lesson does not use. A
   dropped condition may be among them. A condition given in words will not be.
 - The author decides whether a lesson is general and how it relates to Memory.
@@ -79,3 +102,31 @@ A lesson with a fault gets no action. `held` lists the reasons:
 - An issue and its pull request count as two pieces of work. Give the pull
   request where there is one.
 - The Memory search matches words. A page that uses other words can be missed.
+
+## A real batch
+
+[December 2026](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/consolidation_batch_2026_12/README.md)
+read 15 records and gave 7 lessons. The reviewer kept 2 and narrowed 5. Six of
+the finder's 10 records gave a lesson. None of the 5 random ones did.
+
+## Recommendation
+
+**Run a batch by hand once a month. Do not make it a process of its own yet.**
+This is a recommendation for the human, written on 24 December 2026. Nothing has
+been registered, scheduled or wired in.
+
+- **There is regular work for it.** December alone gave 284 records to consider,
+  and the finder can pick from them without being told where to look.
+- **It cannot run unattended.** Every lesson passed the automatic checks, and most
+  needed new wording. A reviewer and a human ruling are both needed.
+- **Its value is not shown yet.** A lesson is only worth its cost if later work
+  uses it. That takes time to see.
+
+The next step, if the human agrees, is to rule on these seven lessons and add the
+accepted ones to Memory. After two more monthly batches, count how many lessons
+were accepted, how many later tasks used one, and which mistakes were repeated
+anyway. If few are accepted or used, stop.
+
+If it earns a regular place, run it inside a shift as a read-only review, next to
+Remodelling (architecture orchestrator), whose reviews already work that way. A
+human would still rule on every lesson.

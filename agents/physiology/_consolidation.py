@@ -1,9 +1,10 @@
 """Check lessons drawn from finished work and suggest what Memory should do.
 
-An author writes the lessons. This script checks each one against its record,
-merges repeats without widening their limits, separates a contradiction from a
-boundary and compares the result with Memory. It reads local checkouts only and
-writes nothing.
+An author writes the lessons and an independent reviewer judges them. This script
+checks each lesson against its record, merges repeats without widening their
+limits, separates a contradiction from a boundary, compares the result with
+Memory and holds what the reviewer did not accept. It reads local checkouts only
+and writes nothing.
 """
 
 import argparse
@@ -37,6 +38,7 @@ MEMORY = {"search", "read", "relation", "page", "quote"}
 #: "project" stays in its record. "general" is guidance other work could reuse.
 KINDS = ("general", "project")
 OUTCOMES = ("holds", "fails")
+VERDICTS = ("keep", "narrow", "reject")
 ACTIONS = {
     "absent": "add",
     "related": "amend",
@@ -152,6 +154,34 @@ def merge(documents):
                 seen for seen in lesson["observations"] if seen not in known["observations"]
             ]
     return list(merged.values())
+
+
+def reviews(document, lessons):
+    """The reviewer's verdicts by lesson. Every lesson needs exactly one."""
+    fields(document, ("reviewer", "reviews"), "review")
+    require(is_text(document["reviewer"]), "review: reviewer is empty")
+    reviewer = document["reviewer"].strip().casefold()
+    require(
+        all(reviewer != a.strip().casefold() for item in lessons for a in item["authors"]),
+        "review: the author cannot review their own lessons",
+    )
+    require(isinstance(document["reviews"], list), "review: reviews must be a list")
+    found = {}
+    for number, entry in enumerate(document["reviews"], 1):
+        label = f"review {number}"
+        fields(entry, ("id", "verdict", "reason", "should_say"), label)
+        require(is_text(entry["id"]) and is_text(entry["reason"]), f"{label}: text is empty")
+        require(entry["verdict"] in VERDICTS, f"{label}: verdict must be one of {VERDICTS}")
+        require(
+            is_text(entry["should_say"])
+            if entry["verdict"] == "narrow" else entry["should_say"] is None,
+            f"{label}: should_say is the new wording for narrow, and null otherwise",
+        )
+        require(entry["id"] not in found, f"{label}: {entry['id']} is reviewed twice")
+        found[entry["id"]] = entry
+    unmatched = sorted(set(found) ^ {lesson["id"] for lesson in lessons})
+    require(not unmatched, f"review: lessons and reviews do not match: {unmatched}")
+    return found
 
 
 def read(root, path):
@@ -303,7 +333,7 @@ def limits_of(lesson, outcome):
     return found
 
 
-def candidate(root, lesson):
+def candidate(root, lesson, verdict):
     """One lesson with its evidence, its limits and a suggestion."""
     held, evidence = [], []
     for seen in lesson["observations"]:
@@ -316,16 +346,14 @@ def candidate(root, lesson):
             "numbers_left_out": left_out,
         })
     held += check_memory(root, lesson["memory"])
+    if verdict and verdict["verdict"] != "keep":
+        held.append(f"the reviewer said {verdict['verdict']}: {verdict['reason']}")
     boundaries, conflicts = compare(lesson["observations"])
     works = {
         outcome: {work_id(s) for s in lesson["observations"] if s["outcome"] == outcome}
         for outcome in OUTCOMES
     }
     support = len(works["holds"] or works["fails"])
-    if conflicts:
-        confidence = "disputed"
-    else:
-        confidence = "repeated" if support > 1 else "seen once"
     action, reason = (None, None) if held else suggest(lesson, conflicts)
     return {
         "id": lesson["id"],
@@ -335,7 +363,9 @@ def candidate(root, lesson):
         "assumptions": lesson["assumptions"],
         "revisit_if": lesson["revisit_if"],
         "authors": lesson["authors"],
-        "confidence": confidence,
+        "reviewed": bool(verdict),
+        # Work, not independence: two pieces of work can share one data set.
+        "pieces_of_work": support,
         # Each set of limits stays separate: nobody tested the space between them.
         "holds_where": limits_of(lesson, "holds"),
         "fails_where": limits_of(lesson, "fails"),
@@ -344,6 +374,7 @@ def candidate(root, lesson):
         "evidence": evidence,
         "memory": lesson["memory"],
         "held": held,
+        "should_say": verdict["should_say"] if verdict else None,
         "action": action,
         "reason": reason,
         "destination": (
@@ -352,17 +383,20 @@ def candidate(root, lesson):
     }
 
 
-def consolidate(root, documents):
+def consolidate(root, documents, review=None):
     """Check every lesson. The output is a draft for a human to rule on."""
+    lessons = merge(documents)
+    verdicts = reviews(review, lessons) if review is not None else {}
     return {
         "status": "draft: a human decides what Memory keeps",
-        "lessons": [candidate(root, lesson) for lesson in merge(documents)],
+        "lessons": [candidate(root, item, verdicts.get(item["id"])) for item in lessons],
     }
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lessons", type=Path, nargs="+", help="JSON written by an author")
+    parser.add_argument("--review", type=Path, help="JSON written by the reviewer")
     parser.add_argument(
         "--root", type=Path, default=BRAIN.parent,
         help="folder holding the PyAutoMind, PyAutoCortex and PyAutoMemory checkouts",
@@ -370,7 +404,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         loaded = [json.loads(path.read_text(encoding="utf-8")) for path in args.lessons]
-        outcome = consolidate(args.root, loaded)
+        review = args.review and json.loads(args.review.read_text(encoding="utf-8"))
+        outcome = consolidate(args.root, loaded, review)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(outcome, indent=2))

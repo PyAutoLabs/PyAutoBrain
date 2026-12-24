@@ -64,7 +64,7 @@ def test_a_lesson_given_twice_and_a_contradiction_give_one_flagged_candidate():
     ]
     assert all(e["link"].startswith("https://github.com/") for e in one["evidence"])
     assert len(one["conflicts"]) == 2
-    assert one["confidence"] == "disputed"
+    assert one["pieces_of_work"] == 2
     assert one["action"] == "seek judgment"
     assert files(FIXTURES) == before
 
@@ -95,18 +95,18 @@ def test_the_command_reports_a_bad_file_without_a_traceback(tmp_path):
     assert "Traceback" not in done.stderr
 
 
-# Repeats and confidence
+# Repeats
 
 
 def test_the_same_observation_twice_is_still_seen_once():
     (one,) = run(load("lesson"), load("lesson"))
     assert len(one["evidence"]) == 1
-    assert one["confidence"] == "seen once"
+    assert one["pieces_of_work"] == 1
 
 
 def test_a_second_piece_of_work_is_a_repeat():
     (one,) = run(load("lesson"), load("repeat"))
-    assert one["confidence"] == "repeated"
+    assert one["pieces_of_work"] == 2
     assert one["holds_where"] == [AT_LEAST_128]
     assert one["action"] == "amend"
     assert one["destination"] == PAGE
@@ -123,7 +123,7 @@ def test_two_records_of_one_pull_request_count_once(document, tmp_path):
     (one,) = run(document, second, root=root)
 
     assert one["held"] == []
-    assert one["confidence"] == "seen once"
+    assert one["pieces_of_work"] == 1
 
 
 def test_different_limits_are_listed_apart_and_never_joined(document, lesson, seen):
@@ -183,7 +183,7 @@ def test_a_range_and_a_name_cannot_be_compared():
 def test_a_failed_approach_is_a_lesson_too():
     (one,) = run(load("boundary"))
     assert one["holds_where"] == []
-    assert one["confidence"] == "seen once"
+    assert one["pieces_of_work"] == 1
     assert one["action"] == "amend"
 
 
@@ -326,6 +326,65 @@ def test_memory_must_be_available(document, tmp_path):
     shutil.copytree(FIXTURES / "PyAutoMind", tmp_path / "PyAutoMind")
     with pytest.raises(ValueError, match="no PyAutoMemory checkout"):
         run(document, root=tmp_path)
+
+
+# The independent review
+
+
+def verdict(**changes):
+    entry = {
+        "id": "scale-moments-quadrature-order", "verdict": "keep",
+        "reason": "Measured at 128.", "should_say": None,
+    }
+    return {"reviewer": "synthetic reviewer", "reviews": [{**entry, **changes}]}
+
+
+def test_a_lesson_says_when_nobody_reviewed_it(document):
+    assert run(document)[0]["reviewed"] is False
+
+
+def test_a_kept_lesson_keeps_its_action(document):
+    (one,) = pilot.consolidate(FIXTURES, [document], verdict())["lessons"]
+    assert one["reviewed"] is True
+    assert (one["held"], one["action"]) == ([], "amend")
+
+
+@pytest.mark.parametrize("word, wording", [("narrow", "At 128 only."), ("reject", None)])
+def test_the_checks_cannot_overrule_the_reviewer(document, word, wording):
+    review = verdict(verdict=word, should_say=wording)
+    (one,) = pilot.consolidate(FIXTURES, [document], review)["lessons"]
+    assert one["held"] == [f"the reviewer said {word}: Measured at 128."]
+    assert (one["action"], one["destination"]) == (None, None)
+    assert one["should_say"] == wording
+
+
+def test_the_reviewer_cannot_be_the_author(document):
+    review = {**verdict(), "reviewer": "Synthetic Author "}
+    with pytest.raises(ValueError, match="cannot review their own"):
+        pilot.consolidate(FIXTURES, [document], review)
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"id": "another"}, "do not match"),
+        ({"verdict": "maybe"}, "verdict must be one of"),
+        ({"verdict": "narrow"}, "should_say is the new wording"),
+        ({"should_say": "Something else."}, "should_say is the new wording"),
+        ({"reason": ""}, "text is empty"),
+    ],
+)
+def test_malformed_reviews_are_refused(document, changes, message):
+    with pytest.raises(ValueError, match=message):
+        pilot.consolidate(FIXTURES, [document], verdict(**changes))
+
+
+def test_every_lesson_needs_one_review(document):
+    review = verdict()
+    with pytest.raises(ValueError, match="do not match"):
+        pilot.consolidate(FIXTURES, [document], {**review, "reviews": []})
+    with pytest.raises(ValueError, match="reviewed twice"):
+        pilot.consolidate(FIXTURES, [document], {**review, "reviews": review["reviews"] * 2})
 
 
 # Malformed files
