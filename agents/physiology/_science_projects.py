@@ -45,4 +45,4 @@ def science_names(root, repos):
         raise ValueError(f"{path} does not give every project a remote")
     remotes = {plain(row["remote"].rpartition("/")[2]) for row in known.values()}
     names = remotes | {plain(str(key)) for key in known}
-    return names - {"none"} - {plain(name) for name in repos}
+    return names - {"none"} - {plain(str(name)) for name in repos}

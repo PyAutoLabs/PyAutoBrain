@@ -46,6 +46,7 @@ EXPERIMENT = {*EXPERIMENT_TEXT, "hold_fixed", "targets", "accuracy_limit", "card
 CARD = {"compute", "proposer", "routes", "limits", "runs", "dataset"}
 #: Where a software experiment runs, and where else its result may be kept.
 CAMPAIGNS, OTHER_ROUTES = {"pulse", "insight"}, {"memory"}
+CORTEX = plain("PyAutoCortex")
 
 TESTS = {
     "accuracy": {
@@ -193,20 +194,24 @@ def validate_claim(claim):
         )
 
 
-def repo_of(link):
-    """The repository an evidence link points into, or None when it names none."""
-    url = urlsplit(link)
-    parts = [part for part in unquote(url.path).split("/") if part not in ("", ".")]
-    host = (url.hostname or "").removeprefix("www.")
-    if host == "api.github.com":
-        parts = parts[1:]  # repos/<owner>/<repo>
-    if host in ("github.com", "raw.githubusercontent.com", "api.github.com"):
-        parts = parts[1:]
-    elif not host and parts[:1] == ["organs"]:
-        parts = parts[1:]  # the grouped checkout layout
-    elif host and not host.endswith(".github.io"):
-        return None
-    return parts[0].removesuffix(".git") if parts else None
+def project_of(link, ours, science):
+    """The Cortex or science project an evidence link points into, or None.
+
+    Links come in many forms, so this looks for a known name in the path. The first
+    one counts: a folder called survey inside our own repository is still ours.
+    """
+    parts = [part.removesuffix(".git") for part in unquote(urlsplit(link).path).split("/")]
+    names = [plain(part) for part in parts]
+    if CORTEX in names:
+        return "PyAutoCortex"
+    for number, name in enumerate(names):
+        # A folder can share a project's name, as in cti/PyAutoCTI.
+        if name in ours or (name in science and names[number + 1 : number + 2]
+                            and names[number + 1] in ours):
+            return None
+        if name in science:
+            return parts[number]
+    return None
 
 
 def scope_faults(repos, science, claim, assessment=None):
@@ -216,32 +221,28 @@ def scope_faults(repos, science, claim, assessment=None):
     test our software, but only an independent reviewer can say so.
     """
     purpose = assessment["purpose"] if assessment else None
+    ours = {plain(str(repo)) for repo in repos}
     faults = []
-    if claim["improves"] is None:
+    improves = claim["improves"] and plain(claim["improves"].rpartition("/")[2])
+    if improves is None:
         faults.append("the claim names no software decision")
-    else:
-        name = plain(claim["improves"].rpartition("/")[2])
-        if name in science:
-            faults.append(f"{claim['improves']} is a science project, not software")
-        else:
-            # Perhaps a typing mistake, which says nothing about scope.
-            require(
-                name in {plain(repo) for repo in repos},
-                f"claim: {claim['improves']} is not in repos.yaml",
-            )
+    elif improves in science:
+        faults.append(f"{claim['improves']} is a science project, not software")
     for label, link in claim["evidence"].items():
-        repo = repo_of(link)
-        if repo is None:
-            continue
-        if plain(repo) == plain("PyAutoCortex"):
+        project = project_of(link, ours, science)
+        if project == "PyAutoCortex":
             faults.append(f"evidence {label} is in PyAutoCortex, which records science")
-        elif plain(repo) in science and purpose != "software":
+        elif project and purpose != "software":
             faults.append(
-                f"evidence {label} is in the science project {repo}, "
+                f"evidence {label} is in the science project {project}, "
                 "and no reviewer has said the claim is software"
             )
     if purpose == "science":
         faults.append(f"the reviewer said its purpose is science: {assessment['purpose_reason']}")
+    # Perhaps a typing mistake, which says nothing about scope.
+    require(
+        faults or improves in ours, f"claim: {claim['improves']} is not in repos.yaml"
+    )
     return faults
 
 
@@ -441,8 +442,11 @@ def holds(claim, report, assessment):
     experiment, still_open = assessment["experiment"], report["open_controls"]
     limit = claim["accuracy"]["limit"] if claim["accuracy"] else None
     routes = experiment["card"].get("routes")
-    # A malformed list is for the card check to explain.
-    routes = {r for r in routes if is_text(r)} if isinstance(routes, list) else set()
+    # A malformed list or an unknown route is for the card check to explain.
+    known = isinstance(routes, list) and all(
+        is_text(route) and route in adaptation.ROUTES for route in routes
+    )
+    routes = set(routes) if known else set()
     strays = sorted(routes - CAMPAIGNS - OTHER_ROUTES)
     checks = (
         (beyond, f"accepts cases the evidence does not support: {', '.join(beyond)}"),
@@ -536,6 +540,6 @@ if __name__ == "__main__":
             if path
         ]
         outcome = check(args.root, *loaded)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         parser.error(str(error))
     print(json.dumps(outcome, indent=2))

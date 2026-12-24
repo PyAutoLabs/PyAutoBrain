@@ -51,7 +51,8 @@ These claims get their reasons under `out_of_scope`, and no reading, test or car
 - the reviewer says the `purpose` is `science`.
 
 **The code cannot read purpose.** A scientific claim that names a real repository and
-cites a benchmark passes every check above. Only the reviewer can catch it, so never act
+cites a benchmark passes every check above. Links are matched by project name, so
+evidence kept under any other name is not recognised either. Only the reviewer can catch it, so never act
 on a report that says `"reviewed": false`. `tests/fixtures/metacognition/boundary.json`
 holds worked examples, this one included.
 

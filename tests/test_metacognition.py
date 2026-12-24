@@ -335,21 +335,37 @@ def test_a_reviewer_who_finds_science_judges_nothing_else(matched, assessment):
 
 
 @pytest.mark.parametrize(
-    "link, repo",
+    "link, project",
     [
         ("https://github.com/Example/lens_survey/blob/main/a.json", "lens_survey"),
-        ("https://GitHub.com/Example/lens_survey.git", "lens_survey"),
-        ("https://raw.githubusercontent.com/Example/lens_survey/main/a.json", "lens_survey"),
+        ("https://github.com/Example/lens_survey.git", "lens_survey"),
         ("https://api.github.com/repos/Example/lens_survey/contents/a", "lens_survey"),
-        ("https://example.github.io/PyAutoCortex/", "PyAutoCortex"),
+        ("https://results.example.org/survey/run_5/", "survey"),
+        ("Example/lens_survey/a.json", "lens_survey"),
+        ("https://media.githubusercontent.com/media/Example/PyAutoCortex/main/a", "PyAutoCortex"),
         ("organs/PyAutoCortex/projects/survey.md", "PyAutoCortex"),
-        ("PyAutoPulse/decisions/survey.md", "PyAutoPulse"),
-        ("https://example.org/lens_survey", None),
-        ("https://github.com/Example", None),
+        ("Library/examples/survey/a.json", None),
+        ("survey/Library/a.json", None),
+        ("https://github.com/Example/library_inference/blob/main/survey/a", None),
+        ("https://example.org/elsewhere", None),
     ],
 )
-def test_the_repository_behind_a_link(link, repo):
-    assert pilot.repo_of(link) == repo
+def test_the_science_project_behind_a_link(link, project):
+    repos = pilot.registry(FIXTURES)
+    ours = {pilot.plain(name) for name in repos}
+    assert pilot.project_of(link, ours, pilot.science_names(FIXTURES, repos)) == project
+
+
+def test_a_typing_mistake_does_not_hide_a_scope_reason(matched):
+    matched["improves"] = "Librarry"
+    result = pilot.check(FIXTURES, matched, SCIENCE)
+    assert len(result["out_of_scope"]) == 1
+
+
+def test_an_unknown_route_is_explained_by_the_card_check(bare, assessment):
+    assessment["experiment"]["card"]["routes"] = ["pluse"]
+    with pytest.raises(ValueError, match="card routes"):
+        pilot.check(FIXTURES, bare, assessment)
 
 
 def test_the_recorded_jacobi_evidence_is_software_in_the_real_maps():
