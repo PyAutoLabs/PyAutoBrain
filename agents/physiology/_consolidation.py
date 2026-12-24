@@ -37,7 +37,7 @@ REQUEST = re.compile(r"^#+ .*\b(original|starting) (prompt|request)", re.I | re.
 #: An experiment step writes its result below its request, under this heading.
 STEP = re.compile(r"# Adaptation step\b")
 STEP_RESULT = re.compile(r"^## Step result\b", re.M)
-TARGET = re.compile(r"^Target:\s*[`@]*([\w.-]+)", re.M)
+TARGET = re.compile(r"^[*_ ]*Target:[*_ ]*(\S+)", re.M)
 #: A target, wherever it is written.
 WITNESS = re.compile(r"^Witness:.*$", re.M)
 #: Without a request heading, a record in one of these states is still a request.
@@ -175,8 +175,8 @@ def validate_lesson(lesson, label):
         "or null when Memory has no place for an absent lesson",
     )
     require(
-        memory["quote"] is None or is_text(memory["quote"]),
-        f"{label}: the Memory quote is text, or null",
+        memory["quote"] is None or (memory["page"] is not None and is_text(memory["quote"])),
+        f"{label}: the Memory quote is text from the page, or null",
     )
 
 
@@ -395,7 +395,7 @@ def check_memory(root, lesson):
     return faults
 
 
-def suggest(lesson, conflicts):
+def suggest(root, lesson, conflicts):
     """The action and its reason. Only a lesson with no faults gets here."""
     memory = lesson["memory"]
     if conflicts:
@@ -405,7 +405,10 @@ def suggest(lesson, conflicts):
     if lesson["kind"] == "project":
         return "leave in its record", "specific to one project"
     if memory["page"] is None:
-        return "seek judgment", "Memory has no page for this kind of lesson"
+        found = closest_pages(root, memory["search"])
+        return "seek judgment", "the author found no place for it in Memory" + (
+            "" if found else f", and the search found no page: {memory['search']!r}"
+        )
     return ACTIONS[memory["relation"]], f"Memory: {memory['relation']}"
 
 
@@ -428,8 +431,8 @@ def plain(name):
     return name.casefold().removeprefix("py")
 
 
-def science_repos(root, repos):
-    """The repositories that only do science, from the Cortex's map.
+def science_names(root, repos):
+    """What the Cortex's map calls each science project and its repository.
 
     Benchmarking repositories are in both maps. They test our software, so they
     are not science here.
@@ -440,43 +443,63 @@ def science_repos(root, repos):
     except yaml.YAMLError as error:
         raise ValueError(f"{path} is not valid YAML") from error
     require(
-        isinstance(known, dict)
+        isinstance(known, dict) and known
         and all(isinstance(row, dict) and is_text(row.get("remote")) for row in known.values()),
         f"{path} does not give every project a remote",
     )
     remotes = {plain(row["remote"].rpartition("/")[2]) for row in known.values()}
-    return remotes - {"none"} - {plain(name) for name in repos}
+    names = remotes | {plain(str(key)) for key in known}
+    return names - {"none"} - {plain(name) for name in repos}
 
 
-def science_subject(text, repos, science):
-    """The science repository a record is about, or None."""
-    target = TARGET.search(text)
-    if target and plain(target[1]) in science:
-        return target[1]
-    names = {plain(repo): repo for repo, _ in WORK.findall(outcome_of(text))}
-    if names.keys() & {plain(name) for name in repos}:
+def target_of(text):
+    """The repository a record gives as its target, without owner or markup, or None."""
+    found = TARGET.search(text)
+    if not found:
         return None
-    return next((names[name] for name in sorted(names.keys() & science)), None)
+    name = found[1].strip("`@\"'<>*_,").rstrip(".").rpartition("/")[2]
+    return name.removesuffix(".git") or None
+
+
+def projects_named(text, science):
+    """The science projects a record's target or outcome names."""
+    named = [target_of(text) or "", *(repo for repo, _ in WORK.findall(outcome_of(text)))]
+    return sorted({name for name in named if plain(name) in science})
 
 
 def scope_faults(root, repos, science, lesson, verdict):
-    """Why a lesson is not about software. No wording or approval clears these."""
+    """Why a lesson is not about software.
+
+    A Cortex record never counts. A development record that names a science
+    project may still be software, but only an independent reviewer can say so.
+    """
+    purpose = verdict["purpose"] if verdict else None
     faults = []
     if lesson["improves"] is None:
         faults.append("the author says it improves no software")
-    elif lesson["improves"] not in repos:
-        faults.append(f"{lesson['improves']} is not a software repository in repos.yaml")
+    else:
+        name = plain(lesson["improves"].rpartition("/")[2])
+        if name in science:
+            faults.append(f"{lesson['improves']} is a science project, not software")
+        else:
+            # Perhaps a typing mistake, which says nothing about scope.
+            require(
+                name in {plain(repo) for repo in repos},
+                f"lesson {lesson['id']}: {lesson['improves']} is not in repos.yaml",
+            )
     for seen in lesson["observations"]:
-        record, work = seen["record"], seen["work"]
+        record = seen["record"]
         if SCIENCE_RECORD.fullmatch(record):
             faults.append(f"{record} is a science record")
             continue
-        if work is not None and plain(WORK.search(work)[1]) in science:
-            faults.append(f"{work} is work on a science project")
-        subject = science_subject(read(root, record) or "", repos, science)
-        if subject:
-            faults.append(f"{record} is about the science project {subject}")
-    if verdict and verdict["purpose"] == "science":
+        named = projects_named(read(root, record) or "", science)
+        named += [repo for repo, _ in WORK.findall(seen["work"] or "") if plain(repo) in science]
+        if named and purpose != "software":
+            faults.append(
+                f"{record} names the science project {', '.join(dict.fromkeys(named))}, "
+                "and no reviewer has said the lesson is software"
+            )
+    if purpose == "science":
         faults.append(f"the reviewer said its purpose is science: {verdict['reason']}")
     return list(dict.fromkeys(faults))
 
@@ -513,7 +536,7 @@ def candidate(root, repos, lesson, verdict):
         held.append(f"the reviewer said {verdict['verdict']}: {verdict['reason']}")
     boundaries, conflicts = compare(lesson["observations"])
     holding = [seen for seen in lesson["observations"] if seen["outcome"] == "holds"]
-    action, reason = (None, None) if held else suggest(lesson, conflicts)
+    action, reason = (None, None) if held else suggest(root, lesson, conflicts)
     return {
         "id": lesson["id"],
         "claim": lesson["claim"],
@@ -547,7 +570,7 @@ def candidate(root, repos, lesson, verdict):
 def consolidate(root, documents, review=None):
     """Check every lesson. The output is a draft for a human to rule on."""
     lessons, repos = merge(documents), registry(root)
-    science = science_repos(root, repos)
+    science = science_names(root, repos)
     verdicts = reviews(review, lessons) if review is not None else {}
     candidates, excluded = [], []
     for item in lessons:

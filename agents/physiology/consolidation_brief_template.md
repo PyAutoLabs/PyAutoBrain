@@ -50,7 +50,8 @@ Rules:
 
 Then run `python3 agents/physiology/_consolidation.py <lessons.json>`. Fix real
 mistakes. If you disagree with a `held` reason, leave it and say why. Never reword
-a lesson under `out_of_scope` to get it through.
+a lesson under `out_of_scope` to get it through. If the reason is that a record names a
+science project, leave the lesson for the reviewer.
 
 Report one line for each record: the lessons it gave, or why it gave none.
 
@@ -75,7 +76,8 @@ Rules:
   so this is up to you. It is `software` if the main contribution helps us build,
   speed up, test or trust our software. It is `science` if the main contribution
   is knowledge about the Universe, even if our software produced it. If you cannot
-  decide, say `science` and give the doubt as the reason.
+  decide, say `science` and give the doubt as the reason. Look hardest at records that
+  name a science project: your `software` is what lets those lessons through.
 - `keep` means true as worded, within its limits, and useful to later work.
 - `narrow` means useful, but it claims more than was shown.
 - `reject` means wrong, already plain from the code or documentation, or no use

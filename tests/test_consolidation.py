@@ -522,10 +522,21 @@ def test_a_scientific_finding_from_a_software_record_is_excluded(root, document,
     assert "improves no software" in excluded(root, document)
 
 
-@pytest.mark.parametrize("name", ["lens_survey", "Nowhere"])
-def test_the_software_improved_must_be_ours(root, document, lesson, name):
+def test_a_science_project_is_not_software_to_improve(root, document, lesson):
+    lesson["improves"] = "lens_survey"
+    assert "lens_survey is a science project" in excluded(root, document, verdict())
+
+
+def test_an_unknown_name_is_a_mistake_not_science(document, lesson):
+    lesson["improves"] = "Nowhere"
+    with pytest.raises(ValueError, match="Nowhere is not in repos.yaml"):
+        run(document)
+
+
+@pytest.mark.parametrize("name", ["library", "PyLibrary", "Example/Library"])
+def test_software_may_be_named_as_elsewhere(document, lesson, name):
     lesson["improves"] = name
-    assert f"{name} is not a software repository" in excluded(root, document)
+    assert run(document)[0]["held"] == []
 
 
 @pytest.mark.parametrize("review", ["keep", "narrow"])
@@ -536,21 +547,33 @@ def test_the_reviewer_can_overrule_the_author_on_purpose(root, document, review)
     assert "the reviewer said its purpose is science" in excluded(root, document, ruling)
 
 
-def test_a_mind_record_about_a_science_project_is_excluded(root, document, seen):
-    replace_record(root, seen, "Target: lens_survey")
-    assert "about the science project lens_survey" in excluded(root, document)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Target: lens_survey", "Target: @LENS_SURVEY", "**Target:** `lens_survey`",
+        "Target: Example/lens_survey", "Target: https://github.com/Example/lens_survey.git",
+        "Target: survey", "Target: unpublished",  # keys, the second without a repository
+        "- pr: https://github.com/Example/lens_survey/pull/7",
+        "Tracked in PyAutoMind#3.\n- pr: Example/lens_survey#7",
+    ],
+)
+def test_a_record_naming_a_science_project_waits_for_the_reviewer(root, document, seen, text):
+    replace_record(root, seen, text)
+    assert "no reviewer has said the lesson is software" in excluded(root, document)
+    ruling = verdict(purpose="science")
+    assert "the reviewer said its purpose is science" in excluded(root, document, ruling)
+    (one,) = pilot.consolidate(root, [document], verdict())["lessons"]
+    assert (one["held"], one["action"]) == ([], "amend")
 
 
-def test_work_on_a_science_project_is_excluded(root, document, seen):
-    replace_record(root, seen, "- pr: Example/lens_survey#7", work="Example/lens_survey#7")
-    assert "Example/lens_survey#7 is work on a science project" in excluded(root, document)
+def test_every_piece_of_work_named_is_looked_at(root, document, seen):
+    seen["work"] = "Example/Library#101 and Example/lens_survey#7"
+    assert "names the science project lens_survey" in excluded(root, document)
 
 
-def test_a_library_fix_found_by_a_science_project_is_software(root, document, seen):
-    text = "Found in Example/lens_survey#7, fixed in Example/Library#8."
-    replace_record(root, seen, text, work="Example/Library#8")
-    (one,) = run(document, root=root)
-    assert one["held"] == [] and one["action"] == "amend"
+def test_a_reviewer_cannot_clear_a_science_record(root, document, seen):
+    seen["record"] = "PyAutoCortex/projects/survey.md"
+    assert "is a science record" in excluded(root, document, verdict())
 
 
 def test_a_benchmark_that_cortex_also_maps_is_software(root, document, lesson, seen):
@@ -575,7 +598,7 @@ def test_the_pilot_shear_result_is_no_longer_eligible(root):
     assert "galaxy_sightlines.md is a science record" in excluded(root, document)
 
 
-@pytest.mark.parametrize("text", [None, "survey: ["])
+@pytest.mark.parametrize("text", [None, "survey: [", "{}"])
 def test_without_the_science_map_nothing_is_judged(root, document, text):
     path = root / "PyAutoCortex/projects.yaml"
     path.unlink() if text is None else path.write_text(text)
@@ -638,8 +661,15 @@ def test_a_lesson_memory_has_no_place_for_goes_to_the_human(document, lesson):
     )
     (one,) = run(document)
     assert (one["held"], one["action"]) == ([], "seek judgment")
-    assert one["reason"] == "Memory has no page for this kind of lesson"
+    assert "found no place for it in Memory" in one["reason"]
+    assert "the search found no page: 'qqqzz'" in one["reason"]
     assert one["destination"] is None
+
+
+def test_a_lesson_without_a_page_has_no_quote(document, lesson):
+    lesson["memory"].update(relation="absent", page=None)
+    with pytest.raises(ValueError, match="text from the page"):
+        run(document)
 
 
 # Experiment steps

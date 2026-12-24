@@ -23,11 +23,7 @@ def root(tmp_path):
     (tmp_path / "PyAutoMind").mkdir()
     (tmp_path / "PyAutoMind/repos.yaml").write_text(
         "repos:\n  PyAutoBrain: {category: organ}\n  PyAutoHeart: {category: organ}\n"
-        "  PyExample: {category: library}\n  example_inference: {category: project}\n"
-    )
-    (tmp_path / "PyAutoCortex").mkdir()
-    (tmp_path / "PyAutoCortex/projects.yaml").write_text(
-        "survey: {remote: Example/lens_survey}\nbench: {remote: Example/example_inference}\n"
+        "  PyExample: {category: library}\n"
     )
     return tmp_path
 
@@ -101,17 +97,10 @@ def test_science_ledgers_are_never_listed(root):
     assert finder.find(root, "2026-12") == {"since": "2026-12", "counts": {}, "records": []}
 
 
-def test_a_mind_record_about_a_science_project_is_left_out(root):
-    record(root, "a", RICH, target="lens_survey")
-    record(root, "b", f"{RICH} See Example/lens_survey#3.", target="unlisted")
-    found = finder.find(root, "2026-12")
-    assert (found["counts"], found["records"]) == ({"about a science project": 2}, [])
-
-
-def test_a_benchmark_or_a_library_fix_from_science_is_listed(root):
-    benchmark = record(root, "a", RICH, target="example_inference")
-    fix = record(root, "b", f"{RICH} Example/lens_survey#3, PyExample#4.", target="unlisted")
-    assert sorted(picked(root)) == [benchmark, fix]
+def test_software_work_on_a_science_project_is_still_listed(root):
+    """Profiling a science fit is software. The checker makes the reviewer decide."""
+    found = record(root, "a", RICH, target="Example/lens_survey")
+    assert picked(root) == [found]
 
 
 def test_a_broken_registry_is_reported(root):

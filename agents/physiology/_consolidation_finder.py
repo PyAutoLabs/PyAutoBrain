@@ -2,8 +2,8 @@
 
 It ranks completed Mind records by wording that often marks a lesson, such as a
 cause, a limit or a failed attempt. The ranking says where to look. It does not
-say that a lesson is there. It leaves out records about science projects, never
-opens a Cortex ledger and writes nothing.
+say that a lesson is there, or that it is about software: `_consolidation.py` and
+the reviewer decide that. It never opens a Cortex ledger and writes nothing.
 """
 
 import argparse
@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from _consolidation import (
-    BRAIN, TARGET, WORK, outcome_of, plain, registry, science_repos, science_subject,
+    BRAIN, WORK, outcome_of, plain, registry, target_of,
 )
 
 SIGNS = {
@@ -32,22 +32,17 @@ OWN_TOOLING = "our own tooling"
 
 
 def records(root, since):
-    """Each record's path, subject and outcome. A science record has no outcome."""
+    """Each record's path, subject and outcome."""
     repos = registry(root)
-    science = science_repos(root, repos)
     organs = {plain(name) for name, repo in repos.items() if repo.get("category") == "organ"}
     for path in sorted((root / "PyAutoMind").glob("complete/[0-9]*/[0-9]*/*.md")):
         if "-".join(path.parts[-3:-1]) < since:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         name = path.relative_to(root).as_posix()
-        about = science_subject(text, repos, science)
-        if about:
-            yield name, about, None
-            continue
         outcome = outcome_of(text)
-        found = TARGET.search(text) or WORK.search(outcome)
-        subject = plain(found.group(1)) if found else "unknown"
+        work = WORK.search(outcome)
+        subject = plain(target_of(text) or (work[1] if work else "unknown"))
         yield name, OWN_TOOLING if subject in organs else subject, outcome
 
 
@@ -55,9 +50,7 @@ def find(root, since, limit=10, done=()):
     """The records to read first, with the wording that put them there."""
     counts, ranked = Counter(), []
     for path, subject, outcome in records(root, since):
-        if outcome is None:
-            counts["about a science project"] += 1
-        elif path in done:
+        if path in done:
             counts["already read"] += 1
         else:
             counts["considered"] += 1

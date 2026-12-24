@@ -36,24 +36,29 @@ not exist, and nothing here should be stretched to cover it.
 These lessons go to `out_of_scope` with the reasons, not to the list for the human:
 
 - any observation cites PyAutoCortex, whose records are never opened;
-- a cited PyAutoMind record or its `work` belongs to a science project. That is a
-  repository in the Cortex's `projects.yaml` that is not also in `repos.yaml`. Our
-  benchmark repositories are in both, so they count as software;
-- `improves` is `null`, or is not a repository in `repos.yaml`;
+- a cited PyAutoMind record, or its `work`, names a science project, and no reviewer
+  has said the lesson's `purpose` is `software`. Science projects are the ones in the
+  Cortex's `projects.yaml` that are not also in `repos.yaml`. Our benchmark
+  repositories are in both, so they count as software;
+- `improves` is `null`, or is a science project;
 - the reviewer says the `purpose` is `science`, whatever their verdict.
+
+The second rule exists because software work is often done on a science project, such as
+profiling a fit or setting up a cluster. Only the independent reviewer can clear it.
 
 If good software evidence was mixed with a science record, drop that observation and
 check the lesson again on what is left.
 
 **The code cannot read purpose.** An author can name a real repository on a scientific
-lesson taken from a software record. Only the reviewer can catch that, so never act on
-a lesson with `reviewed: false`.
+lesson taken from a software record. A record can also discuss a science project
+without giving it as a target or linking its work. Only the reviewer can catch these,
+so never act on a lesson with `reviewed: false`.
 
 ## Run a batch
 
 1. **Find records.** This lists finished work whose wording often marks a lesson.
-   It leaves out records about science projects. It takes at most two records from
-   one repository, and at most two about our own organs together.
+   It reads PyAutoMind only. It takes at most two records from one repository, and at
+   most two about our own organs together.
 
    ```bash
    python3 agents/physiology/_consolidation_finder.py --since 2026-12 > found.json
@@ -102,9 +107,9 @@ lesson names in `improves` the repository it helps.
 ## Evidence from Pulse and Insight
 
 Profiling and inference results come in through the PyAutoMind completion record of
-the work that produced them. December 2026 has about 48 such records. An experiment
-step writes its numbers under `## Step result`, below the request, and those count as
-the outcome.
+the work that produced them. December 2026 has about 48 such records. If an experiment
+step's record has a `## Step result` section below the request, that counts as the
+outcome. Nothing requires the section, so some steps may only link to their results.
 
 There is no direct reading of the Pulse or Insight boards, snapshots or experiment
 rows. Both organs link finished work back to a PyAutoMind record, so a second route
@@ -148,7 +153,8 @@ still show that a lesson is already covered, or disagree with it, but `destinati
 is then empty.
 
 Memory has no wiki for lessons about testing, releases or workflows. For those, set
-`relation` to `absent` and `page` to `null`. The human then chooses where they go.
+`relation` to `absent` and `page` to `null`. The human then chooses where they go, and
+`reason` says so if the search found no page at all. Check the search words then.
 
 ## When evidence is missing
 
