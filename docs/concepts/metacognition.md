@@ -58,7 +58,8 @@ decides whether to file it. There is no card while `held` gives a reason:
 - the experiment changes the accuracy limit;
 - nobody has set an accuracy limit.
 
-A reviewer may always be stricter than the controls.
+A reviewer may always be stricter than the controls. Start one with
+`agents/physiology/metacognition_reviewer_template.md`.
 
 ## What it cannot see
 
@@ -66,6 +67,8 @@ A reviewer may always be stricter than the controls.
   linked evidence, since a scope that is too narrow hides an untested case.
 - Both arms can share an unrepresentative setup and still match. The reviewer has
   to ask whether the test resembles real use.
+- Only a comparison of two methods on one metric fits. A sampler's coverage or a
+  model's validity needs a different form.
 - A spread within one job says nothing about differences between jobs or nodes.
 - The reviewer's independence is declared. Only a matching name is refused.
 
@@ -74,3 +77,25 @@ A reviewer may always be stricter than the controls.
 [Jacobi as the Mapper default](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/metacognition_jacobi_2026_12_24/README.md)
 applied this to a recorded solver decision. The controls passed three cases and
 the reviewer accepted none, because the timed batch was unlike a real search.
+
+## Recommendation
+
+**Run this on request, inside Adaptation. Do not make it a process of its own.**
+This is a recommendation for the human, written on 24 December 2026. Nothing has
+been registered, scheduled or wired in.
+
+- **The reviewer gives the value.** On the Jacobi decision the script found gaps
+  the decision already listed. The reviewer found that the timed batch was unlike
+  a real search. That needs judgement, so a frequent automatic check adds little.
+- **There is no regular work for it.** It matters when a verdict is waiting. In
+  Adaptation that is after `adaptation propose` and before the human's
+  `adaptation rule`.
+- **One review is little evidence.** It took a separate session about four minutes
+  and 240,000 tokens. It also missed an earlier study that answers part of its own
+  criticism, which a later check found. Its main finding is still untested.
+
+The next step, if the human agrees, is to run it by hand on the next two verdict
+proposals. For each, record whether it narrowed the claim, corrected an error or
+improved the experiment. If it does so for neither, stop. If it helps, add an
+optional link to the review in the proposal file. Reconsider a regular process
+only if verdicts start to wait for reviews.
