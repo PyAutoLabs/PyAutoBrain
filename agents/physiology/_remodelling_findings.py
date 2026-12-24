@@ -19,6 +19,7 @@ and commits nothing.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -98,7 +99,8 @@ def _review_ok(review):
 def _ruling_ok(ruling):
     return (
         isinstance(ruling, dict)
-        and set(ruling) == RULING
+        and set(ruling) - {"review"} == RULING  # the first version did not name it
+        and ("review" not in ruling or isinstance(ruling["review"], str))
         and ruling["ruling"] in list(STATES)
         and isinstance(ruling["words"], str)
         and bool(ruling["words"].strip())
@@ -136,6 +138,12 @@ def validate(row):
         first = [*row["former_paths"], row["paths"]][0]
         checks[KEY] = row[KEY] == finding_id(row["library"], first)
     return [f"bad {field}" for field, ok in checks.items() if not ok]
+
+
+def digest(value):
+    """A short name for one exact review or ruling."""
+    text = json.dumps(value, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
 def finding_id(library, paths):
@@ -427,6 +435,7 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
         "tip": latest["tip"],
         "seen": cited(row),
         "reopen_on": reopen_on or REOPEN[ruling],
+        "review": digest(latest),
     }
     if new["reopen_on"] not in REOPEN_KINDS:
         raise Refused(f"reopen on one of {', '.join(REOPEN_KINDS)}")

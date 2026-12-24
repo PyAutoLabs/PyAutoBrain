@@ -315,8 +315,8 @@ reviewed tip must be on `origin/main`. Recording the same review twice adds noth
 `rule` takes `approve`, `defer` or `decline`, in the human's own words, with a
 GitHub comment URL or `chat YYYY-MM-DD` as the source. A comment is fetched and
 must hold those words, but nothing checks who wrote it or reads the rest of it. One
-statement rules once: replaying it after new evidence is refused. Rulings are refused inside a shift. Approval is recorded
-only. Nothing acts on it until phase 8.
+statement rules once: replaying it after new evidence is refused. Rulings are refused inside a shift. Approval starts
+nothing by itself: [hand it over](#hand-an-approved-finding-to-growth) when you want it done.
 
 ### What a finding's state means
 
@@ -351,6 +351,47 @@ Moves are followed commit by commit. Git finds one by similarity, so a file
 rewritten in the commit that moves it becomes a new finding. If new files later take
 both old names, that new pair cannot be recorded. Two different problems in the same
 pair share one row.
+
+## Hand an approved finding to Growth
+
+This turns one approved finding into one ordinary refactor prompt. A person runs
+it, outside any shift:
+
+```bash
+H="python3 agents/physiology/_remodelling_handoff.py --mind ../PyAutoMind"
+$H file "ID" ../PyAutoFit           # show the prompt
+$H file "ID" ../PyAutoFit --write   # write it to draft/refactor/
+$H status                           # what became of each approved finding
+```
+
+Pull the Mind and fetch the library first. The command reads what you have and
+fetches nothing. Commit the new file with `prompt_sync_push`. It writes
+that one file. From there `/start_dev` treats it like any other prompt, with a
+plan, an issue, claims and a human merge. It is marked `Unattended: never` and
+`Autonomy: human-required`, so no shift picks it up and you approve the plan.
+
+The prompt carries the finding's id, your words, the reviewed commits, the smallest
+change, its costs, the callers found, the differences to keep, the case for leaving
+it alone, the checks, and the need for an independent review.
+
+It is refused when:
+
+- the last ruling is not an approval, or new evidence reopened the finding;
+- it was reviewed again after you approved it, even at the same commit;
+- `origin/main` holds a ruling or review your Mind checkout does not;
+- either file changed on `origin/main` since the review, or the clone cannot tell;
+- a prompt for it is under way, or this approval was already filed, even if that
+  prompt was later removed;
+- it might change behaviour. That needs its own task.
+
+`check "ID" ../PyAutoFit` asks the approval and file questions again. The prompt
+tells whoever starts it to run that first, since a withdrawn approval does not
+remove a filed prompt.
+
+`status` and the feed's `handoffs` follow the finding's id through the Mind: draft,
+active with its issue and PRs, then the completion record. `removed` means the prompt
+was deleted, so filing it again needs a new ruling. Complete means the work
+ended. Whether it made later changes simpler is not measured yet.
 
 ## Run reviews in a shift
 
@@ -436,7 +477,7 @@ refuses a record whose digest has no line, or more than one, for a named review.
 
 The Brain board publishes `remodelling/activity.json`. There is no page yet. It
 lists every shift that named a review, what each review found and cost, and the
-findings waiting for you now.
+findings waiting for you now, and where each approved one has got to.
 
 It reads the digest's Remodelling section and the findings ledger, and compares
 them. A shift goes in `problems` when a review has no single line, when its counts

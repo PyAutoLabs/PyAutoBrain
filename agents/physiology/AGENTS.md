@@ -42,6 +42,11 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   Mind's `batches/remodelling/findings.jsonl`. A finding's state is worked out from
   its reviews and rulings, never stored. `_remodelling.py` is the phase 1 pilot.
   How to use them: `docs/concepts/remodelling.md`.
+- `_remodelling_handoff.py` — writes one refactor prompt for one approved finding,
+  with Intake's writer, outside any shift. It refuses an approval that no longer
+  stands or was filed before. The prompt's `Remodelling-finding:` and
+  `Remodelling-approval:` lines stay with it, so where the work got to is read from
+  the Mind's own files and stored nowhere else.
 - `process_remodelling.py` — Remodelling (architecture orchestrator): the reviews a
   brief's `remodelling:` block names (`<library> <base>..<tip>`), why each cannot
   run, and a planner that prints the lines to name. Its executor, `review`, only

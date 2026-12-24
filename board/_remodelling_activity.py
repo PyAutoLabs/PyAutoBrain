@@ -8,6 +8,9 @@ combined shift never lends it another process's work. The findings ledger
 finding stands now. A review recorded by a shift carries that shift's name, so
 the two are compared, and any difference is published as a problem.
 
+`handoffs` says where each approved finding's prompt has got to, read from the
+Mind's own prompts and records.
+
 Writes `activity.json` only: `schema_version` 1, additive changes only. The
 reviewer's own prose stays in the Mind.
 """
@@ -141,7 +144,20 @@ def build(mind: Path, now: datetime | None = None) -> dict:
     shifts.sort(key=lambda s: (s["started"] or s["planned_end"] or epoch, s["slot"]),
                 reverse=True)
     states = [(row, findings.state(row)) for row in rows.values()]
-    return {"generated": now, "shifts": shifts, "unread": unread, "findings": states}
+    return {"generated": now, "shifts": shifts, "unread": unread, "findings": states,
+            "handoffs": handoffs(mind, states)}
+
+
+def handoffs(mind: Path, states: list) -> list[dict] | None:
+    """`progress` of each finding that was approved, or None when that cannot be
+    read. A finished one is not said to have helped."""
+    import _remodelling_handoff as handoff
+    try:
+        found = [(row["id"], handoff.progress(mind, row)) for row, _state in states]
+    except Exception:  # noqa: BLE001 — the rest of the feed still stands
+        return None
+    return [{"id": key, **{k: one[k] for k in ("stage", "path", "issue", "prs", "stands")}}
+            for key, one in found if one]
 
 
 def collect(mind: Path, now: datetime | None = None) -> dict:
@@ -155,6 +171,9 @@ def collect(mind: Path, now: datetime | None = None) -> dict:
 def _next_action(data: dict, waiting: int) -> str:
     if waiting:
         return f"Rule on {waiting} finding{'s' if waiting > 1 else ''}."
+    unfiled = sum(h["stage"] == "not filed" for h in data.get("handoffs") or [])
+    if unfiled:
+        return f"File {unfiled} approved finding{'s' if unfiled > 1 else ''}."
     if any(s["problems"] for s in data["shifts"]):
         return "Check the shift records that do not add up."
     return "Nothing for you to do."
@@ -166,7 +185,7 @@ def feed(data: dict, blob: str) -> dict:
     if data.get("error"):
         return dict(out, status="unread", next_action="The records could not be read.",
                     decisions=None, findings=None, latest=None, running=None, shifts=[],
-                    unread_records=[])
+                    unread_records=[], handoffs=None)
     plain = _modules()[2].plain
 
     def row(s):
@@ -193,6 +212,9 @@ def feed(data: dict, blob: str) -> dict:
         out, status="read", next_action=_next_action(data, len(decisions)),
         decisions=decisions, findings=counts, latest=row(latest) if latest else None,
         running=dict(row(running), as_of=page._iso(running["live"]["as_of"])) if running else None,
+        handoffs=None if data.get("handoffs") is None else [
+            dict(h, id=shown(h["id"]), path=shown(h["path"]), issue=shown(h["issue"]),
+                 prs=[shown(p) for p in h["prs"]]) for h in data["handoffs"]],
         shifts=[row(s) for s in data["shifts"]], unread_records=[shown(u) for u in data["unread"]])
 
 
