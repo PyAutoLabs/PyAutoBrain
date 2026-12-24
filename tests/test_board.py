@@ -872,6 +872,7 @@ def test_legacy_copy_payload_is_portable_but_terminal_payload_is_unchanged():
 
 PHYSIOLOGY_LABELS = ["Growth (dev orchestrator)", "Homeostasis (maintenance orchestrator)",
                      "Metabolism (science orchestrator)", "Adaptation (experiment orchestrator)",
+                     "Remodelling (architecture orchestrator)",
                      "Autonomic (master orchestrator)"]
 
 

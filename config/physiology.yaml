@@ -22,7 +22,9 @@
 #   kind          process | supervisor (Autonomic only)
 #   status        live | planned | building
 #   sources       where its tasks come from today, in the code's own words
-#   executor      pr-worker | ral-packet | campaign; empty for the supervisor
+#   executor      pr-worker | ral-packet | campaign | review; empty for the
+#                 supervisor. `review` reads and reports: it can never have a
+#                 merge tier, live or not
 #   merge-tiers   the Consequence tiers it may merge unattended, as AUTONOMY.md
 #                 already grants them ("Merge authority follows Consequence");
 #                 none for a planned entry or for Autonomic
@@ -33,8 +35,9 @@
 #   code          its contract module (the loop itself is still the batch
 #                 conductor's watcher), or empty
 #
-# Four processes and Autonomic. There is no fifth process: the human confirmed on
-# 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator).
+# Five processes and Autonomic. Testing is not one of them: the human confirmed on
+# 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator). The human
+# approved registering Remodelling (architecture orchestrator) on 2026-12-23.
 
 physiology:
   - name: growth
@@ -88,6 +91,19 @@ physiology:
     board: ""
     goals-prefix: ""
     code: agents/physiology/process_adaptation.py
+
+  - name: remodelling
+    display: Remodelling
+    descriptive: architecture orchestrator
+    role: "Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code."
+    kind: process
+    status: building
+    sources: [reviews]
+    executor: review
+    merge-tiers: []
+    board: ""
+    goals-prefix: ""
+    code: agents/physiology/process_remodelling.py
 
   - name: autonomic
     display: Autonomic

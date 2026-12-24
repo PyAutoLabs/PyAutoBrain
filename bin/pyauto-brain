@@ -169,12 +169,13 @@ SURFACE_ORDER=(board physiology)
 # reads these to list them, and `pyauto-brain physiology` lists the registry.
 # Kept out of the CONDUCTOR/FACULTY orders for the same reason as surfaces.
 # physiology_sync:begin — generated from config/physiology.yaml; edit the yaml, then run bin/physiology_sync.py --write
-PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation autonomic)
+PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation remodelling autonomic)
 declare -A PHYSIOLOGY_LABEL=(
   [growth]="Growth (dev orchestrator)"
   [homeostasis]="Homeostasis (maintenance orchestrator)"
   [metabolism]="Metabolism (science orchestrator)"
   [adaptation]="Adaptation (experiment orchestrator)"
+  [remodelling]="Remodelling (architecture orchestrator)"
   [autonomic]="Autonomic (master orchestrator)"
 )
 declare -A PHYSIOLOGY_STATUS=(
@@ -182,6 +183,7 @@ declare -A PHYSIOLOGY_STATUS=(
   [homeostasis]="live"
   [metabolism]="planned"
   [adaptation]="live"
+  [remodelling]="building"
   [autonomic]="building"
 )
 declare -A PHYSIOLOGY_ROLE=(
@@ -189,6 +191,7 @@ declare -A PHYSIOLOGY_ROLE=(
   [homeostasis]="Keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work."
   [metabolism]="Will run science work."
   [adaptation]="Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them."
+  [remodelling]="Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code."
   [autonomic]="Supervises Life, the processes running together, within one shift, through reflexes and attention."
 )
 # physiology_sync:end
