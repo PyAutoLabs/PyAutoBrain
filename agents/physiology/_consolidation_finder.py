@@ -85,7 +85,7 @@ def records(root, since, read_to=None):
 def find(root, since, limit=10, done=None):
     """The records to read first, with the wording that put them there.
 
-    `done` maps each record already read to its `read_to`, or to None.
+    `done` maps each record already read to its `read_to`, or to "".
     """
     done = done or {}
     skip = tooling(root)
@@ -131,11 +131,12 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, default=BRAIN.parent)
     args = parser.parse_args()
     try:
-        done = {
-            entry["record"]: entry.get("read_to")
-            for path in args.done
-            for entry in json.loads(path.read_text(encoding="utf-8"))["records"]
-        }
+        done = {}
+        for path in args.done:
+            for entry in json.loads(path.read_text(encoding="utf-8"))["records"]:
+                # The latest date wins, whatever order the files come in.
+                known = done.get(entry["record"], "")
+                done[entry["record"]] = max(known, entry.get("read_to", ""))
         outcome = find(args.root, args.since, args.limit, done)
     except (
         OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError,

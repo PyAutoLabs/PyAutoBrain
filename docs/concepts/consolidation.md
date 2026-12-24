@@ -15,7 +15,8 @@ never changes a record.
    ```
 
    Add `--done found.json` next time to skip the records already read. A Cortex
-   log carries on from the date in its `read_to`.
+   log carries on after the date in its `read_to`, so an entry added later that
+   same day is missed.
 2. **Write the lessons.** Send a fresh session the author's brief in
    `agents/physiology/consolidation_brief_template.md`.
 3. **Review them.** Send another fresh session the reviewer's brief. Do not skip

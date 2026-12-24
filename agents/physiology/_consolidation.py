@@ -31,10 +31,11 @@ REQUEST = re.compile(r"^#+ .*\b(original|starting) (prompt|request)", re.I | re.
 WITNESS = re.compile(r"^Witness:.*$", re.M)
 #: Without a request heading, a record in one of these states is still a request.
 UNWORKED = re.compile(r"^(?:Status|State): *(?:draft|formalised|issued|planned)\b", re.M)
+RESULT = re.compile(r"^#+ Outcome\b", re.M)
 WORK = re.compile(r"([\w.-]+)(?:/(?:pull|issues)/|#)(\d+)")
 #: A unit may follow, as in 3.7x. A version such as 1.2.3 is not a number.
 NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\d]|\.\d)")
-THOUSANDS = re.compile(r"(?<![\w.,])(?<!\w\()[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
+THOUSANDS = re.compile(r"(?<![\w.,])(?<!\w\()[1-9]\d{0,2}(?:,\d{3})+(?!\d|,\d)")
 #: Memory asks for two or three pages per question, so the check asks for no more.
 CLOSEST = 3
 
@@ -64,17 +65,23 @@ def contains(quote, text):
     """Whether text holds the quote without cutting a number or a word at its ends."""
     quote = flat(quote)
     before = r"(?<!\w)(?<!\w[-.,])" if re.match(r"\w", quote) else ""
+    # "3." must not match the start of 3.7, nor "-6" the end of 1e-6.
+    before += r"(?<!\w)" if re.match(r"[-+.,]\w", quote) else ""
     before += r"(?<!-)" if quote[0].isdigit() else ""
     after = r"(?!\w|[-.,]\w)" if re.search(r"\w$", quote) else ""
+    after += r"(?!\w)" if re.search(r"\w[-+.,]$", quote) else ""
     return re.search(before + re.escape(quote) + after, flat(text)) is not None
 
 
 def outcome_of(text):
     """What a record says happened, without the request it answers."""
     heading = REQUEST.search(text)
-    if heading is None and UNWORKED.search(text):
-        return ""
-    return WITNESS.sub("", text[: heading.start()] if heading else text)
+    if heading:
+        text = text[: heading.start()]
+    elif UNWORKED.search(text):
+        result = RESULT.search(text)
+        text = text[result.start() :] if result else ""
+    return WITNESS.sub("", text)
 
 
 def numbers(text):
@@ -121,7 +128,8 @@ def validate_lesson(lesson, label):
         require(
             is_text(seen["record"])
             and RECORD.fullmatch(seen["record"])
-            and ".." not in Path(seen["record"]).parts,
+            and ".." not in Path(seen["record"]).parts
+            and Path(seen["record"]).as_posix() == seen["record"],
             f"{place}: record must be a dated PyAutoMind completion or a "
             "PyAutoCortex project or archive file",
         )

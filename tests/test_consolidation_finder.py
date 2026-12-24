@@ -80,7 +80,7 @@ def test_the_batch_is_bounded_and_older_or_read_work_is_skipped(root):
     second = record(root, "b", RICH, target="two")
     record(root, "old", RICH, month="2026/11")
     assert picked(root, limit=1) == [first]
-    assert picked(root, limit=1, done={first: None}) == [second]
+    assert picked(root, limit=1, done={first: ""}) == [second]
 
 
 def test_only_recent_lines_of_a_cortex_log_count(root):
@@ -103,6 +103,24 @@ def test_a_log_that_was_read_is_resumed_from_its_newest_entry(root):
     log.write_text(f"- 2026-12-09 — note — It failed.\n- 2026-12-02 — note — {RICH}\n")
     (again,) = finder.find(root, "2026-12", done=done)["records"]
     assert (again["signs"], again["read_to"]) == (["failure"], "2026-12-09")
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0)])
+def test_the_latest_date_wins_in_any_order(root, tmp_path, order):
+    log = root / "PyAutoCortex/projects/lens.md"
+    log.parent.mkdir(parents=True)
+    log.write_text(f"- 2026-12-09 — note — {RICH}\n- 2026-12-02 — note — {RICH}\n")
+    name = "PyAutoCortex/projects/lens.md"
+    files = []
+    for number, extra in enumerate([{"read_to": "2026-12-02"}, {"read_to": "2026-12-09"}, {}]):
+        files.append(tmp_path / f"{number}.json")
+        files[-1].write_text(json.dumps({"records": [{"record": name, **extra}]}))
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(root), "--since", "2026-12",
+         "--done", *(str(files[n]) for n in order)],
+        capture_output=True, text=True, check=True,
+    )
+    assert json.loads(done.stdout)["records"] == []
 
 
 def test_the_guidance_file_is_not_a_log(root):
