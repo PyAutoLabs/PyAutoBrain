@@ -259,6 +259,18 @@ def test_a_malformed_assessment_is_refused(bare, assessment, path, value):
         pilot.assess(bare, but(assessment, path, value))
 
 
+def test_the_recorded_jacobi_review_still_reads_as_written():
+    folder = BRAIN / "docs/research/metacognition_jacobi_2026_12_24"
+    claim, assessment = (
+        json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
+        for name in ("claim", "assessment")
+    )
+    result = pilot.assess(claim, assessment)
+    assert result["report"]["reading"] == pilot.NARROWED
+    assert len(result["report"]["supported_cases"]) == 3 and assessment["cases"] == []
+    assert result["held"] == [] and result["handoff"]
+
+
 # The command line.
 
 

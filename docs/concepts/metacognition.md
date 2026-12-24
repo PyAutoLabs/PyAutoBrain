@@ -64,5 +64,13 @@ A reviewer may always be stricter than the controls.
 
 - The claim file is a transcription. Check its numbers and its scope against the
   linked evidence, since a scope that is too narrow hides an untested case.
+- Both arms can share an unrepresentative setup and still match. The reviewer has
+  to ask whether the test resembles real use.
 - A spread within one job says nothing about differences between jobs or nodes.
 - The reviewer's independence is declared. Only a matching name is refused.
+
+## A real review
+
+[Jacobi as the Mapper default](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/metacognition_jacobi_2026_12_24/README.md)
+applied this to a recorded solver decision. The controls passed three cases and
+the reviewer accepted none, because the timed batch was unlike a real search.
