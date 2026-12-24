@@ -4,9 +4,18 @@ orphan: true
 
 # Consolidation batch: December 2026
 
+```{note}
+**This batch used an earlier, broader scope.** It read scientific project records
+as well as software work. Later the same day the human made Consolidation
+[software only](../../concepts/consolidation.md). The results below are kept as they
+were. Two lessons, on SLACS shears and on Lenstool's image search, are in Memory's
+lensing wiki and stay there. Consolidation no longer looks after them. Do not use
+this batch as a guide to what a lesson may be about.
+```
+
 Run on 24 December 2026. A script picked the records, one session wrote the
-lessons and a second session judged them. Nothing has been added to Memory. A
-human rules on each lesson below.
+lessons and a second session judged them. The human then accepted all seven, with
+the reviewer's wording, and they were added to Memory.
 
 ## Result
 
@@ -65,14 +74,21 @@ the second. The finder looks useful, but 15 records are too few to show it.
 
 ## Run it again
 
+The files here have the old format, so today's checker refuses them. Check out
+PyAutoBrain at `e5ec5d06` to replay them:
+
 ```bash
-python3 agents/physiology/_consolidation_finder.py --since 2026-12 \
-  --done docs/research/consolidation_batch_2026_12/found.json \
-  docs/research/consolidation_batch_2026_12/control.json
 python3 agents/physiology/_consolidation.py \
   docs/research/consolidation_batch_2026_12/lessons.json \
   --review docs/research/consolidation_batch_2026_12/review.json
 ```
 
-The first command gives the next batch. The second reads today's records and
-Memory pages, so its answer can change as they do.
+It reads today's records and Memory pages, so its answer can change as they do.
+
+To find the next batch, use today's finder. It still accepts these two lists:
+
+```bash
+python3 agents/physiology/_consolidation_finder.py --since 2026-12 \
+  --done docs/research/consolidation_batch_2026_12/found.json \
+  docs/research/consolidation_batch_2026_12/control.json
+```

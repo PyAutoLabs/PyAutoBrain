@@ -5,6 +5,7 @@
       "id": "scale-moments-quadrature-order",
       "claim": "Scale moments from quadrature match the reference integral to 1e-6.",
       "kind": "general",
+      "improves": "Library",
       "why": "Too few nodes miss the narrow part of the tilted density.",
       "assumptions": [
         "The reference integral is itself accurate to better than 1e-6."

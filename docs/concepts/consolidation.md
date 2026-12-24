@@ -1,22 +1,65 @@
 # Consolidation lessons
 
-Consolidation turns finished work into lessons that later sessions can reuse. If
-a result only held above some quadrature order, the lesson has to say so. This is
-a pilot. It prints JSON for a human to rule on. It never writes to Memory and
-never changes a record.
+Consolidation turns finished **software** work into lessons that help us develop,
+maintain, optimise and validate PyAuto. If a result only held above some quadrature
+order, the lesson has to say so. This is a pilot. It prints JSON for a human to rule
+on. It never writes to Memory and never changes a record.
+
+## Software only
+
+Consolidation belongs to software (human decision, 24 December 2026). What decides
+is **the purpose of the work**. Improving or checking a scientific tool is software.
+Using it to discover something about the Universe is science.
+
+| In scope | Out of scope |
+| --- | --- |
+| Completed PyAutoMind development tasks, bugs, fixes and design decisions | PyAutoCortex project records and archives |
+| Approaches that worked, and ones that failed | Discoveries and scientific conclusions |
+| Speed and profiling results | What observed or simulated data mean |
+| Numerical accuracy, inference checks and benchmarks | Hypotheses, literature and paper conclusions |
+| Testing, releases, environments and workflows | Anything whose main contribution is scientific knowledge |
+| How PyAutoScientist itself runs, where the lesson is general | |
+
+Some cases that look alike:
+
+| Lesson | Scope |
+| --- | --- |
+| A sampler finds the wrong mode of a lens model with too few live points. | Software: it says how to use the sampler. |
+| Lenses in one survey have larger shears than simulations predict. | Science, even though our software measured it. |
+| A fit to a real lens showed that a gradient is wrong at a perfect circle. | Software: the lens was only the test case. |
+
+A separate science process may do the same for scientific knowledge one day. It does
+not exist, and nothing here should be stretched to cover it.
+
+### What the code enforces
+
+These lessons go to `out_of_scope` with the reasons, not to the list for the human:
+
+- any observation cites PyAutoCortex, whose records are never opened;
+- a cited PyAutoMind record or its `work` belongs to a science project. That is a
+  repository in the Cortex's `projects.yaml` that is not also in `repos.yaml`. Our
+  benchmark repositories are in both, so they count as software;
+- `improves` is `null`, or is not a repository in `repos.yaml`;
+- the reviewer says the `purpose` is `science`, whatever their verdict.
+
+If good software evidence was mixed with a science record, drop that observation and
+check the lesson again on what is left.
+
+**The code cannot read purpose.** An author can name a real repository on a scientific
+lesson taken from a software record. Only the reviewer can catch that, so never act on
+a lesson with `reviewed: false`.
 
 ## Run a batch
 
 1. **Find records.** This lists finished work whose wording often marks a lesson.
-   It leaves out our own tooling and takes at most two records from one repository.
+   It leaves out records about science projects. It takes at most two records from
+   one repository, and at most two about our own organs together.
 
    ```bash
    python3 agents/physiology/_consolidation_finder.py --since 2026-12 > found.json
    ```
 
-   Add `--done found.json` next time to skip the records already read. A Cortex
-   log carries on after the date in its `read_to`, so an entry added later that
-   same day is missed.
+   Add `--done found.json` next time to skip the records already read.
 2. **Write the lessons.** Send a fresh session the author's brief in
    `agents/physiology/consolidation_brief_template.md`.
 3. **Review them.** Send another fresh session the reviewer's brief. Do not skip
@@ -38,21 +81,41 @@ python3 agents/physiology/_consolidation.py \
   tests/fixtures/consolidation/contradiction.json
 ```
 
-Leave out `--root` to read the PyAutoMind, PyAutoCortex and PyAutoMemory folders
-beside PyAutoBrain. Pull them first, since only local copies are read.
+Leave out `--root` to read the PyAutoMind, PyAutoMemory and PyAutoCortex folders
+beside PyAutoBrain. Pull them first, since only local copies are read. From the
+Cortex it reads only `projects.yaml`, and it stops if that file is missing.
 
 Lessons with the same `id` become one. Their observations are joined and
-everything else must match, so copy the earlier lesson when adding evidence.
+everything else must match, so copy the earlier lesson when adding evidence. Each
+lesson names in `improves` the repository it helps.
 
 ## What an observation needs
 
 | Field | Meaning |
 | --- | --- |
-| `record` | A dated completion in PyAutoMind, or a Cortex project or archive file. |
+| `record` | A dated completion in PyAutoMind. |
 | `work` | The issue or pull request the outcome names. Use `null` if none. |
 | `outcome` | `holds` or `fails`. Failed approaches are worth keeping. |
 | `limits` | The conditions it was shown under, as a range or a list of names. |
 | `quotes` | The record's own words, including every limit. |
+
+## Evidence from Pulse and Insight
+
+Profiling and inference results come in through the PyAutoMind completion record of
+the work that produced them. December 2026 has about 48 such records. An experiment
+step writes its numbers under `## Step result`, below the request, and those count as
+the outcome.
+
+There is no direct reading of the Pulse or Insight boards, snapshots or experiment
+rows. Both organs link finished work back to a PyAutoMind record, so a second route
+would mostly find the same evidence twice. Two things follow:
+
+- A result with no PyAutoMind record cannot be cited.
+- The quote is checked against the record, not the result table behind it. The author
+  and the reviewer have to open the linked table.
+
+A finding about one benchmark belongs in the `knowledge/` folder of PyAutoPulse or
+PyAutoInsight. Only a lesson that holds more widely belongs in Memory.
 
 ## Repeats, boundaries and conflicts
 
@@ -74,8 +137,18 @@ the space between them.
 | `add` | Memory has nothing on it. |
 | `amend` | A Memory page covers the subject but not this lesson. |
 | `duplicate` | Memory already says it. |
-| `seek judgment` | The records conflict, or Memory says otherwise. |
+| `seek judgment` | The records conflict, Memory says otherwise, or Memory has no place for it. |
 | `leave in its record` | It is specific to one project. |
+
+### Shared knowledge in Memory
+
+The search covers every wiki, and the closest pages must be read, scientific ones
+included. Changes are only ever suggested for `wiki/methods`. A scientific page can
+still show that a lesson is already covered, or disagree with it, but `destination`
+is then empty.
+
+Memory has no wiki for lessons about testing, releases or workflows. For those, set
+`relation` to `absent` and `page` to `null`. The human then chooses where they go.
 
 ## When evidence is missing
 
@@ -86,7 +159,9 @@ judged it. `held` lists the reasons:
 - a quote is found only with the original request, so it says what was wanted;
 - a limit is not in the quotes, or no limits were given;
 - the record is not in the local copy, or its outcome does not name the work;
-- the Memory search found nothing, or one of its three closest pages was not read;
+- the Memory search found nothing (unless `page` is `null`), or one of its three
+  closest pages was not read;
+- a general lesson would change a scientific page in Memory;
 - the quote from Memory is missing or not on the page;
 - the reviewer narrowed or rejected it. `should_say` gives the new wording.
 
@@ -112,25 +187,32 @@ judged it. `held` lists the reasons:
 [December 2026](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/consolidation_batch_2026_12/README.md)
 read 15 records and gave 7 lessons. The reviewer kept 2 and narrowed 5. Six of
 the finder's 10 records gave a lesson. None of the 5 random ones gave one of its
-own.
+own. The human accepted all seven.
+
+**That batch had a broader scope** and included a scientific project. It is kept as
+history. Under today's rules the lesson on SLACS shears would be out of scope. So
+would the one on `af.NSS` steps, until its Cortex observations were dropped. The
+Lenstool lesson could not be added to the lensing wiki. All three stay in Memory.
 
 ## Recommendation
 
 **Run a batch by hand once a month. Do not make it a process of its own yet.**
-This is a recommendation for the human, written on 24 December 2026. Nothing has
-been registered, scheduled or wired in.
+This is a recommendation for the human, written on 24 December 2026 and revised the
+same day for the software-only scope. Nothing has been registered, scheduled or wired
+in.
 
-- **There is regular work for it.** December alone gave 283 records to consider,
-  and the finder can pick from them without being told where to look.
+- **There is regular work for it.** December has over 400 software records, and the
+  finder can pick from them without being told where to look.
+- **The software-only scope is untried on a real batch.** The first batch shows how
+  the method works, not how many software lessons to expect.
 - **It cannot run unattended.** Every lesson passed the automatic checks, and most
   needed new wording. A reviewer and a human ruling are both needed.
 - **Its value is not shown yet.** A lesson is only worth its cost if later work
   uses it. That takes time to see.
 
-The next step, if the human agrees, is to rule on these seven lessons and add the
-accepted ones to Memory. After two more monthly batches, count how many lessons
-were accepted, how many later tasks used one, and which mistakes were repeated
-anyway. If few are accepted or used, stop.
+The next step is a first software-only batch. After two of them, count how many
+lessons were accepted, how many later tasks used one, and which mistakes were
+repeated anyway. If few are accepted or used, stop.
 
 If it earns a regular place, run it inside a shift as a read-only review, next to
 Remodelling (architecture orchestrator), whose reviews already work that way. A

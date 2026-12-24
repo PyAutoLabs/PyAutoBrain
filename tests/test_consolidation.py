@@ -455,16 +455,204 @@ def test_a_relation_needs_a_quote(document, lesson):
     assert "supports 'related'" in held(document)
 
 
-def test_an_unregistered_repository_has_no_link(document, seen):
-    seen["record"] = "PyAutoCortex/projects/lens.md"
+def test_an_unregistered_repository_has_no_link():
     with pytest.raises(ValueError, match="no GitHub home for PyAutoCortex"):
-        run(document)
+        pilot.link({}, "PyAutoCortex/projects/lens.md")
 
 
 def test_memory_must_be_available(document, tmp_path):
-    shutil.copytree(FIXTURES / "PyAutoMind", tmp_path / "PyAutoMind")
+    for name in ("PyAutoMind", "PyAutoCortex"):
+        shutil.copytree(FIXTURES / name, tmp_path / name)
     with pytest.raises(ValueError, match="no PyAutoMemory checkout"):
         run(document, root=tmp_path)
+
+
+# Software only
+
+
+SCIENCE_PAGE = "PyAutoMemory/wiki/lensing/concepts/shear.md"
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "root"
+    shutil.copytree(FIXTURES, root)
+    return root
+
+
+def excluded(root, document, review=None):
+    """The reasons one lesson is set aside. It must not be a candidate as well."""
+    found = pilot.consolidate(root, [document], review)
+    assert found["lessons"] == []
+    (one,) = found["out_of_scope"]
+    return " | ".join(one["reasons"])
+
+
+def replace_record(root, seen, text, work=None):
+    """Point the observation at a new Mind record that supports it word for word."""
+    seen["record"] = "PyAutoMind/complete/2026/12/made-up.md"
+    seen["work"] = work
+    (root / seen["record"]).write_text(f"{seen['quotes'][0]}\n\n{text}\n")
+
+
+def test_a_software_lesson_is_a_candidate(document):
+    found = pilot.consolidate(FIXTURES, [document], verdict())
+    assert found["out_of_scope"] == []
+    assert found["lessons"][0]["improves"] == "Library"
+    assert found["lessons"][0]["action"] == "amend"
+
+
+@pytest.mark.parametrize("path", ["projects/survey.md", "archive/tasks/survey/phase1.md"])
+def test_a_science_record_is_refused_without_being_opened(root, document, seen, path, monkeypatch):
+    seen["record"] = f"PyAutoCortex/{path}"
+    opened = []
+    read = pilot.read
+    monkeypatch.setattr(pilot, "read", lambda r, name: opened.append(name) or read(r, name))
+    assert f"PyAutoCortex/{path} is a science record" in excluded(root, document)
+    assert opened == []
+
+
+def test_one_science_record_excludes_a_lesson_with_software_evidence(root, document, lesson, seen):
+    lesson["observations"].append({**copy.deepcopy(seen), "record": "PyAutoCortex/projects/a.md"})
+    assert "is a science record" in excluded(root, document)
+
+
+def test_a_scientific_finding_from_a_software_record_is_excluded(root, document, lesson):
+    lesson["improves"] = None
+    assert "improves no software" in excluded(root, document)
+
+
+@pytest.mark.parametrize("name", ["lens_survey", "Nowhere"])
+def test_the_software_improved_must_be_ours(root, document, lesson, name):
+    lesson["improves"] = name
+    assert f"{name} is not a software repository" in excluded(root, document)
+
+
+@pytest.mark.parametrize("review", ["keep", "narrow"])
+def test_the_reviewer_can_overrule_the_author_on_purpose(root, document, review):
+    ruling = verdict(
+        purpose="science", verdict=review, should_say="Less." if review == "narrow" else None
+    )
+    assert "the reviewer said its purpose is science" in excluded(root, document, ruling)
+
+
+def test_a_mind_record_about_a_science_project_is_excluded(root, document, seen):
+    replace_record(root, seen, "Target: lens_survey")
+    assert "about the science project lens_survey" in excluded(root, document)
+
+
+def test_work_on_a_science_project_is_excluded(root, document, seen):
+    replace_record(root, seen, "- pr: Example/lens_survey#7", work="Example/lens_survey#7")
+    assert "Example/lens_survey#7 is work on a science project" in excluded(root, document)
+
+
+def test_a_library_fix_found_by_a_science_project_is_software(root, document, seen):
+    text = "Found in Example/lens_survey#7, fixed in Example/Library#8."
+    replace_record(root, seen, text, work="Example/Library#8")
+    (one,) = run(document, root=root)
+    assert one["held"] == [] and one["action"] == "amend"
+
+
+def test_a_benchmark_that_cortex_also_maps_is_software(root, document, lesson, seen):
+    work = "Example/library_inference#9"
+    replace_record(root, seen, f"Target: library_inference\n- pr: {work}", work=work)
+    lesson["improves"] = "library_inference"
+    (one,) = run(document, root=root)
+    assert one["held"] == [] and one["action"] == "amend"
+
+
+def test_a_lesson_about_our_own_tooling_is_software(document, lesson):
+    lesson["improves"] = "PyAutoMind"
+    assert run(document)[0]["held"] == []
+
+
+def test_the_pilot_shear_result_is_no_longer_eligible(root):
+    """Naming a real library cannot bring back a result about galaxies."""
+    path = BRAIN / "docs/research/consolidation_batch_2026_12/lessons.json"
+    old = json.loads(path.read_text(encoding="utf-8"))
+    (shear,) = [x for x in old["lessons"] if x["id"].startswith("los-shear")]
+    document = {"author": old["author"], "lessons": [{**shear, "improves": "Library"}]}
+    assert "galaxy_sightlines.md is a science record" in excluded(root, document)
+
+
+@pytest.mark.parametrize("text", [None, "survey: ["])
+def test_without_the_science_map_nothing_is_judged(root, document, text):
+    path = root / "PyAutoCortex/projects.yaml"
+    path.unlink() if text is None else path.write_text(text)
+    with pytest.raises((OSError, ValueError), match="projects.yaml"):
+        run(document, root=root)
+
+
+# Scientific pages in Memory are read, never changed
+
+
+@pytest.fixture
+def science_page(root, lesson):
+    page = root / SCIENCE_PAGE
+    page.parent.mkdir(parents=True)
+    page.write_text("Quadrature moments matter for shear.\n")
+    lesson["memory"]["read"].append(SCIENCE_PAGE)
+    return page
+
+
+def test_a_scientific_page_must_be_consulted_but_the_lesson_goes_elsewhere(
+    root, document, lesson, science_page
+):
+    (one,) = run(document, root=root)
+    assert (one["held"], one["destination"]) == ([], PAGE)
+    lesson["memory"]["read"].remove(SCIENCE_PAGE)
+    (one,) = run(document, root=root)
+    assert one["held"] == [f"close Memory pages were not read: {SCIENCE_PAGE}"]
+
+
+def test_a_scientific_page_is_never_amended(root, document, lesson, science_page):
+    quote = "Quadrature moments matter for shear."
+    lesson["memory"].update(page=SCIENCE_PAGE, quote=quote)
+    (one,) = run(document, root=root)
+    assert "may read but not change" in one["held"][0]
+    assert (one["action"], one["destination"]) == (None, None)
+
+
+def test_a_scientific_page_is_never_added(root, document, lesson, science_page):
+    new = "PyAutoMemory/wiki/lensing/concepts/new.md"
+    lesson["memory"].update(relation="absent", page=new, quote=None)
+    (one,) = run(document, root=root)
+    assert "may read but not change" in one["held"][0]
+
+
+@pytest.mark.parametrize(
+    "relation, action", [("covered", "duplicate"), ("contradicts", "seek judgment")]
+)
+def test_a_scientific_page_may_cover_or_contradict_a_lesson(
+    root, document, lesson, science_page, relation, action
+):
+    quote = "Quadrature moments matter for shear."
+    lesson["memory"].update(page=SCIENCE_PAGE, quote=quote, relation=relation)
+    (one,) = run(document, root=root)
+    assert (one["held"], one["action"], one["destination"]) == ([], action, None)
+
+
+def test_a_lesson_memory_has_no_place_for_goes_to_the_human(document, lesson):
+    lesson["memory"].update(
+        search="qqqzz", read=[], relation="absent", page=None, quote=None
+    )
+    (one,) = run(document)
+    assert (one["held"], one["action"]) == ([], "seek judgment")
+    assert one["reason"] == "Memory has no page for this kind of lesson"
+    assert one["destination"] is None
+
+
+# Experiment steps
+
+
+def test_a_step_result_below_the_request_is_what_happened():
+    text = "# Adaptation step a\nMerged.\n## Original prompt\nWanted.\n## Step result\n12 of 22."
+    assert pilot.outcome_of(text) == "# Adaptation step a\nMerged.\n## Step result\n12 of 22."
+
+
+def test_other_records_cannot_use_the_step_heading():
+    text = "# A task\nDone.\n## Original prompt\nWanted.\n## Step result\nWanted too."
+    assert pilot.outcome_of(text) == "# A task\nDone.\n"
 
 
 # The independent review
@@ -472,7 +660,7 @@ def test_memory_must_be_available(document, tmp_path):
 
 def verdict(**changes):
     entry = {
-        "id": "scale-moments-quadrature-order", "verdict": "keep",
+        "id": "scale-moments-quadrature-order", "purpose": "software", "verdict": "keep",
         "reason": "Measured at 128.", "should_say": None,
     }
     return {"reviewer": "synthetic reviewer", "reviews": [{**entry, **changes}]}
@@ -510,6 +698,7 @@ def test_the_reviewer_cannot_be_the_author(document):
     [
         ({"id": "another"}, "do not match"),
         ({"verdict": "maybe"}, "verdict must be one of"),
+        ({"purpose": "both"}, "purpose must be one of"),
         ({"verdict": "narrow"}, "should_say is the new wording"),
         ({"should_say": "Something else."}, "should_say is the new wording"),
         ({"reason": ""}, "text is empty"),
@@ -536,6 +725,8 @@ def test_every_lesson_needs_one_review(document):
     [
         (("claim",), " ", "claim is empty"),
         (("kind",), "maybe", "kind must be one of"),
+        (("improves",), " ", "improves names a repository"),
+        (("memory", "page"), None, "null when Memory has no place"),
         (("observations",), [], "no observations"),
         (("observations", 0, "outcome"), "mostly", "outcome must be one of"),
         (("observations", 0, "quotes"), [], "quotes must be a list"),

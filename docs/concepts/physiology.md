@@ -21,6 +21,9 @@ This page is about the third layer.
 Each process has a physiology name and a plain one. You always see the two
 together, as in "Growth (dev orchestrator)".
 
+A process works for software or for science, never both. They may share code. (Human
+decision, 2026-12-24.)
+
 <!-- physiology_sync:begin -->
 | Process | What it does | Status |
 |---|---|---|

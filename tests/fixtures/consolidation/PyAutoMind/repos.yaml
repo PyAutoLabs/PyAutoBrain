@@ -2,3 +2,9 @@ repos:
   PyAutoMind:
     github: Example/Mind
     category: organ
+  Library:
+    github: Example/Library
+    category: library
+  library_inference:
+    github: Example/library_inference
+    category: project
