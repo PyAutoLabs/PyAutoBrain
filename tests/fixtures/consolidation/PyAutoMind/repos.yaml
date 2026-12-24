@@ -1,0 +1,4 @@
+repos:
+  PyAutoMind:
+    github: Example/Mind
+    category: organ

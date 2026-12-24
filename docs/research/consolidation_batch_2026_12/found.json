@@ -1,0 +1,114 @@
+{
+  "since": "2026-12",
+  "counts": {
+    "considered": 283,
+    "about our own tooling": 124
+  },
+  "records": [
+    {
+      "record": "PyAutoMind/complete/2026/12/lens-gradient-continuity.md",
+      "subject": "autolens_profiling",
+      "signs": [
+        "cause",
+        "limit",
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/cluster-shared-family-tracing.md",
+      "subject": "autolens",
+      "signs": [
+        "cause",
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/stdpsf-ivm-sky.md",
+      "subject": "autoreduce",
+      "signs": [
+        "limit",
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoCortex/projects/galaxy_sightlines.md",
+      "subject": "galaxy_sightlines",
+      "signs": [
+        "limit",
+        "failure",
+        "comparison",
+        "measurement"
+      ],
+      "read_to": "2026-12-03"
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/nfw-centre-clip.md",
+      "subject": "autogalaxy",
+      "signs": [
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/physical-units-profiles.md",
+      "subject": "autogalaxy",
+      "signs": [
+        "cause",
+        "limit",
+        "comparison",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/rank-cdf-rounding-ties.md",
+      "subject": "autoarray",
+      "signs": [
+        "cause",
+        "limit",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/multi-galaxy-hard-n40.md",
+      "subject": "autolens_profiling",
+      "signs": [
+        "limit",
+        "failure",
+        "comparison",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/results-library-p5c-dr1-census.md",
+      "subject": "autofit",
+      "signs": [
+        "cause",
+        "failure",
+        "comparison",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/adapt-constant-mode.md",
+      "subject": "autoarray",
+      "signs": [
+        "cause",
+        "failure",
+        "comparison",
+        "measurement"
+      ]
+    }
+  ]
+}

@@ -49,6 +49,7 @@ concepts/agents
 concepts/physiology
 concepts/remodelling
 concepts/metacognition
+concepts/consolidation
 concepts/workflow
 ```
 
