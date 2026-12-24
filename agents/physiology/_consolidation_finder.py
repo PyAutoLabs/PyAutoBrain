@@ -11,9 +11,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-import yaml
-
-from _consolidation import BRAIN, WORK, outcome_of
+from _consolidation import BRAIN, WORK, outcome_of, registry
 
 SIGNS = {
     "cause": r"\b(because|caused by|root cause|due to|comes? from|the reason)\b",
@@ -31,15 +29,14 @@ PER_SUBJECT = 2
 
 
 def plain(name):
-    """One name for a repository and its package, so PyAutoFit matches autofit."""
+    """One name for a repository and its package, so PyExample matches example."""
     return name.casefold().removeprefix("py")
 
 
 def tooling(root):
-    """The repositories that run PyAutoLabs. Memory does not keep their history."""
-    known = yaml.safe_load((root / "PyAutoMind/repos.yaml").read_text(encoding="utf-8"))
+    """The repositories that run our own work. Memory does not keep their history."""
     return {
-        plain(name) for name, repo in known["repos"].items()
+        plain(name) for name, repo in registry(root).items()
         if repo.get("category") == "organ"
     }
 
@@ -138,8 +135,6 @@ if __name__ == "__main__":
                 known = done.get(entry["record"], "")
                 done[entry["record"]] = max(known, entry.get("read_to", ""))
         outcome = find(args.root, args.since, args.limit, done)
-    except (
-        OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError,
-    ) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.error(f"{type(error).__name__}: {error}")
     print(json.dumps(outcome, indent=2))

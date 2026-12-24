@@ -62,7 +62,9 @@ def test_a_lesson_given_twice_and_a_contradiction_give_one_flagged_candidate():
     assert [e["work"] for e in one["evidence"]] == [
         f"Example/Library#{n}" for n in (101, 102, 103)
     ]
-    assert all(e["link"].startswith("https://github.com/") for e in one["evidence"])
+    assert one["evidence"][0]["link"] == (
+        "https://github.com/Example/Mind/blob/main/complete/2026/12/scale-window.md"
+    )
     assert len(one["conflicts"]) == 2
     assert one["pieces_of_work"] == 2
     assert one["action"] == "seek judgment"
@@ -451,6 +453,12 @@ def test_a_quote_must_be_on_the_page(document, lesson):
 def test_a_relation_needs_a_quote(document, lesson):
     lesson["memory"]["quote"] = None
     assert "supports 'related'" in held(document)
+
+
+def test_an_unregistered_repository_has_no_link(document, seen):
+    seen["record"] = "PyAutoCortex/projects/lens.md"
+    with pytest.raises(ValueError, match="no GitHub home for PyAutoCortex"):
+        run(document)
 
 
 def test_memory_must_be_available(document, tmp_path):

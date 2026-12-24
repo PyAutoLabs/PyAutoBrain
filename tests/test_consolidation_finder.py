@@ -22,12 +22,12 @@ PLAIN = "Renamed a function."
 def root(tmp_path):
     (tmp_path / "PyAutoMind").mkdir()
     (tmp_path / "PyAutoMind/repos.yaml").write_text(
-        "repos:\n  PyAutoBrain: {category: organ}\n  PyAutoFit: {category: library}\n"
+        "repos:\n  PyAutoBrain: {category: organ}\n  PyExample: {category: library}\n"
     )
     return tmp_path
 
 
-def record(root, name, outcome, target="PyAutoFit", month="2026/12", request=""):
+def record(root, name, outcome, target="PyExample", month="2026/12", request=""):
     path = root / f"PyAutoMind/complete/{month}/{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{outcome}\n\n## Original prompt\n\nTarget: {target}\n\n{request}\n")
@@ -69,8 +69,8 @@ def test_our_own_tooling_is_left_out(root):
 
 def test_one_subject_cannot_fill_the_batch(root):
     for number in range(3):
-        record(root, f"fit{number}", RICH, target=("PyAutoFit", "autofit")[number % 2])
-    other = record(root, "lens", "It failed.", target="PyAutoLens")
+        record(root, f"fit{number}", RICH, target=("PyExample", "example")[number % 2])
+    other = record(root, "lens", "It failed.", target="PyOther")
     found = picked(root)
     assert len(found) == 3 and other in found
 

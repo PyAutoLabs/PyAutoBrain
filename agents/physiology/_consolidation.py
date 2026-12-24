@@ -13,6 +13,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from _metacognition import fields, is_number, is_text, require, texts
 
 BRAIN = Path(__file__).resolve().parents[2]
@@ -370,9 +372,24 @@ def suggest(lesson, conflicts):
     return ACTIONS[memory["relation"]], f"Memory: {memory['relation']}"
 
 
-def link(path):
+def registry(root):
+    """Every repository and where it lives, from the Mind's body map."""
+    path = root / "PyAutoMind/repos.yaml"
+    try:
+        known = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError(f"{path} is not valid YAML") from error
+    require(
+        isinstance(known, dict) and isinstance(known.get("repos"), dict),
+        f"{path} lists no repos",
+    )
+    return known["repos"]
+
+
+def link(repos, path):
     repo, _, rest = path.partition("/")
-    return f"https://github.com/PyAutoLabs/{repo}/blob/main/{rest}"
+    require("github" in repos.get(repo, {}), f"repos.yaml has no GitHub home for {repo}")
+    return f"https://github.com/{repos[repo]['github']}/blob/main/{rest}"
 
 
 def limits_of(lesson, outcome):
@@ -384,7 +401,7 @@ def limits_of(lesson, outcome):
     return found
 
 
-def candidate(root, lesson, verdict):
+def candidate(root, repos, lesson, verdict):
     """One lesson with its evidence, its limits and a suggestion."""
     held, evidence = [], []
     for seen in lesson["observations"]:
@@ -392,7 +409,7 @@ def candidate(root, lesson, verdict):
         held += [fault for fault in faults if fault not in held]
         evidence.append({
             **seen,
-            "link": link(seen["record"]),
+            "link": link(repos, seen["record"]),
             # For the reader: a condition may be among them.
             "numbers_left_out": left_out,
         })
@@ -432,11 +449,13 @@ def candidate(root, lesson, verdict):
 
 def consolidate(root, documents, review=None):
     """Check every lesson. The output is a draft for a human to rule on."""
-    lessons = merge(documents)
+    lessons, repos = merge(documents), registry(root)
     verdicts = reviews(review, lessons) if review is not None else {}
     return {
         "status": "draft: a human decides what Memory keeps",
-        "lessons": [candidate(root, item, verdicts.get(item["id"])) for item in lessons],
+        "lessons": [
+            candidate(root, repos, item, verdicts.get(item["id"])) for item in lessons
+        ],
     }
 
 
