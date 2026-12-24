@@ -2144,7 +2144,43 @@ def review_lines(brief: dict, counters: dict) -> list[str]:
     """What each review a `remodelling:` block names found, or why it did not
     run. A shadow shift runs none."""
     import _reviews  # noqa: E402 — deferred: it imports `_brief`
-    return _reviews.digest_lines(brief, counters)
+    try:
+        return _reviews.digest_lines(brief, counters)
+    except Exception as e:  # noqa: BLE001 — never break the digest
+        return [f"- the reviews could not be listed: {type(e).__name__}"]
+
+
+def review_errors(text: str) -> list[str]:
+    """Each review the record's brief names has one line, and only in
+    Remodelling's own section. `text` is the whole record."""
+    import process_remodelling  # noqa: E402
+    import _reviews  # noqa: E402
+    try:
+        brief = _brief.parse(text)["brief"] or {}
+    except _brief.BriefError:
+        return []   # a digest on its own, with no brief to hold it to
+    names = process_remodelling.named(brief)
+    if not names:
+        return []
+    digest = text.partition("\n" + DIGEST_HEADING)[2]
+    ours = [r["name"] for r in _reviews.read_lines(review_section(text))]
+    everywhere = [r["name"] for r in _reviews.read_lines(digest)]
+    return [f"digest: review {name} has {ours.count(name)} line(s) in Remodelling's section "
+            f"and {everywhere.count(name)} in all — expected one"
+            for name in names if (ours.count(name), everywhere.count(name)) != (1, 1)]
+
+
+def review_section(text: str) -> str:
+    """Remodelling's own part of a record's digest: its process section, or a
+    Remodelling-only shift's reviews."""
+    out, inside = [], False
+    label = PROCESS_SECTION_PREFIX + _brief.PROCESSES[_brief.REMODELLING]["label"]
+    for line in text.partition("\n" + DIGEST_HEADING)[2].splitlines():
+        if re.match(r"#{1,3} ", line):
+            inside = line == REVIEWS_SECTION or line.startswith(label + " — ")
+        elif inside:
+            out.append(line)
+    return "\n".join(out)
 
 
 def step_state(url: str, counters: dict) -> str:
@@ -2365,7 +2401,7 @@ def validate(text: str) -> list[str]:
     Reads both one-line entries and two-line ones (`entry_lines`)."""
     if DIGEST_HEADING not in text:
         return []
-    errs = []
+    errs = review_errors(text)
     secs = _sections(text)
     lines = text.splitlines()
     if HOME_LINK in lines or HOME_DIGEST in lines:

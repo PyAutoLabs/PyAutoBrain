@@ -37,6 +37,7 @@ import _hygiene_ledger as ledger  # noqa: E402
 import _heart_incidents as heart_incidents  # noqa: E402
 import _homeostasis as homeostasis  # noqa: E402
 import _homeostasis_activity as activity  # noqa: E402
+import _remodelling_activity as remodelling  # noqa: E402
 # Its daily history of raw findings (PyAutoBrain#900).
 import _homeostasis_history as maintenance_history  # noqa: E402
 import _homeostasis_recovery as recovery  # noqa: E402
@@ -681,6 +682,11 @@ def collect():
                                               lambda endpoint: gh_json([endpoint])),
                              address=address)
                         if address and homeostasis.enabled() else None)
+    # Remodelling's feed (`board: remodelling_page:`), from the same Mind.
+    address = board_cfg.get("remodelling_page") or ""
+    data["remodelling"] = (dict(remodelling.collect(repo_path(PYAUTO_ROOT, "PyAutoMind"), now),
+                                address=address)
+                           if address and homeostasis.enabled() else None)
     # Why Heart is RED and who has it, from the Heart board read above.
     if data["activity"] is not None:
         data["activity"]["incidents"] = heart_incidents.collect(
@@ -1040,6 +1046,7 @@ def render_json(data):
     # The activity page has its own feed, homeostasis/activity.json.
     data = dict(data, homeostasis=homeostasis.summary(data.get("homeostasis")))
     data.pop("activity", None)
+    data.pop("remodelling", None)
     data.pop("homeostasis_page", None)
     data = _portable_board_data(data)
     return json.dumps(data, indent=2) + "\n"
@@ -1119,6 +1126,9 @@ def main():
             extra += " + " + activity.publish(
                 data["activity"], out, _theme, org=data["org"], repo=data["repo"],
                 boards=data["boards"], address=data["activity"]["address"])
+        if data.get("remodelling") is not None:
+            extra += " + " + remodelling.publish(
+                data["remodelling"], out, org=data["org"], address=data["remodelling"]["address"])
         print(f"board: wrote {out}/index.html + badge.json + state.json + "
               f"board.json + board.md{extra}")
         return
