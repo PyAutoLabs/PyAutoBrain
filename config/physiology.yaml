@@ -97,7 +97,7 @@ physiology:
     descriptive: architecture orchestrator
     role: "Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code."
     kind: process
-    status: building
+    status: live
     sources: [reviews]
     executor: review
     merge-tiers: []

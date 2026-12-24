@@ -53,6 +53,7 @@ import _codex  # noqa: E402
 import _digest  # noqa: E402
 import _events  # noqa: E402
 import _attention  # noqa: E402 — Autonomic's attention (physiology-life p5b); _events put agents/physiology on the path
+import _reviews  # noqa: E402 — a shift's read-only Remodelling reviews
 import _allocate  # noqa: E402 — per-process ceilings and the allocator (physiology-life p6b)
 import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
@@ -118,6 +119,7 @@ CAMPAIGN_PILOT_CAP_MINUTES = 30
 CLOSEOUT_TEMPLATE = Path(__file__).with_name("closeout_template.md")
 #: The attention session of Autonomic (master orchestrator) (physiology-life p5b).
 ATTENTION_TEMPLATE = Path(__file__).with_name("attention_template.md")
+REVIEW_TEMPLATE = Path(__file__).with_name("review_template.md")
 #: The branch-update session's prompt: one `gh pr update-branch` after an
 #: earlier PR of the shift on the same library merged, then end — never a
 #: merge, never a wait.
@@ -318,6 +320,10 @@ class FakeSpawner:
             {"outcome": "fake attention session (dry shift) — nothing acted on",
              "note": "a dry shift starts no model session"}))
         return {"pid": 0, "agent_id": None}
+
+    def spawn_review(self, rec: dict, slot: Path, lease_dir: Path) -> dict:
+        """A dry Remodelling review: no session, so no assessment."""
+        return {"agent_id": None}
 
     def spawn_packet(self, packet_id: str, slot: Path) -> dict:
         """A dry submit session: `bin/ral_packet.py submit` with the fake
@@ -589,12 +595,24 @@ def attention_env(lease_dir: Path, brief_path: Path, base: dict | None = None) -
     return env
 
 
-def attention_settings(lease_dir: Path, brief_path: Path, base: dict | None = None) -> str:
-    """`--settings` JSON for an attention session: the shift env with
-    `ATTENTION_BLANK_ENV` blanked, and `ATTENTION_DENY` as deny rules."""
+#: What a Remodelling review may never run: all of `ATTENTION_DENY`, and every
+#: edit, Git write or further session.
+REVIEW_DENY = (*ATTENTION_DENY, "Edit", "NotebookEdit", "Agent", "Task", "Workflow",
+               *(f"Bash(git {verb}:*)" for verb in (
+                   "add", "am", "apply", "branch", "checkout", "cherry-pick", "clean",
+                   "commit", "merge", "mv", "rebase", "reset", "restore", "revert", "rm",
+                   "stash", "switch", "tag", "update-ref", "worktree")),
+               "Bash(claude:*)", "Bash(codex:*)")
+
+
+def attention_settings(lease_dir: Path, brief_path: Path, base: dict | None = None,
+                       deny: tuple = ATTENTION_DENY) -> str:
+    """`--settings` JSON for an attention session or, with its own `deny`, a
+    Remodelling review: the shift env with `ATTENTION_BLANK_ENV` blanked, and
+    the deny rules."""
     env = shift_env(lease_dir, brief_path, base)
     env.update({k: "" for k in ATTENTION_BLANK_ENV})
-    return json.dumps({"env": env, "permissions": {"deny": list(ATTENTION_DENY)}})
+    return json.dumps({"env": env, "permissions": {"deny": list(deny)}})
 
 
 def attention_prompt(n: int, anomaly: dict, brief_path: Path, slot: Path,
@@ -628,6 +646,32 @@ def attention_command(n: int, anomaly: dict, brief_path: Path, lease_dir: Path, 
     return ["claude", "--bg", "--name", f"autonomic:{key}"[:120], "--model", WORKER_MODEL,
             "--effort", WORKER_EFFORT, "--permission-mode", mode, "--settings", settings,
             attention_prompt(n, anomaly, brief_path, slot, tokens=tokens)]
+
+
+def review_prompt(rec: dict, brief_path: Path, slot: Path) -> str:
+    """The review session template filled in for one named review."""
+    import process_remodelling as pr  # noqa: E402 — `_brief` put its directory on the path
+    brain = Path(__file__).resolve().parents[3]
+    return REVIEW_TEMPLATE.read_text(encoding="utf-8").format(
+        brief_path=brief_path, minutes=_reviews.MINUTES, tokens=_reviews.TOKENS,
+        folder=_reviews.session_dir(slot, rec["n"]),
+        guide=brain / "docs/concepts/remodelling.md",
+        discovery=brain / "agents/physiology/_remodelling_discovery.py",
+        limits=" ".join(f"--{k} {v}" for k, v in pr.LIMITS.items()),
+        **{k: rec[k] for k in ("library", "repo", "base", "tip")})
+
+
+def review_command(rec: dict, brief_path: Path, lease_dir: Path, slot: Path,
+                   mode: str) -> list[str]:
+    """The argv that starts one review: an attention session's, with
+    `REVIEW_DENY` and its own name and prompt."""
+    if mode not in _brief.WORKER_MODES:
+        raise OrchestratorError(f"worker mode {mode!r} is not one of "
+                                + ", ".join(_brief.WORKER_MODES))
+    return ["claude", "--bg", "--name", f"remodelling:{rec['library']}", "--model",
+            WORKER_MODEL, "--effort", WORKER_EFFORT, "--permission-mode", mode, "--settings",
+            attention_settings(lease_dir, brief_path, deny=REVIEW_DENY),
+            review_prompt(rec, brief_path, slot)]
 
 
 #: The variable that names the kick file to every session.
@@ -974,6 +1018,21 @@ class RealSpawner:
             raise OrchestratorError("claude --bg printed no session id for the attention session")
         return {"pid": 0, "agent_id": m.group(1)}
 
+    def spawn_review(self, rec: dict, slot: Path, lease_dir: Path) -> dict:
+        """One read-only Remodelling review, by an attention session's route."""
+        _reviews.session_dir(slot, rec["n"]).mkdir(parents=True, exist_ok=True)
+        env = attention_env(lease_dir, self.brief_path)
+        _ensure_kick_dir(env)
+        res = run_scoped(self.run,
+                         review_command(rec, self.brief_path, lease_dir, slot, self.mode),
+                         f"remodelling-{rec['n']}", cwd=self.cwd, capture_output=True,
+                         text=True, timeout=120, env=env)
+        m = _BG_ID_RE.search(res.stdout) if res.returncode == 0 else None
+        if not m:
+            raise OrchestratorError("claude --bg review session failed: "
+                                    + (res.stderr or res.stdout).strip()[:300])
+        return {"pid": 0, "agent_id": m.group(1)}
+
 
 class CodexSpawner(RealSpawner):
     """Codex workers with fresh Claude or Codex support sessions."""
@@ -1031,6 +1090,15 @@ class CodexSpawner(RealSpawner):
         directory.mkdir(parents=True, exist_ok=True)
         prompt = attention_prompt(n, anomaly, self.brief_path, slot, tokens=tokens)
         return self._launch(prompt, f"autonomic-{n}", lease_dir,
+                            attention_env(lease_dir, self.brief_path), restricted=directory)
+
+    def spawn_review(self, rec, slot, lease_dir):
+        if self.support == "claude":
+            return super().spawn_review(rec, slot, lease_dir)
+        directory = _reviews.session_dir(slot, rec["n"])
+        directory.mkdir(parents=True, exist_ok=True)
+        return self._launch(review_prompt(rec, self.brief_path, slot),
+                            f"remodelling-{rec['n']}", lease_dir,
                             attention_env(lease_dir, self.brief_path), restricted=directory)
 
     def _launch(self, prompt, task, lease_dir, env, *, lease_path=None, restricted=None):
@@ -1330,7 +1398,7 @@ def _measure(counters: dict, key: str, sid: str | None, tokens, *, kind: str,
         entry["unreadable"] = int(entry.get("unreadable") or 0) + 1
         if entry["unreadable"] >= UNREADABLE_READS:
             entry["unmeasured"] = True
-        elif kind != "attention" and key not in counters["usage_unavailable"]:
+        elif kind not in ("attention", "review") and key not in counters["usage_unavailable"]:
             counters["usage_unavailable"].append(key)
     else:
         entry.update(usage)
@@ -1948,6 +2016,13 @@ def _tick(brief_path: Path, mind: Path, *, home: Path | None = None,
                 _drop_lock(slot)
             if ended:
                 out["attention"] = {"ended": ended}
+        if _reviews.running(_safe_counters(slot)) and _take_lock(slot, now):
+            try:
+                out["reviews"] = {"ended": _end_reviews(
+                    slot, read_counters(slot), mind, now, f"{STOP_FILE} set", agents, tokens,
+                    getattr(spawner, "run", None))}
+            finally:
+                _drop_lock(slot)
         return out
 
     is_open, why, brief = brief_open(brief_path, mind, now)
@@ -2593,7 +2668,7 @@ def process_used(brief: dict, counters: dict, known: dict | None = None) -> dict
         return task_process(brief, counters, task, known) if task else None
 
     for u in (counters.get("usage") or {}).values():
-        p = of(u.get("task"))
+        p = u.get("process") or of(u.get("task"))
         if p not in out or u.get("kind") not in _digest.PROCESS_USAGE_KINDS:
             continue
         used, reserve = u.get("total"), int(u.get("reserve") or 0)
@@ -2610,6 +2685,8 @@ def process_used(brief: dict, counters: dict, known: dict | None = None) -> dict
         p = of((h or {}).get("task"))
         if p in out:
             out[p]["merges"] += 1
+    if _brief.REMODELLING in out:
+        out[_brief.REMODELLING]["sessions"] += _reviews.launched(counters)
     return out
 
 
@@ -3283,6 +3360,11 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
         slot, counters, brief, mind, now, spawner, agents, tokens, known,
         ctx=dict(ctx, stop=lambda sid: _stop_session(slot, sid,
                                                      run=getattr(spawner, "run", None))))
+    reviews = {}
+    if not _brief.is_shadow(brief) and _reviews.running(counters):
+        reviews = {"ended": _reviews.poll(sys.modules[__name__], slot, counters, mind, now,
+                                          agents=agents, tokens=tokens,
+                                          run=getattr(spawner, "run", None))}
     if attention.get("replan"):
         planned.clear()   # a /cap or an exclude changes what this tick's plan admits
     # `/cap` overrides and `/add`ed tasks, from here on in this tick: every
@@ -3489,6 +3571,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     # the token budget cannot; neither can a parked or dropped one.
     startable: list[str] = []
     final: set[str] = set()
+    crowded: set[str] = set()      # only a running review is in their way
     if hold and not paused:
         startable = [task_id(m["path"]) for m in members
                      if not settled(task_id(m["path"]), m)]
@@ -3561,6 +3644,13 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                     # Its own share refuses it: judged after the allocator (below).
                     own_refused.append((member, member_proc[task], *own))
                     continue
+            if len(live) + len(_reviews.running(counters)) >= max_workers:
+                # Nothing else refuses it: the review gives up its slot below.
+                refused.append({"task": task, "why": f"max-workers {max_workers} reached: "
+                                                    "a review is giving up its slot"})
+                startable.append(task)
+                crowded.add(task)
+                continue
             # The reservation this worker holds: in a multi-process shift the
             # larger of the shift's and its process's, so both checks bind.
             held_reserve = max(reserve, proc_reserve(member_proc[task])) if multi else reserve
@@ -3704,6 +3794,24 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     if checkout:
         out["mind_checkout"] = checkout
         _write_counters(slot, counters)
+    # Remodelling (architecture orchestrator) takes only room nothing else wants.
+    # A running review gives up its worker slot to a task that needs one.
+    if crowded:
+        reviews["ended"] = (reviews.get("ended") or []) + _end_reviews(
+            slot, counters, mind, now, "a task needed its worker slot", agents, tokens,
+            getattr(spawner, "run", None))
+    if _brief.REMODELLING in _brief.processes_of(brief):
+        # A task that waits only on the human's /prm does not want the room.
+        full = {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
+        name = _reviews.start(
+            sys.modules[__name__], slot, counters, brief, mind, now, spawner,
+            review_at=_brief._iso((shift or {}).get("review_at") or ""), live=live,
+            waiting=(set(startable) | full) - set(counters["prm_waits"]), paused=paused,
+            login_expired=(login or {}).get("state") == "expired")
+        if name:
+            reviews["started"] = name
+    if any(reviews.values()):
+        out["reviews"] = reviews
     if startable:
         out["startable"] = sorted(set(startable))
     if moves:
@@ -4351,7 +4459,8 @@ def _add_process(brief: dict, name: str) -> tuple[str, str]:
     takes campaigns, never a Mind task: `/add … adaptation` is refused."""
     p = name.lower()
     if p in _brief.PROCESSES and not _brief.takes_mind_tasks(p):
-        return "", (f"refused: /add: {_brief.PROCESSES[p]['label']} takes campaigns, "
+        takes = "campaigns" if p == _brief.ADAPTATION else "reviews"
+        return "", (f"refused: /add: {_brief.PROCESSES[p]['label']} takes {takes}, "
                     "not Mind tasks")
     blocks = list(_brief.processes_of(brief))
     if p in blocks:
@@ -5099,6 +5208,7 @@ def late_sweep(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     reaped = _reap(slot, counters, now, grace_s, agents, tokens, late=True)
     closed = reap_closeouts(slot, counters, now, agents, pr_state, tokens, late=True)
     end_all_attention(slot, counters, now, "the shift ended", agents=agents, tokens=tokens)
+    _end_reviews(slot, counters, mind, now, "the shift ended", agents, tokens)
     counters["pending_redispatch"] = []      # the grant has ended: never re-dispatched
     counters.setdefault("late", [])
     first = not counters["late"]             # the heading goes in once, with the first
@@ -5378,8 +5488,8 @@ def attention_tick(slot: Path, counters: dict, brief: dict, mind: Path, now: _dt
     return {k: v for k, v in out.items() if v}
 
 
-def _attention_liveness(counters: dict, rec: dict, now: _dt.datetime, agents,
-                        tokens) -> tuple[bool, str]:
+def _attention_liveness(counters: dict, rec: dict, now: _dt.datetime, agents, tokens, *,
+                        ukey: str = "", kind: str = "attention") -> tuple[bool, str]:
     """(alive?, why it ended) for one session's agent, its usage read on the
     way. A session with no agent id (a dry or failed launch) is not alive.
     One the CLI cannot be read for is treated as alive (it is stopped
@@ -5392,10 +5502,10 @@ def _attention_liveness(counters: dict, rec: dict, now: _dt.datetime, agents,
     known_for = (bool(kf(agent)) if kf else _liveness_known(agents)) if agents is not None \
         else False
     state = agents.state(agent) if known_for else None
-    ukey = f"attention-{rec['n']}"
+    ukey = ukey or f"attention-{rec['n']}"
     if tokens is not None:
         sid = agents.session_of(agent) if known_for else None
-        _measure(counters, ukey, sid, tokens, kind="attention", task=rec.get("key") or "")
+        _measure(counters, ukey, sid, tokens, kind=kind, task=rec.get("key") or "")
         if agent.startswith(_codex.PREFIX):
             counters["usage"][ukey]["codex_session"] = agent
         # An attention session's unreadable usage never holds a worker's
@@ -5446,6 +5556,15 @@ def end_all_attention(slot: Path, counters: dict, now: _dt.datetime, why: str, *
         _attention_tokens(counters)
         _write_counters(slot, counters)
     return out
+
+
+def _end_reviews(slot: Path, counters: dict, mind: Path, now: _dt.datetime, why: str,
+                 agents=None, tokens=None, run=None) -> list[dict]:
+    """End every live Remodelling review now, recording any finished one."""
+    if not _reviews.running(counters):
+        return []
+    return _reviews.poll(sys.modules[__name__], slot, counters, mind, now, agents=agents,
+                         tokens=tokens, run=run, why=why)
 
 
 def _attention_command(slot: Path, counters: dict, rec: dict, r, i: int, now: _dt.datetime,
@@ -5861,6 +5980,8 @@ def early_close_ready(slot: Path, counters: dict, result: dict) -> bool:
     # its report or its time cap.
     if attention_running(counters):
         return False
+    if _reviews.running(counters):      # at most `_reviews.MINUTES`
+        return False
     # A RAL packet waiting on the human's /go, or released and not yet
     # submitted, holds the shift open: its /go is read in this shift's
     # comments (phase 5). A submitted packet does not hold it.
@@ -5949,14 +6070,16 @@ def _after_early_close(brief_path: Path, mind: Path, slot: Path, now: _dt.dateti
             _drop_lock(slot)
         _log(slot, now, result)
         return result
-    if attention_running(_safe_counters(slot)):
-        # An attention session still live after the close (physiology-life
-        # p5b): stopped, with its row, as at the shift's end.
+    if attention_running(_safe_counters(slot)) or _reviews.running(_safe_counters(slot)):
+        # An attention session or a review still live after the close
+        # (physiology-life p5b): stopped, with its row, as at the shift's end.
         if not _take_lock(slot, now):
             return {"action": "busy", "reason": "another tick holds the lock"}
         try:
             ended = end_all_attention(slot, read_counters(slot), now, "the shift closed early",
                                       agents=agents, tokens=tokens)
+            _end_reviews(slot, read_counters(slot), mind, now, "the shift closed early",
+                         agents, tokens)
         finally:
             _drop_lock(slot)
         result = {"action": "late", "attention": {"ended": ended}}
@@ -6021,6 +6144,7 @@ def finish_shift(brief_path: Path, mind: Path, slot: Path, now: _dt.datetime, *,
     # Every attention session still live ends here, before the digest, so
     # its row is in it (physiology-life p5b).
     end_all_attention(slot, counters, now, "the shift ended", agents=agents, tokens=tokens)
+    _end_reviews(slot, counters, mind, now, "the shift ended", agents, tokens)
     counters["pending_redispatch"] = []      # the grant has ended: never re-dispatched
     if not _brief.is_shadow(brief):
         _github_merges(counters, closed_at or _brief._iso(

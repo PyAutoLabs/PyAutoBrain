@@ -136,7 +136,7 @@ The list below is generated from `config/physiology.yaml` by
 - **Homeostasis (maintenance orchestrator)** keeps the organism healthy from the boards' findings: hygiene, timing, noise and keep-Heart-green work. Status: live.
 - **Metabolism (science orchestrator)** will run science work. Status: planned.
 - **Adaptation (experiment orchestrator)** runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. Status: live.
-- **Remodelling (architecture orchestrator)** reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. Status: building.
+- **Remodelling (architecture orchestrator)** reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. Status: live.
 <!-- physiology_sync:end -->
 
 **Life** is the processes running together: one cycle per shift.
@@ -157,8 +157,8 @@ brief's `processes:`: its contract module (`process_adaptation.py`) reads the
 Pulse and Insight campaign boards and names the eligible campaigns the block
 names; the watcher does not run them yet. Metabolism (science orchestrator)
 is planned. Remodelling (architecture orchestrator) has a contract module
-(`process_remodelling.py`) and a read-only executor that can never merge. It is
-not live, so no brief can name it.
+(`process_remodelling.py`) and a read-only executor that can never merge. A shift
+runs it only when its brief names reviews, and only in room nothing else wants.
 Autonomic (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
 reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,

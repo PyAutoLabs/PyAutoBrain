@@ -183,7 +183,7 @@ declare -A PHYSIOLOGY_STATUS=(
   [homeostasis]="live"
   [metabolism]="planned"
   [adaptation]="live"
-  [remodelling]="building"
+  [remodelling]="live"
   [autonomic]="building"
 )
 declare -A PHYSIOLOGY_ROLE=(

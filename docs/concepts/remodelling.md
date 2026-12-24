@@ -349,20 +349,73 @@ read again. They do not change the state.
 
 Moves are followed commit by commit. Git finds one by similarity, so a file
 rewritten in the commit that moves it becomes a new finding. If new files later take
-both old names, that new pair cannot be recorded. Two different problems in the same pair share one row.
+both old names, that new pair cannot be recorded. Two different problems in the same
+pair share one row.
 
-## The Remodelling process
+## Run reviews in a shift
 
-Remodelling (architecture orchestrator) is registered in `config/physiology.yaml`
-with status `building`. No brief can name it yet, and nothing runs it.
+Remodelling (architecture orchestrator) is a live process, but no shift runs it
+unless its brief names reviews. No brief composer adds the block. A person does.
+
+First plan, outside any shift. This reads local checkouts and can take a minute:
+
+```bash
+python3 agents/physiology/process_remodelling.py --mind ../PyAutoMind PyAutoFit PyAutoArray
+```
+
+It prints one line per library, from the last reviewed commit to `origin/main`, or
+the last 90 days for a first review. Copy the lines you want into the brief:
+
+```text
+  - processes:
+    - growth:
+      - share: 80
+    - remodelling:
+      - share: 20
+      - reviews:
+        - PyAutoFit d7cf9d49fbbd..a7f2aa9885bd
+```
+
+Name each library once. The checkout needs both commits, the base behind the tip,
+the tip on `origin/main`, and no earlier review to that tip. `brief --check` says
+what is wrong.
+
+### When a review starts
+
+It takes only room that nothing else wants. One runs at a time, and each named
+review is tried once a shift. It waits while:
+
+- any task, retry or recovery could still start;
+- every worker slot, or its share of sessions, is used;
+- its share or the shift holds fewer than 500,000 tokens;
+- fewer than 45 minutes, plus one watcher interval, are left;
+- another task holds or claims that library;
+- the CLI login has expired.
+
+If a task needs a worker slot while a review runs, the review is stopped and the
+task gets the slot. Unused share can move to a process that has work, so a busy
+shift may run no review at all. The digest gives the reason for each one.
+
+A 20% share needs a `token-budget:` of about 2.8 million, because a tenth is set
+aside for attention sessions first.
+
+### What it can and cannot do
 
 | Part of the contract | Value |
 | --- | --- |
-| Source | The reviews a brief names under `reviews:`. |
 | Executor | `review`. It reads and reports. |
-| Unattended merges | None. The registry refuses a merge tier for a `review` executor, whatever its status. |
+| Limits | 45 minutes and 500,000 tokens. The watcher stops it at either. A Codex session reports its tokens only when it ends, so only the time limit stops one. |
+| Unattended merges | None. The registry refuses a merge tier for this executor. |
 
-A review is named as `<library> <base>..<tip>`, with commit IDs of 12 to 40
-characters. It can run when the library is in the Mind's `repos.yaml`, its checkout
-holds both commits, the base is behind the tip and the tip is on `origin/main`.
-Each library can be named once.
+The session has no lease, PR or close-out. Its settings deny edits, Git writes,
+pushes, `gh`, network commands, Mind ledger writes and further sessions, and its
+GitHub tokens are blanked. Those rules match commands. They are not a sandbox: a
+script could still write a file.
+
+It leaves a report and an assessment in the slot. The watcher runs discovery again,
+checks both as `record` does and queues the findings for the Mind. That delays one
+tick, by 14 seconds for 245 PyAutoGalaxy commits and 54 for 1,000 PyAutoFit ones. A result that
+fails a check records nothing. No task is filed, and proposals wait for a ruling.
+
+The digest lists every named review, including one that found nothing. That line is
+also how a later plan knows the range is done.

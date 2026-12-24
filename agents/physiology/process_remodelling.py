@@ -9,20 +9,27 @@ A brief names each review as `<library> <base>..<tip>`, under `reviews:` in its
 `remodelling:` block. The commits are fixed there so that nothing has to scan a
 repository while a shift runs.
 
-Reads committed Git objects and local files only. It starts nothing.
+Reads committed Git objects and local files only. It starts nothing: the shift
+does (`_reviews.py`). Run as a script, it prints the lines a brief can name.
 """
 
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
+import warnings
 from pathlib import Path
 
 from _contract import Process, brief_module
-from _remodelling_discovery import git
+from _remodelling_discovery import discover, git
 
 REVIEWS_KEY = "reviews"
 NOT_LIVE = "Remodelling is not live yet"
+#: Discovery's limits for a review, enough for about 90 days of one library.
+LIMITS = {"commits": 1000, "files": 3000}
+#: How a digest line says a review gave a result (`_reviews.digest_lines`).
+COMPLETED = "completed"
 _SCOPE = re.compile(
     r"(?P<library>[A-Za-z0-9][\w.-]*) (?P<base>[0-9a-f]{12,40})\.\.(?P<tip>[0-9a-f]{12,40})"
 )
@@ -35,10 +42,10 @@ def parse_scope(text: str) -> dict | None:
 
 
 def named(brief: dict) -> list[str]:
-    """The reviews the brief's Remodelling block names, in order, as written."""
+    """The reviews the brief's Remodelling block names, in order, single-spaced."""
     block = brief_module().processes_of(brief).get("remodelling") or {}
     node = (block.get("block") or {}).get(REVIEWS_KEY)
-    return [child["text"] for child in node["children"]] if node else []
+    return [" ".join(child["text"].split()) for child in node["children"]] if node else []
 
 
 def scope_errors(brief: dict) -> list[str]:
@@ -75,6 +82,34 @@ def _behind(repo: Path, old: str, new: str) -> bool:
     return True
 
 
+def reviewed(mind: Path, library: str) -> list[str]:
+    """The tips already reviewed for a library: from its findings, and from the
+    batch records, which also hold the reviews that found nothing."""
+    from _remodelling_findings import _exists, load
+
+    tips = [
+        review["tip"]
+        for row in load(mind, "origin/main").values()
+        if row["library"] == library
+        for review in row["reviews"]
+    ]
+    line = re.compile(
+        rf"^- {re.escape(library)} [0-9a-f]+\.\.([0-9a-f]+) — {COMPLETED}:", re.M
+    )
+    if _exists(mind, "origin/main", "batches"):
+        # A shift's Mind checkout is not pulled while it runs.
+        found = ("grep", "-h", "--no-line-number", "--no-color", "-F", "-e", f" — {COMPLETED}:", "origin/main")
+        try:
+            tips += line.findall(git(mind, *found, "--", "batches/*.md").decode())
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:  # 1 is no match
+                raise
+    else:
+        for record in sorted((Path(mind) / "batches").glob("*.md")):
+            tips += line.findall(record.read_text(encoding="utf-8", errors="replace"))
+    return list(dict.fromkeys(tips))
+
+
 def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
     """(why the review cannot run, "" when it can; the scope with its checkout
     and full commit IDs)."""
@@ -102,6 +137,12 @@ def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
         return "the base is not behind the tip", scope
     if not _behind(repo, commits["tip"], "origin/main"):
         return "the tip is not on origin/main", scope
+    try:
+        done = reviewed(mind, library)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "the recorded findings cannot be read", scope
+    if any(commits["tip"].startswith(tip) for tip in done):
+        return "already reviewed to that tip", scope
     return "", scope
 
 
@@ -152,3 +193,52 @@ class Remodelling(Process):
 
 
 PROCESS = Remodelling()
+
+
+# --- planning, outside any shift -----------------------------------------------
+
+
+def plan(mind: Path, library: str, days: int = 90) -> tuple[str, str]:
+    """(the line a brief can name, what it covers) for a library's history since
+    its last review, or since `days` ago; ("", why not) when there is none."""
+    from process_adaptation import organ_beside
+
+    repo = organ_beside(Path(mind), library)
+    tip = _resolve(repo, "origin/main")
+    if tip is None:
+        return "", f"no checkout of {library} with an origin/main at {repo}"
+    behind = [
+        sha
+        for sha in (_resolve(repo, old) for old in reviewed(mind, library))
+        if sha and _behind(repo, sha, tip)
+    ]
+    if behind:
+        # The newest is the one every other is behind.
+        base = max(behind, key=lambda sha: sum(_behind(repo, old, sha) for old in behind))
+    else:
+        old = git(repo, "rev-list", "-1", f"--before={days} days ago", tip).decode().strip()
+        base = old or git(repo, "rev-list", "--max-parents=0", tip).decode().split()[-1]
+    name = f"{library} {base[:12]}..{tip[:12]}"
+    why, scope = scope_reason(mind, parse_scope(name))
+    if why:
+        return "", why
+    report = discover(scope["repo"], scope["base"], scope["tip"], **LIMITS)
+    covers = f"{report['commits_seen']} commits, {len(report['leads'])} leads"
+    return name, covers + "".join(f"; {gap}" for gap in report["gaps"])
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Print the reviews a brief can name.")
+    parser.add_argument("library", nargs="+")
+    parser.add_argument("--mind", type=Path, required=True)
+    parser.add_argument("--days", type=int, default=90, help="for a first review")
+    args = parser.parse_args(argv)
+    warnings.simplefilter("ignore", SyntaxWarning)
+    for library in args.library:
+        name, said = plan(args.mind, library, args.days)
+        print(f"- {name}\n  # {said}" if name else f"# {library}: nothing to review: {said}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
