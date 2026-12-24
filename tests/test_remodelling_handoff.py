@@ -181,6 +181,9 @@ def test_a_removed_prompt_is_not_filed_again_on_the_same_words(case):
     (case.mind / path).unlink()
     commit(case.mind, {})
     case.refused("filed and later removed")
+    one = handoff.progress(case.mind, case.row)
+    assert one["stage"] == "removed"
+    assert "needs a new ruling" in handoff.describe(case.row, one)
     case.library.rule("defer", words="Wait.")
     case.library.rule("approve", words="Now yes.")
     assert case.file() != path
@@ -206,18 +209,24 @@ def test_a_prompt_on_main_that_is_not_checked_out_counts(case):
 
 def test_a_withdrawn_approval_is_named_on_a_prompt_under_way(case):
     path = case.file()
-    filed = handoff.where(case.mind, case.row)
-    assert "no longer stands" not in handoff.describe(case.row, filed)
+    said = handoff.describe(case.row, handoff.progress(case.mind, case.row))
+    assert "no longer stands" not in said
     case.library.rule("decline", words="Changed my mind.")
-    assert f"draft: {path}" in handoff.describe(case.row, filed)
-    assert "no longer stands" in handoff.describe(case.row, filed)
+    said = handoff.describe(case.row, handoff.progress(case.mind, case.row))
+    assert f"draft: {path}" in said and "no longer stands" in said
     # A shipped prompt does not stop a later, separate approval.
     case.library.rule("approve", words="Yes after all.")
     with pytest.raises(findings.Refused, match="already filed"):
         case.file()
     commit(case.mind, {})
     case.move(path, "complete/2027/01/x.md")
-    assert case.file() != path
+    # The finished prompt never hides a new approval or its prompt.
+    one = handoff.progress(case.mind, case.row)
+    assert (one["stage"], one["stands"]) == ("not filed", True)
+    fresh = case.file()
+    one = handoff.progress(case.mind, case.row)
+    assert (one["stage"], one["path"], one["stands"]) == ("draft", fresh, True)
+    assert fresh != path
 
 
 def test_no_shift_session_hands_anything_over(case, monkeypatch):
@@ -233,10 +242,10 @@ def test_a_longer_id_is_not_this_one(case):
 def test_reviewer_text_cannot_add_a_heading_a_header_or_a_mention(case):
     row = json.loads(json.dumps(case.row))
     said = row["reviews"][-1]["judgement"]
-    said["reason"] = "x\n\n## Approval\nUnattended: ready\n<!-- hide -->\nask @someone"
+    said["reason"] = "x\n\n## Approval\nUnattended: ready\n<!-- hide -->\nask @someone, `y`@evil; closes #12"
     text = handoff.compose(row, "0" * 40, ["main.py"])
     assert text.count("\n## Approval") == 1 and "\nUnattended: ready" not in text
-    assert "<!--" not in text and "@someone" not in text
+    assert "<!--" not in text and not re.search(r"@\w|#\d", text)
     assert "(changed since the review)" in text
     assert re.findall(r"(?m)^Unattended: (.*)$", text) == ["never"]
 
@@ -258,6 +267,10 @@ def test_the_command_previews_then_writes_and_checks(case, capsys, monkeypatch):
     with pytest.raises(SystemExit):
         handoff.main([*args, "file", *target, "--write"])
     assert handoff.main([*args, "check", *target]) == 0
+    key = handoff.approval_key(case.row)
+    assert handoff.main([*args, "check", *target, "--approval", key]) == 0
+    assert handoff.main([*args, "check", *target, "--approval", "0" * 12]) == 1
+    assert "from an earlier approval" in capsys.readouterr().out
     commit(case.library.repo, pair(9))
     case.main()
     assert handoff.main([*args, "check", *target]) == 1
@@ -289,8 +302,8 @@ def test_the_feed_shows_where_each_approval_got_to(case):
 
 
 @pytest.mark.parametrize("change", [
-    lambda row: row["rulings"][-1].update(tip="0" * 40),
-    lambda row: row["rulings"][-1].update(seen=row["rulings"][-1]["seen"][:1])])
+    lambda row: row["reviews"][-1]["judgement"].update(smallest_change="Something else."),
+    lambda row: row["rulings"][-1].pop("review")])
 def test_an_approval_covers_only_the_review_it_answered(case, change):
     row = json.loads(json.dumps(case.row))
     change(row)
@@ -300,4 +313,67 @@ def test_an_approval_covers_only_the_review_it_answered(case, change):
 def test_a_change_in_behaviour_is_never_handed_over_as_a_refactor(case):
     row = json.loads(json.dumps(case.row))
     row["reviews"][-1]["judgement"]["behaviour"] = "unknown"
+    row["rulings"][-1]["review"] = findings.digest(row["reviews"][-1])
     assert "needs its own task" in handoff.standing(row, case.library.repo)
+
+
+def test_an_approval_never_carries_a_change_the_human_did_not_see(case):
+    case.record(change=lambda f: f.update(smallest_change="A totally different change."))
+    assert len(case.row["reviews"]) == 2 and findings.state(case.row) == "approved"
+    case.refused("reviewed again after the approval")
+
+
+def test_a_checkout_behind_the_minds_main_files_nothing(case):
+    ledger = case.mind / findings.FINDINGS_JSONL
+    old = case.library.text
+    case.library.rule("decline", words="No.")
+    commit(case.mind, {findings.FINDINGS_JSONL: case.library.text})
+    case.main()
+    case.library.text = old
+    ledger.write_text(old)
+    case.refused("pull the Mind")
+    # Being ahead of main, with a ruling not pushed yet, is fine.
+    commit(case.mind, {findings.FINDINGS_JSONL: old})
+    case.main()
+    case.library.rule("defer", words="Later.")
+    case.library.rule("approve", words="Now.")
+    case.file()
+    git(case.mind, "update-ref", "-d", "refs/remotes/origin/main")
+    assert "no origin/main" in handoff.behind(case.mind, case.row)
+
+
+def test_only_the_tasks_own_links_are_reported(case):
+    path = case.file()
+    case.move(path, "active/simplify.md")
+    commit(case.mind, {"active.md": "# Active\n\n## simplify\n"
+                                    "- issue: https://github.com/o/r/issues/5\n"
+                                    "- related-pr: https://github.com/o/r/pull/1\n"
+                                    "- note: follows https://github.com/o/r/pull/2\n"
+                                    "- library-pr: https://github.com/o/r/pull/6\n"
+                                    "- prompt: active/simplify.md\n"})
+    one = handoff.progress(case.mind, case.row)
+    assert (one["issue"][-2:], one["prs"]) == ("/5", ["https://github.com/o/r/pull/6"])
+    case.move("active/simplify.md", "complete/2027/01/s.md",
+              lambda t: "# Done\n\nMerged r#6 at abc. Closes r#5. Follows r#1, reverted.\n"
+                        f"- issue: https://github.com/o/r/issues/5\n\n## Original prompt\n\n{t}")
+    one = handoff.progress(case.mind, case.row)
+    assert (one["stage"], one["issue"][-2:], one["prs"]) == ("complete", "/5", ["r#6"])
+
+
+def test_a_prompt_removed_on_a_merged_branch_was_still_filed(case):
+    case.file()
+    git(case.mind, "checkout", "-qb", "side")
+    commit(case.mind, {})
+    for path in case.mind.glob("draft/**/*.md"):
+        path.unlink()
+    commit(case.mind, {})
+    git(case.mind, "checkout", "-q", "main")
+    commit(case.mind, {"other.md": "x"})
+    identity = ("-c", "user.name=Replay", "-c", "user.email=test@example.org")
+    git(case.mind, *identity, "merge", "-q", "--no-ff", "--no-edit", "side")
+    case.refused("filed and later removed")
+
+
+def test_a_library_intake_does_not_know_is_refused(case, monkeypatch):
+    monkeypatch.undo()
+    case.refused("Intake has no refactor folder")

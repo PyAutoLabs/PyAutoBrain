@@ -15,8 +15,6 @@ Commits nothing, opens no issue and starts no work.
 """
 
 import argparse
-import hashlib
-import json
 import re
 import subprocess
 import sys
@@ -28,19 +26,19 @@ from _remodelling_findings import KEY, Refused
 FINDING, APPROVAL = "Remodelling-finding", "Remodelling-approval"
 #: Where a prompt lives, furthest along first.
 STAGES = ("complete", "active", "draft")
-_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/(?:pull|issues)/\d+")
-_SHORT_PR = re.compile(r"\b([\w.-]+)#(\d+)\b")
+#: Lines that name the task's own PRs, as `active.md` and the records write them.
+_PR_LINE = re.compile(r"^(?:- (?:library|workspace)-pr:|Merged) (.*?)(?: at |$)", re.M)
+_PR = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|\b[\w.-]+#\d+\b")
 
 
 def approval_key(row):
-    """Names one approval. A new ruling, even in the same words, has its own."""
-    last = row["rulings"][-1]
-    said = [row[KEY], *(last[k] for k in ("ruling", "words", "source", "day", "tip"))]
-    return hashlib.sha256(json.dumps(said).encode()).hexdigest()[:12]
+    """Names one approval of one review. A new ruling has its own."""
+    return findings.digest([row[KEY], row["rulings"][-1]]) if row["rulings"] else ""
 
 
 def _git(repo, *args):
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          timeout=60)
     return done.returncode, done.stdout
 
 
@@ -78,36 +76,56 @@ def _field(text, key):
 
 
 def where(mind, row):
-    """What became of the finding's prompts, furthest along first:
-    [{stage, path, approval, issue, prs}]. A completion record says the work
-    ended. Whether it helped is not known here."""
+    """The finding's prompts, furthest along first: [{stage, path, approval, issue,
+    prs}]. A completion record says the work ended. Whether it helped is not known
+    here."""
     out = []
     for path, text in _marked(mind, row[KEY]).items():
         stage = path.split("/")[0]
-        # Links come from the record itself, not from the prompt folded under it.
-        head = text.partition("\n## Original prompt")[0] if stage == "complete" else ""
-        prs = [u for u in _URL.findall(head) if "/pull/" in u]
-        prs += [f"{repo}#{n}" for repo, n in _SHORT_PR.findall(re.sub(_URL, "", head))]
+        # Links come from the task's own entry, not from prose that names others.
+        entry = text.partition("\n## Original prompt")[0] if stage == "complete" \
+            else _registered(mind, path) if stage == "active" else ""
         out.append({
             "stage": stage,
             "path": path,
             "approval": _field(text, APPROVAL),
-            "issue": _field(text, "Issue"),
-            "prs": list(dict.fromkeys(prs)) or _registered_prs(mind, stage, path),
+            "issue": _field(text, "Issue") or _field(entry, "- issue"),
+            "prs": list(dict.fromkeys(
+                pr for line in _PR_LINE.findall(entry) for pr in _PR.findall(line))),
         })
     return sorted(out, key=lambda h: (STAGES.index(h["stage"]), h["path"]))
 
 
-def _registered_prs(mind, stage, path):
-    """The PRs on an active task's own row in `active.md`."""
+def _registered(mind, path):
+    """The active task's own entry in `active.md`."""
     registry = Path(mind) / "active.md"
-    if stage != "active" or not registry.exists():
-        return []
-    for entry in re.split(r"(?m)^(?=## )", registry.read_text(encoding="utf-8")):
-        if re.search(rf"^- prompt: {re.escape(path)}\s*$", entry, re.M):
-            lines = re.findall(r"^- [\w-]*pr: (.*)$", entry, re.M)
-            return [u for line in lines for u in _URL.findall(line)]
-    return []
+    entries = registry.read_text(encoding="utf-8") if registry.exists() else ""
+    return next((entry for entry in re.split(r"(?m)^(?=## )", entries)
+                 if re.search(rf"^- prompt: {re.escape(path)}\s*$", entry, re.M)), "")
+
+
+def progress(mind, row):
+    """How far the finding has got: the prompt of its standing approval, else one
+    still under way, else `not filed` or `removed` for an approval with none, else
+    the last one finished. None when it was never approved. `stands` says whether
+    the approval behind it still holds."""
+    if not row["rulings"]:
+        return None
+    filed, key = where(mind, row), approval_key(row)
+    approved = findings.state(row) == "approved"
+    mine = [h for h in filed if approved and h["approval"] == key]
+    under_way = [h for h in filed if h["stage"] != "complete"]
+    if mine or under_way:
+        one = (mine or under_way)[0]
+    elif approved:
+        gone = _filed_before(mind, key)
+        stage = "removed" if gone else "not filed" if gone is False else "unknown"
+        one = {"stage": stage, "path": "", "approval": key, "issue": "", "prs": []}
+    elif filed:
+        one = filed[0]
+    else:
+        return None
+    return dict(one, stands=approved and one["approval"] == key)
 
 
 def _filed_before(mind, key):
@@ -116,13 +134,27 @@ def _filed_before(mind, key):
     refs = ["HEAD"]
     if not _git(mind, "rev-parse", "-q", "--verify", "origin/main")[0]:
         refs.append("origin/main")
-    code, found = _git(mind, "log", "-1", "--format=%h", *refs, "--", f":(glob)**/*_{key}.md")
+    find = ("log", "-1", "--full-history", "--format=%h", *refs)
+    code, found = _git(mind, *find, "--", f":(glob)**/*_{key}.md")
     if code:
         return None
     return True if found.strip() else False if shallow == "false" else None
 
 
 # --- whether it may be filed ---------------------------------------------------
+
+
+def behind(mind, row):
+    """Why this Mind checkout may miss a ruling or a review, or ""."""
+    if _git(mind, "rev-parse", "-q", "--verify", "origin/main")[0]:
+        return "this Mind clone has no origin/main to compare with"
+    # A ledger that is not on main yet holds nothing this checkout could miss.
+    if _git(mind, "cat-file", "-e", f"origin/main:{findings.FINDINGS_JSONL}")[0]:
+        return ""
+    there = findings.load(mind, "origin/main").get(row[KEY]) or {"reviews": [], "rulings": []}
+    if any(item not in row[kind] for kind in ("reviews", "rulings") for item in there[kind]):
+        return "origin/main holds a ruling or review this checkout does not: pull the Mind"
+    return ""
 
 
 def standing(row, repo, main="origin/main"):
@@ -133,7 +165,7 @@ def standing(row, repo, main="origin/main"):
     ruling, latest = row["rulings"][-1], row["reviews"][-1]
     if latest["decision"] != "propose":
         return "its latest review proposes nothing"
-    if ruling["tip"] != latest["tip"] or set(findings.cited(row)) - set(ruling["seen"]):
+    if ruling.get("review") != findings.digest(latest):
         return "it was reviewed again after the approval: ask for a new ruling"
     if latest["judgement"]["behaviour"] != "unchanged":
         return "it may change behaviour: a behaviour change needs its own task"
@@ -147,9 +179,9 @@ def standing(row, repo, main="origin/main"):
 
 def _line(text):
     """A reviewer's or the human's words on one line, unable to open a heading, a
-    comment or a GitHub mention in the prompt or the issue made from it."""
+    comment, a GitHub mention or a link that closes an issue made elsewhere."""
     text = " ".join(str(text).split()).replace("<!--", "<! --").replace("-->", "-- >")
-    return re.sub(r"(?<![\w`])@(?=\w)", "@ ", text)
+    return re.sub(r"(?<!\w)@(?=\w)|#(?=\d)", lambda m: m[0] + " ", text)
 
 
 def _bullets(items, none):
@@ -231,9 +263,10 @@ def compose(row, tip, moved_callers=()):
         "",
         "## Before starting",
         "",
-        "- Check the approval still stands. Stop if this gives a reason:",
+        "- Pull the Mind and fetch the library, then check the approval still stands. "
+        "Stop if this gives a reason:",
         f"  `python3 agents/physiology/_remodelling_handoff.py --mind ../PyAutoMind check "
-        f"\"{row[KEY]}\" <clone of {row['library']}>`",
+        f"\"{row[KEY]}\" <clone of {row['library']}> --approval {approval_key(row)}`",
         "- Find every caller again. The list above is what one reviewer found.",
         "- Show the human the plan.",
         "",
@@ -273,7 +306,7 @@ def prepare(mind, row, repo, main="origin/main"):
     """(Intake's decision, the text) for a finding that may be filed now."""
     if findings.pa.shift_session():
         raise Refused("a finding is handed over only from the human's own session")
-    why = standing(row, repo, main)
+    why = behind(mind, row) or standing(row, repo, main)
     if why:
         raise Refused(why)
     key = approval_key(row)
@@ -297,10 +330,14 @@ def prepare(mind, row, repo, main="origin/main"):
     if code:
         raise Refused("the callers could not be compared with the review")
     text = compose(row, tip.strip(), moved.splitlines())
-    decision = _intake().analyse(text, "a Remodelling finding")
+    intake = _intake()
+    decision = intake.analyse(text, "a Remodelling finding")
     if decision["work_type"] != "refactor" or decision.get("unattended") != "never":
         raise Refused("Intake did not read the prompt as a refactor no shift may take")
     folder = Path(decision["proposed_path"]).parent
+    if decision["target"] != intake.normalise_repo(row["library"]) \
+            or folder.parent != Path("draft/refactor"):
+        raise Refused(f"Intake has no refactor folder for {row['library']}")
     decision["proposed_path"] = str(folder / f"remodelling_{key}.md")
     return decision, text
 
@@ -314,6 +351,7 @@ def main(argv=None):
     for verb in (filing, check):
         verb.add_argument("id")
         verb.add_argument("repo", type=Path, help="a full clone of the finding's library")
+    check.add_argument("--approval", help="the key on the prompt being started")
     filing.add_argument("--write", action="store_true", help="write it into the Mind")
     verbs.add_parser("status", help="show what became of each approved finding")
     args = parser.parse_args(argv)
@@ -321,16 +359,18 @@ def main(argv=None):
         rows = findings.load(args.mind)
         if args.verb == "status":
             for row in rows.values():
-                filed = where(args.mind, row) if row["rulings"] else []
-                if filed or findings.state(row) == "approved":
-                    print(describe(row, filed))
+                one = progress(args.mind, row)
+                if one:
+                    print(describe(row, one))
             return 0
         if args.id not in rows:
             raise Refused(f"no finding {args.id}")
         row = rows[args.id]
         findings._library(args.mind, row["library"], args.repo)
         if args.verb == "check":
-            why = standing(row, args.repo)
+            why = behind(args.mind, row) or standing(row, args.repo)
+            if not why and args.approval not in (None, approval_key(row)):
+                why = "this prompt came from an earlier approval"
             print(why or "the approval stands and its files are unchanged")
             return 1 if why else 0
         decision, text = prepare(args.mind, row, args.repo)
@@ -345,22 +385,13 @@ def main(argv=None):
     return 0
 
 
-def stands(row, filed):
-    """Whether the furthest prompt still rests on the approval that made it."""
-    if findings.state(row) != "approved":
-        return False
-    return not filed or filed[0]["approval"] == approval_key(row)
-
-
-def describe(row, filed):
-    state = findings.state(row)
-    lines = [f"{state:16} {row[KEY]}"]
-    lines += [f"  {h['stage']}: {h['path']}"
-              + (f" {h['issue']}" if h["issue"] else "")
-              + (f" {', '.join(h['prs'])}" if h["prs"] else "") for h in filed]
-    if not filed:
-        lines.append("  not filed")
-    elif filed[0]["stage"] != "complete" and not stands(row, filed):
+def describe(row, one):
+    links = [part for part in (one["path"], one["issue"], *one["prs"]) if part]
+    lines = [f"{findings.state(row):16} {row[KEY]}",
+             f"  {one['stage']}" + (f": {' '.join(links)}" if links else "")]
+    if one["stage"] == "removed":
+        lines.append("  its prompt was deleted: filing again needs a new ruling")
+    elif not one["stands"] and one["stage"] != "complete":
         lines.append("  the approval behind this prompt no longer stands")
     return "\n".join(lines)
 

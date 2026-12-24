@@ -149,21 +149,15 @@ def build(mind: Path, now: datetime | None = None) -> dict:
 
 
 def handoffs(mind: Path, states: list) -> list[dict] | None:
-    """The furthest prompt of each finding that was approved or filed, or None
-    when that cannot be read. A finished one is not said to have helped."""
+    """`progress` of each finding that was approved, or None when that cannot be
+    read. A finished one is not said to have helped."""
     import _remodelling_handoff as handoff
-    out = []
     try:
-        for row, state in states:
-            filed = handoff.where(mind, row) if row["rulings"] else []
-            if not filed and state != "approved":
-                continue
-            one = filed[0] if filed else {"stage": "not filed", "path": "", "issue": "", "prs": []}
-            out.append({"id": row["id"], "stands": handoff.stands(row, filed),
-                        **{k: one[k] for k in ("stage", "path", "issue", "prs")}})
+        found = [(row["id"], handoff.progress(mind, row)) for row, _state in states]
     except Exception:  # noqa: BLE001 — the rest of the feed still stands
         return None
-    return out
+    return [{"id": key, **{k: one[k] for k in ("stage", "path", "issue", "prs", "stands")}}
+            for key, one in found if one]
 
 
 def collect(mind: Path, now: datetime | None = None) -> dict:

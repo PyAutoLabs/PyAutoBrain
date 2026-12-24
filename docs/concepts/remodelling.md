@@ -364,7 +364,8 @@ $H file "ID" ../PyAutoFit --write   # write it to draft/refactor/
 $H status                           # what became of each approved finding
 ```
 
-Pull the Mind first, and commit the new file with `prompt_sync_push`. It writes
+Pull the Mind and fetch the library first. The command reads what you have and
+fetches nothing. Commit the new file with `prompt_sync_push`. It writes
 that one file. From there `/start_dev` treats it like any other prompt, with a
 plan, an issue, claims and a human merge. It is marked `Unattended: never` and
 `Autonomy: human-required`, so no shift picks it up and you approve the plan.
@@ -376,7 +377,8 @@ it alone, the checks, and the need for an independent review.
 It is refused when:
 
 - the last ruling is not an approval, or new evidence reopened the finding;
-- it was reviewed again after you approved it;
+- it was reviewed again after you approved it, even at the same commit;
+- `origin/main` holds a ruling or review your Mind checkout does not;
 - either file changed on `origin/main` since the review, or the clone cannot tell;
 - a prompt for it is under way, or this approval was already filed, even if that
   prompt was later removed;
@@ -387,7 +389,8 @@ tells whoever starts it to run that first, since a withdrawn approval does not
 remove a filed prompt.
 
 `status` and the feed's `handoffs` follow the finding's id through the Mind: draft,
-active with its issue and PRs, then the completion record. Complete means the work
+active with its issue and PRs, then the completion record. `removed` means the prompt
+was deleted, so filing it again needs a new ruling. Complete means the work
 ended. Whether it made later changes simpler is not measured yet.
 
 ## Run reviews in a shift
