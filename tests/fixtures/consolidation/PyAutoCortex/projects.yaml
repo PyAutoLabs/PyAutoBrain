@@ -1,0 +1,7 @@
+# Synthetic science map. The benchmark is also in repos.yaml, so it is software.
+survey:
+  remote: Example/lens_survey
+benchmark:
+  remote: Example/library_inference
+unpublished:
+  remote: none

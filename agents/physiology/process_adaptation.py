@@ -777,6 +777,12 @@ def _merge_state(gh, pr: str) -> tuple[dict, str]:
     return data, ""
 
 
+def step_result(text: str) -> str:
+    """What a step prompt says under `## Step result`, or ""."""
+    found = re.search(r"^## Step result\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    return found.group(1).strip() if found else ""
+
+
 def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
            body_dir: Path | None = None) -> dict:
     """Resume one parked campaign step at the human's /prm.
@@ -791,6 +797,10 @@ def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
     body, and returns the `lifecycle.py close` line the close-out runs.
     `dry_run` dispatches and writes nothing. `gh(argv, stdin)` returns an
     object with returncode/stdout/stderr (default: the `gh` CLI).
+
+    A merged results row also refuses until its step prompt says what happened
+    under `## Step result` (human, 2026-12-24): the completion record keeps the
+    prompt, so without it the record would only link to the result.
 
     Phase 15e: a row parked at `awaiting-ruling` refuses (its proposal PR's
     merge is the human reading it, not ruling). A ruled row (`- verdict:`)
@@ -843,6 +853,13 @@ def resume(step: str, mind: Path, *, gh=None, dry_run: bool = False,
             return out
         if each == pr:
             first = data
+    if not verdict:
+        prompt = Path(mind) / "active" / f"{row['slug']}.md"
+        text = prompt.read_text(encoding="utf-8", errors="replace") if prompt.is_file() else ""
+        if not step_result(text):
+            out["why"] = (f"active/{row['slug']}.md has no `## Step result` — add what ran and "
+                          f"the numbers from {pr}, then resume again")
+            return out
     data = first
     by = data.get("mergedBy") or {}
     commit = data.get("mergeCommit") or {}

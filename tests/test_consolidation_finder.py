@@ -22,7 +22,8 @@ PLAIN = "Renamed a function."
 def root(tmp_path):
     (tmp_path / "PyAutoMind").mkdir()
     (tmp_path / "PyAutoMind/repos.yaml").write_text(
-        "repos:\n  PyAutoBrain: {category: organ}\n  PyExample: {category: library}\n"
+        "repos:\n  PyAutoBrain: {category: organ}\n  PyAutoHeart: {category: organ}\n"
+        "  PyExample: {category: library}\n"
     )
     return tmp_path
 
@@ -62,9 +63,15 @@ def test_length_does_not_beat_variety(root):
     assert picked(root)[0] == varied
 
 
-def test_our_own_tooling_is_left_out(root):
-    record(root, "a", RICH, target="pyautobrain")
-    assert finder.find(root, "2026-12")["counts"] == {"about our own tooling": 1}
+def test_our_own_tooling_counts_but_shares_one_limit(root):
+    targets = ("pyautobrain", "@PyAutoBrain", "`PyAutoHeart`", "PyAutoHeart")
+    for number, target in enumerate(targets):
+        record(root, f"organ{number}", RICH, target=target)
+    library = record(root, "z", "It failed.")
+    found = finder.find(root, "2026-12")
+    assert found["counts"] == {"considered": 5}
+    assert [r["subject"] for r in found["records"]] == ["our own tooling"] * 2 + ["example"]
+    assert found["records"][-1]["record"] == library
 
 
 def test_one_subject_cannot_fill_the_batch(root):
@@ -80,60 +87,20 @@ def test_the_batch_is_bounded_and_older_or_read_work_is_skipped(root):
     second = record(root, "b", RICH, target="two")
     record(root, "old", RICH, month="2026/11")
     assert picked(root, limit=1) == [first]
-    assert picked(root, limit=1, done={first: ""}) == [second]
+    assert picked(root, limit=1, done={first}) == [second]
 
 
-def test_only_recent_lines_of_a_cortex_log_count(root):
-    log = root / "PyAutoCortex/projects/lens.md"
-    log.parent.mkdir(parents=True)
-    log.write_text(f"## Log\n\n- 2026-12-02 — note — tidy\n- 2026-11-01 — note — {RICH}\n")
-    assert picked(root) == []
-    log.write_text(f"## Log\n\n- 2026-12-02 — note — tidy\n  {RICH}\n")
-    assert picked(root) == ["PyAutoCortex/projects/lens.md"]
-
-
-def test_a_log_that_was_read_is_resumed_from_its_newest_entry(root):
+def test_science_ledgers_are_never_listed(root):
     log = root / "PyAutoCortex/projects/lens.md"
     log.parent.mkdir(parents=True)
     log.write_text(f"- 2026-12-02 — note — {RICH}\n")
-    (first,) = finder.find(root, "2026-12")["records"]
-    assert first["read_to"] == "2026-12-02"
-    done = {first["record"]: first["read_to"]}
-    assert picked(root, done=done) == []
-    log.write_text(f"- 2026-12-09 — note — It failed.\n- 2026-12-02 — note — {RICH}\n")
-    (again,) = finder.find(root, "2026-12", done=done)["records"]
-    assert (again["signs"], again["read_to"]) == (["failure"], "2026-12-09")
+    assert finder.find(root, "2026-12") == {"since": "2026-12", "counts": {}, "records": []}
 
 
-@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0)])
-def test_the_latest_date_wins_in_any_order(root, tmp_path, order):
-    log = root / "PyAutoCortex/projects/lens.md"
-    log.parent.mkdir(parents=True)
-    log.write_text(f"- 2026-12-09 — note — {RICH}\n- 2026-12-02 — note — {RICH}\n")
-    name = "PyAutoCortex/projects/lens.md"
-    files = []
-    for number, extra in enumerate([{"read_to": "2026-12-02"}, {"read_to": "2026-12-09"}, {}]):
-        files.append(tmp_path / f"{number}.json")
-        files[-1].write_text(json.dumps({"records": [{"record": name, **extra}]}))
-    done = subprocess.run(
-        [sys.executable, str(SCRIPT), "--root", str(root), "--since", "2026-12",
-         "--done", *(str(files[n]) for n in order)],
-        capture_output=True, text=True, check=True,
-    )
-    assert json.loads(done.stdout)["records"] == []
-
-
-def test_the_guidance_file_is_not_a_log(root):
-    guide = root / "PyAutoCortex/projects/AGENTS.md"
-    guide.parent.mkdir(parents=True)
-    guide.write_text(f"- 2026-12-02 — note — {RICH}\n")
-    assert picked(root) == []
-
-
-@pytest.mark.parametrize("target", ["@PyAutoBrain", "`PyAutoBrain`"])
-def test_the_target_may_be_marked_up(root, target):
-    record(root, "a", RICH, target=target)
-    assert finder.find(root, "2026-12")["counts"] == {"about our own tooling": 1}
+def test_software_work_on_a_science_project_is_still_listed(root):
+    """Profiling a science fit is software. The checker makes the reviewer decide."""
+    found = record(root, "a", RICH, target="Example/lens_survey")
+    assert picked(root) == [found]
 
 
 def test_a_broken_registry_is_reported(root):
@@ -150,7 +117,11 @@ def test_the_command_skips_an_earlier_batch(root, tmp_path):
     second = record(root, "b", RICH, target="two")
     command = [sys.executable, str(SCRIPT), "--root", str(root), "--since", "2026-12"]
     earlier = tmp_path / "earlier.json"
-    earlier.write_text(json.dumps({"records": [{"record": first}]}))
+    earlier.write_text(json.dumps({"records": [
+        {"record": first},
+        # An entry from the earlier, broader scope.
+        {"record": "PyAutoCortex/projects/lens.md", "read_to": "2026-12-03"},
+    ]}))
     done = subprocess.run(
         [*command, "--done", str(earlier)], capture_output=True, text=True, check=True
     )

@@ -344,7 +344,23 @@ def _parked(tmp_path, organ="insight", campaign="hard", task="phase1") -> Path:
         row = row.replace("insight-hard-phase1", f"{organ}-{campaign}-{task}").replace(
             "insight/hard/phase1", f"{organ}/{campaign}/{task}")
     (mind / "active.md").write_text("# Active\n\n" + row)
+    (mind / "active").mkdir(exist_ok=True)
+    (mind / "active" / f"{organ}-{campaign}-{task}-20261104-0900.md").write_text(
+        "# Adaptation step\n\n## Card\n\nx\n\n## Step result\n\n12 of 22 accepted.\n")
     return mind
+
+
+@pytest.mark.parametrize("text", [
+    None, "## Card\n\nx\n", "## Step result\n\n", "## Step result\n\n## Notes\n\nx\n"])
+def test_resume_refuses_a_step_without_a_result(tmp_path, text):
+    mind = _parked(tmp_path)
+    prompt = mind / "active" / "insight-hard-phase1-20261104-0900.md"
+    prompt.unlink() if text is None else prompt.write_text(text)
+    gh = FakeGh(MERGED)
+    res = pa.resume("insight-hard-phase1", mind, gh=gh, body_dir=tmp_path / "out")
+    assert not res["ok"] and "has no `## Step result`" in res["why"] and PR in res["why"]
+    assert [c for c, _ in gh.calls if c[:1] == ["api"]] == []        # nothing dispatched
+    assert res["close"] == "" and not (tmp_path / "out").exists()
 
 
 @pytest.mark.parametrize("view, rc, why", [
@@ -506,7 +522,8 @@ class StepSpawner:
             "insight-hard-phase1-20261104-0900", slug)
         for op in ({"op": "write", "path": f"active/{slug}.md", "task": task,
                     "text": f"# Adaptation step {task}\n\nType: experiment\n"
-                            f"Target: {PRODUCER}\nConsequence: judge\n\n{PR}\n"},
+                            f"Target: {PRODUCER}\nConsequence: judge\n\n{PR}\n\n"
+                            "## Step result\n\n12 of 22 accepted.\n"},
                    {"op": "append", "path": "active.md", "task": task, "text": "\n" + row}):
             assert mw.validate_op(op, lm) == [], op          # the ledger accepts it
             mw.queue_op(ledger, op)

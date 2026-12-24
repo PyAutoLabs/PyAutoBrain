@@ -57,11 +57,15 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   judgement, and drafts one Adaptation card for a human. Read-only, run by hand
   and not a process. `metacognition_reviewer_template.md` is the reviewer's brief.
   How to use it: `docs/concepts/metacognition.md`.
-- `_consolidation.py` — the Consolidation pilot: checks lessons drawn from
-  finished work against their records and an independent review, then suggests
-  what Memory should do. `_consolidation_finder.py` picks the records and
+- `_consolidation.py` — the Consolidation pilot, **software only** (human,
+  2026-12-24): checks lessons drawn from finished software work against their
+  records and an independent review, then suggests what Memory should do. It lists
+  lessons about science under `out_of_scope`, never opens a Cortex ledger, and may
+  read any Memory wiki but only suggests changes to `methods`.
+  `_consolidation_finder.py` picks the records and
   `consolidation_brief_template.md` briefs the author and the reviewer.
-  Read-only, run by hand and not a process. How to use it:
+  Read-only, run by hand and not a process. Do not add scientific lessons to it:
+  a separate science process may do that one day. How to use it:
   `docs/concepts/consolidation.md`.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
   only): eight checks with set points. `tick_anomalies` runs in the event

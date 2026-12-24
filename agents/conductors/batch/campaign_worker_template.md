@@ -136,7 +136,11 @@ worker makes is a proposal, and only through `adaptation propose` (step 1b).
    {ledger_dir}/; the orchestrator commits them):
    - the step prompt: `{shift_ledger} --task {task} write active/{slug}.md --text-file <f>`,
      headed `# Adaptation step {task}` with `Type: experiment`,
-     `Target: {producer}`, `Consequence: judge`, the card, and the PR URL;
+     `Target: {producer}`, `Consequence: judge`, the card, and the PR URL, then
+     a last section headed exactly `## Step result`: what ran, the numbers that
+     matter and what was left undone, the same as in the PR. This is what Mind
+     keeps, and `/prm` cannot close the step without it. (A step parked on a RAL
+     packet leaves the section out: its packet's result is recorded instead.);
    - the row: `{shift_ledger} --task {task} append active.md --text-file <f>` with
 
          ## {slug}
