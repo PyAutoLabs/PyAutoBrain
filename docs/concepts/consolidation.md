@@ -107,9 +107,10 @@ lesson names in `improves` the repository it helps.
 ## Evidence from Pulse and Insight
 
 Profiling and inference results come in through the PyAutoMind completion record of
-the work that produced them. December 2026 has about 48 such records. If an experiment
-step's record has a `## Step result` section below the request, that counts as the
-outcome. Nothing requires the section, so some steps may only link to their results.
+the work that produced them. December 2026 has about 48 such records. An experiment
+step's record has a `## Step result` section below the request, and that counts as the
+outcome. A merged step cannot be closed without one. A step that ran on the cluster
+gives its packet's `result:` line instead.
 
 There is no direct reading of the Pulse or Insight boards, snapshots or experiment
 rows. Both organs link finished work back to a PyAutoMind record, so a second route
@@ -198,7 +199,10 @@ own. The human accepted all seven.
 **That batch had a broader scope** and included a scientific project. It is kept as
 history. Under today's rules the lesson on SLACS shears would be out of scope. So
 would the one on `af.NSS` steps, until its Cortex observations were dropped. The
-Lenstool lesson could not be added to the lensing wiki. All three stay in Memory.
+human had the SLACS lesson removed from Memory on 24 December 2026, as it is science.
+The other six stay. The Lenstool lesson is about software, because it guides
+point-source development. It stays in the lensing wiki, where a new lesson could not
+be added today.
 
 ## Recommendation
 

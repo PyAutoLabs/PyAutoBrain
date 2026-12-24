@@ -8,8 +8,8 @@ orphan: true
 **This batch used an earlier, broader scope.** It read scientific project records
 as well as software work. Later the same day the human made Consolidation
 [software only](../../concepts/consolidation.md). The results below are kept as they
-were. Two lessons, on SLACS shears and on Lenstool's image search, are in Memory's
-lensing wiki and stay there. Consolidation no longer looks after them. Do not use
+were. The human later had the lesson on SLACS shears removed from Memory, because it is
+science. Its evidence is still here and in the Cortex. The other six stay. Do not use
 this batch as a guide to what a lesson may be about.
 ```
 
