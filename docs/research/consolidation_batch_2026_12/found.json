@@ -47,7 +47,8 @@
         "failure",
         "comparison",
         "measurement"
-      ]
+      ],
+      "read_to": "2026-12-03"
     },
     {
       "record": "PyAutoMind/complete/2026/12/nfw-centre-clip.md",

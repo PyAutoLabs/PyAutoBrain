@@ -39,18 +39,20 @@ The full lessons are in `lessons.json`. The reasons and the new wording are in
 
 ## Did the finder help?
 
-The finder considered 284 records from December that were not about our own
+The finder considered 283 records from December that were not about our own
 tooling, and picked 10. Five more were drawn at random and mixed in. The author
 was not told there were two groups.
 
-| Records | Read | Gave a lesson |
-| --- | --- | --- |
-| Picked by the finder | 10 | 6 |
-| Drawn at random | 5 | 0 |
+| Records | Read | Gave a lesson | Cited by a lesson |
+| --- | --- | --- | --- |
+| Picked by the finder | 10 | 6 | 6 |
+| Drawn at random | 5 | 0 | 1 |
 
-One random record supported a lesson found elsewhere. If the finder made no
-difference, a split this uneven would still happen about 4% of the time, so this
-is encouraging and not proof. `found.json` lists the 10 and `control.json` the 5.
+"Gave a lesson" is the author's own account. The random record that was cited
+supports the NumPy and JAX lesson. If the finder made no difference, a split at
+least this uneven would happen about 4% of the time on the first count and 18% on
+the second. The finder looks useful, but 15 records are too few to show it.
+`found.json` lists the 10 and `control.json` the 5.
 
 ## Cost and gaps
 
@@ -65,7 +67,8 @@ is encouraging and not proof. `found.json` lists the 10 and `control.json` the 5
 
 ```bash
 python3 agents/physiology/_consolidation_finder.py --since 2026-12 \
-  --done docs/research/consolidation_batch_2026_12/found.json
+  --done docs/research/consolidation_batch_2026_12/found.json \
+  docs/research/consolidation_batch_2026_12/control.json
 python3 agents/physiology/_consolidation.py \
   docs/research/consolidation_batch_2026_12/lessons.json \
   --review docs/research/consolidation_batch_2026_12/review.json

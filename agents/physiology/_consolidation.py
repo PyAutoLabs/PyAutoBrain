@@ -21,12 +21,20 @@ import _memory as recall
 
 sys.path.pop(0)
 
-RECORDS = ("PyAutoMind/complete/", "PyAutoCortex/projects/", "PyAutoCortex/archive/")
+RECORD = re.compile(
+    r"(PyAutoMind/complete/\d{4}/\d{2}|PyAutoCortex/(projects|archive))/.+\.md"
+)
 PAGE = re.compile(r"PyAutoMemory/wiki/([\w-]+)/(concepts|entities|sources)/[\w-]+\.md")
 #: Below this heading a record repeats what was asked for, not what happened.
 REQUEST = re.compile(r"^#+ .*\b(original|starting) (prompt|request)", re.I | re.M)
+#: A target, wherever it is written.
+WITNESS = re.compile(r"^Witness:.*$", re.M)
+#: Without a request heading, a record in one of these states is still a request.
+UNWORKED = re.compile(r"^(?:Status|State): *(?:draft|formalised|issued|planned)\b", re.M)
 WORK = re.compile(r"([\w.-]+)(?:/(?:pull|issues)/|#)(\d+)")
-NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w])")
+#: A unit may follow, as in 3.7x. A version such as 1.2.3 is not a number.
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\d]|\.\d)")
+THOUSANDS = re.compile(r"(?<![\w.,])(?<!\w\()[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
 #: Memory asks for two or three pages per question, so the check asks for no more.
 CLOSEST = 3
 
@@ -49,19 +57,37 @@ ACTIONS = {
 
 def flat(text):
     """Records wrap their lines, so compare text without its line breaks."""
-    return " ".join(text.split())
+    return " ".join(text.replace("\N{MINUS SIGN}", "-").split())
+
+
+def contains(quote, text):
+    """Whether text holds the quote without cutting a number or a word at its ends."""
+    quote = flat(quote)
+    before = r"(?<!\w)(?<!\w[-.,])" if re.match(r"\w", quote) else ""
+    before += r"(?<!-)" if quote[0].isdigit() else ""
+    after = r"(?!\w|[-.,]\w)" if re.search(r"\w$", quote) else ""
+    return re.search(before + re.escape(quote) + after, flat(text)) is not None
+
+
+def outcome_of(text):
+    """What a record says happened, without the request it answers."""
+    heading = REQUEST.search(text)
+    if heading is None and UNWORKED.search(text):
+        return ""
+    return WITNESS.sub("", text[: heading.start()] if heading else text)
 
 
 def numbers(text):
     """Numbers in a quote, leaving out issue numbers and dates."""
-    text = re.sub(r"#\d+|\d{4}-\d{2}-\d{2}", " ", text)
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    text = re.sub(r"#\d+|\d{4}-\d{2}-\d{2}", " ", flat(text))
+    text = THOUSANDS.sub(lambda found: found[0].replace(",", ""), text)
     return {float(found) for found in NUMBER.findall(text)}
 
 
 def named(word, text):
-    """Whether a whole word is present, so LogUniform does not count as Uniform."""
-    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.I) is not None
+    """Whether a whole word is present, so log-uniform does not count as Uniform."""
+    pattern = rf"(?<![\w-]){re.escape(flat(word))}(?![\w-])"
+    return re.search(pattern, flat(text), re.I) is not None
 
 
 def validate_limit(value, label):
@@ -94,10 +120,10 @@ def validate_lesson(lesson, label):
         fields(seen, OBSERVATION, place)
         require(
             is_text(seen["record"])
-            and seen["record"].startswith(RECORDS)
-            and seen["record"].endswith(".md")
+            and RECORD.fullmatch(seen["record"])
             and ".." not in Path(seen["record"]).parts,
-            f"{place}: record must be a Markdown file under one of {RECORDS}",
+            f"{place}: record must be a dated PyAutoMind completion or a "
+            "PyAutoCortex project or archive file",
         )
         require(
             seen["work"] is None or (is_text(seen["work"]) and WORK.search(seen["work"])),
@@ -199,20 +225,19 @@ def check_observation(root, seen, claim):
     if text is None:
         return [f"{seen['record']} is not in the local checkout"], []
     faults = []
-    heading = REQUEST.search(text)
-    outcome = flat(text[: heading.start()] if heading else text)
+    outcome = outcome_of(text)
     for quote in map(flat, seen["quotes"]):
-        if quote in outcome:
+        if contains(quote, outcome):
             continue
         faults.append(
-            f"quoted from the original request, not the outcome: {quote!r}"
-            if quote in flat(text)
+            f"found only with the original request, not the outcome: {quote!r}"
+            if contains(quote, text)
             else f"not in {seen['record']}: {quote!r}"
         )
     if seen["work"] is not None and work_id(seen) not in {
-        (repo.casefold(), number) for repo, number in WORK.findall(text)
+        (repo.casefold(), number) for repo, number in WORK.findall(outcome)
     }:
-        faults.append(f"{seen['work']} is not mentioned in {seen['record']}")
+        faults.append(f"{seen['work']} is not in the outcome of {seen['record']}")
     quoted = " ".join(seen["quotes"])
     stated = numbers(quoted)
     if not seen["limits"]:
@@ -239,6 +264,18 @@ def work_id(seen):
     return repo.casefold(), number
 
 
+def pieces_of_work(observations):
+    """Count evidence once when it shares a record or a pull request."""
+    groups = []
+    for seen in observations:
+        joined = {seen["record"], work_id(seen)}
+        for group in [g for g in groups if g & joined]:
+            groups.remove(group)
+            joined |= group
+        groups.append(joined)
+    return len(groups)
+
+
 def apart(name, first, second):
     """Whether two values of one limit share no ground."""
     require(
@@ -246,7 +283,8 @@ def apart(name, first, second):
         f"limit {name}: one observation gives a range and another gives names",
     )
     if not isinstance(first, dict):
-        return not {t.casefold() for t in first} & {t.casefold() for t in second}
+        # One name inside another, such as "a Uniform prior", may be the same thing.
+        return not any(named(a, b) or named(b, a) for a in first for b in second)
     low = max(v["min"] if v["min"] is not None else float("-inf") for v in (first, second))
     high = min(v["max"] if v["max"] is not None else float("inf") for v in (first, second))
     return low > high
@@ -286,7 +324,10 @@ def closest_pages(root, search):
 def check_memory(root, memory):
     """Faults in the comparison with Memory."""
     faults = []
-    unread = [p for p in closest_pages(root, memory["search"]) if p not in memory["read"]]
+    closest = closest_pages(root, memory["search"])
+    if not closest:
+        faults.append(f"the Memory search found no page: {memory['search']!r}")
+    unread = [path for path in closest if path not in memory["read"]]
     if unread:
         faults.append(f"close Memory pages were not read: {', '.join(unread)}")
     absent = [path for path in memory["read"] if read(root, path) is None]
@@ -296,13 +337,15 @@ def check_memory(root, memory):
         domain = (root / memory["page"]).parents[1]
         if not domain.is_dir():
             faults.append(f"Memory has no {domain.name} wiki")
+        if read(root, memory["page"]) is not None:
+            faults.append(f"{memory['page']} exists, so the lesson is not absent there")
         return faults
     page = read(root, memory["page"])
     if memory["page"] not in memory["read"]:
         faults.append(f"{memory['page']} is named but was not read")
     if memory["quote"] is None:
         faults.append(f"no quote from {memory['page']} supports '{memory['relation']}'")
-    elif page is not None and flat(memory["quote"]) not in flat(page):
+    elif page is not None and not contains(memory["quote"], page):
         faults.append(f"not in {memory['page']}: {memory['quote']!r}")
     return faults
 
@@ -349,11 +392,7 @@ def candidate(root, lesson, verdict):
     if verdict and verdict["verdict"] != "keep":
         held.append(f"the reviewer said {verdict['verdict']}: {verdict['reason']}")
     boundaries, conflicts = compare(lesson["observations"])
-    works = {
-        outcome: {work_id(s) for s in lesson["observations"] if s["outcome"] == outcome}
-        for outcome in OUTCOMES
-    }
-    support = len(works["holds"] or works["fails"])
+    holding = [seen for seen in lesson["observations"] if seen["outcome"] == "holds"]
     action, reason = (None, None) if held else suggest(lesson, conflicts)
     return {
         "id": lesson["id"],
@@ -365,7 +404,7 @@ def candidate(root, lesson, verdict):
         "authors": lesson["authors"],
         "reviewed": bool(verdict),
         # Work, not independence: two pieces of work can share one data set.
-        "pieces_of_work": support,
+        "pieces_of_work": pieces_of_work(holding or lesson["observations"]),
         # Each set of limits stays separate: nobody tested the space between them.
         "holds_where": limits_of(lesson, "holds"),
         "fails_where": limits_of(lesson, "fails"),

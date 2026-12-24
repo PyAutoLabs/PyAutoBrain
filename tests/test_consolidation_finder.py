@@ -80,7 +80,7 @@ def test_the_batch_is_bounded_and_older_or_read_work_is_skipped(root):
     second = record(root, "b", RICH, target="two")
     record(root, "old", RICH, month="2026/11")
     assert picked(root, limit=1) == [first]
-    assert picked(root, limit=1, done={first}) == [second]
+    assert picked(root, limit=1, done={first: None}) == [second]
 
 
 def test_only_recent_lines_of_a_cortex_log_count(root):
@@ -90,6 +90,41 @@ def test_only_recent_lines_of_a_cortex_log_count(root):
     assert picked(root) == []
     log.write_text(f"## Log\n\n- 2026-12-02 — note — tidy\n  {RICH}\n")
     assert picked(root) == ["PyAutoCortex/projects/lens.md"]
+
+
+def test_a_log_that_was_read_is_resumed_from_its_newest_entry(root):
+    log = root / "PyAutoCortex/projects/lens.md"
+    log.parent.mkdir(parents=True)
+    log.write_text(f"- 2026-12-02 — note — {RICH}\n")
+    (first,) = finder.find(root, "2026-12")["records"]
+    assert first["read_to"] == "2026-12-02"
+    done = {first["record"]: first["read_to"]}
+    assert picked(root, done=done) == []
+    log.write_text(f"- 2026-12-09 — note — It failed.\n- 2026-12-02 — note — {RICH}\n")
+    (again,) = finder.find(root, "2026-12", done=done)["records"]
+    assert (again["signs"], again["read_to"]) == (["failure"], "2026-12-09")
+
+
+def test_the_guidance_file_is_not_a_log(root):
+    guide = root / "PyAutoCortex/projects/AGENTS.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text(f"- 2026-12-02 — note — {RICH}\n")
+    assert picked(root) == []
+
+
+@pytest.mark.parametrize("target", ["@PyAutoBrain", "`PyAutoBrain`"])
+def test_the_target_may_be_marked_up(root, target):
+    record(root, "a", RICH, target=target)
+    assert finder.find(root, "2026-12")["counts"] == {"about our own tooling": 1}
+
+
+def test_a_broken_registry_is_reported(root):
+    (root / "PyAutoMind/repos.yaml").write_text("repos: [")
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(root), "--since", "2026-12"],
+        capture_output=True, text=True,
+    )
+    assert done.returncode == 2 and "Traceback" not in done.stderr
 
 
 def test_the_command_skips_an_earlier_batch(root, tmp_path):

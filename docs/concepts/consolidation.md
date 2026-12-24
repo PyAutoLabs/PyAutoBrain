@@ -14,7 +14,8 @@ never changes a record.
    python3 agents/physiology/_consolidation_finder.py --since 2026-12 > found.json
    ```
 
-   Add `--done found.json` next time to skip the records already read.
+   Add `--done found.json` next time to skip the records already read. A Cortex
+   log carries on from the date in its `read_to`.
 2. **Write the lessons.** Send a fresh session the author's brief in
    `agents/physiology/consolidation_brief_template.md`.
 3. **Review them.** Send another fresh session the reviewer's brief. Do not skip
@@ -46,16 +47,16 @@ everything else must match, so copy the earlier lesson when adding evidence.
 
 | Field | Meaning |
 | --- | --- |
-| `record` | A completed task in PyAutoMind, or a Cortex project or archive file. |
-| `work` | The issue or pull request behind it. Use `null` if there is none. |
+| `record` | A dated completion in PyAutoMind, or a Cortex project or archive file. |
+| `work` | The issue or pull request the outcome names. Use `null` if none. |
 | `outcome` | `holds` or `fails`. Failed approaches are worth keeping. |
 | `limits` | The conditions it was shown under, as a range or a list of names. |
 | `quotes` | The record's own words, including every limit. |
 
 ## Repeats, boundaries and conflicts
 
-- **Repeats** are counted in `pieces_of_work`. Two records of one pull request
-  count once. Two pieces of work can still share a data set, so this is not a
+- **Repeats** are counted in `pieces_of_work`. One record, or two records of one
+  pull request, counts once. Two pieces of work can still share a data set, so this is not a
   count of independent tests.
 - **A boundary** is a success and a failure whose limits do not overlap, such as
   128 nodes or more against 64.
@@ -80,11 +81,11 @@ the space between them.
 A lesson with a fault gets no action. `reviewed` is false until a reviewer has
 judged it. `held` lists the reasons:
 
-- a quote is not in the record, or comes from the original request and so says
-  what was wanted, not what happened;
+- a quote is not in the record, or cuts a number or word short;
+- a quote is found only with the original request, so it says what was wanted;
 - a limit is not in the quotes, or no limits were given;
-- the record is not in the local copy, or does not mention the work;
-- one of the three closest Memory pages was not read;
+- the record is not in the local copy, or its outcome does not name the work;
+- the Memory search found nothing, or one of its three closest pages was not read;
 - the quote from Memory is missing or not on the page;
 - the reviewer narrowed or rejected it. `should_say` gives the new wording.
 
@@ -94,6 +95,8 @@ judged it. `held` lists the reasons:
   passes even if the quote gives it for a different result.
 - It trusts the record. If the record is wrong or vague, so is the lesson.
 - It cannot see evidence the author left out.
+- Everything below a request heading counts as the request. About 50 older records
+  give a result there, so a true quote can be held. A human can overrule it.
 - `numbers_left_out` lists numbers in the quotes that the lesson does not use. A
   dropped condition may be among them. A condition given in words will not be.
 - The author decides whether a lesson is general and how it relates to Memory.
@@ -107,7 +110,8 @@ judged it. `held` lists the reasons:
 
 [December 2026](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/consolidation_batch_2026_12/README.md)
 read 15 records and gave 7 lessons. The reviewer kept 2 and narrowed 5. Six of
-the finder's 10 records gave a lesson. None of the 5 random ones did.
+the finder's 10 records gave a lesson. None of the 5 random ones gave one of its
+own.
 
 ## Recommendation
 
@@ -115,7 +119,7 @@ the finder's 10 records gave a lesson. None of the 5 random ones did.
 This is a recommendation for the human, written on 24 December 2026. Nothing has
 been registered, scheduled or wired in.
 
-- **There is regular work for it.** December alone gave 284 records to consider,
+- **There is regular work for it.** December alone gave 283 records to consider,
   and the finder can pick from them without being told where to look.
 - **It cannot run unattended.** Every lesson passed the automatic checks, and most
   needed new wording. A reviewer and a human ruling are both needed.

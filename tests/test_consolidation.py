@@ -168,6 +168,7 @@ def test_an_unrecorded_condition_cannot_excuse_a_contradiction(document):
         ({"min": 0, "max": 1}, {"min": 0.5, "max": 2}, False),
         (["Uniform"], ["LogUniform"], True),
         (["Uniform", "Normal"], ["uniform"], False),
+        (["Uniform"], ["a Uniform prior"], False),
     ],
 )
 def test_apart(first, second, expected):
@@ -250,7 +251,7 @@ def test_a_missing_record_is_held(document, seen):
 
 def test_the_work_must_be_named_in_the_record(document, seen):
     seen["work"] = "Example/Library#999"
-    assert "Example/Library#999 is not mentioned" in held(document)
+    assert "Example/Library#999 is not in the outcome" in held(document)
 
 
 def test_work_may_be_unknown(document, seen):
@@ -266,8 +267,101 @@ def test_conflicts_are_shown_even_when_held(document, seen):
 
 
 def test_numbers():
-    text = "On 2026-12-19 #1882 gave 4.8e-10 at 128, -3 and 1,000 but not 16x."
+    text = "On 2026-12-19 #1882 gave 4.8e-10 at 128, -3 and 1,000 in version 1.2.3."
     assert pilot.numbers(text) == {4.8e-10, 128.0, -3.0, 1000.0}
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("3.7x", {3.7}), ("3.0e-4s", {3e-4}), ("16x", {16}), ("0.35s", {0.35}),
+        ("U(0,100)", {0, 100}), ("U(20,100)", {20, 100}), ("(1,000 runs)", {1000}),
+        ("\N{MINUS SIGN}0.5", {-0.5}), ("5-10", {5, 10}), ("phase2", set()),
+    ],
+)
+def test_numbers_keep_their_whole_value(text, expected):
+    assert pilot.numbers(text) == expected
+
+
+# Quotes that are cut short
+
+
+@pytest.mark.parametrize(
+    "quote, text, expected",
+    [
+        ("at >= 12", "at >= 128 nodes", False),
+        ("at 3", "at 3.7 nodes", False),
+        ("7 nodes", "at 3.7 nodes", False),
+        ("5 nodes", "at -5 nodes", False),
+        ("Uniform prior", "LogUniform prior", False),
+        ("uniform prior", "log-uniform prior", False),
+        ("at 128", "at 128, with", True),
+        ("at 128", "at 128.", True),
+        ("125/40", "250/125/40", True),
+        ("`n` >= 128", "`n` >= 128", True),
+        ("12", "at 128, then 12 nodes", True),
+    ],
+)
+def test_a_quote_ends_where_the_record_does(quote, text, expected):
+    assert pilot.contains(quote, text) is expected
+
+
+def test_a_number_cut_from_the_record_cannot_widen_a_limit(document, seen):
+    seen["quotes"] = [
+        "The scale moments match the reference integral to 1e-6 at `n_quadrature` >= 12",
+        "Uniform prior",
+    ]
+    seen["limits"]["n_quadrature"]["min"] = 12
+    assert "not in PyAutoMind" in held(document)
+
+
+@pytest.mark.parametrize("text", ["log-uniform", "LogUniform", "non-uniform"])
+def test_part_of_a_word_is_not_the_word(text):
+    assert not pilot.named("Uniform", text)
+
+
+def test_a_name_may_wrap_onto_the_next_line():
+    assert pilot.named("perfect circle", "at a perfect\ncircle")
+
+
+# What was asked for
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Done.\n## Original prompt\nWanted.", "Done.\n"),
+        ("Done.\n### Starting prompt\nWanted.", "Done.\n"),
+        ("Done.\n## Original request (human)\nWanted.", "Done.\n"),
+        ("Status: draft\nWanted.", ""),
+        ("Status: shipped\nWitness: wanted\nDone.", "Status: shipped\n\nDone."),
+    ],
+)
+def test_outcome_of(text, expected):
+    assert pilot.outcome_of(text) == expected
+
+
+def test_work_named_only_in_the_request_is_not_the_source(document, seen, tmp_path):
+    root = tmp_path / "root"
+    shutil.copytree(FIXTURES, root)
+    path = root / seen["record"]
+    path.write_text(path.read_text() + "\nRelated: Example/Library#55\n")
+    seen["work"] = "Example/Library#55"
+    (one,) = run(document, root=root)
+    assert "Example/Library#55 is not in the outcome" in one["held"][0]
+
+
+def test_one_record_is_one_piece_of_work(document, lesson, seen):
+    lesson["observations"].append({**copy.deepcopy(seen), "work": None})
+    (one,) = run(document)
+    assert len(one["evidence"]) == 2
+    assert one["pieces_of_work"] == 1
+
+
+def test_files_outside_the_workspace_are_not_read(tmp_path):
+    (tmp_path / "secret.md").write_text("x")
+    (tmp_path / "root").mkdir()
+    assert pilot.read(tmp_path / "root", "../secret.md") is None
 
 
 # Comparison with Memory
@@ -306,6 +400,32 @@ def test_a_project_observation_stays_in_its_record(document, lesson):
 def test_close_pages_must_be_read(document, lesson):
     lesson["memory"]["read"] = []
     assert f"close Memory pages were not read: {PAGE}" in held(document)
+
+
+def test_a_new_page_must_not_exist(document, lesson):
+    lesson["memory"].update(relation="absent", quote=None)
+    assert f"{PAGE} exists" in held(document)
+
+
+def test_a_search_that_finds_nothing_is_held(document, lesson):
+    lesson["memory"]["search"] = "qqqzz"
+    assert "the Memory search found no page: 'qqqzz'" in held(document)
+
+
+def test_the_named_page_must_be_read_and_exist(document, lesson):
+    other = "PyAutoMemory/wiki/methods/concepts/other.md"
+    lesson["memory"]["page"] = other
+    assert f"{other} is named but was not read" in held(document)
+    lesson["memory"]["read"].append(other)
+    assert f"not in the local checkout: {other}" in held(document)
+
+
+def test_three_close_pages_are_asked_for(lesson, tmp_path):
+    root = tmp_path / "root"
+    shutil.copytree(FIXTURES, root)
+    for number in range(3):
+        (root / PAGE).with_name(f"page{number}.md").write_text("quadrature\n")
+    assert len(pilot.closest_pages(root, lesson["memory"]["search"])) == 3
 
 
 def test_logs_are_not_close_pages(lesson):
@@ -360,8 +480,10 @@ def test_the_checks_cannot_overrule_the_reviewer(document, word, wording):
 
 def test_the_reviewer_cannot_be_the_author(document):
     review = {**verdict(), "reviewer": "Synthetic Author "}
-    with pytest.raises(ValueError, match="cannot review their own"):
-        pilot.consolidate(FIXTURES, [document], review)
+    second = {**load("repeat"), "author": "second author"}
+    for documents in ([document], [second, document]):
+        with pytest.raises(ValueError, match="cannot review their own"):
+            pilot.consolidate(FIXTURES, documents, review)
 
 
 @pytest.mark.parametrize(
@@ -400,7 +522,8 @@ def test_every_lesson_needs_one_review(document):
         (("observations", 0, "quotes"), [], "quotes must be a list"),
         (("observations", 0, "work"), "a pull request", "work names an issue"),
         (("observations", 0, "record"), "PyAutoMind/draft/a.md", "record must be"),
-        (("observations", 0, "record"), "PyAutoMind/complete/../a.md", "record must be"),
+        (("observations", 0, "record"), "PyAutoMind/complete/2026/12/../a.md", "record must be"),
+        (("observations", 0, "record"), "PyAutoMind/complete/archive/a.md", "record must be"),
         (("observations", 0, "limits", "n_quadrature"), {"min": 2, "max": 1}, "in order"),
         (("observations", 0, "limits", "n_quadrature"), {"min": None, "max": None}, "in order"),
         (("observations", 0, "limits", "n_quadrature"), {"min": True, "max": None}, "in order"),
