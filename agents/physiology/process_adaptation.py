@@ -82,7 +82,8 @@ KINDS = {"experiment", "review"}
 LIMITS_REQUIRED = {"wall-minutes", "memory-gb", "threads"}
 LIMITS_FIELDS = {*LIMITS_REQUIRED, "evaluations", "compile-minutes"}
 PROPOSERS = {"profiling-conductor", "samplers-faculty", "protocol"}
-ROUTES = {"pulse", "insight", "cortex", "memory"}
+#: Not the Cortex: Adaptation is for software, and the Cortex records science.
+ROUTES = {"pulse", "insight", "memory"}
 #: The largest number a new field may hold: refuses inf and absurd integers.
 MAX_NUMBER = 1e12
 #: The longest link a card or the experiment record may hold.
@@ -1537,23 +1538,6 @@ def propose(step: str, mind: Path, *, worktree: Path, title: str, evidence: list
     return out
 
 
-def cortex_row(mind: Path, project: str, roots: dict | None = None) -> bool:
-    """True when the Cortex body map (`PyAutoCortex/projects.yaml`) has a
-    live (`status: active`) row for `project`."""
-    import yaml
-    roots = roots or {}
-    if "cortex" in roots:
-        base = Path(roots["cortex"])
-    else:
-        base = organ_beside(mind, "PyAutoCortex")
-    try:
-        data = yaml.safe_load((base / "projects.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return False
-    row = data.get(project) if isinstance(data, dict) and project else None
-    return isinstance(row, dict) and row.get("status") == "active"
-
-
 def _index_entry(fields: dict) -> str:
     """One `decisions.yaml` list item, appended as text (never a re-dump)."""
     lines = []
@@ -1592,7 +1576,7 @@ def _routes_both(card: dict, organ: str) -> list[str]:
 
 
 def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
-         other_worktree: Path | None = None, cortex: str | None = None,
+         other_worktree: Path | None = None,
          status: str | None = None, title: str | None = None, verdict_id: str | None = None,
          day: str | None = None, roots: dict | None = None, gh=None, run=None,
          fake: bool | None = None) -> dict:
@@ -1604,8 +1588,7 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
 
     Refuses an empty ruling; a source that is neither a GitHub comment URL
     nor `chat YYYY-MM-DD`; a chat date or `day` that is not a date or is in
-    the future; a `status` missing or not in `RULING_STATUSES`; `cortex`
-    when the campaign's project has no live Cortex row; a row not at
+    the future; a `status` missing or not in `RULING_STATUSES`; a row not at
     `awaiting-ruling`; a proposal PR that is not merged (read by `gh pr
     view`; fail closed); and, for a comment URL, a comment `gh api` cannot
     read or whose body does not hold `ruling` verbatim (whitespace runs
@@ -1623,7 +1606,7 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     them) and one Mind `edit` op moves the row to `awaiting-merge` with
     `- verdict:` and the PR lines. The op is RETURNED, never queued: the
     human's session that ran `rule` applies it through a temporary Mind
-    worktree on origin/main. A Cortex line is returned, never written.
+    worktree on origin/main. Nothing goes to the Cortex, which records science.
 
     Re-runs are idempotent. When the worktree already holds this very
     ruling (an earlier run whose PR failed), the files are reused and the
@@ -1633,14 +1616,14 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     cross-link PR and returns the op that adds it.
 
     Returns {ok, why, step, slug, verdict, verdict_path, day, status, prs,
-    commands, ops, queued (always False), cortex, experiment}. A second op
+    commands, ops, queued (always False), experiment}. A second op
     adds the ruling to the step's latest experiment row (`_experiments`);
     `experiment` says so, or that there is no row."""
     fake = fake_mode() if fake is None else fake
     gh = gh or _gh_run
     out = {"ok": False, "why": "", "step": step, "slug": "", "verdict": "", "experiment": "",
            "verdict_path": "", "day": "", "status": status or "", "prs": [], "commands": [],
-           "ops": [], "queued": False, "cortex": None}
+           "ops": [], "queued": False}
     refused = _human_only("rule")
     if refused:
         out["why"] = refused
@@ -1695,15 +1678,6 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
         out["why"] = (f"step row {row['slug']} is {row.get('status') or '?'}, not an "
                       f"{AWAITING_RULING} proposal row")
         return out
-    project = (rec.get("repos") or [""])[0]
-    if cortex is not None:
-        if not cortex.strip():
-            out["why"] = "refused: --cortex is empty — the Cortex line is the human's words"
-            return out
-        if not cortex_row(mind, project, roots):
-            out["why"] = (f"refused: --cortex given but project {project or '?'} has no live "
-                          "Cortex row (PyAutoCortex projects.yaml, status: active)")
-            return out
     _, why = _merge_state(gh, row["prs"][0])
     if why:
         out["why"] = f"the proposal PR must be merged (read) first: {why}"
@@ -1860,8 +1834,6 @@ def rule(step: str, ruling: str, source: str, *, mind: Path, worktree: Path,
     op, out["experiment"] = _experiments.ruling_op(mind, row["step"], ruling, source, day)
     if op:
         out["ops"].append(op)
-    if cortex is not None:
-        out["cortex"] = {"project": project, "line": cortex.strip(), "verdict": url}
     if xfail:
         out["why"] = (f"the verdict PR {pr['url']} is open, but the cross-link PR failed: "
                       f"{xfail}. Apply the Mind op (it records the verdict PR), then re-run "

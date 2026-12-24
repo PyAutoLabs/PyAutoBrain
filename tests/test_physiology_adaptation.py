@@ -32,7 +32,7 @@ CARD = {"hypothesis": "Setting A reaches the truth faster than setting B.",
         "protocol": "Compare wall time at equal accuracy; thresholds frozen here.",
         "stop": "Setting A or B is named, or the human parks it.",
         "compute": {"packets": 1, "partition": "gpu", "cpu-hours": 0, "gpu-hours": 4},
-        "proposer": "samplers-faculty", "routes": ["insight", "cortex"]}
+        "proposer": "samplers-faculty", "routes": ["insight"]}
 
 
 def _card_text(card=CARD) -> str:

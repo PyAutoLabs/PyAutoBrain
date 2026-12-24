@@ -117,8 +117,10 @@ belong to a Pulse or Insight campaign. There is no card while `held` gives a rea
 - the reviewer accepts a case the evidence does not support;
 - the experiment does not test an open control;
 - the experiment changes the accuracy limit;
-- the experiment reports to the Cortex, or to neither Pulse nor Insight;
+- the experiment reports to neither Pulse nor Insight;
 - nobody has set an accuracy limit.
+
+Adaptation accepts no card that reports to the Cortex, so one that does is refused.
 
 A reviewer may always be stricter than the controls. Start one with
 `agents/physiology/metacognition_reviewer_template.md`.

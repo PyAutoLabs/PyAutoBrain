@@ -141,6 +141,8 @@ NEW_CASES = [
     *_bad(LOCAL, "depends-on", None, [], {}, LINK, [LINK, LINK], *([v] for v in BAD_LINKS)),
 ]
 CASES = [(*c, False) for c in OLD_CASES] + [(*c, True) for c in NEW_CASES]
+#: Adaptation is for software, so no card reports to the Cortex.
+CORTEX_ROUTES = (["cortex"], ["pulse", "cortex"], ["insight", "cortex"])
 #: Cards only their text can spell: (name, a line put at the top of `LOCAL`'s
 #: YAML, valid).
 TEXT_CASES = [
@@ -166,6 +168,12 @@ def _organ_card(organ: str):
 def _knows_new_fields(mod) -> bool:
     """Read from the text, so a renamed constant fails here and never skips."""
     return "small-version-of" in Path(mod.__file__).read_text(encoding="utf-8")
+
+
+def _needs_software_routes(mod) -> None:
+    """Brain's CI checks out each organ's `main`, which may still list the Cortex."""
+    if '"cortex"' in Path(mod.__file__).read_text(encoding="utf-8"):
+        pytest.skip(f"{mod.__name__} still accepts the cortex route")
 
 
 def _accepts(check: str, path: Path, new: bool = False) -> bool:
@@ -197,6 +205,16 @@ def test_every_check_agrees_on_the_table(tmp_path, check, card, valid, new):
 
 
 @pytest.mark.parametrize("check", ["brain", *ORGANS])
+@pytest.mark.parametrize("routes", CORTEX_ROUTES)
+def test_no_card_reports_to_the_cortex(tmp_path, check, routes):
+    if check != "brain":
+        _needs_software_routes(_organ_card(check))
+    path = tmp_path / "t.md"
+    path.write_text(tpa._card_text(_but(RAL, "routes", routes)), encoding="utf-8")
+    assert _accepts(check, path) is False
+
+
+@pytest.mark.parametrize("check", ["brain", *ORGANS])
 @pytest.mark.parametrize("line, valid", [pytest.param(line, valid, id=name)
                                          for name, line, valid in TEXT_CASES])
 def test_a_card_that_cannot_be_parsed_is_refused_not_a_crash(tmp_path, check, line, valid):
@@ -218,6 +236,7 @@ def test_a_task_file_that_is_not_utf8_is_refused(tmp_path, check, body):
 @pytest.mark.parametrize("organ", ORGANS)
 def test_every_real_card_is_valid_everywhere(organ):
     mod = _organ_card(organ)
+    _needs_software_routes(mod)
     seen = 0
     for path in sorted((ORGANS[organ] / "tasks").glob("*.md")):
         card = mod.read(path)                       # raises on a malformed one
@@ -231,6 +250,8 @@ def test_the_two_organs_hold_the_same_card_py():
     pulse, insight = _organ_card("pulse"), _organ_card("insight")
     if _knows_new_fields(pulse) != _knows_new_fields(insight):
         pytest.skip("one organ's card.py has the new card fields and the other's PR is unmerged")
+    _needs_software_routes(pulse)
+    _needs_software_routes(insight)
     assert Path(pulse.__file__).read_bytes() == Path(insight.__file__).read_bytes()
 
 

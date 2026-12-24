@@ -239,7 +239,6 @@ def test_the_producer_cannot_review_their_own_claim(bare, assessment):
         (("experiment", "targets"), None, "open control"),
         (("experiment", "accuracy_limit"), 1.0, "only a human"),
         (("experiment", "accuracy_limit"), None, "only a human"),
-        (("experiment", "card", "routes"), ["pulse", "cortex"], "not for software"),
         (("experiment", "card", "routes"), ["memory"], "no Pulse or Insight campaign"),
     ],
 )
@@ -362,8 +361,9 @@ def test_a_typing_mistake_does_not_hide_a_scope_reason(matched):
     assert len(result["out_of_scope"]) == 1
 
 
-def test_an_unknown_route_is_explained_by_the_card_check(bare, assessment):
-    assessment["experiment"]["card"]["routes"] = ["pluse"]
+@pytest.mark.parametrize("routes", [["pluse"], ["pulse", "cortex"]])
+def test_an_unknown_route_is_explained_by_the_card_check(bare, assessment, routes):
+    assessment["experiment"]["card"]["routes"] = routes
     with pytest.raises(ValueError, match="card routes"):
         pilot.check(FIXTURES, bare, assessment)
 

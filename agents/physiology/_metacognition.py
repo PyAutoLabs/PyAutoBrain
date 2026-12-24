@@ -44,8 +44,8 @@ EXPERIMENT_TEXT = (
 EXPERIMENT = {*EXPERIMENT_TEXT, "hold_fixed", "targets", "accuracy_limit", "card"}
 #: What the reviewer supplies of the card. The script writes the rest.
 CARD = {"compute", "proposer", "routes", "limits", "runs", "dataset"}
-#: Where a software experiment runs, and where else its result may be kept.
-CAMPAIGNS, OTHER_ROUTES = {"pulse", "insight"}, {"memory"}
+#: Where a software experiment runs.
+CAMPAIGNS = {"pulse", "insight"}
 CORTEX = plain("PyAutoCortex")
 
 TESTS = {
@@ -447,7 +447,6 @@ def holds(claim, report, assessment):
         is_text(route) and route in adaptation.ROUTES for route in routes
     )
     routes = set(routes) if known else set()
-    strays = sorted(routes - CAMPAIGNS - OTHER_ROUTES)
     checks = (
         (beyond, f"accepts cases the evidence does not support: {', '.join(beyond)}"),
         (
@@ -457,10 +456,6 @@ def holds(claim, report, assessment):
         (
             experiment["accuracy_limit"] != limit,
             "the experiment changes the accuracy limit, which only a human may do",
-        ),
-        (
-            strays,
-            f"the experiment reports to {', '.join(strays)}, which is not for software",
         ),
         (
             routes and not routes & CAMPAIGNS,
