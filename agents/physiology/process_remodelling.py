@@ -42,10 +42,10 @@ def parse_scope(text: str) -> dict | None:
 
 
 def named(brief: dict) -> list[str]:
-    """The reviews the brief's Remodelling block names, in order, as written."""
+    """The reviews the brief's Remodelling block names, in order, single-spaced."""
     block = brief_module().processes_of(brief).get("remodelling") or {}
     node = (block.get("block") or {}).get(REVIEWS_KEY)
-    return [child["text"] for child in node["children"]] if node else []
+    return [" ".join(child["text"].split()) for child in node["children"]] if node else []
 
 
 def scope_errors(brief: dict) -> list[str]:
@@ -98,7 +98,7 @@ def reviewed(mind: Path, library: str) -> list[str]:
     )
     if _exists(mind, "origin/main", "batches"):
         # A shift's Mind checkout is not pulled while it runs.
-        found = ("grep", "-h", "-F", "-e", f" — {COMPLETED}:", "origin/main")
+        found = ("grep", "-h", "--no-line-number", "--no-color", "-F", "-e", f" — {COMPLETED}:", "origin/main")
         try:
             tips += line.findall(git(mind, *found, "--", "batches/*.md").decode())
         except subprocess.CalledProcessError as error:

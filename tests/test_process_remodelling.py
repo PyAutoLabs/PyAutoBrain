@@ -183,4 +183,6 @@ def test_completed_reviews_are_read_from_the_minds_main(workspace):
     git(mind, "commit", "-qam", "digest")
     git(mind, "update-ref", "refs/remotes/origin/main", "HEAD")
     git(mind, "reset", "-q", "--hard", "HEAD~1")
+    git(mind, "config", "grep.lineNumber", "true")
+    git(mind, "config", "color.ui", "always")
     assert pr.reviewed(mind, "library_a") == [second[:12]]

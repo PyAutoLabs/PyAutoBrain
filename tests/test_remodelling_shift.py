@@ -514,3 +514,64 @@ def test_an_unread_review_never_holds_a_task(tmp_path):
     counters = {"usage": {}, "usage_unavailable": [], "tokens": 0}
     orch._measure(counters, "review-1", "x", lambda _s: None, kind="review", task="r")
     assert counters["usage_unavailable"] == []
+
+
+@pytest.mark.parametrize("minutes, end", [
+    ((3, 6, 9), "it could not be read"), ((3, 46), "cap"), ((3, 181), "shift")])
+def test_a_review_that_cannot_be_read_is_still_stopped(tmp_path, monkeypatch, minutes, end):
+    shift = running(tmp_path)
+
+    def broken(*_args, **_kw):
+        raise OSError("disk")
+
+    monkeypatch.setattr(orch, "_attention_liveness", broken)
+    stopped = []
+    monkeypatch.setattr(orch, "_stop_session",
+                        lambda _slot, agent, run=None: (stopped.append(agent) or False, "gone"))
+    for minute in minutes[:-1]:
+        shift.tick(minute)
+        assert stopped == []
+    shift.tick(minutes[-1])
+    rec = shift.counters["reviews"][shift.names[0]]
+    assert stopped == ["review1"] and rec["state"] == "ended"
+    assert "stop it by hand: claude stop review1" in rec["stop_error"]
+    assert shift.counters["usage"]["review-1"]["final"] is True
+    if end == "it could not be read":
+        assert rec["end"] == end
+
+
+def test_one_bad_read_is_forgiven(tmp_path, monkeypatch):
+    shift = running(tmp_path)
+    real = orch._attention_liveness
+    for minute in (3, 6, 9, 12, 15, 18):
+        bad = minute % 6 == 3
+
+        def read(*args, bad=bad, **kw):
+            if bad:
+                raise OSError("disk")
+            return real(*args, **kw)
+
+        monkeypatch.setattr(orch, "_attention_liveness", read)
+        shift.tick(minute)
+    assert shift.counters["reviews"][shift.names[0]]["state"] == "running"
+
+
+def test_a_launch_that_timed_out_keeps_its_session_spent(tmp_path):
+    shift = Shift(tmp_path)
+
+    def slow(*_args):
+        raise subprocess.TimeoutExpired("claude", 120)
+
+    shift.spawner.spawn_review = slow
+    shift.tick(0)
+    assert shift.counters["sessions"] == 1 and "it could not start" in shift.lines()[0]
+
+
+def test_a_loosely_spaced_name_reads_back(tmp_path):
+    shift = Shift(tmp_path)
+    text = shift.brief.read_text()
+    shift.brief.write_text(text.replace(shift.names[0], shift.names[0].replace(" ", "   ")))
+    assert _brief.check(shift.brief, shift.mind)["ok"]
+    shift.tick(0)
+    assert shift.spawner.reviews == shift.names
+    assert shift.lines()[0].startswith(f"- {shift.names[0]} — ")

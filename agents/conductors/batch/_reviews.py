@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import subprocess
 from pathlib import Path
 
 import _brief  # puts the physiology directory on the path
@@ -95,12 +96,40 @@ def poll(o, slot: Path, counters: dict, mind: Path, now: _dt.datetime, *, agents
     for rec in running(counters):
         try:
             _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why)
+            rec.pop("faults", None)
         except Exception as e:  # noqa: BLE001 — a review never breaks the tick
             rec["error"] = f"it could not be read: {type(e).__name__}: {e}"[:300]
+            _give_up(o, slot, counters, now, rec, ended, run, why)
     if ended:
         o._sum_tokens(counters)
     o._write_counters(slot, counters)
     return ended
+
+
+def _give_up(o, slot, counters, now, rec, ended, run, why) -> None:
+    """End a review the watcher cannot read, at the shift's end, its time cap or
+    after `STOP_TRIES` faults. Its session is still told to stop."""
+    rec["faults"] = int(rec.get("faults") or 0) + 1
+    try:
+        capped = o._attention.over_cap(rec, now)
+    except Exception:  # noqa: BLE001
+        capped = ""
+    if not (why or capped or rec["faults"] >= STOP_TRIES):
+        return
+    if rec.get("agent_id"):
+        try:
+            ok, error = o._stop_session(slot, rec["agent_id"], run=run)
+        except Exception as e:  # noqa: BLE001
+            ok, error = False, type(e).__name__
+        if not ok:
+            rec["stop_error"] = o._stop_failure(rec["agent_id"], error, 1)
+    end = why or capped or "it could not be read"
+    rec.pop("pending_end", None)
+    rec.update(state="ended", end=end, ended=o._iso(now))
+    usage = counters["usage"].get(f"review-{rec['n']}")
+    if usage:
+        usage["final"] = True
+    ended.append({"name": rec["name"], "end": end, "error": rec["error"]})
 
 
 def _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why) -> None:
@@ -231,8 +260,10 @@ def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
             rec["agent_id"] = spawner.spawn_review(rec, slot, slot / "leases").get("agent_id")
         except Exception as e:  # noqa: BLE001 — a failed launch is that review's result
             rec.update(state="ended", end="it could not start", ended=o._iso(now),
-                       error=str(e)[:300], failed_launch=True)
-            counters["sessions"] -= 1
+                       error=str(e)[:300])
+            if not isinstance(e, subprocess.TimeoutExpired):  # a slow one may have started
+                rec["failed_launch"] = True
+                counters["sessions"] -= 1
             tried = "another review could not start"
             o._write_counters(slot, counters)
             continue
