@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 # Metacognition review: Jacobi as the Mapper default
 
 Reviewed on 24 December 2026 by a separate session that did not produce the
@@ -21,14 +25,16 @@ and its stability is tested directly only near the truth.** Jacobi converged on 
   and a batch takes as long as its slowest system. The low-noise systems slow
   raw down. A search uses one noise map, where raw may be the cheaper solver for
   Delaunay and mixed sources. That batch has not been timed.
-- **Stability rests on four nearby parameter vectors per source type.** If mixed
-  systems failed as often as the MGE-only ones did, four would all pass by
-  chance 21 to 38 percent of the time.
+- **Direct stability tests cover four nearby parameter vectors per source type.** If
+  mixed systems failed as often as the 48 MGE-only systems in `slam48_hst`, four would
+  all converge by chance 22 to 39 percent of the time. A stronger probe compared
+  batched and single solves and found no sensitive lane. By the same reasoning that
+  would happen by chance about 7 percent of the time.
 - **Rectangular misses the accuracy limit with both solvers.** The error is in
   pixels about a million times fainter than the brightest, so it does not matter
   for the likelihood. It is not a reason to prefer either solver.
 - **The decision's cost figure for `certified` was measured for `pdip_raw`.** Setting
-  `certified` aside still looks right, for a reason the decision does not cite. See
+  `certified` aside for now looks right, for a reason the decision does not cite. See
   the next section.
 
 ## Evidence the review missed
@@ -39,9 +45,15 @@ afterwards turned up an
 that neither the decision nor the reviewer's main findings used. It replayed real
 Nautilus batches of Mapper-only systems on the A100.
 
-- **`certified` is not a better default.** With its PDIP fallback it was 27 to 58
-  percent slower than library PDIP in batches of 16 and 20. Without the fallback it
-  was faster, but some likelihoods were wrong by up to 141 nats.
+- **With its current fallback, `certified` was slower.** Whole likelihoods took 27 to
+  58 percent longer than with library PDIP in batches of 16 and 20. Without the
+  fallback they were faster, but some were wrong by up to 141 nats.
+- **That study is not a verdict.** Every timed run failed its strict accuracy gate,
+  and it says its timings support no production recommendation. In
+  batches of 50 every solver gave wrong values, library PDIP included.
+- **A guarded `certified` is still open.** It was projected to be cheaper on three of
+  four cells and the human let it proceed in September. It has not started. The draft
+  is PyAutoMind's `draft/feature/autofit/certified_solver_batched_guard_c2.md`.
 - **Jacobi has been used far from the truth on Mapper-only systems.** Library PDIP
   means Jacobi there. In batches of 16 and 20 it disagreed with itself, or returned
   NaN, only on lanes tens of thousands of nats or more below the peak. Whether it
@@ -51,8 +63,8 @@ Nautilus batches of Mapper-only systems on the A100.
 ## Tests that could change this
 
 1. Time the four systems at the dataset's own noise as one batch, on the A100.
-   `timing.py --batch-sizes 4` selects them. This checks the cost reason alone, and
-   only near the truth. Real search batches are harder.
+   `timing.py --groups <group> --batch-sizes 4` selects them, one group per run. This
+   checks the cost reason alone, and only near the truth. Real search batches are harder.
 2. Solve 32 mixed systems drawn from the full priors. One failure by Jacobi alone
    overturns the decision. Estimated at up to one A100 hour, with a small new
    capture script.

@@ -96,6 +96,17 @@ def test_accuracy_outside_the_limit_is_not_met_rather_than_missing(matched):
     assert found["state"] == pilot.NOT_MET and "mesh_b" in found["why"]
 
 
+def test_a_failed_accuracy_is_not_answered_by_measuring_it_again(matched):
+    run_of(matched, "mesh_b", "complex source")["accuracy"] = 0.5
+    test = pilot.review(matched)["proposed_test"]
+    assert test["cases"] == ["complex source"]
+    assert "problem size" in test["measure"] and "problem_size" not in test["hold_fixed"]
+    # Accuracy nobody recorded is asked for first.
+    run_of(matched, "mesh_b", "simple source")["accuracy"] = None
+    test = pilot.review(matched)["proposed_test"]
+    assert test["cases"] == ["simple source"] and "problem_size" in test["hold_fixed"]
+
+
 def test_no_limit_asks_a_human_for_one(matched):
     matched["accuracy"] = None
     report = pilot.review(matched)
@@ -122,6 +133,15 @@ def test_an_intended_difference_is_allowed_and_shown(matched):
     report = pilot.review(matched)
     assert report["reading"] == pilot.STANDS
     assert report["intended_differences"] == matched["intended"]
+
+
+def test_an_intended_difference_nobody_recorded_is_still_missing(matched):
+    matched["intended"] = {"precision": "Deliberate."}
+    for run in matched["runs"]:
+        run["setup"] = {**run["setup"], "precision": None}
+    report = pilot.review(matched)
+    assert report["reading"] == pilot.NOT_SHOWN
+    assert report["open_controls"] == {"setup": matched["scope"]}
 
 
 @pytest.mark.parametrize(

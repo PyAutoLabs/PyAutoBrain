@@ -37,7 +37,7 @@ CARD = {"compute", "proposer", "routes", "limits", "runs", "dataset"}
 TESTS = {
     "accuracy": {
         "measure": "The accuracy of both arms on the same measure, with the speed.",
-        "overturns_if": "Either arm is outside the accuracy limit, so the speeds are not comparable.",
+        "overturns_if": "Either arm is outside the limit, or the candidate is not faster.",
         "supports_if": "Both arms are inside the limit and the candidate is still faster.",
     },
     "sample": {
@@ -52,9 +52,15 @@ TESTS = {
     },
     "repeats": {
         "measure": "Both arms with repeated timings and their spread.",
-        "overturns_if": "The two spreads overlap.",
+        "overturns_if": "The spreads overlap, or the candidate is not faster.",
         "supports_if": "The spreads are separate and the candidate is faster.",
     },
+}
+#: Accuracy was measured and failed, so measuring it again would settle nothing.
+OUTSIDE_LIMIT = {
+    "measure": "Both arms again, each at a problem size that brings it inside the limit.",
+    "overturns_if": "Either arm cannot reach the limit, or the candidate is not faster there.",
+    "supports_if": "Both arms are inside the limit and the candidate is still faster.",
 }
 
 
@@ -188,7 +194,8 @@ def setup_control(claim, pair):
     differ = [n for n in compared if None not in (first[n], second[n]) and first[n] != second[n]]
     if differ:
         return NOT_MET, f"different {', '.join(differ)}"
-    absent = [n for n in compared if None in (first[n], second[n])]
+    # An intended difference still has to be recorded.
+    absent = [n for n in SETUP if None in (first[n], second[n])]
     if absent:
         return MISSING, f"not recorded: {', '.join(absent)}"
     return MET, "same setup apart from the intended differences"
@@ -272,20 +279,27 @@ def review(claim):
         "open_controls": open_controls,
         "intended_differences": claim["intended"],
         "cases": cases,
-        "proposed_test": proposed_test(claim, open_controls),
+        "proposed_test": proposed_test(claim, open_controls, cases),
     }
 
 
-def proposed_test(claim, open_controls):
+def proposed_test(claim, open_controls, found):
     """A test for the first open control. Never supplies a limit of its own."""
     if not open_controls:
         return None
     control, cases = next(iter(open_controls.items()))
+    text, free = TESTS[control], set(claim["intended"])
+    if control == "accuracy":
+        unknown = [c for c in cases if found[c]["controls"][control]["state"] == MISSING]
+        if unknown:
+            cases = unknown
+        else:
+            text, free = OUTSIDE_LIMIT, free | {"problem_size"}
     test = {
         "control": control,
         "cases": cases,
-        "hold_fixed": [name for name in SETUP if name not in claim["intended"]],
-        **TESTS[control],
+        "hold_fixed": [name for name in SETUP if name not in free],
+        **text,
     }
     if claim["accuracy"] is None:
         test["before_running"] = "A human sets the accuracy measure and limit."

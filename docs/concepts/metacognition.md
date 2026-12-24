@@ -25,7 +25,8 @@ Each case the claim covers is checked against four controls.
 
 A control is `met`, `not met` or `missing`. Missing means nobody recorded the
 evidence, so write `null` and never a guess. `intended` lists setup differences
-the claim makes on purpose, each with a reason. They are always shown.
+the claim makes on purpose, each with a reason. They are always shown, and their
+values must still be recorded.
 
 | Reading | Meaning |
 | --- | --- |
@@ -67,6 +68,8 @@ A reviewer may always be stricter than the controls. Start one with
   linked evidence, since a scope that is too narrow hides an untested case.
 - Both arms can share an unrepresentative setup and still match. The reviewer has
   to ask whether the test resembles real use.
+- Only `cases` and `accuracy_limit` are checked against the evidence. Read the
+  reviewer's sentences and the draft card, which could still contradict them.
 - Only a comparison of two methods on one metric fits. A sampler's coverage or a
   model's validity needs a different form.
 - A spread within one job says nothing about differences between jobs or nodes.
