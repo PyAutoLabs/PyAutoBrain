@@ -117,8 +117,14 @@ class Shift:
         ops = _mind_writer.pending_ops(self.slot)
         return [json.loads(p.read_text()) if hasattr(p, "read_text") else p for p in ops]
 
-    def lines(self):
+    def digest(self):
         return _digest.review_lines(_brief.parse(self.brief.read_text())["brief"], self.counters)
+
+    def lines(self):
+        """The digest's lines without the closing `- next:`."""
+        *lines, last = self.digest()
+        assert last.startswith("- next: ")
+        return lines
 
 
 def test_the_brief_is_one_the_check_accepts(tmp_path):

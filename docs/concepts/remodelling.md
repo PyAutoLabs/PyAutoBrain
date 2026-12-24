@@ -417,5 +417,33 @@ checks both as `record` does and queues the findings for the Mind. That delays o
 tick, by 14 seconds for 245 PyAutoGalaxy commits and 54 for 1,000 PyAutoFit ones. A result that
 fails a check records nothing. No task is filed, and proposals wait for a ruling.
 
-The digest lists every named review, including one that found nothing. That line is
-also how a later plan knows the range is done.
+### What the digest shows
+
+Every named review has one line: completed, no result or not run, with its tokens
+and minutes. The line for a completed review is also how a later plan knows the
+range is done, so one that found nothing is listed too. Under it:
+
+- each proposal waiting for your ruling;
+- each deferred pair, and why a proposal was held;
+- up to five pairs left alone, and a count of the rest;
+- missing evidence, such as an unreadable diff;
+- anything the findings ledger refused.
+
+The last line says what is left for you, or that there is nothing. `brief --check`
+refuses a record whose digest has no line, or more than one, for a named review.
+
+### The activity feed
+
+The Brain board publishes `remodelling/activity.json`. There is no page yet. It
+lists every shift that named a review, what each review found and cost, and the
+findings waiting for you now.
+
+It reads the digest's Remodelling section and the findings ledger, and compares
+them. A shift goes in `problems` when a review has no single line, when its counts
+differ from the findings recorded under that shift's name, or when its tokens
+differ from its section's total. Unknown stays null. A shift is `running` only
+while its record was updated in the last hour. After that it is `unconfirmed`, then
+`unfinished`.
+
+The reviewer's own words stay in the Mind. Reasons are cut to one line, with local
+paths and markup removed.

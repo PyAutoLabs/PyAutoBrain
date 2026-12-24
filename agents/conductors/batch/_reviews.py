@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -31,6 +32,28 @@ STOP_TRIES = 3
 FILE_MAX = 8 * 1024 * 1024
 LIVE = ("running", "stop_failed")
 REPORT_FILE, ASSESSMENT_FILE = "report.json", "assessment.json"
+
+
+#: Pairs or gaps a digest names before it only counts the rest.
+NAMED = 5
+#: An absolute path of two parts or more, a home path or a Windows one, and any
+#: address that is not a web one. A part with a space in it goes too.
+_LOCAL = re.compile(
+    r"(?P<web>https?://\S+)"
+    r"|(?:\b[a-z][\w+.-]*://|(?:(?<![\w./])|(?<=-[A-Za-z]))(?:~|/+[^\s/'\",;()]+)/"
+    r"|\b[A-Za-z]:\\)[^\s'\",;()]*(?: [^\s/'\",;()]+/[^\s'\",;()]*)*", re.I)
+
+
+def plain(text) -> str:
+    """One line of text safe to publish: no Markdown, HTML, mentions or local paths."""
+    text = re.sub(r"[`<>|*\[\]]|@(?=\w)", "", " ".join(str(text).split()))
+    return _LOCAL.sub(lambda m: m["web"] or "(local path)", text)
+
+
+def _some(items) -> str:
+    items = [plain(i) for i in items]
+    more = len(items) - NAMED
+    return "; ".join(items[:NAMED]) + (f"; and {more} more" if more > 0 else "")
 
 
 def session_dir(slot: Path, n: int) -> Path:
@@ -83,9 +106,11 @@ def _record(o, slot: Path, mind: Path, rec: dict) -> None:
     decisions = [f["decision"] for f in outcome["findings"]]
     rec.update(findings={d: decisions.count(d) for d in findings.DECISIONS},
                unassessed=len(outcome["unassessed"]), left_out=left_out,
-               gaps=len(outcome["gaps"]),
-               proposals=[" and ".join(f["paths"]) for f in outcome["findings"]
-                          if f["decision"] == "propose"])
+               gaps=len(outcome["gaps"]), missing=outcome["gaps"][:NAMED + 1],
+               pairs={d: [" and ".join(f["paths"]) for f in outcome["findings"]
+                          if f["decision"] == d] for d in findings.DECISIONS},
+               held={" and ".join(f["paths"]): f["held"] for f in outcome["findings"]
+                     if f["held"]})
 
 
 def poll(o, slot: Path, counters: dict, mind: Path, now: _dt.datetime, *, agents=None,
@@ -278,30 +303,94 @@ def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
     return started
 
 
-def digest_lines(brief: dict, counters: dict) -> list[str]:
-    """One line per named review: what it found, or why there is no result.
-    `process_remodelling.reviewed` reads the completed ones back from the batch
-    record, so a review that found nothing is not repeated."""
+def _cost(counters: dict, rec: dict) -> str:
+    used = (counters.get("usage") or {}).get(f"review-{rec['n']}") or {}
+    cost = f"{used['total']:,} tokens" if used.get("total") is not None else "tokens unknown"
+    try:
+        began, ended = (_dt.datetime.fromisoformat(rec[k]) for k in ("started", "ended"))
+    except (KeyError, TypeError, ValueError):
+        return cost
+    return f"{cost}, {round((ended - began).total_seconds() / 60)} min"
+
+
+def _next(waiting: int, unfinished: int) -> str:
     out = []
-    for name in pr.named(brief):
+    if waiting:
+        out.append(f"rule on {waiting} proposal{'s' if waiting > 1 else ''} "
+                   "(`_remodelling_findings.py list` gives each id, `rule` records your words)")
+    if unfinished:
+        out.append(f"name {unfinished} review{'s' if unfinished > 1 else ''} again in a later "
+                   "brief if still wanted")
+    return "- next: " + ("; ".join(out) or "nothing for you to do")
+
+
+def digest_lines(brief: dict, counters: dict) -> list[str]:
+    """One line per named review, what it found under it, then what is left for
+    the human. `process_remodelling.reviewed` reads the completed ones back from
+    the batch record, so a review that found nothing is not repeated, and
+    `board/_remodelling_activity.py` reads them all."""
+    out, waiting, unfinished = [], 0, 0
+    names = pr.named(brief)
+    for name in names:
         rec = (counters.get("reviews") or {}).get(name)
         if rec is None:
             why = (counters.get("review_holds") or {}).get(name) or "the shift never reached it"
-            out.append(f"- {name} — not run: {why}")
+            out.append(f"- {name} — not run: {plain(why)}")
+            unfinished += 1
             continue
-        used = (counters.get("usage") or {}).get(f"review-{rec['n']}") or {}
-        cost = f"{used['total']:,} tokens" if used.get("total") is not None \
-            else "tokens unknown"
+        cost = _cost(counters, rec)
         if "findings" not in rec:
             why = rec.get("error") or "still running"
-            out.append(f"- {name} — no result: {rec.get('end') or 'running'}; {why} ({cost})")
+            out.append(f"- {name} — no result: {rec.get('end') or 'running'}; "
+                       f"{plain(why)} ({cost})")
+            unfinished += 1
         else:
             n = rec["findings"]
+            # A review that ended under earlier code has only its proposals.
+            pairs = rec.get("pairs") or {"propose": rec.get("proposals") or [],
+                                         "defer": [], "preserve": []}
+            held = rec.get("held") or {}
             out.append(f"- {name} — {pr.COMPLETED}: {n['propose']} proposed, "
                        f"{n['defer']} deferred, {n['preserve']} preserved, "
                        f"{rec['unassessed']} leads not assessed, {rec['gaps']} gaps ({cost})")
-            out += [f"  - waiting for your ruling: {p}" for p in rec["proposals"]]
-            out += [f"  - not recorded: {p}: {why}" for p, why in rec["left_out"].items()]
+            left_out = rec["left_out"]
+            ruling = [p for p in pairs["propose"] if p not in left_out]
+            waiting += len(ruling)
+            out += [f"  - waiting for your ruling: {plain(p)}" for p in ruling]
+            out += [f"  - deferred: {plain(p)}" + (
+                f" — proposal held: {plain('; '.join(held[p]))}" if held.get(p)
+                else "") for p in pairs["defer"]]
+            if pairs["preserve"]:
+                out.append(f"  - left alone: {_some(pairs['preserve'])}")
+            if rec.get("missing"):
+                out.append(f"  - missing evidence: {_some(rec['missing'])}")
+            out += [f"  - not recorded: {plain(p)}: {plain(why)}" for p, why in left_out.items()]
         if rec.get("stop_error"):
-            out.append(f"  - {rec['stop_error']}")
+            out.append(f"  - {plain(rec['stop_error'])}")
+    return out + [_next(waiting, unfinished)] if names else []
+
+
+_LINE = re.compile(r"^- (\S+ [0-9a-f]+\.\.[0-9a-f]+) — "
+                   r"(completed|no result|not run): (.*)$", re.M)
+
+
+def read_lines(text: str) -> list[dict]:
+    """`digest_lines` read back: the reviews in a digest section, in order."""
+    out = []
+    ends = [m.start() for m in _LINE.finditer(text)][1:] + [len(text)]
+    for m, end in zip(_LINE.finditer(text), ends):
+        name, status, rest = m.groups()
+        cost = re.search(r" \((?:([\d,]+) tokens|tokens unknown)(?:, (\d+) min)?\)$", rest)
+        found = re.match(r"(\d+) proposed, (\d+) deferred, (\d+) preserved, "
+                         r"(\d+) leads not assessed, (\d+) gaps", rest)
+        n = [int(x) for x in found.groups()] if found and status == pr.COMPLETED else None
+        out.append({
+            "name": name, "status": status,
+            "reason": "" if n else rest[:cost.start()] if cost else rest,
+            "tokens": int(cost[1].replace(",", "")) if cost and cost[1] else None,
+            "minutes": int(cost[2]) if cost and cost[2] else None,
+            "findings": dict(zip(("propose", "defer", "preserve"), n)) if n else None,
+            "unassessed": n[3] if n else None, "gaps": n[4] if n else None,
+            "not_recorded": len(re.findall(r"^  - not recorded: ", text[m.end():end], re.M)),
+        })
     return out
