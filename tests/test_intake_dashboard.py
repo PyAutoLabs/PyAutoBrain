@@ -114,7 +114,7 @@ def test_fits_a_slot_leaves_out_a_prompt_which_declares_a_gate(tmp_path):
     mind = _mind(tmp_path, drafts={
         "feature/widgets/a.md": _prompt("Free to start", unattended="ready"),
         "feature/widgets/b.md": gated.replace(
-            "\nBody prose.", "Blocked-by: PyAutoLens#956\n\nBody prose."),
+            "\nBody prose.", "Blocked-by: widgets#956\n\nBody prose."),
         "feature/widgets/c.md": _prompt("Marked blocked", unattended="ready",
                                         status="blocked"),
     })
