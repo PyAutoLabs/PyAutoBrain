@@ -57,7 +57,8 @@ Executable tooling for the PyAuto organism.
   the shift worker guard; `--status` required; a comment-URL source is fetched
   and must hold the ruling verbatim) and `withdraw` (after the human closes a
   proposal or verdict PR unmerged). `rule` and `withdraw` print the Mind op the
-  human's session applies. Exit 0 done · 1 refused.
+  human's session applies. `suggest` ranks what to try next, with reasons, and
+  runs nothing (`--minutes N`, `--all`, `--show <id>`). Exit 0 done · 1 refused.
 - **`lane_backfill.py`** — proposes a `Lane:` for every lane-less draft in
   the planner pool, from intake's own lane signals, as a table for a human to
   skim; `--apply [--from <table>]` writes the headers (commits nothing).

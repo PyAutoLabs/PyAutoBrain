@@ -820,7 +820,7 @@ def campaign_errors(brief: dict, mind: Path, eligibility: bool = True,
     if not names:
         return []
     import process_adaptation  # noqa: E402 — the physiology directory is on sys.path
-    camps = process_adaptation.board(mind)
+    camps = process_adaptation.named_board(mind, names if eligibility else [])
     if eligibility and holds:
         at = process_adaptation.board_roots(mind)
         camps = {k: process_adaptation.for_shift(c, brief, at[c["organ"]])

@@ -114,6 +114,7 @@ WORKER_TEMPLATE = Path(__file__).with_name("worker_template.md")
 #: The campaign step worker's session template (Adaptation, executor
 #: `campaign`, phase 15d): one local step to a results PR, then a parked row.
 CAMPAIGN_WORKER_TEMPLATE = Path(__file__).with_name("campaign_worker_template.md")
+SELF_DIRECTED_NOTE = Path(__file__).with_name("self_directed_note.md")
 #: The wall-clock cap a campaign step's local pilot runs under.
 CAMPAIGN_PILOT_CAP_MINUTES = 30
 CLOSEOUT_TEMPLATE = Path(__file__).with_name("closeout_template.md")
@@ -408,8 +409,13 @@ def campaign_worker_prompt(task: str, campaign: dict, brief_path: Path,
                            lease_dir: Path) -> str:
     """`CAMPAIGN_WORKER_TEMPLATE` filled in for one campaign step (`campaign`,
     `campaign_spec` of the pick): the step, its task file, producer repo and
-    Mind row slug, the brief's lanes and the pilot's cap."""
-    return CAMPAIGN_WORKER_TEMPLATE.read_text(encoding="utf-8").format(
+    Mind row slug, the brief's lanes and the pilot's cap. A self-directed step
+    gets `SELF_DIRECTED_NOTE` after the template's opening."""
+    text = CAMPAIGN_WORKER_TEMPLATE.read_text(encoding="utf-8")
+    if campaign.get("self_directed"):
+        head, first, rest = text.partition("1. **Read the card")
+        text = head + SELF_DIRECTED_NOTE.read_text(encoding="utf-8") + "\n" + first + rest
+    return text.format(
         task=task, slug=campaign["slug"], organ=campaign["organ"],
         campaign=campaign["campaign_id"], campaign_task=campaign["task"],
         task_file=campaign["task_file"], producer=campaign["producer"],
@@ -429,11 +435,14 @@ def campaign_spec(member: dict, brief: dict, mind: Path, now: _dt.datetime) -> d
     organ = member["organ"]
     root = process_adaptation.board_roots(mind).get(organ)
     rel = Path(member["task_path"]).relative_to(process_adaptation.BOARDS[organ])
+    directed = member["campaign_id"] == process_adaptation.SELF_DIRECTED
     return {"step": member["step"], "slug": process_adaptation.row_slug(
                 member["step"], now.astimezone(_dt.timezone.utc).strftime("%Y%m%d-%H%M")),
             "organ": organ, "campaign": member["campaign"],
             "campaign_id": member["campaign_id"], "task": member["task"],
-            "task_file": str(Path(root) / rel) if root else member["task_path"],
+            "task_file": f"`{BRAIN_CLI} adaptation suggest --show {member['task']}`" if directed
+            else str(Path(root) / rel) if root else member["task_path"],
+            "self_directed": directed,
             "producer": (member.get("repos") or [""])[0],
             "lanes": " ".join(_brief.lanes_of(brief))}
 
@@ -1600,8 +1609,25 @@ def campaign_steps(mind: Path, brief: dict) -> list[dict]:
         return []
     import process_adaptation  # noqa: E402 — `_brief` put the physiology directory on the path
     return [process_adaptation.plan_record(r)
-            for r in process_adaptation.PROCESS.report(mind, brief)
+            for r in process_adaptation.PROCESS.report(mind, brief, planned_first=False)
             if r["task_status"] == process_adaptation.READY]
+
+
+def planned_steps_first(recs: list[dict], claimed: dict | None, picks,
+                        ended: set) -> tuple[list[dict], dict]:
+    """(`recs`, `claimed`) with a self-directed step not yet picked held while a planned step
+    that got through the claim gate is ready or running. One whose worker `ended`, or that a
+    claim holds, no longer holds it back."""
+    import process_adaptation  # noqa: E402 — `_brief` put the physiology directory on the path
+    def directed(r):
+        return r.get("campaign_id") == process_adaptation.SELF_DIRECTED
+    first = next((r["task"] for r in recs if r.get("campaign") and r.get("eligible")
+                  and not directed(r) and task_id(r["path"]) not in ended), None)
+    if first is None:
+        return recs, claimed
+    waits = {r["path"]: f"waits for the planned task {first}" for r in recs
+             if directed(r) and task_id(r["path"]) not in picks}
+    return [r for r in recs if r["path"] not in waits], {**(claimed or {}), **waits}
 
 
 def lease_files(slot: Path) -> list[Path]:
@@ -3284,6 +3310,7 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
                                       resumes=resumes, released=freed, slot_name=slot.name,
                                       parked=why, holders=planned["holders"],
                                       retries=counters["pending_redispatch"])
+            recs, claimed = planned_steps_first(recs, claimed, counters["picks"], freed)
             planned["claimed"] = claimed
             # The generated (maintenance) drafts among them, so the digest
             # counts them apart from the backlog's (M8, PyAutoBrain#772).

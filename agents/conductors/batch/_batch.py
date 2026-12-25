@@ -4256,7 +4256,7 @@ def campaign_refusals(mind: Path, names: list[str],
     if not names:
         return []
     import process_adaptation  # noqa: E402 — agents/physiology, on the path via _brief
-    camps = process_adaptation.board(mind, roots)
+    camps = process_adaptation.named_board(mind, names, roots)
     whys = [_brief.campaign_refusal(camps, c) for c in names]
     return [why for why in whys + _brief.campaign_duplicates(camps, names) if why]
 
