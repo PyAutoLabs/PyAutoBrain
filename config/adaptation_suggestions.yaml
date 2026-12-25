@@ -1,6 +1,6 @@
 # config/adaptation_suggestions.yaml — questions Adaptation must not suggest again.
 #
-# `agents/physiology/_suggestions.py` reads this. Each entry covers one kind of suggestion:
+# `agents/physiology/_suggest.py` reads this. Each entry covers one kind of suggestion:
 #
 #   kind        speed | check | gradient | sampler
 #   likelihood  dataset_type, and optionally variant (absent = every variant)

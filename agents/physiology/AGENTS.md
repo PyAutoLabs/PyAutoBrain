@@ -25,7 +25,7 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   whose only ready tasks are held, with the same reason; the watcher's tick and a
   record that already has its digest are not refused for it. `board` does not know the
   brief, so `batch brief --new --campaigns` does not see holds: run `--check`.
-- `_suggestions.py` — what Adaptation could try next (`pyauto-brain adaptation
+- `_suggest.py` — what Adaptation could try next (`pyauto-brain adaptation
   suggest`), phase 15. `suggest` turns the committed Pulse and Insight records into
   bounded questions of four kinds (speed, check, gradient, sampler), scores each with its
   reasons, and holds back what is closed (`config/adaptation_suggestions.yaml`), already

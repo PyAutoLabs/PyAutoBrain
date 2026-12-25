@@ -1,4 +1,4 @@
-"""What Adaptation suggests trying next (`_suggestions.py`), and how a shift takes the top one."""
+"""What Adaptation suggests trying next (`_suggest.py`), and how a shift takes the top one."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import test_physiology_adaptation as tpa  # noqa: E402 — first: it sets the im
 import _brief  # noqa: E402
 import _experiments  # noqa: E402
 import _orchestrator as orch  # noqa: E402
-import _suggestions as S  # noqa: E402
+import _suggest as S  # noqa: E402
 import adaptation  # noqa: E402
 import process_adaptation as pa  # noqa: E402
 

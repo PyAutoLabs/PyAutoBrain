@@ -75,7 +75,7 @@ Insight records: speeding up a likelihood, checking one, explaining a failed
 gradient, trying a sampler. Each has a question, value, cost and reasons.
 `--minutes` says what a session that long can finish, `--all` adds what was held
 back and why, and `--show <id>` prints one suggestion in full. It runs nothing
-and writes nothing (`agents/physiology/_suggestions.py`). In a shift, naming
+and writes nothing (`agents/physiology/_suggest.py`). In a shift, naming
 `pulse:self-directed` or `insight:self-directed` under `campaigns:` lets
 Adaptation take the top suggestion when no planned task is ready.
 
@@ -100,7 +100,7 @@ BRAIN_HOME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BRAIN_HOME / "agents"))
 sys.path.insert(0, str(BRAIN_HOME / "agents" / "physiology"))
 import _experiments  # noqa: E402
-import _suggestions  # noqa: E402
+import _suggest  # noqa: E402
 import process_adaptation as pa  # noqa: E402
 
 
@@ -170,22 +170,22 @@ def _suggest_verb(args, mind: Path) -> int:
         print(f"adaptation suggest: refused — no records for {' and '.join(missing)}: clone "
               "it beside PyAutoMind", file=sys.stderr)
         return 1
-    found = _suggestions.suggest(mind, at)
+    found = _suggest.suggest(mind, at)
     if args.show:
         one = next((s for s in found if s["id"] == args.show), None)
         if one is None:
             print(f"adaptation suggest: refused — no suggestion {args.show}", file=sys.stderr)
             return 1
-        print(json.dumps(one, indent=2) if args.json else _suggestions.handoff(one), end="")
+        print(json.dumps(one, indent=2) if args.json else _suggest.handoff(one), end="")
         return 0
     found = [s for s in found if args.programme in (None, s["programme"])]
     rows = _experiments.current(_experiments.read(_experiments.mind_text(mind))[0])
-    settled = _suggestions.stopping(rows)
+    settled = _suggest.stopping(rows)
     open_, held = [s for s in found if not s["held"]], [s for s in found if s["held"]]
     chosen = needed = tokens = None
     if args.minutes:
-        chosen, needed = _suggestions.plan(found, args.minutes)
-        tokens = _suggestions.tokens_for(rows, args.minutes)
+        chosen, needed = _suggest.plan(found, args.minutes)
+        tokens = _suggest.tokens_for(rows, args.minutes)
     if args.json:
         print(json.dumps({"suggestions": open_ + (held if args.all else []), "held": len(held),
                           "stop_repeating": settled,
@@ -196,19 +196,19 @@ def _suggest_verb(args, mind: Path) -> int:
         return 0
     if chosen is not None:
         print(f"In {args.minutes:g} minutes: {len(chosen)} experiment(s), about {needed:g} "
-              f"minutes of runs, allowing {_suggestions.WORK_MINUTES} minutes each to read, "
+              f"minutes of runs, allowing {_suggest.WORK_MINUTES} minutes each to read, "
               "change code, check and open the PR (a guess).")
         print(f"Tokens: about {tokens[0]:,.0f}, from {tokens[1]} past experiment(s)." if tokens
               else "Tokens: no past experiment recorded both its tokens and its time.")
     listed = open_ if chosen is None or args.all else chosen
     for n, s in enumerate(listed if args.all or chosen is not None else listed[:args.top], 1):
-        print(_suggestions.line(s, n))
+        print(_suggest.line(s, n))
     if not listed:
         print("adaptation: nothing to suggest")
     if args.all:
         print("\nHeld back:")
         for s in held:
-            print(_suggestions.line(s))
+            print(_suggest.line(s))
     else:
         print(f"\n{len(open_)} open, {len(held)} held back (`--all` lists them with why).")
     for r in settled:

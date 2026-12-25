@@ -1,4 +1,4 @@
-"""agents/physiology/_suggestions.py — what Adaptation could try next, ranked, with reasons.
+"""agents/physiology/_suggest.py — what Adaptation could try next, ranked, with reasons.
 
 `suggest` reads what is already measured and returns bounded questions nobody has answered:
 

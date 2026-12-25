@@ -58,7 +58,7 @@ CAMPAIGNS_FILE = "campaigns.yaml"
 #: A campaign status Adaptation may run under.
 ACTIVE = "active"
 #: The campaign a brief names (`pulse:self-directed`, `insight:self-directed`) to let Adaptation
-#: take the programme's top suggestion (`_suggestions.py`) when no planned task is ready. It is on
+#: take the programme's top suggestion (`_suggest.py`) when no planned task is ready. It is on
 #: no board: naming it in the brief is the human's go, and no campaign is ever made active.
 SELF_DIRECTED = "self-directed"
 #: A task status Adaptation may pick.
@@ -465,9 +465,9 @@ def with_suggestion(camp: dict, mind: Path | None, roots: dict | None = None) ->
     other campaign as it is. Read only for a campaign a brief names, since it reads snapshots."""
     if not camp.get("self_directed") or camp["tasks"]:
         return camp
-    import _suggestions  # noqa: E402 — it imports this module
+    import _suggest  # noqa: E402 — it imports this module
     try:
-        top = next((s for s in _suggestions.suggest(mind, roots)
+        top = next((s for s in _suggest.suggest(mind, roots)
                     if s["programme"] == camp["organ"] and not s["held"]), None)
     except Exception as e:  # noqa: BLE001 — a malformed record never stops the watcher's tick
         return {**camp, "unread": f"suggestions could not be read ({type(e).__name__}: {e})"}
