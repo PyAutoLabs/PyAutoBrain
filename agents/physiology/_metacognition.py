@@ -1,4 +1,8 @@
-"""Check a performance claim's controls and an independent reviewer's judgement.
+"""Check a software claim's controls and an independent reviewer's judgement.
+
+Metacognition belongs to the software domain. It challenges the evidence behind
+our software and methods. A claim whose purpose is scientific knowledge gets the
+reasons it was set aside, and no reading, test or card.
 
 The reviewer judges. This script says which controls the evidence meets, holds
 a judgement that goes beyond them and drafts one experiment for a human to read.
@@ -8,22 +12,33 @@ It opens no link, runs no experiment and files nothing.
 import argparse
 import json
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
+import _metacognition_recovery as recovery
 import process_adaptation as adaptation
+from _checks import fields, is_number, is_text, require, texts
+from _science_projects import plain, registry, science_names
+
+BRAIN = Path(__file__).resolve().parents[2]
 
 MET, NOT_MET, MISSING = "met", "not met", "missing"
 #: In the order a test is proposed: a fast wrong answer makes the rest moot.
 CONTROLS = ("accuracy", "sample", "setup", "repeats")
 SETUP = ("hardware", "precision", "software", "problem_size", "timing")
+COMMON = {"id", "claim", "improves", "decision", "producer", "evidence", "scope"}
+#: A comparison of two methods on one metric. A claim whose `kind` is "recovery"
+#: says that one method recovers a known answer, and has its own form.
 CLAIM = {
-    "id", "claim", "producer", "evidence", "baseline", "candidate",
-    "metric", "scope", "accuracy", "intended", "runs",
+    *COMMON, "baseline", "candidate", "metric", "accuracy", "intended", "runs",
 }
 RUN = {"arm", "case", "setup", "low", "median", "high", "repeats", "accuracy", "evidence"}
 STANDS, NARROWED, NOT_SHOWN = "stands", "narrowed", "not shown"
 
+PURPOSES = ("software", "science")
+SCOPE = {"reviewer", "purpose", "purpose_reason"}
+#: A reviewer who finds the purpose is science writes SCOPE and stops there.
 ASSESSMENT = {
-    "reviewer", "observations", "assumptions", "checks", "conclusion",
+    *SCOPE, "observations", "assumptions", "checks", "conclusion",
     "cases", "uncertainties", "experiment",
 }
 CHECKS = {"convergence", "sample", "priors", "tests"}
@@ -33,6 +48,9 @@ EXPERIMENT_TEXT = (
 EXPERIMENT = {*EXPERIMENT_TEXT, "hold_fixed", "targets", "accuracy_limit", "card"}
 #: What the reviewer supplies of the card. The script writes the rest.
 CARD = {"compute", "proposer", "routes", "limits", "runs", "dataset"}
+#: Where a software experiment runs.
+CAMPAIGNS = {"pulse", "insight"}
+CORTEX = plain("PyAutoCortex")
 
 TESTS = {
     "accuracy": {
@@ -64,44 +82,22 @@ OUTSIDE_LIMIT = {
 }
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def is_text(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def is_number(value, low=0.0):
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and low <= value <= 1e300
-    )
-
-
-def texts(value, label, empty=False):
-    require(
-        isinstance(value, list) and (value or empty) and all(map(is_text, value)),
-        f"{label} must be a list of nonempty text",
-    )
-
-
-def fields(value, expected, label):
-    require(isinstance(value, dict), f"{label}: expected an object")
-    require(
-        set(value) == set(expected),
-        f"{label}: missing or unknown fields {sorted(set(value) ^ set(expected))}",
-    )
+def is_recovery(claim):
+    return isinstance(claim, dict) and claim.get("kind") == "recovery"
 
 
 def validate_claim(claim):
     """Refuse a malformed claim. Evidence nobody recorded is null, not left out."""
-    fields(claim, CLAIM, "claim")
-    for name in ("id", "claim", "producer", "baseline", "candidate"):
+    recovers = is_recovery(claim)
+    fields(claim, COMMON | recovery.CLAIM if recovers else CLAIM, "claim")
+    for name in ("id", "claim", "producer"):
         require(is_text(claim[name]), f"claim: {name} is empty")
-    require(claim["baseline"] != claim["candidate"], "claim: the two arms are the same")
+    require(
+        (claim["improves"], claim["decision"]) == (None, None)
+        or (is_text(claim["improves"]) and is_text(claim["decision"])),
+        "claim: improves names a repository and decision the software decision at stake, "
+        "or both are null when there is none",
+    )
     evidence = claim["evidence"]
     require(
         isinstance(evidence, dict)
@@ -109,14 +105,25 @@ def validate_claim(claim):
         and all(map(adaptation.link_ok, evidence.values())),
         "claim: evidence must map names to https URLs or repo paths",
     )
+    texts(claim["scope"], "scope")
+    require(len(set(claim["scope"])) == len(claim["scope"]), "scope: a case is repeated")
+    if recovers:
+        recovery.validate(claim)
+    else:
+        validate_comparison(claim)
+
+
+def validate_comparison(claim):
+    evidence = claim["evidence"]
+    for name in ("baseline", "candidate"):
+        require(is_text(claim[name]), f"claim: {name} is empty")
+    require(claim["baseline"] != claim["candidate"], "claim: the two arms are the same")
     fields(claim["metric"], ("name", "unit", "better"), "metric")
     require(
         is_text(claim["metric"]["name"]) and is_text(claim["metric"]["unit"]),
         "metric: name and unit are required",
     )
     require(claim["metric"]["better"] in ("lower", "higher"), "metric: better is lower or higher")
-    texts(claim["scope"], "scope")
-    require(len(set(claim["scope"])) == len(claim["scope"]), "scope: a case is repeated")
     if claim["accuracy"] is not None:
         fields(claim["accuracy"], ("measure", "limit", "evidence"), "accuracy")
         require(is_text(claim["accuracy"]["measure"]), "accuracy: measure is empty")
@@ -174,6 +181,58 @@ def validate_claim(claim):
         )
 
 
+def project_of(link, ours, science):
+    """The Cortex or science project an evidence link points into, or None.
+
+    Links come in many forms, so this looks for a known name in the path. The first
+    one counts: a folder called survey inside our own repository is still ours.
+    """
+    parts = [part.removesuffix(".git") for part in unquote(urlsplit(link).path).split("/")]
+    names = [plain(part) for part in parts]
+    if CORTEX in names:
+        return "PyAutoCortex"
+    for number, name in enumerate(names):
+        # A folder can share a project's name, as in survey/Library.
+        if name in ours or (name in science and names[number + 1 : number + 2]
+                            and names[number + 1] in ours):
+            return None
+        if name in science:
+            return parts[number]
+    return None
+
+
+def scope_faults(repos, science, claim, assessment=None):
+    """Why a claim is not about software.
+
+    The Cortex never counts as evidence. A run in a science project may still
+    test our software, but only an independent reviewer can say so.
+    """
+    purpose = assessment["purpose"] if assessment else None
+    ours = {plain(str(repo)) for repo in repos}
+    faults = []
+    improves = claim["improves"] and plain(claim["improves"].rpartition("/")[2])
+    if improves is None:
+        faults.append("the claim names no software decision")
+    elif improves in science:
+        faults.append(f"{claim['improves']} is a science project, not software")
+    for label, link in claim["evidence"].items():
+        project = project_of(link, ours, science)
+        if project == "PyAutoCortex":
+            faults.append(f"evidence {label} is in PyAutoCortex, which records science")
+        elif project and purpose != "software":
+            faults.append(
+                f"evidence {label} is in the science project {project}, "
+                "and no reviewer has said the claim is software"
+            )
+    if purpose == "science":
+        faults.append(f"the reviewer said its purpose is science: {assessment['purpose_reason']}")
+    # Perhaps a typing mistake, which says nothing about scope.
+    require(
+        faults or improves in ours, f"claim: {claim['improves']} is not in repos.yaml"
+    )
+    return faults
+
+
 def accuracy_control(claim, pair):
     if claim["accuracy"] is None:
         return MISSING, "no accuracy limit was set"
@@ -225,9 +284,18 @@ def effect(claim, pair):
     return "candidate better" if below == lower_wins else "baseline better"
 
 
-def review(claim):
-    """Check each case in the scope, then say how much of the claim is left."""
-    validate_claim(claim)
+def controls_of(claim):
+    return recovery.CONTROLS if is_recovery(claim) else CONTROLS
+
+
+def limit_of(claim):
+    """The limit a human set, or None. An experiment may not change it."""
+    rule = claim["tolerance"] if is_recovery(claim) else claim["accuracy"]
+    return rule["limit"] if rule else None
+
+
+def compared_cases(claim):
+    """The effect and the state of each control, for each case the claim covers."""
     runs = {(run["arm"], run["case"]): run for run in claim["runs"]}
     cases = {}
     for case in claim["scope"]:
@@ -252,9 +320,16 @@ def review(claim):
             "medians": [run["median"] for run in pair],
             "controls": {n: {"state": s, "why": why} for n, (s, why) in states.items()},
         }
+    return cases
+
+
+def controls(claim):
+    """Check each case the claim covers, then say how much of it is left."""
+    recovers = is_recovery(claim)
+    cases = recovery.cases(claim) if recovers else compared_cases(claim)
     open_controls = {
         name: affected
-        for name in CONTROLS
+        for name in controls_of(claim)
         if (affected := [
             case for case, found in cases.items()
             if found["controls"].get(name, {"state": MET})["state"] != MET
@@ -264,7 +339,8 @@ def review(claim):
         case for case, found in cases.items()
         if all(c["state"] == MET for c in found["controls"].values())
     ]
-    supported = [c for c in controlled if cases[c]["effect"] == "candidate better"]
+    ahead = "recovers" if recovers else "candidate better"
+    supported = [c for c in controlled if cases[c]["effect"] == ahead]
     if len(supported) == len(cases):
         reading = STANDS
     else:
@@ -272,14 +348,19 @@ def review(claim):
     return {
         "id": claim["id"],
         "claim": claim["claim"],
+        "decision": claim["decision"],
+        **({"tolerance": claim["tolerance"]} if recovers else {}),
         "reading": reading,
         "supported_cases": supported,
-        # Measured properly, and the candidate was not ahead.
+        # Measured properly, and the method claimed for was not ahead or did not recover.
         "contrary_cases": [c for c in controlled if c not in supported],
         "open_controls": open_controls,
-        "intended_differences": claim["intended"],
+        "intended_differences": {} if recovers else claim["intended"],
         "cases": cases,
-        "proposed_test": proposed_test(claim, open_controls, cases),
+        "proposed_test": (
+            recovery.proposed_test(claim, open_controls)
+            if recovers else proposed_test(claim, open_controls, cases)
+        ),
     }
 
 
@@ -307,12 +388,19 @@ def proposed_test(claim, open_controls, found):
 
 
 def validate_assessment(claim, assessment):
-    fields(assessment, ASSESSMENT, "assessment")
+    science = isinstance(assessment, dict) and assessment.get("purpose") == "science"
+    fields(assessment, SCOPE if science else ASSESSMENT, "assessment")
     require(is_text(assessment["reviewer"]), "assessment: reviewer is empty")
     require(
         assessment["reviewer"].strip().casefold() != claim["producer"].strip().casefold(),
         "assessment: the producer cannot review their own claim",
     )
+    require(
+        assessment["purpose"] in PURPOSES, f"assessment: purpose must be one of {PURPOSES}"
+    )
+    require(is_text(assessment["purpose_reason"]), "assessment: purpose_reason is empty")
+    if science:
+        return
     require(
         isinstance(assessment["observations"], list) and assessment["observations"],
         "assessment: no observations",
@@ -344,8 +432,8 @@ def validate_assessment(claim, assessment):
         "experiment: the same result cannot overturn and support the claim",
     )
     require(
-        experiment["targets"] is None or experiment["targets"] in CONTROLS,
-        f"experiment: targets must be null or one of {CONTROLS}",
+        experiment["targets"] is None or experiment["targets"] in controls_of(claim),
+        f"experiment: targets must be null or one of {controls_of(claim)}",
     )
     require(
         experiment["accuracy_limit"] is None or is_number(experiment["accuracy_limit"]),
@@ -361,7 +449,13 @@ def holds(claim, report, assessment):
     """Reasons the judgement cannot go to Adaptation as written."""
     beyond = [c for c in assessment["cases"] if c not in report["supported_cases"]]
     experiment, still_open = assessment["experiment"], report["open_controls"]
-    limit = claim["accuracy"]["limit"] if claim["accuracy"] else None
+    limit = limit_of(claim)
+    routes = experiment["card"].get("routes")
+    # A malformed list or an unknown route is for the card check to explain.
+    known = isinstance(routes, list) and all(
+        is_text(route) and route in adaptation.ROUTES for route in routes
+    )
+    routes = set(routes) if known else set()
     checks = (
         (beyond, f"accepts cases the evidence does not support: {', '.join(beyond)}"),
         (
@@ -372,6 +466,14 @@ def holds(claim, report, assessment):
             experiment["accuracy_limit"] != limit,
             "the experiment changes the accuracy limit, which only a human may do",
         ),
+        (
+            routes and not routes & CAMPAIGNS,
+            "the experiment belongs to no Pulse or Insight campaign",
+        ),
+        (
+            is_recovery(claim) and claim["tolerance"] and claim["tolerance"]["width"] is None,
+            "no range for the posterior width: a human sets one before an experiment",
+        ),
         (limit is None, "no accuracy limit: a human sets one before an experiment"),
     )
     return [reason for failed, reason in checks if failed]
@@ -379,13 +481,18 @@ def holds(claim, report, assessment):
 
 def card(claim, experiment):
     """The reviewer's experiment as an Adaptation card."""
-    accuracy = claim["accuracy"]
+    if is_recovery(claim):
+        limit = recovery.rule_text(claim["tolerance"])
+    else:
+        accuracy = claim["accuracy"]
+        limit = f"Accuracy limit, unchanged: {accuracy['measure']} at most {accuracy['limit']}."
     return {
         "hypothesis": experiment["hypothesis"],
         "protocol": (
+            f"Software decision at stake: {claim['decision'].strip().rstrip('.')}. "
             f"Change: {experiment['change']} Measure: {experiment['measure']} "
             f"Hold fixed: {', '.join(experiment['hold_fixed'])}. "
-            f"Accuracy limit, unchanged: {accuracy['measure']} at most {accuracy['limit']}. "
+            f"{limit} "
             f"Overturned if: {experiment['overturns_if']} "
             f"Supported if: {experiment['supports_if']}"
         ),
@@ -395,10 +502,22 @@ def card(claim, experiment):
     }
 
 
-def assess(claim, assessment):
-    """The control report, the reviewer's judgement and, unless held, a draft card."""
-    report = review(claim)
-    validate_assessment(claim, assessment)
+def check(root, claim, assessment=None):
+    """The control report and, with an assessment, the judgement and a draft card.
+
+    A claim about science gets the reasons and nothing else.
+    """
+    validate_claim(claim)
+    if assessment is not None:
+        validate_assessment(claim, assessment)
+    repos = registry(root)
+    outside = scope_faults(repos, science_names(root, repos), claim, assessment)
+    if outside:
+        return {"id": claim["id"], "claim": claim["claim"], "out_of_scope": outside}
+    report = controls(claim)
+    if assessment is None:
+        # Nobody has judged the purpose, so the reading settles nothing yet.
+        return {**report, "reviewed": False}
     held = holds(claim, report, assessment)
     draft = None
     if not held:
@@ -420,6 +539,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("claim", type=Path, help="JSON describing the claim and its evidence")
     parser.add_argument("assessment", type=Path, nargs="?", help="JSON written by the reviewer")
+    parser.add_argument(
+        "--root", type=Path, default=BRAIN.parent,
+        help="folder holding the PyAutoMind and PyAutoCortex checkouts. Only repos.yaml and "
+        "projects.yaml are read, to recognise science projects",
+    )
     args = parser.parse_args()
     try:
         loaded = [
@@ -427,7 +551,7 @@ if __name__ == "__main__":
             for path in (args.claim, args.assessment)
             if path
         ]
-        outcome = assess(*loaded) if args.assessment else review(*loaded)
-    except (OSError, ValueError) as error:
+        outcome = check(args.root, *loaded)
+    except (OSError, ValueError, RecursionError) as error:
         parser.error(str(error))
     print(json.dumps(outcome, indent=2))

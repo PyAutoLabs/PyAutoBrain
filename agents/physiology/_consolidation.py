@@ -16,9 +16,8 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
-
 from _metacognition import fields, is_number, is_text, require, texts
+from _science_projects import plain, registry, science_names
 
 BRAIN = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BRAIN / "agents" / "faculties" / "memory"))
@@ -410,46 +409,6 @@ def suggest(root, lesson, conflicts):
             "" if found else f", and the search found no page: {memory['search']!r}"
         )
     return ACTIONS[memory["relation"]], f"Memory: {memory['relation']}"
-
-
-def registry(root):
-    """Every repository and where it lives, from the Mind's body map."""
-    path = root / "PyAutoMind/repos.yaml"
-    try:
-        known = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as error:
-        raise ValueError(f"{path} is not valid YAML") from error
-    require(
-        isinstance(known, dict) and isinstance(known.get("repos"), dict),
-        f"{path} lists no repos",
-    )
-    return known["repos"]
-
-
-def plain(name):
-    """One name for a repository and its package, so PyExample matches example."""
-    return name.casefold().removeprefix("py")
-
-
-def science_names(root, repos):
-    """What the Cortex's map calls each science project and its repository.
-
-    Benchmarking repositories are in both maps. They test our software, so they
-    are not science here.
-    """
-    path = root / "PyAutoCortex/projects.yaml"
-    try:
-        known = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as error:
-        raise ValueError(f"{path} is not valid YAML") from error
-    require(
-        isinstance(known, dict) and known
-        and all(isinstance(row, dict) and is_text(row.get("remote")) for row in known.values()),
-        f"{path} does not give every project a remote",
-    )
-    remotes = {plain(row["remote"].rpartition("/")[2]) for row in known.values()}
-    names = remotes | {plain(str(key)) for key in known}
-    return names - {"none"} - {plain(name) for name in repos}
 
 
 def target_of(text):

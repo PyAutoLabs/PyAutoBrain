@@ -1,0 +1,16 @@
+repos:
+  PyAutoMind:
+    github: Example/Mind
+    category: organ
+  PyAutoCortex:
+    github: Example/PyAutoCortex
+    category: organ
+  PyAutoArray:
+    github: Example/PyAutoArray
+    category: library
+  Library:
+    github: Example/Library
+    category: library
+  library_inference:
+    github: Example/library_inference
+    category: project

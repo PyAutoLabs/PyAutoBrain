@@ -7,8 +7,7 @@ pyauto-brain adaptation propose <step> --worktree <board checkout> --title "..."
 pyauto-brain adaptation rule <step> --ruling "<the human's words>"
     --source <comment url | "chat YYYY-MM-DD"> --status <campaign status>
     --worktree <board checkout> [--other-worktree <other board checkout>]
-    [--day YYYY-MM-DD] [--cortex "<the human's words>"] [--title "..."]
-    [--ops-out <file>] [--json] [--mind <path>]
+    [--day YYYY-MM-DD] [--title "..."] [--ops-out <file>] [--json] [--mind <path>]
 pyauto-brain adaptation withdraw <step> [--day YYYY-MM-DD] [--body-dir <dir>]
     [--ops-out <file>] [--json] [--mind <path>]
 pyauto-brain adaptation experiments [--check] [--json] [--mind <path>]
@@ -53,7 +52,7 @@ shown beside the ruling in the verdict PR body. It writes
 `decisions/<id>.md` (`Kind: verdict`, `## Ruling`), its index entry, a
 cross-link on the other board when the card routes to both, the verdict
 PR(s), and the Mind op that moves the row to `awaiting-merge`. It refuses an
-empty ruling, a missing source and `--cortex` without a live Cortex row. A
+empty ruling and a missing source. It never writes to the Cortex. A
 re-run after a failed PR reuses the files and finds the open PR by branch.
 /prm's close-out then runs `resume` on the verdict PR.
 
@@ -183,7 +182,6 @@ def main(argv=None) -> int:
     u.add_argument("--source", default="")
     u.add_argument("--worktree", type=Path, required=True)
     u.add_argument("--other-worktree", type=Path, default=None)
-    u.add_argument("--cortex", default=None)
     u.add_argument("--status", required=True, choices=sorted(pa.RULING_STATUSES))
     u.add_argument("--day", default=None)
     u.add_argument("--title", default=None)
@@ -222,7 +220,7 @@ def main(argv=None) -> int:
         else:
             res = pa.rule(args.step, args.ruling, args.source, mind=mind,
                           worktree=args.worktree, other_worktree=args.other_worktree,
-                          cortex=args.cortex, status=args.status, title=args.title,
+                          status=args.status, title=args.title,
                           day=args.day)
         if res["ops"] and not res["queued"] and getattr(args, "ops_out", None):
             args.ops_out.write_text(json.dumps(res["ops"], indent=2), encoding="utf-8")
@@ -239,9 +237,6 @@ def main(argv=None) -> int:
             print("  Mind ops — apply them from this session through a temporary Mind "
                   "worktree on origin/main, then prompt_sync_push:")
             print(json.dumps(res["ops"], indent=2))
-        if res.get("cortex"):
-            print(f"  Cortex line for {res['cortex']['project']} (the human's words): "
-                  f"{res['cortex']['line']}")
         return 0 if res["ok"] else 1
     if args.verb == "withdraw":
         res = pa.withdraw(args.step, mind, day=args.day, body_dir=args.body_dir)

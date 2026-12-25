@@ -1,5 +1,7 @@
 {
   "reviewer": "independent review session, 2026-12-24",
+  "purpose": "software",
+  "purpose_reason": "Added after the review, from the human's decision of 2026-12-24: the review concerns the reliability and speed of a computational method, although the test data are astrophysical.",
   "observations": [
     {
       "text": "The recorded A100 batch-of-8 timings are right and tight. pdip_raw costs 1.05 times pdip_jacobi on Delaunay (30.90 against 29.44 ms), 1.62 times on rectangular (37.84 against 23.38 ms) and 1.15 times on mixed (37.15 against 32.44 ms). The spread within each arm is under 0.3 percent. It covers three rounds in one job on one node.",

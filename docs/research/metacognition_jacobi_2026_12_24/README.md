@@ -9,6 +9,9 @@ evidence. It read the original records and ran no solver. The
 [decision of 8 October](https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/linear-solver-mapper-default-jacobi.md)
 is unchanged, and only the human may change it.
 
+This is software Metacognition. The data come from lens models, but the question is how
+reliable and fast a solver is, not what the lenses are like.
+
 ## Result
 
 **Keeping `pdip_jacobi` is reasonable. The cost reason is weaker than recorded,
@@ -39,8 +42,9 @@ and its stability is tested directly only near the truth.** Jacobi converged on 
 
 ## Evidence the review missed
 
-`assessment.json` is the reviewer's own record and is left as written. Checking it
-afterwards turned up an
+`assessment.json` is the reviewer's own record. It is as written, except that `purpose`
+and `purpose_reason` were added later, when Metacognition became software only. Checking
+it afterwards turned up an
 [earlier study](https://github.com/PyAutoLabs/autolens_profiling/blob/24050efbb60a2a437a7c87a21e3b6a59d2136718/wiki/campaigns/imaging/certified_solver_phase_c1_lane_rate_2026_09.md)
 that neither the decision nor the reviewer's main findings used. It replayed real
 Nautilus batches of Mapper-only systems on the A100.
@@ -81,8 +85,9 @@ first said the solver was cheaper on CPU. The decision quotes A100 costs only.
 The reviewer was pointed at the cited evidence and so missed the earlier study. The
 brief now asks for a search beyond it.
 
-`claim.json` was built from the raw records by script. To repeat the check, run
-this from PyAutoBrain.
+`claim.json` was built from the raw records by script. `improves` and `decision` were
+added later. To repeat the check, run
+this from PyAutoBrain, with PyAutoMind and PyAutoCortex beside it.
 
 ```bash
 python3 agents/physiology/_metacognition.py \

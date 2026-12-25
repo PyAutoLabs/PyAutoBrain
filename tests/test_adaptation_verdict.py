@@ -345,39 +345,6 @@ def test_rule_refuses_an_empty_ruling_or_a_missing_source(tmp_path, ruling, sour
 
 
 @needs_organs
-@pytest.mark.parametrize("projects", [None, "dormant", "active-other"])
-def test_rule_refuses_cortex_without_a_live_row(tmp_path, projects):
-    mind, _ = _ruled_p6(tmp_path)
-    cortex = tmp_path / "PyAutoCortex"
-    cortex.mkdir()
-    if projects == "dormant":
-        (cortex / "projects.yaml").write_text("proj_tools:\n  status: dormant\n")
-    elif projects == "active-other":
-        (cortex / "projects.yaml").write_text("proj_other:\n  status: active\n")
-    wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
-    out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
-                  cortex="Delaunay roughness is intrinsic.", roots={"cortex": cortex},
-                  gh=tse.FakeGh(tse.MERGED), status="complete", fake=True)
-    assert not out["ok"] and "no live Cortex row" in out["why"], out
-    assert not list((wt / "decisions").glob("*.md"))
-
-
-@needs_organs
-def test_rule_returns_the_cortex_line_only_with_a_live_row(tmp_path):
-    mind, _ = _ruled_p6(tmp_path)
-    cortex = tmp_path / "PyAutoCortex"
-    cortex.mkdir()
-    (cortex / "projects.yaml").write_text("proj_tools:\n  status: active\n")
-    wt = _copy(tmp_path / "PyAutoPulse", tmp_path / "wt_v")
-    out = pa.rule(P6_STEP, P6_RULING, "chat 2026-11-02", mind=mind, worktree=wt,
-                  cortex="Delaunay roughness is intrinsic.", roots={"cortex": cortex},
-                  gh=tse.FakeGh(tse.MERGED), status="complete", fake=True)
-    assert out["ok"], out
-    assert out["cortex"]["line"] == "Delaunay roughness is intrinsic."
-    assert out["cortex"]["project"] == "proj_tools"
-
-
-@needs_organs
 @pytest.mark.parametrize("view, rc", [({"state": "OPEN"}, 0), (None, 1)])
 def test_rule_refuses_until_the_proposal_pr_is_merged(tmp_path, view, rc):
     mind, _ = _ruled_p6(tmp_path)

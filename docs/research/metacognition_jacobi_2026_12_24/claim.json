@@ -1,6 +1,8 @@
 {
   "id": "linear-solver-mapper-default-jacobi",
   "claim": "Keep pdip_jacobi wherever a Mapper is present: on pixelized and mixed inversions it is stable, and pdip_raw costs 5 to 62 percent more per evaluation on the A100.",
+  "improves": "PyAutoArray",
+  "decision": "Which linear solver is the default when a Mapper is present.",
   "producer": "autolens_profiling linear-solver campaign session",
   "evidence": {
     "decision": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/linear-solver-mapper-default-jacobi.md",
