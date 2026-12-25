@@ -107,6 +107,27 @@ def test_fits_a_slot_lists_only_unattended_ready_work(tmp_path):
     assert "Ungraded" not in slot
 
 
+def test_fits_a_slot_leaves_out_a_prompt_which_declares_a_gate(tmp_path):
+    """`Unattended: ready` says how the work runs, not that it can start: the
+    batch planner refuses these prompts, so the list must not offer them."""
+    gated = _prompt("Waits for a release", unattended="ready", review_minutes="0")
+    mind = _mind(tmp_path, drafts={
+        "feature/widgets/a.md": _prompt("Free to start", unattended="ready"),
+        "feature/widgets/b.md": gated.replace(
+            "\nBody prose.", "Blocked-by: widgets#956\n\nBody prose."),
+        "feature/widgets/c.md": _prompt("Marked blocked", unattended="ready",
+                                        status="blocked"),
+    })
+    page = _page(mind)
+    slot = page.split("**Fits a slot**")[1].split("## In flight")[0]
+    assert "Free to start" in slot
+    assert "Waits for a release" not in slot and "Marked blocked" not in slot
+    # Still backlog, only not offered as ready.
+    assert "Waits for a release" in page.split("## Backlog")[1]
+    html = _html(mind).split("Fits a slot")[1].split("<h2>Epics")[0]
+    assert "Free to start" in html and "Waits for a release" not in html
+
+
 def test_fits_a_slot_is_ordered_by_what_review_costs(tmp_path):
     """Ordered by review-minutes ascending, not by priority. This list is read
     when the human has a slot to fill and wants to know what fits in it;
@@ -539,6 +560,20 @@ def test_phaseless_members_sort_after_phased_by_filename(tmp_path):
         < epics.index("B unphased")
 
 
+def test_lettered_phases_sort_between_the_numbers(tmp_path):
+    """`4b` and `4c` are phases of 4: they come before 9, not after it."""
+    phases = {"nine": 9, "four_c": "4c", "eight_b": "8b", "four_b": "4b",
+              "four": 4, "ten": 10, "label": "C2"}
+    mind = _mind(tmp_path, registries={"epics.md": _EPICS}, drafts={
+        f"feature/widgets/{name}.md": _epic_prompt_body(
+            f"Phase {phase} work", "jax-profiling", phase)
+        for name, phase in phases.items()})
+    for page in (_page(mind).split("## Epics")[1].split("## In flight")[0],
+                 _html(mind).split("<h2>Epics")[1].split("<h2>In flight")[0]):
+        at = [page.index(f"Phase {p} work") for p in (4, "4b", "4c", "8b", 9, 10, "C2")]
+        assert at == sorted(at)
+
+
 def test_a_member_of_an_unregistered_epic_still_groups_loudly(tmp_path):
     """A typo'd or unfiled slug must not silently return the member to the
     standalone backlog — it groups under the stray slug with a warning."""
@@ -550,6 +585,35 @@ def test_a_member_of_an_unregistered_epic_still_groups_loudly(tmp_path):
     epics = page.split("## Epics")[1]
     assert "Orphan phase" in epics and "not in <code>epics.md</code>" in epics
     assert "Orphan phase" not in page.split("## Epics")[0]
+
+
+def test_a_note_after_the_epic_slug_keeps_the_member_in_its_epic(tmp_path):
+    mind = _mind(tmp_path, registries={"epics.md": _EPICS}, drafts={
+        "feature/widgets/noted.md": _epic_prompt_body(
+            "Noted phase", "jax-profiling (programme M3.4)", 1)})
+    page = _page(mind)
+    assert "not in <code>epics.md</code>" not in page
+    epic = page.split("<summary><b>JAX inference programme")[1].split("bare-epic")[0]
+    assert "Noted phase" in epic
+    assert "| [Epics](#epics) | 2 |" in page
+
+
+def test_an_epics_ledger_is_listed_in_its_epic_and_not_as_a_task(tmp_path):
+    """The ledger is the map of the epic: offered under Start here, it tells a
+    reader to start as one task what the page says to work in order."""
+    ledger = _prompt("Widget campaign map", priority="high", unattended="ready")
+    mind = _mind(tmp_path, registries={"epics.md": (
+        "# Epics\n\n## widget-campaign\n- title: Widget campaign\n"
+        "- ledger: draft/feature/widgets/campaign_epic.md\n")},
+        drafts={"feature/widgets/campaign_epic.md": ledger,
+                "feature/widgets/loner.md": _prompt("Standalone thing", priority="high")})
+    for page, epics, flight in ((_page(mind), "## Epics", "## In flight"),
+                                (_html(mind), "<h2>Epics", "<h2>In flight")):
+        before, rest = page.split(epics)
+        inside, after = rest.split(flight)
+        assert "Standalone thing" in before
+        assert "Widget campaign map" in inside
+        assert "Widget campaign map" not in before + after
 
 
 # --------------------------------------------------------------------------- #

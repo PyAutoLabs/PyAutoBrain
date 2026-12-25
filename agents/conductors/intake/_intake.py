@@ -41,7 +41,7 @@ from _sizing import (  # noqa: E402
     WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
     LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
     normalise_repo, norm_work_type,
-    declared_header, LANE_VALUES, _body_map_specs,
+    declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
     declared_inline, effective_difficulty, strip_declarations, _hits,
     effective_consequence, effective_unattended, effective_review_minutes,
     policy as _sizing_policy,
@@ -1322,6 +1322,16 @@ def parse_epics(path: Path) -> list:
     return entries
 
 
+def _epic_slug(header: dict, rel: str, ledgers: dict) -> str:
+    """The epic a prompt belongs to, else "".
+
+    Its `Epic:` header names one, sometimes with a note after the slug
+    (`autonomous-orchestrators (programme M3.4)`). An epic's own ledger belongs
+    to that epic with or without the header; `ledgers` is `{path: slug}`."""
+    declared = header.get("epic", "").split()
+    return declared[0] if declared else ledgers.get(rel, "")
+
+
 def _epic_prompt(e: dict) -> str:
     """The one-tap resume prompt: work out where the epic is, then continue.
 
@@ -1621,6 +1631,9 @@ def census(mind: Path) -> dict:
     # the epics and the backlog count in one move.
     reviews = []
     vocab = parse_themes(mind)
+    epics = parse_epics(mind / "epics.md")
+    ledgers = {e["ledger"].split()[0].strip("`"): e["slug"]
+               for e in epics if e["ledger"]}
     for wt in WORK_TYPES:
         folder = mind / "draft" / wt
         if not folder.is_dir():
@@ -1636,10 +1649,9 @@ def census(mind: Path) -> dict:
             missing = [h for h in HEADER_FIELDS if h not in header]
             themes = parse_theme_list(text)
             stray = unknown_themes(themes, vocab)
-            try:
-                phase = int(header.get("phase", ""))
-            except ValueError:
-                phase = None
+            # The leading number, as the batch planner reads it: `4b` is 4.
+            number = re.match(r"\d+", header.get("phase", ""))
+            phase = int(number.group()) if number else None
             (reviews if wt == HUMAN_REVIEW else records).append({
                 "path": str(rel),
                 "work_type": wt,
@@ -1660,12 +1672,16 @@ def census(mind: Path) -> dict:
                 "witness": header.get("witness", ""),
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
+                # The gate it declares (`Blocked-by:` / `Status: blocked`),
+                # else "". Never looked up: a closed gate is cleared in the
+                # prompt, so every checkout renders the same page.
+                "blocked": declared_blocked(declared_header(text)) or "",
                 # Where it can run. Absent reads as `any` here (the attended
                 # reading); an unattended pick excludes it.
                 "lane": _lane_of(header),
                 "priority": header.get("priority", "-"),
                 "status": header.get("status", "-"),
-                "epic": header.get("epic", ""),
+                "epic": _epic_slug(header, rel.as_posix(), ledgers),
                 "phase": phase,
                 # What the work is ABOUT (`themes.md` vocabulary).
                 "themes": themes,
@@ -1782,7 +1798,7 @@ def census(mind: Path) -> dict:
         # never part of the backlog count above (see the collection loop).
         "human_review": sorted(reviews, key=_pick_key),
         "in_flight": in_flight,
-        "epics": parse_epics(mind / "epics.md"),
+        "epics": epics,
         "theme_vocab": vocab,
         "theme_flags": theme_flags,
         "witness_flags": witness_flags,
@@ -2236,7 +2252,8 @@ def _epic_members(c: dict) -> dict:
 
     Members are worked in order *through the epic*, so the dashboard pulls
     them out of the pick lists and work-type sections and shows them only
-    inside their epic's group. Phase-less members sort after phased ones by
+    inside their epic's group. Phases sort by number, then by what follows it
+    (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by
     filename. A member naming a slug that is not in `epics.md` still groups —
     a typo shows up on the page instead of silently rendering standalone.
     """
@@ -2247,6 +2264,8 @@ def _epic_members(c: dict) -> dict:
     for rows in groups.values():
         rows.sort(key=lambda r: (r["phase"] is None,
                                  r["phase"] if r["phase"] is not None else 0,
+                                 r["header"].get("phase", "").lower()
+                                 if r["phase"] is not None else "",
                                  r["path"]))
     return groups
 
@@ -2308,7 +2327,8 @@ EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
 
 def _fits_a_slot(records: list) -> list:
     """The pick list for a human working in a bounded review slot: prompts
-    that can finish unattended, cheapest to review first.
+    that can finish unattended, cheapest to review first. A prompt which
+    declares a gate is left out, as the batch planner leaves it out.
 
     Ordered by review-minutes ASCENDING rather than by priority: this list is
     read when the human has a slot to fill and wants to know what fits in it.
@@ -2319,7 +2339,8 @@ def _fits_a_slot(records: list) -> list:
             return int(r.get("review_minutes", "-"))
         except (TypeError, ValueError):
             return 99          # ungraded sorts last, never hidden
-    ready = [r for r in records if r.get("unattended") == "ready"]
+    ready = [r for r in records
+             if r.get("unattended") == "ready" and not r.get("blocked")]
     return sorted(ready, key=lambda r: (cost(r), _pick_key(r)))
 
 
