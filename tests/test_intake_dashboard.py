@@ -587,6 +587,35 @@ def test_a_member_of_an_unregistered_epic_still_groups_loudly(tmp_path):
     assert "Orphan phase" not in page.split("## Epics")[0]
 
 
+def test_a_note_after_the_epic_slug_keeps_the_member_in_its_epic(tmp_path):
+    mind = _mind(tmp_path, registries={"epics.md": _EPICS}, drafts={
+        "feature/widgets/noted.md": _epic_prompt_body(
+            "Noted phase", "jax-profiling (programme M3.4)", 1)})
+    page = _page(mind)
+    assert "not in <code>epics.md</code>" not in page
+    epic = page.split("<summary><b>JAX inference programme")[1].split("bare-epic")[0]
+    assert "Noted phase" in epic
+    assert "| [Epics](#epics) | 2 |" in page
+
+
+def test_an_epics_ledger_is_listed_in_its_epic_and_not_as_a_task(tmp_path):
+    """The ledger is the map of the epic: offered under Start here, it tells a
+    reader to start as one task what the page says to work in order."""
+    ledger = _prompt("Widget campaign map", priority="high", unattended="ready")
+    mind = _mind(tmp_path, registries={"epics.md": (
+        "# Epics\n\n## widget-campaign\n- title: Widget campaign\n"
+        "- ledger: draft/feature/widgets/campaign_epic.md\n")},
+        drafts={"feature/widgets/campaign_epic.md": ledger,
+                "feature/widgets/loner.md": _prompt("Standalone thing", priority="high")})
+    for page, epics, flight in ((_page(mind), "## Epics", "## In flight"),
+                                (_html(mind), "<h2>Epics", "<h2>In flight")):
+        before, rest = page.split(epics)
+        inside, after = rest.split(flight)
+        assert "Standalone thing" in before
+        assert "Widget campaign map" in inside
+        assert "Widget campaign map" not in before + after
+
+
 # --------------------------------------------------------------------------- #
 # drift: a fixed-but-never-advanced draft must not masquerade as backlog
 # --------------------------------------------------------------------------- #

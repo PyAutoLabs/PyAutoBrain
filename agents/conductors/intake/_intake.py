@@ -1322,6 +1322,16 @@ def parse_epics(path: Path) -> list:
     return entries
 
 
+def _epic_slug(header: dict, rel: str, ledgers: dict) -> str:
+    """The epic a prompt belongs to, else "".
+
+    Its `Epic:` header names one, sometimes with a note after the slug
+    (`autonomous-orchestrators (programme M3.4)`). An epic's own ledger belongs
+    to that epic with or without the header; `ledgers` is `{path: slug}`."""
+    declared = header.get("epic", "").split()
+    return declared[0] if declared else ledgers.get(rel, "")
+
+
 def _epic_prompt(e: dict) -> str:
     """The one-tap resume prompt: work out where the epic is, then continue.
 
@@ -1621,6 +1631,9 @@ def census(mind: Path) -> dict:
     # the epics and the backlog count in one move.
     reviews = []
     vocab = parse_themes(mind)
+    epics = parse_epics(mind / "epics.md")
+    ledgers = {e["ledger"].split()[0].strip("`"): e["slug"]
+               for e in epics if e["ledger"]}
     for wt in WORK_TYPES:
         folder = mind / "draft" / wt
         if not folder.is_dir():
@@ -1668,7 +1681,7 @@ def census(mind: Path) -> dict:
                 "lane": _lane_of(header),
                 "priority": header.get("priority", "-"),
                 "status": header.get("status", "-"),
-                "epic": header.get("epic", ""),
+                "epic": _epic_slug(header, rel.as_posix(), ledgers),
                 "phase": phase,
                 # What the work is ABOUT (`themes.md` vocabulary).
                 "themes": themes,
@@ -1785,7 +1798,7 @@ def census(mind: Path) -> dict:
         # never part of the backlog count above (see the collection loop).
         "human_review": sorted(reviews, key=_pick_key),
         "in_flight": in_flight,
-        "epics": parse_epics(mind / "epics.md"),
+        "epics": epics,
         "theme_vocab": vocab,
         "theme_flags": theme_flags,
         "witness_flags": witness_flags,
@@ -2240,7 +2253,8 @@ def _epic_members(c: dict) -> dict:
     Members are worked in order *through the epic*, so the dashboard pulls
     them out of the pick lists and work-type sections and shows them only
     inside their epic's group. Phases sort by number, then by what follows it
-    (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by filename. A member naming a slug that is not in `epics.md` still groups —
+    (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by
+    filename. A member naming a slug that is not in `epics.md` still groups —
     a typo shows up on the page instead of silently rendering standalone.
     """
     groups: dict = {}
