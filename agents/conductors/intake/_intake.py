@@ -1636,10 +1636,9 @@ def census(mind: Path) -> dict:
             missing = [h for h in HEADER_FIELDS if h not in header]
             themes = parse_theme_list(text)
             stray = unknown_themes(themes, vocab)
-            try:
-                phase = int(header.get("phase", ""))
-            except ValueError:
-                phase = None
+            # The leading number, as the batch planner reads it: `4b` is 4.
+            number = re.match(r"\d+", header.get("phase", ""))
+            phase = int(number.group()) if number else None
             (reviews if wt == HUMAN_REVIEW else records).append({
                 "path": str(rel),
                 "work_type": wt,
@@ -2240,8 +2239,8 @@ def _epic_members(c: dict) -> dict:
 
     Members are worked in order *through the epic*, so the dashboard pulls
     them out of the pick lists and work-type sections and shows them only
-    inside their epic's group. Phase-less members sort after phased ones by
-    filename. A member naming a slug that is not in `epics.md` still groups —
+    inside their epic's group. Phases sort by number, then by what follows it
+    (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by filename. A member naming a slug that is not in `epics.md` still groups —
     a typo shows up on the page instead of silently rendering standalone.
     """
     groups: dict = {}
@@ -2251,6 +2250,8 @@ def _epic_members(c: dict) -> dict:
     for rows in groups.values():
         rows.sort(key=lambda r: (r["phase"] is None,
                                  r["phase"] if r["phase"] is not None else 0,
+                                 r["header"].get("phase", "").lower()
+                                 if r["phase"] is not None else "",
                                  r["path"]))
     return groups
 

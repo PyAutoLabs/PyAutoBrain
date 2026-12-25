@@ -560,6 +560,20 @@ def test_phaseless_members_sort_after_phased_by_filename(tmp_path):
         < epics.index("B unphased")
 
 
+def test_lettered_phases_sort_between_the_numbers(tmp_path):
+    """`4b` and `4c` are phases of 4: they come before 9, not after it."""
+    phases = {"nine": 9, "four_c": "4c", "eight_b": "8b", "four_b": "4b",
+              "four": 4, "ten": 10, "label": "C2"}
+    mind = _mind(tmp_path, registries={"epics.md": _EPICS}, drafts={
+        f"feature/widgets/{name}.md": _epic_prompt_body(
+            f"Phase {phase} work", "jax-profiling", phase)
+        for name, phase in phases.items()})
+    for page in (_page(mind).split("## Epics")[1].split("## In flight")[0],
+                 _html(mind).split("<h2>Epics")[1].split("<h2>In flight")[0]):
+        at = [page.index(f"Phase {p} work") for p in (4, "4b", "4c", "8b", 9, 10, "C2")]
+        assert at == sorted(at)
+
+
 def test_a_member_of_an_unregistered_epic_still_groups_loudly(tmp_path):
     """A typo'd or unfiled slug must not silently return the member to the
     standalone backlog — it groups under the stray slug with a warning."""
