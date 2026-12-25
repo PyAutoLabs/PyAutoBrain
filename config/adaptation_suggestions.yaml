@@ -1,0 +1,59 @@
+# config/adaptation_suggestions.yaml — questions Adaptation must not suggest again.
+#
+# `agents/physiology/_suggestions.py` reads this. Each entry covers one kind of suggestion:
+#
+#   kind        speed | check | gradient | sampler
+#   likelihood  dataset_type, and optionally variant (absent = every variant)
+#   device      cpu | gpu (absent = both); speed only
+#   sampler     the sampler's id; kind sampler only
+#   why         one line shown beside the held suggestion; quote the human where they decided
+#   source      where that is recorded (a link, or a file in the named board's repo)
+#   campaign    optional `<pulse|insight>:<id>`: the entry stops applying while that campaign is
+#               `active`, so making it active is how the human reopens the topic
+#
+# Results of Adaptation's own experiments are not listed here: they are read from Mind's
+# `batches/experiments/experiments.jsonl`.
+version: 1
+closed:
+  - kind: speed
+    likelihood: {dataset_type: point_source_source}
+    why: 'human, 2026-10-17: source-plane speed-ups "not worth pursuing again"'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:point-source-source
+  - kind: speed
+    likelihood: {dataset_type: point_source_image}
+    device: gpu
+    why: 'human, 2026-10-17: "just research to file"'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:point-source-image-gpu
+  - kind: speed
+    likelihood: {dataset_type: interferometer}
+    device: cpu
+    why: 'human, 2026-10-17: interferometer CPU work is exhaustive and closed'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:interferometer
+  - kind: speed
+    likelihood: {dataset_type: interferometer}
+    device: gpu
+    why: 'human, 2026-10-17: "file wiki research but not make source code changes for now"'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:interferometer
+  - kind: speed
+    likelihood: {dataset_type: datacube}
+    why: 'not a ruling: a datacube uses the interferometer likelihood, whose speed work the human closed'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:interferometer
+  - kind: speed
+    likelihood: {dataset_type: imaging, variant: delaunay_nn}
+    device: cpu
+    why: 'human, 2026-10-17: "file in research to come back to in the future"'
+    source: PyAutoPulse/campaigns.yaml
+    campaign: pulse:delaunay-nn-cpu
+  - kind: gradient
+    likelihood: {dataset_type: imaging, variant: mge}
+    why: 'answered 2026-12-25: the likelihood has a real kink at a perfect circle (shown on Hubble; the other instruments share the test point)'
+    source: https://github.com/PyAutoLabs/autolens_profiling/pull/585
+  - kind: gradient
+    likelihood: {dataset_type: interferometer, variant: mge}
+    why: 'answered 2026-12-25: the likelihood has a real kink at a perfect circle'
+    source: https://github.com/PyAutoLabs/autolens_profiling/pull/585

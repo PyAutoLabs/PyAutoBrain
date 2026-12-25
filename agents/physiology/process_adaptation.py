@@ -57,6 +57,10 @@ CAMPAIGNS_FILE = "campaigns.yaml"
 
 #: A campaign status Adaptation may run under.
 ACTIVE = "active"
+#: The campaign a brief names (`pulse:self-directed`, `insight:self-directed`) to let Adaptation
+#: take the programme's top suggestion (`_suggestions.py`) when no planned task is ready. It is on
+#: no board: naming it in the brief is the human's go, and no campaign is ever made active.
+SELF_DIRECTED = "self-directed"
 #: A task status Adaptation may pick.
 READY = "ready"
 #: Campaign statuses that hold every task back, each with the reason a
@@ -320,7 +324,8 @@ def organ_beside(mind: Path, repo: str) -> Path:
         first = first or path
         if path.is_dir():
             return path
-    return first
+    # A cloud session clones a repo it adds under a lowercase name.
+    return next((base / repo.lower() for base in bases if (base / repo.lower()).is_dir()), first)
 
 
 def board_roots(mind: Path | None, roots: dict | None = None) -> dict[str, Path]:
@@ -441,7 +446,45 @@ def board(mind: Path | None, roots: dict | None = None) -> dict[str, dict]:
             rec["reason"] = bad or _reason(rec, camp.get("step_row"), producer, known)
             rec["eligible"] = not rec["reason"]
             camp["tasks"].append(rec)
+    for organ, (root, data) in loaded.items():
+        if data and SELF_DIRECTED not in seen:
+            out[f"{organ}:{SELF_DIRECTED}"] = {
+                "organ": organ, "id": SELF_DIRECTED, "status": ACTIVE, "row": {}, "tasks": [],
+                "step_row": rows.get((organ, SELF_DIRECTED)), "self_directed": True}
     return out
+
+
+def named_board(mind: Path | None, names: list[str], roots: dict | None = None) -> dict:
+    """`board`, with the top suggestion filled in for each self-directed campaign in `names`."""
+    camps = board(mind, roots)
+    return {k: with_suggestion(c, mind, roots) if k in names else c for k, c in camps.items()}
+
+
+def with_suggestion(camp: dict, mind: Path | None, roots: dict | None = None) -> dict:
+    """A self-directed campaign with its one task, the programme's top open suggestion; any
+    other campaign as it is. Read only for a campaign a brief names, since it reads snapshots."""
+    if not camp.get("self_directed") or camp["tasks"]:
+        return camp
+    import _suggestions  # noqa: E402 — it imports this module
+    try:
+        top = next((s for s in _suggestions.suggest(mind, roots)
+                    if s["programme"] == camp["organ"] and not s["held"]), None)
+    except Exception as e:  # noqa: BLE001 — a malformed record never stops the watcher's tick
+        return {**camp, "unread": f"suggestions could not be read ({type(e).__name__}: {e})"}
+    if top is None:
+        return camp
+    organ, producer, known = camp["organ"], top["producer"], _known_repos(mind)
+    reason = step_row_reason(camp["step_row"]) if camp.get("step_row") else (
+        f"producer {producer} is not a repo in the Mind's repos.yaml"
+        if known and producer not in known else "")
+    return {**camp, "tasks": [{
+        # `path` names no file: the worker reads `adaptation suggest --show <id>`.
+        "path": f"{BOARDS[organ]}/suggestions/{top['id']}.md", "organ": organ,
+        "campaign": f"{organ}:{SELF_DIRECTED}", "campaign_id": SELF_DIRECTED, "task": top["id"],
+        "campaign_status": ACTIVE, "task_status": READY, "card": "suggested", "card_why": "",
+        "step": step_id(organ, SELF_DIRECTED, top["id"]), "title": top["question"],
+        "repos": [producer], "consequence": STEP_CONSEQUENCE,
+        "reason": reason, "eligible": not reason}]}
 
 
 def ambiguous(camps: dict[str, dict], name: str) -> list[str]:
@@ -503,7 +546,8 @@ def campaign_reason(camp: dict) -> str:
     if any(t["eligible"] for t in camp["tasks"]):
         return ""
     if not camp["tasks"]:
-        return "no tasks"
+        return camp.get("unread") or ("no open suggestion (`pyauto-brain adaptation suggest --all` says why)"
+                if camp.get("self_directed") else "no tasks")
     ready = [t for t in camp["tasks"] if t["task_status"] == READY]
     if not ready:
         return "no ready task"
@@ -2028,13 +2072,14 @@ def status(mind: Path) -> list[dict]:
 class Adaptation(Process):
     NAME = "adaptation"
 
-    def report(self, mind: Path, brief: dict, *, roots: dict | None = None) -> list[dict]:
+    def report(self, mind: Path, brief: dict, *, roots: dict | None = None,
+               planned_first: bool = True) -> list[dict]:
         """Every task record of every campaign the brief's adaptation block
         names, eligible or not, each with its `reason` ("" when eligible), in
         the block's order. A task this shift cannot run is not eligible
         (`shift_reason`). A named campaign on no board adds nothing."""
         camps, at = board(mind, roots), board_roots(mind, roots)
-        out, seen = [], set()
+        out, seen, directed = [], set(), []
         for c in named(brief):
             camp = resolve(camps, c)
             # One campaign under two spellings (`tools`, `pulse:tools`) is
@@ -2043,11 +2088,19 @@ class Adaptation(Process):
                 continue
             if camp is not None:
                 seen.add((camp["organ"], camp["id"]))
+                if camp.get("self_directed"):
+                    camp = with_suggestion(camp, mind, roots)
+                    directed += [t["path"] for t in camp["tasks"]]
                 camp = for_shift(camp, brief, at[camp["organ"]])
             # Each record carries the name the brief used, so the brief's
             # block routing (`_brief.record_block`) finds it.
             out += [dict(t, campaign=c) for t in (camp or {}).get("tasks") or []]
-        return out
+        # Planned work first: a suggestion waits for every ready planned task the brief names.
+        # The watcher decides this itself, after it has read the claims on Mind's origin/main.
+        planned = next((t["task"] for t in out if planned_first and t["eligible"]
+                        and t["path"] not in directed), "")
+        return [dict(t, eligible=False, held=True, reason=f"waits for the planned task {planned}")
+                if planned and t["eligible"] and t["path"] in directed else t for t in out]
 
     def candidates(self, mind: Path, brief: dict, *, roots: dict | None = None) -> list[dict]:
         """The eligible records of `report`: an `active` campaign the block
@@ -2067,7 +2120,11 @@ class Adaptation(Process):
         ids = named(brief)
         if not ids:
             return ""
-        camps, at = board(mind, roots), board_roots(mind, roots)
+        camps, at = named_board(mind, ids, roots), board_roots(mind, roots)
+        planned = next((t["task"] for c in ids if (camp := resolve(camps, c)) is not None
+                        and not camp.get("self_directed")
+                        for t in for_shift(camp, brief, at[camp["organ"]])["tasks"]
+                        if t["eligible"]), "")
         lines = []
         for cid in ids:
             camp = resolve(camps, cid)
@@ -2110,6 +2167,8 @@ class Adaptation(Process):
                 pr = f" {_waiting_pr(row)}" if row.get("prs") else ""
                 state = (f"step {row['step']} {row['status'] or AWAITING_MERGE}{pr}; resumes "
                          f"at the human's /prm (`pyauto-brain adaptation resume {row['step']}`)")
+            elif planned and camp.get("self_directed"):
+                state = f"waits for the planned task {planned}"
             else:
                 ready = [t for t in camp["tasks"] if t["eligible"]]
                 state = (f"{ready[0]['task']} ready; runs; the human's /prm merge of the "

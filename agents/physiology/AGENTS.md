@@ -25,6 +25,17 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   whose only ready tasks are held, with the same reason; the watcher's tick and a
   record that already has its digest are not refused for it. `board` does not know the
   brief, so `batch brief --new --campaigns` does not see holds: run `--check`.
+- `_suggestions.py` — what Adaptation could try next (`pyauto-brain adaptation
+  suggest`), phase 15. `suggest` turns the committed Pulse and Insight records into
+  bounded questions of four kinds (speed, check, gradient, sampler), scores each with its
+  reasons, and holds back what is closed (`config/adaptation_suggestions.yaml`), already
+  answered in `experiments.jsonl`, no longer changing, or not runnable on this machine.
+  `process_adaptation.board` adds a `self-directed` campaign per board, on no board file: a
+  brief that names `pulse:self-directed` or `insight:self-directed` lets a shift take the
+  top suggestion (`with_suggestion`) once no planned task it names is ready. Naming it is
+  the human's go, so Adaptation never makes a campaign active. Its worker also gets
+  `agents/conductors/batch/self_directed_note.md`. One open self-directed step per
+  programme: its row parks the next one until the human merges.
 - `_experiments.py` — the record of every Adaptation experiment, one row per
   step, and one per programme that ran none saying why, in Mind's
   `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`

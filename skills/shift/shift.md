@@ -35,6 +35,9 @@ names, push them to Mind `main`, and stop. That push launches nothing.
   hold it). Never pick one for them; Adaptation merges nothing. An
   Adaptation-only shift is `--processes adaptation=K --campaigns <ids>`
   (growth and homeostasis then optional): no Growth block, no queue.md task.
+  If they want Adaptation to choose its own work, name `pulse:self-directed` or
+  `insight:self-directed`: planned tasks go first, then its top suggestion.
+  `pyauto-brain adaptation suggest` shows what it would pick.
 - **`review-at:`**, when they expect to be back. Never infer it.
 - **Live or shadow.** Live by default; `--shadow` makes the whole shift
   propose only.
