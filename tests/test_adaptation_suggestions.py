@@ -243,7 +243,7 @@ def test_a_named_self_directed_campaign_takes_the_top_open_suggestion(world, mon
     monkeypatch.setattr(S, "has_gpu", lambda: False)
     top = next(s for s in S.suggest(world) if s["programme"] == "pulse" and not s["held"])
     [got] = tpa.ADAPT.candidates(world, tpa._brief_naming("pulse:self-directed"))
-    assert got["task"] == top["id"] and got["repos"] == ["autolens_profiling"]
+    assert got["task"] == top["id"] and got["repos"] == [S.PRODUCERS["pulse"]]
     assert got["title"] == top["question"] and got["consequence"] == pa.STEP_CONSEQUENCE
     assert pa.plan_record(got)["path"] == f"PyAutoPulse/steps/{got['step']}.md"
 

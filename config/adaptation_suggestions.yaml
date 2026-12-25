@@ -1,6 +1,6 @@
-# config/adaptation_suggestions.yaml — questions Adaptation must not suggest again.
+# config/adaptation_suggestions.yaml — where results go, and questions not to suggest again.
 #
-# `agents/physiology/_suggest.py` reads this. Each entry covers one kind of suggestion:
+# `agents/physiology/_suggest.py` reads this. Each `closed` entry covers one kind of suggestion:
 #
 #   kind        speed | check | gradient | sampler
 #   likelihood  dataset_type, and optionally variant (absent = every variant)
@@ -14,6 +14,10 @@
 # Results of Adaptation's own experiments are not listed here: they are read from Mind's
 # `batches/experiments/experiments.jsonl`.
 version: 1
+# The repo each programme's results PR goes to.
+producers:
+  pulse: autolens_profiling
+  insight: autofit_inference
 closed:
   - kind: speed
     likelihood: {dataset_type: point_source_source}

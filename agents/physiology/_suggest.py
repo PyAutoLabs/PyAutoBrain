@@ -37,8 +37,8 @@ from _contract import BRAIN_HOME
 CLOSED_FILE = BRAIN_HOME / "config" / "adaptation_suggestions.yaml"
 #: The board name a brief gives to let Adaptation take the top suggestion.
 SELF_DIRECTED = pa.SELF_DIRECTED
-#: The repo each kind's results PR goes to.
-PRODUCERS = {"pulse": "autolens_profiling", "insight": "autofit_inference"}
+#: The repo each programme's results PR goes to.
+PRODUCERS = pa._load(CLOSED_FILE)["producers"]
 SPEED, CHECK, GRADIENT, SAMPLER = "speed", "check", "gradient", "sampler"
 #: Hosts whose timings Pulse compares; a likelihood's cost is read from these only.
 HOSTS = {"hpc_ral_cpu": "cpu", "hpc_a100": "gpu"}
@@ -402,8 +402,8 @@ def _sampler(root: Path, fit: dict, pulse_records: list[dict]) -> list[dict]:
             SAMPLER, "insight", f"sampler-{key}",
             question=(f"Does {c.get('name', key)} get the right answer on a problem whose answer is "
                       "known?"),
-            value=_scored(2 if ready else 1, "PyAutoFit already runs it" if ready
-                          else "PyAutoFit cannot run it yet, so this is a stand-alone trial"),
+            value=_scored(2 if ready else 1, "the fitting library already runs it" if ready
+                          else "the fitting library cannot run it yet, so this is a stand-alone trial"),
             unknown=_scored(3, "no recorded run"), minutes=SETUP_MINUTES + 15,
             relevance=needs if gradient else free,
             first=(f"{SAMPLER_RUNS // 2} runs with new seeds on a Gaussian whose evidence is known "
