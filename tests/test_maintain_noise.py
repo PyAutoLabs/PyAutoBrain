@@ -401,6 +401,17 @@ def test_791_expected_messages_are_dropped_and_counted_a_real_finding_kept():
     assert "expected: 3" in _maintain._read_line("noise", r)
 
 
+def test_the_initializers_test_mode_message_is_expected_but_its_others_are_not():
+    """The board's text on 2026-12-23, deferred as a finding in two repos."""
+    module = "autofit.non_linear.initializer"
+    expected = _xrow("log.WARNING", module, "TEST MODE <n> (reduced iterations): Initial samples "
+                     "assigned arbitrary large likelihoods to accelerate sampler")
+    real = _xrow("log.WARNING", module, "Initial samples could not be drawn")
+    board = _board(_expected_block(extra=[expected, real]))
+    assert [f.key for f in _maintain.noise_findings(board)] == [K_ENRICH, real["key"]]
+    assert _read(board)["expected"] == 4
+
+
 def test_791_the_shipped_list_is_well_formed_and_each_entry_has_a_why():
     entries, why = _maintain.load_noise_expected()
     assert why == "" and len(entries) >= 3
