@@ -40,7 +40,8 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   step, and one per programme that ran none saying why, in Mind's
   `batches/experiments/experiments.jsonl`: `rows` builds a shift's rows, `ops`
   the upserts its close queues, `ruling_op` and `unruling_op` the ones `rule` and
-  `withdraw` return, `read` and `validate` check the file. Unknown is null; a
+  `withdraw` return, `read` and `validate` check the file. A session outside a shift
+  adds its own row with `pyauto-brain adaptation record` (`solo_row`). Unknown is null; a
   later write never erases a known value, a link or a ruling; the worker's report
   is a checked proposal. `depends_on` is the card's `depends-on`, then the worker's.
   Read the rows through `current`: it leaves out a

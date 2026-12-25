@@ -13,6 +13,10 @@ pyauto-brain adaptation withdraw <step> [--day YYYY-MM-DD] [--body-dir <dir>]
 pyauto-brain adaptation experiments [--check] [--json] [--mind <path>]
 pyauto-brain adaptation experiments --backfill <slot dir> [--report <file>] [--out <file>]
     [--mind <path>]
+pyauto-brain adaptation record <suggestion id> --outcome yes|no|unclear --finding "..."
+    --evidence <url|repo path> [--evidence ...] [--machine "..."] [--tokens N]
+    [--started <UTC stamp>] [--finished <UTC stamp>] [--slot <name>] [--replace]
+    [--programme pulse|insight --question "..." [--area <area>]] [--dry-run] [--mind <path>]
 
 Adaptation (experiment orchestrator)'s campaign steps at the human's /prm
 (phase 15d). A shift's campaign step worker ends at a results PR and a Mind
@@ -69,6 +73,15 @@ prints the rows a past shift's slot directory gives, reading the slot only, and
 upserts them into `--out` when given. `--report` supplies the worker's report
 fields for a shift that ran before workers wrote one. Running it again over
 the same file writes nothing.
+
+`record` (a session outside a shift, once its results PR is open) adds one
+finished experiment to that file, so `suggest` does not offer an answered
+question again. A question that was not on the list needs a new id,
+`--programme` and `--question`. A second outcome for the same id and slot is
+refused without `--replace`; the same one again changes nothing, and a row with
+the human's ruling is never replaced. It writes to the
+Mind checkout only: commit and push it from there. In a shift the close writes
+the row, so its worker never runs this.
 
 `suggest` ranks what Adaptation could try next from the committed Pulse and
 Insight records: speeding up a likelihood, checking one, explaining a failed
@@ -162,6 +175,51 @@ def _experiments_verb(args, mind: Path) -> int:
     return 0
 
 
+def _record_verb(args, mind: Path) -> int:
+    import _mind_writer  # noqa: E402 — process_adaptation put the batch directory on the path
+
+    def refuse(why: str) -> int:
+        print(f"adaptation record: refused — {why}", file=sys.stderr)
+        return 1
+
+    path = mind / _experiments.EXPERIMENTS_JSONL
+    if not path.is_file():
+        return refuse(f"no {_experiments.EXPERIMENTS_JSONL} in {mind}")
+    programme, question, area = args.programme, args.question, args.area
+    if not (programme and question):
+        known = next((s for s in _suggest.suggest(mind) if s["id"] == args.id), None)
+        if known is None:
+            return refuse(f"{args.id} is not a suggestion: give --programme and --question")
+        if programme not in (None, known["programme"]):
+            return refuse(f"{args.id} belongs to {known['programme']}")
+        programme, question = known["programme"], question or known["question"]
+        area = area or _suggest.AREA[known["kind"]]
+    try:
+        row = _experiments.solo_row(
+            programme, args.id, question, outcome=args.outcome, finding=args.finding,
+            evidence=args.evidence, area=area, machine=args.machine, tokens=args.tokens,
+            started=args.started, finished=args.finished, slot=args.slot)
+    except ValueError as e:
+        return refuse(str(e))
+    text = _experiments.mind_text(mind)
+    old = _experiments.by_id(text).get(row["id"])
+    if old:
+        if old.get("ruling"):
+            return refuse(f"{row['id']} has the human's ruling")
+        same = all(old.get(k) == row[k] for k in ("proposed_outcome", "finding", "evidence"))
+        if same and not args.replace:
+            print(f"adaptation record: {row['id']} is already recorded")
+            return 0
+        if not args.replace:
+            return refuse(f"{row['id']} already says {old.get('proposed_outcome') or 'nothing'}: "
+                          "--replace to correct it, --slot to add another run")
+    print(json.dumps(row, sort_keys=True))
+    if not args.dry_run:
+        path.write_text(_mind_writer.jsonl_upsert(text, _experiments.KEY, row), encoding="utf-8")
+        print(f"adaptation record: written to {path}; commit and push it", file=sys.stderr)
+    return 0
+
+
 def _suggest_verb(args, mind: Path) -> int:
     at = pa.board_roots(mind)
     missing = [pa.BOARDS[o] for o, root in at.items()
@@ -198,6 +256,7 @@ def _suggest_verb(args, mind: Path) -> int:
         print(f"In {args.minutes:g} minutes: {len(chosen)} experiment(s), about {needed:g} "
               f"minutes of runs, allowing {_suggest.WORK_MINUTES} minutes each to read, "
               "change code, check and open the PR (a guess).")
+        print("Outside a shift, record each one when its PR is open: `adaptation record <id>`.")
         print(f"Tokens: about {tokens[0]:,.0f}, from {tokens[1]} past experiment(s)." if tokens
               else "Tokens: no past experiment recorded both its tokens and its time.")
     listed = open_ if chosen is None or args.all else chosen
@@ -275,10 +334,28 @@ def main(argv=None) -> int:
     g.add_argument("--all", action="store_true")
     g.add_argument("--json", action="store_true")
     g.add_argument("--mind", type=Path, default=None)
+    c = sub.add_parser("record", help="record an experiment a session ran outside a shift")
+    c.add_argument("id", metavar="SUGGESTION_ID")
+    c.add_argument("--outcome", required=True, choices=_experiments.OUTCOMES)
+    c.add_argument("--finding", required=True)
+    c.add_argument("--evidence", action="append", required=True)
+    c.add_argument("--programme", choices=sorted(pa.BOARDS), default=None)
+    c.add_argument("--question", default=None)
+    c.add_argument("--area", default=None)
+    c.add_argument("--machine", default=None)
+    c.add_argument("--tokens", type=int, default=None)
+    c.add_argument("--started", default=None)
+    c.add_argument("--finished", default=None)
+    c.add_argument("--slot", default=None)
+    c.add_argument("--replace", action="store_true")
+    c.add_argument("--dry-run", action="store_true")
+    c.add_argument("--mind", type=Path, default=None)
     args = ap.parse_args(argv)
     if args.verb == "experiments" and (args.report or args.out) and not args.backfill:
         ap.error("--report and --out go with --backfill")
     mind = _mind(args.mind)
+    if args.verb == "record":
+        return _record_verb(args, mind)
     if args.verb == "suggest":
         return _suggest_verb(args, mind)
     if args.verb in ("propose", "rule"):

@@ -62,6 +62,10 @@ WELL_ACCEPTED = 0.9
 GRADIENT_WORDS = ("hamiltonian", "gradient-based", "gradient hamiltonian", "nuts")
 GRADIENT_SAMPLERS = ("nuts", "adam", "lion", "prodigy", "adabelief", "bfgs", "hmc")
 
+#: The research area an experiment of each kind is recorded under.
+AREA = {SPEED: "runtime", CHECK: "likelihood-properties", GRADIENT: "gradients",
+        SAMPLER: "inference"}
+
 NAMES = {"imaging": "imaging", "interferometer": "interferometer", "datacube": "datacube",
          "multi_dataset": "several-dataset", "multi_galaxy": "several-galaxy",
          "multi_galaxy_hard": "many-galaxy", "group": "group", "cluster": "cluster",
@@ -642,4 +646,10 @@ def handoff(s: dict) -> str:
         "## Read first: it may already be answered", "",
         "Found by title only, so also search for others.", "",
         *bullets(s["prior"], "no note found by title"), "",
-        "## Evidence it came from", "", *bullets(s["evidence"], "the board's snapshot")]) + "\n"
+        "## Evidence it came from", "", *bullets(s["evidence"], "the board's snapshot"), "",
+        "## Record the outcome", "",
+        "In a shift, the worker's report does this. In any other session, run this once the results",
+        "PR is open, also for a no or an unclear, or the question will be suggested again:", "",
+        f"    pyauto-brain adaptation record {s['id']} --outcome yes|no|unclear \\",
+        '        --finding "<one sentence>" --evidence <results PR url>', "",
+        "It writes to the PyAutoMind checkout; commit and push that."]) + "\n"

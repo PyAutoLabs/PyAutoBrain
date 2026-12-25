@@ -8,6 +8,9 @@ keyed by `id` and written through the one Mind writer (`jsonl-upsert`). Two kind
   named that programme's campaigns and none of their steps ran, with the
   reason (`<slot>/adaptation` when no board says whose campaign it is).
 
+A session outside a shift records its own experiments (`solo_row`, called by
+`adaptation record`); its slot is `<day>-solo` unless it names another.
+
 A shift without an Adaptation block has no row. The rows are built when a
 shift closes, early or not, and again when the late sweep amends its pilot
 row (`ops`, called by `_orchestrator._queue_pilot`).
@@ -347,6 +350,48 @@ def _experiment(slot: Path, mind: Path | None, counters: dict, step: str, pick: 
                                          + report.get("depends_on", []))),
         "also_used_by": None, "ruling": None, "changes": [], "notes": notes,
     }
+
+
+def solo_row(programme: str, task: str, question: str, *, outcome: str, finding: str,
+             evidence: list[str], area: str | None = None, machine: str | None = None,
+             tokens: int | None = None, started: str | None = None, finished: str | None = None,
+             slot: str | None = None) -> dict:
+    """The row of one experiment a session ran on its own, outside any shift. ValueError with
+    every problem when it would not validate. `task` is the suggestion's id, or a new one for a
+    question that was not on the list."""
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", task):
+        raise ValueError(f"bad id {task!r}: lower-case words joined by hyphens")
+    now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    finished = finished or now
+    slot = slot or f"{finished[:10]}-solo"
+    areas = AREAS.get(programme, ())
+    step = pa.step_id(programme, pa.SELF_DIRECTED, task)
+    row = {
+        "id": f"{slot}/{step}", "slot": slot, "kind": EXPERIMENT, "step": step,
+        "programme": programme, "campaign": pa.SELF_DIRECTED,
+        "area": area or (areas[0] if len(areas) == 1 else None),
+        "question": _line(question) or None, "question_source": "title" if _line(question) else None,
+        "started": started, "finished": finished, "machine": machine,
+        **{k: None for k in FIGURES}, "tokens": tokens,
+        "measured": {k: "measured" if k == "tokens" and tokens is not None else "unknown"
+                     for k in FIGURES},
+        "state": "finished", "proposed_outcome": outcome, "finding": finding,
+        "evidence": list(dict.fromkeys(evidence)), "depends_on": [], "also_used_by": None,
+        "ruling": None, "changes": [],
+        "notes": ["recorded by the session that ran it, outside a shift"],
+    }
+    errs = validate(row)
+    if not evidence:
+        errs.append("no evidence: give the results PR or file")
+    if not question:
+        errs.append("no question")
+    if not finding:
+        errs.append("no finding")
+    if started and started > finished:
+        errs.append("started after it finished")
+    if errs:
+        raise ValueError("; ".join(errs))
+    return row
 
 
 def _urls(counters: dict, step: str) -> list[str]:
