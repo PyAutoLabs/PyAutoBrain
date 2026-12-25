@@ -41,7 +41,7 @@ from _sizing import (  # noqa: E402
     WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
     LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
     normalise_repo, norm_work_type,
-    declared_header, LANE_VALUES, _body_map_specs,
+    declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
     declared_inline, effective_difficulty, strip_declarations, _hits,
     effective_consequence, effective_unattended, effective_review_minutes,
     policy as _sizing_policy,
@@ -1660,6 +1660,10 @@ def census(mind: Path) -> dict:
                 "witness": header.get("witness", ""),
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
+                # The gate it declares (`Blocked-by:` / `Status: blocked`),
+                # else "". Never looked up: a closed gate is cleared in the
+                # prompt, so every checkout renders the same page.
+                "blocked": declared_blocked(declared_header(text)) or "",
                 # Where it can run. Absent reads as `any` here (the attended
                 # reading); an unattended pick excludes it.
                 "lane": _lane_of(header),
@@ -2308,7 +2312,8 @@ EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
 
 def _fits_a_slot(records: list) -> list:
     """The pick list for a human working in a bounded review slot: prompts
-    that can finish unattended, cheapest to review first.
+    that can finish unattended, cheapest to review first. A prompt which
+    declares a gate is left out, as the batch planner leaves it out.
 
     Ordered by review-minutes ASCENDING rather than by priority: this list is
     read when the human has a slot to fill and wants to know what fits in it.
@@ -2319,7 +2324,8 @@ def _fits_a_slot(records: list) -> list:
             return int(r.get("review_minutes", "-"))
         except (TypeError, ValueError):
             return 99          # ungraded sorts last, never hidden
-    ready = [r for r in records if r.get("unattended") == "ready"]
+    ready = [r for r in records
+             if r.get("unattended") == "ready" and not r.get("blocked")]
     return sorted(ready, key=lambda r: (cost(r), _pick_key(r)))
 
 

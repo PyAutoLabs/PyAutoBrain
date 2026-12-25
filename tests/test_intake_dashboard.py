@@ -107,6 +107,27 @@ def test_fits_a_slot_lists_only_unattended_ready_work(tmp_path):
     assert "Ungraded" not in slot
 
 
+def test_fits_a_slot_leaves_out_a_prompt_which_declares_a_gate(tmp_path):
+    """`Unattended: ready` says how the work runs, not that it can start: the
+    batch planner refuses these prompts, so the list must not offer them."""
+    gated = _prompt("Waits for a release", unattended="ready", review_minutes="0")
+    mind = _mind(tmp_path, drafts={
+        "feature/widgets/a.md": _prompt("Free to start", unattended="ready"),
+        "feature/widgets/b.md": gated.replace(
+            "\nBody prose.", "Blocked-by: PyAutoLens#956\n\nBody prose."),
+        "feature/widgets/c.md": _prompt("Marked blocked", unattended="ready",
+                                        status="blocked"),
+    })
+    page = _page(mind)
+    slot = page.split("**Fits a slot**")[1].split("## In flight")[0]
+    assert "Free to start" in slot
+    assert "Waits for a release" not in slot and "Marked blocked" not in slot
+    # Still backlog, only not offered as ready.
+    assert "Waits for a release" in page.split("## Backlog")[1]
+    html = _html(mind).split("Fits a slot")[1].split("<h2>Epics")[0]
+    assert "Free to start" in html and "Waits for a release" not in html
+
+
 def test_fits_a_slot_is_ordered_by_what_review_costs(tmp_path):
     """Ordered by review-minutes ascending, not by priority. This list is read
     when the human has a slot to fill and wants to know what fits in it;
