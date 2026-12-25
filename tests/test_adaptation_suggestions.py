@@ -328,3 +328,100 @@ def test_the_command_lists_shows_and_refuses(world, capsys):
     (world.parent / "PyAutoPulse" / "snapshots" / "lens.json").unlink()
     assert run() == 1
     assert "PyAutoPulse" in capsys.readouterr().err
+
+
+# --- a session outside a shift -----------------------------------------------------------------
+
+SPEED_ID = "speed-imaging-mge-cpu-solve"
+PR = "https://github.com/example/results/pull/1"
+
+
+@pytest.fixture
+def solo(world, capsys):
+    """(run `adaptation record`, the rows it has written)."""
+    path = world / _experiments.EXPERIMENTS_JSONL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+
+    def run(name, outcome, *extra, finding="6% faster", evidence=PR):
+        return adaptation.main(["record", name, "--mind", str(world), "--outcome", outcome,
+                                "--finding", finding, "--evidence", evidence, *extra])
+
+    def rows():
+        found, errs = _experiments.read(path.read_text())
+        assert errs == []
+        return found
+    return run, rows
+
+
+def test_a_recorded_answer_is_not_suggested_again(world, solo):
+    run, rows = solo
+    assert not _by_id(_suggest(world))[SPEED_ID]["held"]
+    assert run(SPEED_ID, "no", "--finished", "2026-12-25T14:00:00Z") == 0
+    row, = rows()
+    assert row["id"] == f"2026-12-25-solo/pulse-self-directed-{SPEED_ID}"
+    assert row["area"] == "runtime" and row["question"].startswith("Can 'solve' be made faster")
+    assert row["tokens"] is None and row["ruling"] is None
+    assert _by_id(_suggest(world))[SPEED_ID]["held"].startswith("answered — no in 2026-12-25-solo")
+
+
+def test_an_unclear_solo_run_lowers_it_and_a_second_stops_it(world, solo):
+    run, rows = solo
+    assert run(SPEED_ID, "unclear") == 0
+    once = _by_id(_suggest(world))[SPEED_ID]
+    assert not once["held"] and once["unknown"]["why"].startswith("tried 1 time")
+    assert run(SPEED_ID, "unclear", "--slot", "2026-12-26-solo") == 0
+    assert len(rows()) == 2 and _by_id(_suggest(world))[SPEED_ID]["held"].startswith("stop")
+
+
+def test_a_question_off_the_list_needs_its_programme_and_question(solo, capsys):
+    run, rows = solo
+    assert run("trim-the-psf", "yes") == 1
+    assert "--programme and --question" in capsys.readouterr().err
+    assert run("trim-the-psf", "yes", "--programme", "pulse", "--question", "Can it?") == 0
+    assert [r["question"] for r in rows()] == ["Can it?"]
+
+
+def test_a_record_is_changed_only_on_purpose_and_never_once_ruled(world, solo, capsys):
+    run, rows = solo
+    day = ("--finished", "2026-12-25T14:00:00Z")
+    assert run(SPEED_ID, "unclear", *day) == 0
+    assert run(SPEED_ID, "unclear", *day) == 0
+    assert run(SPEED_ID, "yes", *day) == 1
+    assert "--replace" in capsys.readouterr().err
+    assert [r["proposed_outcome"] for r in rows()] == ["unclear"]
+    assert run(SPEED_ID, "yes", *day, "--replace") == 0
+    row, = rows()
+    assert row["proposed_outcome"] == "yes"
+    row["ruling"] = {"ruling": "agreed", "source": "chat 2026-12-25", "day": "2026-12-25"}
+    (world / _experiments.EXPERIMENTS_JSONL).write_text(json.dumps(row) + "\n")
+    assert run(SPEED_ID, "no", *day, "--replace") == 1
+    assert rows() == [row]
+
+
+@pytest.mark.parametrize("extra", [
+    {"finding": "x" * 501}, {"evidence": "../secret"}, {"finding": ""}])
+def test_a_bad_record_is_refused_and_writes_nothing(solo, extra):
+    run, rows = solo
+    assert run(SPEED_ID, "no", **extra) == 1
+    assert rows() == []
+
+
+@pytest.mark.parametrize("flags", [
+    ("--started", "yesterday"), ("--slot", " "), ("--area", "inference"),
+    ("--programme", "insight"),
+    ("--started", "2026-12-25T15:00:00Z", "--finished", "2026-12-25T14:00:00Z")])
+def test_a_bad_option_is_refused_and_writes_nothing(solo, flags):
+    run, rows = solo
+    assert run(SPEED_ID, "no", *flags) == 1
+    assert rows() == []
+
+
+def test_a_dry_run_writes_nothing(solo, capsys):
+    run, rows = solo
+    assert run(SPEED_ID, "no", "--dry-run") == 0
+    assert json.loads(capsys.readouterr().out)["proposed_outcome"] == "no" and rows() == []
+
+
+def test_the_suggestion_says_how_to_record_it(world):
+    assert f"adaptation record {SPEED_ID} " in S.handoff(_by_id(_suggest(world))[SPEED_ID])
