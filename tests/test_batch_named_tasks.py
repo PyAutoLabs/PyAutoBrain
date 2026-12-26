@@ -617,3 +617,79 @@ def test_683_f2_a_live_task_holds_its_library_even_when_it_leaves_the_plan(tmp_p
     assert r["spawned"] == [], r
     assert {"task": "ag_bug_two",
             "why": "autogalaxy held by ag_bug_one while its worker runs"} in r["refused"], r
+
+
+# --- a phase built after a higher-numbered one does not hold it back --------------------
+
+def _epic_mind(tmp_path: Path, *, issued=False) -> tuple[Path, dict[str, str]]:
+    """Phase 5 is built after 15d, and 15e after phase 5. `issued`: 15d is in
+    `active/` and named by its issue, as an `active.md` row records it."""
+    mind = tmp_path / "mind"
+    p = {"p15d": _write(mind, "p15d", epic="orchestra", phase="15d")}
+    p["p5"] = _write(mind, "p5", epic="orchestra", phase="5",
+                     blocked_by="example-org/PyAutoHeart#871 (phase 15d)" if issued
+                     else f"{p['p15d']} (ship 15d first)")
+    p["p15e"] = _write(mind, "p15e", epic="orchestra", phase="15e", blocked_by=p["p5"])
+    if issued:
+        (mind / "active").mkdir()
+        (mind / p["p15d"]).rename(mind / "active" / "p15d.md")
+        (mind / "active.md").write_text(
+            "## phase-15d\n- issue: https://github.com/example-org/PyAutoHeart/issues/871\n"
+            "- prompt: active/p15d.md\n")
+        p["p15f"] = _write(mind, "p15f", epic="orchestra", phase="15f")
+    return mind, p
+
+
+def test_a_phase_waiting_for_a_later_phase_does_not_hold_it_back(tmp_path):
+    mind, p = _epic_mind(tmp_path)
+    dec = _batch.plan(_batch.survey(mind), budget=100)
+    assert [m["path"] for m in dec["members"]] == [p["p15d"]]
+    why = dict(dec["rejected"])
+    assert "waits for" in why[p["p5"]] and "p15d.md" in why[p["p5"]], why
+    assert "waits for" in why[p["p15e"]] and "p5.md" in why[p["p15e"]], why
+
+
+def test_the_later_phase_may_be_named_by_its_issue(tmp_path):
+    """15d is issued, so only 15f can start: phase 5 waits for 15d's issue."""
+    mind, p = _epic_mind(tmp_path, issued=True)
+    dec = _batch.plan(_batch.survey(mind), budget=100)
+    assert [m["path"] for m in dec["members"]] == [p["p15f"]]
+
+
+def test_a_wait_through_another_phase_does_not_deadlock(tmp_path):
+    """5 waits for 3 and 3 waits for 15: phase 15 is first, not phase 5."""
+    mind = tmp_path / "mind"
+    p15 = _write(mind, "p15", epic="orchestra", phase="15")
+    p3 = _write(mind, "p3", epic="orchestra", phase="3", blocked_by=p15)
+    _write(mind, "p5", epic="orchestra", phase="5", blocked_by=p3)
+    dec = _batch.plan(_batch.survey(mind), budget=100)
+    assert [m["path"] for m in dec["members"]] == [p15]
+
+
+def test_the_queued_epic_line_names_the_phase_that_is_really_next(tmp_path):
+    mind, p = _epic_mind(tmp_path)
+    f = mind / p["p15d"]
+    f.write_text(f.read_text().replace("Unattended: ready", "Unattended: never"))
+    ledger = _write(mind, "orchestra_epic", epic="orchestra")
+    (mind / ledger).write_text((mind / ledger).read_text().replace(
+        "Status: draft", "Status: campaign map"))
+    dec = _batch.plan(_batch.survey(mind), budget=100, queue=[ledger])
+    e, = dec["queued_epics"]
+    assert e["next_phase"] == "15" and p["p5"] not in [m["path"] for m in e["members"]], e
+
+
+@pytest.mark.parametrize("blocked_by", ["", "a PyAutoHeart release", "PyAutoHeart#12",
+                                        "draft/feature/x/elsewhere.md",
+                                        "draft/feature/x/side.md"])
+def test_other_epics_keep_the_number_order(tmp_path, blocked_by):
+    """No `Blocked-by:`, or one that names no later phase of the same epic."""
+    mind = tmp_path / "mind"
+    p5 = _write(mind, "p5", epic="orchestra", phase="5", blocked_by=blocked_by)
+    p15 = _write(mind, "p15", epic="orchestra", phase="15")
+    side = _write(mind, "side", epic="orchestra")
+    _write(mind, "elsewhere", epic="another", phase="20")
+    dec = _batch.plan(_batch.survey(mind), budget=100)
+    started = [m["path"] for m in dec["members"]]
+    assert p15 not in started and side in started
+    assert (p5 in started) is (not blocked_by)
+    assert "phase 15 is not next" in dict(dec["rejected"])[p15]

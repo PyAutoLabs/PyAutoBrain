@@ -248,6 +248,7 @@ def survey(mind: Path) -> list[dict]:
         g["title"] = _title_of(text)
         g["source_key"] = _header_of(text, "source-key")
         out.append(g)
+    mark_later_phase_waits(mind, out)
     return out
 
 
@@ -266,7 +267,69 @@ def grade_text(text: str, rel: str, mind: Path) -> dict:
     g["themes"] = _themes_of(text)
     g["title"] = _title_of(text)
     g["source_key"] = _header_of(text, "source-key")
+    mark_later_phase_waits(mind, [g])
     return g
+
+
+# What a `Blocked-by:` value can name that has a place in an epic's order: a
+# Mind prompt by path, or the issue of one.
+_BLOCKER_PROMPT_RE = re.compile(r"\b(?:draft|active)/[\w./-]+\.md\b")
+_BLOCKER_ISSUE_RE = re.compile(r"([\w.-]+)(?:#|/issues/)(\d+)\b")
+
+
+def _open_prompts(mind: Path) -> tuple[dict[str, dict], dict[tuple, str]]:
+    """({prompt file name: its epic, phase and Blocked-by values}, {(repo,
+    issue number): prompt file name}) of every draft and issued prompt that is
+    not done. An issue comes from the prompt's `Issue:` header or its
+    `active.md` row."""
+    from _sizing import declared_header  # noqa: E402
+    prompts: dict[str, dict] = {}
+    by_issue: dict[tuple, str] = {}
+    mind = Path(mind)
+    for f in [*sorted(mind.glob("active/*.md")), *sorted(mind.glob("draft/**/*.md"))]:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        if f.name == "README.md" or f.name in prompts or _is_done(text):
+            continue
+        prompts[f.name] = {"epic": _epic_of(text), "phase": _phase_of(text),
+                           "phase_declared": _phase_declared(text),
+                           "blocked_by": declared_header(text)["blocked_by"]}
+        for m in _BLOCKER_ISSUE_RE.finditer(_header_of(text, "issue")):
+            by_issue[(m[1].lower(), m[2])] = f.name
+    for row in read_active(mind).values():
+        m = _BLOCKER_ISSUE_RE.search(row["issue"])
+        if m and row["prompt"] in prompts:
+            by_issue.setdefault((m[1].lower(), m[2]), row["prompt"])
+    return prompts, by_issue
+
+
+def mark_later_phase_waits(mind: Path, records: list[dict]) -> None:
+    """Set `waits_for_later_phase` on each record: its `Blocked-by:` names,
+    directly or through other open prompts, an open phase of its own epic with
+    a higher number. Such a phase comes after the one it waits for, whatever
+    its number (`next_phases`)."""
+    prompts = by_issue = None
+    for r in records:
+        r["waits_for_later_phase"] = False
+        if not (r.get("blocked") and r.get("epic") and has_phase(r)):
+            continue
+        if prompts is None:  # read only for a Mind that has a blocked phase
+            prompts, by_issue = _open_prompts(mind)
+        own = Path(r["path"]).name
+        seen, todo = {own}, list(r["blocked_by"])
+        while todo:
+            value = re.sub(r"\([^()]*\)", " ", todo.pop())
+            names = {Path(m[0]).name for m in _BLOCKER_PROMPT_RE.finditer(value)}
+            names |= {by_issue.get((m[1].lower(), m[2]))
+                      for m in _BLOCKER_ISSUE_RE.finditer(value)}
+            for name in names - seen:
+                seen.add(name)
+                b = prompts.get(name)
+                if b is None:
+                    continue
+                if b["epic"] == r["epic"] and b["phase_declared"] \
+                        and b["phase"] > r["phase"]:
+                    r["waits_for_later_phase"] = True
+                todo += b["blocked_by"]
 
 
 def _title_of(text: str) -> str:
@@ -370,10 +433,15 @@ def queue_standing(r: dict, queue: list[str],
 
 
 def next_phases(records: list[dict]) -> dict[str, float]:
-    """Each epic's lowest un-shipped phase — the only one that is startable."""
+    """Each epic's lowest un-shipped phase — the only one that is startable.
+
+    A phase whose `Blocked-by:` waits for a later phase of the same epic is
+    passed over (`mark_later_phase_waits`): it is built after that phase, so it
+    must not hold it back. It is still refused itself, as blocked. A phase
+    blocked by anything else (a release, an earlier phase) keeps its place."""
     next_phase: dict[str, float] = {}
     for r in records:
-        if r.get("epic") and not r.get("done"):
+        if r.get("epic") and not r.get("done") and not r.get("waits_for_later_phase"):
             e = r["epic"]
             next_phase[e] = min(next_phase.get(e, float("inf")),
                                 r.get("phase", float("inf")))
@@ -490,7 +558,8 @@ def queued_epic_summary(records: list[dict], epic_ranks: dict[str, int],
         open_ = [r for r in records if r.get("epic") == slug and not r.get("ledger")
                  and not r.get("done")]
         phased = [r for r in open_ if has_phase(r)]
-        nxt = min((r["phase"] for r in phased), default=None)
+        nxt = next_phases(phased).get(
+            slug, min((r["phase"] for r in phased), default=None))
         e = {"epic": slug, "rank": rank + 1, "ledger": queue[rank] if rank < len(queue) else "",
              "taken": taken, "next_phase": None, "members": []}
         if nxt is not None:
