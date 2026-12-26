@@ -657,6 +657,28 @@ def attention_command(n: int, anomaly: dict, brief_path: Path, lease_dir: Path, 
             attention_prompt(n, anomaly, brief_path, slot, tokens=tokens)]
 
 
+#: What each kind of review is told about its reading list.
+REVIEW_FOCUS = {
+    "": "This review covers the whole range.",
+    "unread": "This review continues an earlier one of the same range. The list holds\n"
+              "   only the leads that one did not read. Assess no others.",
+    "recheck": "This is a short review. The human approved a change to each listed pair,\n"
+               "   then its files changed. Read the pair as it is at the tip and judge it\n"
+               "   afresh: the change may be done already, or no longer worth making. Assess\n"
+               "   no other pair.",
+}
+
+
+def _reading_command(rec: dict, brain: Path, folder: Path) -> str:
+    """The command that prints the order to read the report's leads in. A focused
+    review's list comes from the Mind."""
+    out = f"python3 {brain / 'agents/physiology/_remodelling_leads.py'} {folder}/report.json"
+    if not rec.get("focus"):
+        return out
+    return (f"{out} --focus {rec['focus']} --mind {rec['mind']} --library {rec['library']} "
+            f"--repo {rec['repo']}")
+
+
 def review_prompt(rec: dict, brief_path: Path, slot: Path) -> str:
     """The review session template filled in for one named review."""
     import process_remodelling as pr  # noqa: E402 — `_brief` put its directory on the path
@@ -667,6 +689,8 @@ def review_prompt(rec: dict, brief_path: Path, slot: Path) -> str:
         guide=brain / "docs/concepts/remodelling.md",
         discovery=brain / "agents/physiology/_remodelling_discovery.py",
         limits=" ".join(f"--{k} {v}" for k, v in pr.LIMITS.items()),
+        reading=_reading_command(rec, brain, _reviews.session_dir(slot, rec["n"])),
+        focus=REVIEW_FOCUS[rec.get("focus", "")],
         **{k: rec[k] for k in ("library", "repo", "base", "tip")})
 
 

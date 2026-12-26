@@ -7,7 +7,9 @@ merge tier.
 
 A brief names each review as `<library> <base>..<tip>`, under `reviews:` in its
 `remodelling:` block. The commits are fixed there so that nothing has to scan a
-repository while a shift runs.
+repository while a shift runs. A third word limits what the review reads: `unread`
+for the leads an earlier review of that range left, `recheck` for approved findings
+whose files have changed since.
 
 Reads committed Git objects and local files only. It starts nothing: the shift
 does (`_reviews.py`). Run as a script, it prints the lines a brief can name.
@@ -32,13 +34,20 @@ LIMITS = {"commits": 1000, "files": 3000}
 COMPLETED = "completed"
 _SCOPE = re.compile(
     r"(?P<library>[A-Za-z0-9][\w.-]*) (?P<base>[0-9a-f]{12,40})\.\.(?P<tip>[0-9a-f]{12,40})"
+    r"(?: (?P<focus>unread|recheck))?"
 )
+#: What a focused review needs, when it has nothing to read.
+_NOTHING = {
+    "unread": "no unread leads are saved for that range",
+    "recheck": "no approved finding has changed files at that tip",
+}
 
 
 def parse_scope(text: str) -> dict | None:
-    """{library, base, tip} of one named review, or None."""
+    """{library, base, tip, focus} of one named review, or None. `focus` is "" for a
+    review of everything in its range."""
     match = _SCOPE.fullmatch(" ".join(text.split()))
-    return match.groupdict() if match else None
+    return match.groupdict("") if match else None
 
 
 def named(brief: dict) -> list[str]:
@@ -84,7 +93,9 @@ def _behind(repo: Path, old: str, new: str) -> bool:
 
 def reviewed(mind: Path, library: str) -> list[str]:
     """The tips already reviewed for a library: from its findings, and from the
-    batch records, which also hold the reviews that found nothing."""
+    batch records, which also hold the reviews that found nothing.
+
+    A focused review is left out. It read a few pairs, not everything to its tip."""
     from _remodelling_findings import _exists, load
 
     tips = [
@@ -92,6 +103,7 @@ def reviewed(mind: Path, library: str) -> list[str]:
         for row in load(mind, "origin/main").values()
         if row["library"] == library
         for review in row["reviews"]
+        if not review.get("focus")
     ]
     line = re.compile(
         rf"^- {re.escape(library)} [0-9a-f]+\.\.([0-9a-f]+) — {COMPLETED}:", re.M
@@ -137,6 +149,16 @@ def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
         return "the base is not behind the tip", scope
     if not _behind(repo, commits["tip"], "origin/main"):
         return "the tip is not on origin/main", scope
+    if scope["focus"]:
+        from _remodelling_leads import chosen
+
+        try:
+            pairs = chosen(
+                mind, library, repo, commits["base"], commits["tip"], scope["focus"]
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return "the recorded findings cannot be read", scope
+        return "" if pairs else _NOTHING[scope["focus"]], scope
     try:
         done = reviewed(mind, library)
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -227,16 +249,76 @@ def plan(mind: Path, library: str, days: int = 90) -> tuple[str, str]:
     return name, covers + "".join(f"; {gap}" for gap in report["gaps"])
 
 
+def recheck(mind: Path, library: str) -> tuple[str, str, list[str]]:
+    """(the line that reviews this library's changed approvals again, what it covers,
+    what else its approvals need). The line is "" when none has changed."""
+    from _remodelling_handoff import approvals
+    from process_adaptation import organ_beside
+
+    repo = organ_beside(Path(mind), library)
+    tip = _resolve(repo, "origin/main")
+    if tip is None:
+        return "", "", []
+    found = approvals(mind, library, repo, tip)
+    notes = [f"reviewed again since you approved it, so rule on it again: {i}"
+             for i in found["rule"]]
+    notes += [f"approved, but {why}: {i}" for i, why in found["stuck"].items()]
+    bases = list(dict.fromkeys(one["base"] for one in found["stale"]))
+    if not bases:
+        return "", "", notes
+    # The oldest, so that every pair keeps the joint edits it was approved on.
+    base = min(bases, key=lambda sha: sum(_behind(repo, old, sha) for old in bases))
+    pairs = "; ".join(" and ".join(one["paths"]) for one in found["stale"])
+    return (f"{library} {base[:12]}..{tip[:12]} recheck",
+            f"approved, but the files changed since: {pairs}", notes)
+
+
+def unread(mind: Path, library: str) -> list[tuple[str, str]]:
+    """[(the line that reads an earlier review's unread leads, what it covers)]."""
+    from _remodelling_leads import saved
+    from process_adaptation import organ_beside
+
+    repo = organ_beside(Path(mind), library)
+    if not (repo / ".git").exists():
+        return []
+    return [
+        (f"{library} {row['base'][:12]}..{row['tip'][:12]} unread",
+         f"{len(pairs)} leads an earlier review did not read, best first")
+        for row, pairs in saved(mind, library, repo)
+    ]
+
+
+def offers(mind: Path, library: str, days: int = 90) -> tuple[list[tuple[str, str]], list[str]]:
+    """([(a line a brief can name, what it covers)], notes for the human), most
+    useful first: approvals to check again, leads left unread, then new commits."""
+    again, covers, notes = recheck(mind, library)
+    lines = [(again, covers)] if again else []
+    lines += unread(mind, library)
+    name, said = plan(mind, library, days)
+    if name:
+        lines.append((name, said))
+    else:
+        notes.append(f"nothing {'new ' if lines else ''}to review: {said}")
+    return lines, notes
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Print the reviews a brief can name.")
-    parser.add_argument("library", nargs="+")
+    parser.add_argument("library", nargs="+", help="its name in the Mind's repos.yaml")
     parser.add_argument("--mind", type=Path, required=True)
     parser.add_argument("--days", type=int, default=90, help="for a first review")
     args = parser.parse_args(argv)
     warnings.simplefilter("ignore", SyntaxWarning)
     for library in args.library:
-        name, said = plan(args.mind, library, args.days)
-        print(f"- {name}\n  # {said}" if name else f"# {library}: nothing to review: {said}")
+        if "/" in library:
+            parser.error(f"{library} is a path: give the library's name, as in repos.yaml")
+    for library in args.library:
+        lines, notes = offers(args.mind, library, args.days)
+        for n, (name, said) in enumerate(lines):
+            # A brief takes one review per library, so only the first is ready to paste.
+            print(f"{'# or: ' if n else '- '}{name}\n  # {said}")
+        for note in notes:
+            print(f"# {library}: {note}")
     return 0
 
 

@@ -1951,7 +1951,8 @@ no task is startable. A review has no lease, pick, PR or close-out: its state is
 toward `max-workers`, `max-sessions` and its own share, and is stopped when a task is
 refused by `max-workers`. It runs with `ATTENTION_BLANK_ENV` blanked and
 `REVIEW_DENY`. It holds `early_close_ready`, and STOP, the shift's end, the late
-sweep and an early close end it. `docs/concepts/remodelling.md` has the rules.
+sweep and an early close end it. `_cloud_review.py` writes the same record for reviews
+that ran in a session of their own. `docs/concepts/remodelling.md` has the rules.
 
 **Autonomic (master orchestrator)'s attention (physiology-life phases 5a and
 5b).** `agents/physiology/_attention.py` holds attention's rules and record;

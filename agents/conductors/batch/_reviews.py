@@ -79,30 +79,28 @@ def _read(path: Path):
         return None
 
 
-def _record(o, slot: Path, mind: Path, rec: dict) -> None:
-    """Check the session's files and queue its findings. Any fault is the
-    review's own result, never the tick's."""
+def settle(folder: Path, mind: Path, rec: dict, reviewer: str) -> list[dict]:
+    """Check one review's two files and write its result into `rec`. Returns the
+    Mind writer's ops for it. Any fault is the review's own result."""
     import _remodelling_findings as findings
+    import _remodelling_record
 
-    folder = session_dir(slot, rec["n"])
     report, assessment = (_read(folder / f) for f in (REPORT_FILE, ASSESSMENT_FILE))
     if not isinstance(report, dict) or not isinstance(assessment, dict):
         rec["error"] = "it left no assessment"
-        return
+        return []
     try:
         if (report.get("base"), report.get("tip")) != (rec["base"], rec["tip"]):
             raise findings.Refused("its report is for other commits")
-        assessment = {**assessment, "reviewer": f"shift {Path(slot).name}"}
-        rows = findings.load(mind, "origin/main")
-        new, left_out = findings.updates(
-            Path(rec["repo"]), rec["library"], report, assessment, rows)
-        outcome = findings.judge(Path(rec["repo"]), report, assessment)
-        findings.apply("".join(json.dumps(r) + "\n" for r in rows.values()), new)
-        for row in new:
-            o._mind_writer.queue_op(Path(slot) / o._mind_writer.LEDGER_DIR, findings.op(row))
+        assessment = {**assessment, "reviewer": reviewer}
+        made = _remodelling_record.check(
+            mind, Path(rec["repo"]), rec["library"], report, assessment,
+            focus=rec.get("focus", ""), ref="origin/main")
+        _remodelling_record.write(mind, made, save=False)
     except Exception as e:  # noqa: BLE001
         rec["error"] = f"its result was refused: {str(e)[:300] or type(e).__name__}"
-        return
+        return []
+    outcome, left_out = made["outcome"], made["left_out"]
     decisions = [f["decision"] for f in outcome["findings"]]
     rec.update(findings={d: decisions.count(d) for d in findings.DECISIONS},
                unassessed=len(outcome["unassessed"]), left_out=left_out,
@@ -110,7 +108,22 @@ def _record(o, slot: Path, mind: Path, rec: dict) -> None:
                pairs={d: [" and ".join(f["paths"]) for f in outcome["findings"]
                           if f["decision"] == d] for d in findings.DECISIONS},
                held={" and ".join(f["paths"]): f["held"] for f in outcome["findings"]
-                     if f["held"]})
+                     if f["held"]},
+               lost_bugs=made["lost_bugs"],
+               **{kind: [{k: b[k] for k in ("evidence", "file", "symptom")} for b in made[kind]]
+                  for kind in ("bugs", "open_bugs")})
+    return made["ops"]
+
+
+def _record(o, slot: Path, mind: Path, rec: dict) -> None:
+    """`settle` for a session of this shift, queued for the one Mind writer."""
+    ops = settle(session_dir(slot, rec["n"]), mind, rec, f"shift {Path(slot).name}")
+    try:
+        for op in ops:
+            o._mind_writer.queue_op(Path(slot) / o._mind_writer.LEDGER_DIR, op)
+    except Exception as e:  # noqa: BLE001
+        rec.pop("findings", None)
+        rec["error"] = f"its result could not be queued: {str(e)[:300] or type(e).__name__}"
 
 
 def poll(o, slot: Path, counters: dict, mind: Path, now: _dt.datetime, *, agents=None,
@@ -275,8 +288,8 @@ def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
             holds[name] = why
             continue
         tried = "another review was running"
-        rec = {**{k: review[k] for k in ("name", "library", "base", "tip", "repo")},
-               "n": len(done) + 1, "key": f"review:{name}", "started": o._iso(now),
+        rec = {**{k: review[k] for k in ("name", "library", "base", "tip", "repo", "focus")},
+               "n": len(done) + 1, "mind": str(mind), "key": f"review:{name}", "started": o._iso(now),
                "state": "running", "session_minutes": MINUTES, "session_tokens": TOKENS}
         done[name] = rec
         counters["sessions"] += 1
@@ -313,11 +326,14 @@ def _cost(counters: dict, rec: dict) -> str:
     return f"{cost}, {round((ended - began).total_seconds() / 60)} min"
 
 
-def _next(waiting: int, unfinished: int) -> str:
+def _next(waiting: int, unfinished: int, bugs: int = 0) -> str:
     out = []
     if waiting:
         out.append(f"rule on {waiting} proposal{'s' if waiting > 1 else ''} "
                    "(`_remodelling_findings.py list` gives each id, `rule` records your words)")
+    if bugs:
+        out.append(f"file or drop {bugs} bug{'s' if bugs > 1 else ''} "
+                   "(`_remodelling_bugs.py list` gives each id)")
     if unfinished:
         out.append(f"name {unfinished} review{'s' if unfinished > 1 else ''} again in a later "
                    "brief if still wanted")
@@ -329,7 +345,7 @@ def digest_lines(brief: dict, counters: dict) -> list[str]:
     the human. `process_remodelling.reviewed` reads the completed ones back from
     the batch record, so a review that found nothing is not repeated, and
     `board/_remodelling_activity.py` reads them all."""
-    out, waiting, unfinished = [], 0, 0
+    out, waiting, unfinished, open_bugs = [], 0, 0, 0
     names = pr.named(brief)
     for name in names:
         rec = (counters.get("reviews") or {}).get(name)
@@ -353,6 +369,13 @@ def digest_lines(brief: dict, counters: dict) -> list[str]:
             out.append(f"- {name} — {pr.COMPLETED}: {n['propose']} proposed, "
                        f"{n['defer']} deferred, {n['preserve']} preserved, "
                        f"{rec['unassessed']} leads not assessed, {rec['gaps']} gaps ({cost})")
+            # A bug is listed until a person files or drops it, whoever saw it first.
+            for kind, said in (("bugs", "bug"), ("open_bugs", "bug still open")):
+                out += [f"  - {said} ({b['evidence']}): {plain(b['file'])}: {plain(b['symptom'])}"
+                        for b in rec.get(kind) or []]
+                open_bugs += len(rec.get(kind) or [])
+            out += [f"  - bug not recorded: {plain(f)}: {plain(why)}"
+                    for f, why in (rec.get("lost_bugs") or {}).items()]
             left_out = rec["left_out"]
             ruling = [p for p in pairs["propose"] if p not in left_out]
             waiting += len(ruling)
@@ -367,10 +390,10 @@ def digest_lines(brief: dict, counters: dict) -> list[str]:
             out += [f"  - not recorded: {plain(p)}: {plain(why)}" for p, why in left_out.items()]
         if rec.get("stop_error"):
             out.append(f"  - {plain(rec['stop_error'])}")
-    return out + [_next(waiting, unfinished)] if names else []
+    return out + [_next(waiting, unfinished, open_bugs)] if names else []
 
 
-_LINE = re.compile(r"^- (\S+ [0-9a-f]+\.\.[0-9a-f]+) — "
+_LINE = re.compile(r"^- (\S+ [0-9a-f]+\.\.[0-9a-f]+(?: (?:unread|recheck))?) — "
                    r"(completed|no result|not run): (.*)$", re.M)
 
 

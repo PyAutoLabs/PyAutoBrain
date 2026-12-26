@@ -25,6 +25,8 @@ COSTS = ("correction", "coordination")
 TEXT = ("reason", "keep_current", "smallest_change", "prediction")
 ALWAYS = TEXT[:2]  # the others may be blank unless a change is proposed
 NOTES = ("differences", "checks", "investigate")
+#: How a reviewer knows about a bug: from the code alone, or by running it.
+EVIDENCE = ("read", "reproduced")
 LISTS = ("costs", "callers", *NOTES)
 MAX_PROPOSALS = 5
 
@@ -182,16 +184,36 @@ def merit(result):
     )
 
 
+def validate_bugs(bugs):
+    """Problems a reviewer noticed that no refactor covers. One entry each."""
+    require(isinstance(bugs, list), "bugs must be a list")
+    for number, bug in enumerate(bugs, 1):
+        require(
+            isinstance(bug, dict) and set(bug) == {"file", "symptom", "evidence"},
+            f"bug {number}: needs file, symptom and evidence",
+        )
+        require(
+            is_text(bug["file"]) and is_text(bug["symptom"]),
+            f"bug {number}: file or symptom is empty",
+        )
+        require(
+            bug["evidence"] in EVIDENCE,
+            f"bug {number}: evidence must be one of {EVIDENCE}",
+        )
+    return bugs
+
+
 def judge(repo, report, assessment):
     validate_report(report)
     require(
         isinstance(assessment, dict)
-        and set(assessment) == {"reviewer", "findings"}
+        and set(assessment) - {"bugs"} == {"reviewer", "findings"}
         and isinstance(assessment["reviewer"], str)
         and assessment["reviewer"].strip()
         and isinstance(assessment["findings"], list),
         "assessment needs a reviewer and a list of findings",
     )
+    bugs = validate_bugs(assessment.get("bugs", []))
     leads = {tuple(lead["paths"]): lead for lead in report["leads"]}
     results = []
     for number, finding in enumerate(assessment["findings"], 1):
@@ -244,6 +266,7 @@ def judge(repo, report, assessment):
         "gaps": report["gaps"],
         "proposals": sum(r["decision"] == "propose" for r in results),
         "findings": results,
+        "bugs": bugs,
         "unassessed": sorted(list(paths) for paths in leads),
     }
 

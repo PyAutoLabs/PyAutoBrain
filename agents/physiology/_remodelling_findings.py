@@ -24,6 +24,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import warnings
 from datetime import date
 from pathlib import Path
@@ -50,6 +51,9 @@ REVIEW = {
 }
 RULING = {"ruling", "words", "source", "day", "tip", "seen", "reopen_on"}
 DECISIONS = ("preserve", "defer", "propose")
+#: A review that reads only some of its range's leads: the ones an earlier review
+#: left unread, or approved findings whose files changed.
+FOCUS = ("unread", "recheck")
 STATES = {"approve": "approved", "defer": "deferred", "decline": "declined"}
 #: Which newly cited commits put a ruling back to the human. A declined finding
 #: needs another correction. An approval stands until the human rules again.
@@ -77,7 +81,10 @@ def _commits(value):
 
 
 def _review_ok(review):
-    if not isinstance(review, dict) or set(review) != REVIEW:
+    # `focus` marks a review of a few chosen pairs. The first version had none.
+    if not isinstance(review, dict) or set(review) - {"focus"} != REVIEW:
+        return False
+    if review.get("focus", FOCUS[0]) not in FOCUS:
         return False
     evidence = review["evidence"]
     costs = evidence.get("costs") if isinstance(evidence, dict) else None
@@ -150,8 +157,8 @@ def finding_id(library, paths):
     return f"{library}:{'|'.join(paths)}"
 
 
-def read(text):
-    """(rows by id, problems by line number)."""
+def read(text, check=validate):
+    """(rows by id, problems by line number). `check` is the ledger's own."""
     rows, problems = {}, []
     for number, line in enumerate(text.splitlines(), 1):
         try:
@@ -159,7 +166,7 @@ def read(text):
         except (ValueError, RecursionError):
             problems.append(f"line {number}: not JSON")
             continue
-        found = validate(row)
+        found = check(row)
         if not found and row[KEY] in rows:
             found = [f"a second row for {row[KEY]}"]
         problems += [f"line {number}: {problem}" for problem in found]
@@ -168,20 +175,20 @@ def read(text):
     return rows, problems
 
 
-def load(mind, ref=None):
+def load(mind, ref=None, ledger=FINDINGS_JSONL, check=validate):
     """The recorded rows, in the working tree or at `ref` when the Mind is a Git
     checkout that has it. Refuses when any line cannot be read."""
-    path = Path(mind) / FINDINGS_JSONL
+    path = Path(mind) / ledger
     try:
-        if ref and _exists(mind, ref, FINDINGS_JSONL):
-            text = git(mind, "show", f"{ref}:{FINDINGS_JSONL}").decode("utf-8")
+        if ref and _exists(mind, ref, ledger):
+            text = git(mind, "show", f"{ref}:{ledger}").decode("utf-8")
         else:
             text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:
         raise Refused(f"{path}: {error}") from error
-    rows, problems = read(text)
+    rows, problems = read(text, check)
     if problems:
         raise Refused(f"{path} has unreadable records: " + "; ".join(problems))
     return rows
@@ -220,6 +227,14 @@ def state(row):
         return STATES[row["rulings"][-1]["ruling"]]
     latest = row["reviews"][-1]["decision"]
     return "awaiting-ruling" if latest == "propose" else "noted"
+
+
+def reviewed_since_approval(row):
+    """Whether the standing approval answered an earlier review than the latest, so
+    that nothing can act on it until the human rules again."""
+    return state(row) == "approved" and row["rulings"][-1].get("review") != digest(
+        row["reviews"][-1]
+    )
 
 
 def is_ancestor(repo, old, new):
@@ -288,8 +303,9 @@ def _same_pair(row, paths, follows, moved):
     return sorted(moved.get(path, path) for path in old) == new
 
 
-def _review(outcome, finding):
+def _review(outcome, finding, focus=""):
     return {
+        **({"focus": focus} if focus else {}),
         **{key: outcome[key] for key in ("reviewer", "base", "tip", "gaps")},
         **{
             key: finding[key]
@@ -326,7 +342,7 @@ def _exists(repo, tip, path):
     return True
 
 
-def updates(repo, library, report, assessment, rows, main="origin/main"):
+def updates(repo, library, report, assessment, rows, main="origin/main", focus=""):
     """(upsert rows that record this review, {pair: why it was left out})."""
     outcome = judge(repo, report, assessment)
     check_report(repo, report, main)
@@ -337,7 +353,7 @@ def updates(repo, library, report, assessment, rows, main="origin/main"):
     }
     out, left_out = [], {}
     for finding in outcome["findings"]:
-        paths, review = finding["paths"], _review(outcome, finding)
+        paths, review = finding["paths"], _review(outcome, finding, focus)
         if any(review in row["reviews"] for row in rows):
             continue
         name = " and ".join(paths)
@@ -454,27 +470,40 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
 # --- writing -------------------------------------------------------------------
 
 
-def op(row):
+def op(row, ledger=FINDINGS_JSONL, union=LINKS):
     """The Mind writer's op for one upsert row."""
     return {
         "op": "jsonl-upsert",
-        "path": FINDINGS_JSONL,
+        "path": ledger,
         "key": KEY,
         "row": row,
-        "union": list(LINKS),
+        "union": list(union),
     }
 
 
-def apply(text, new_rows):
+def apply(text, new_rows, check=validate, union=LINKS):
     """`text` with the upserts applied. Refuses to produce an unreadable file."""
     import _mind_writer  # `process_adaptation` put its directory on the path
 
     for row in new_rows:
-        text = _mind_writer.jsonl_upsert(text, KEY, row, LINKS)
-    problems = read(text)[1]
+        text = _mind_writer.jsonl_upsert(text, KEY, row, union)
+    problems = read(text, check)[1]
     if problems:
         raise Refused("the result would not be readable: " + "; ".join(problems))
     return text
+
+
+def write(mind, ledger, new_rows, check=validate, union=LINKS, save=True):
+    """Apply the upserts to one ledger of this Mind checkout. Without `save`, only
+    check that they would leave it readable."""
+    path = Path(mind) / ledger
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    result = apply(text, new_rows, check, union)
+    if save and new_rows:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fresh = path.with_suffix(".tmp")
+        fresh.write_text(result, encoding="utf-8")
+        os.replace(fresh, path)
 
 
 def _library(mind, name, repo):
@@ -503,6 +532,8 @@ def _describe(row, repo, tip):
     if repo:
         changed = {True: "changed", False: "unchanged", None: "unknown"}
         lines.append(f"  files since review: {changed[stale(repo, row, tip)]}")
+    if reviewed_since_approval(row):
+        lines.append("  reviewed again since you approved it: it needs a new ruling")
     return "\n".join(lines)
 
 
@@ -515,6 +546,7 @@ def main(argv=None):
     record.add_argument("repo", type=Path)
     record.add_argument("report", type=Path)
     record.add_argument("assessment", type=Path)
+    record.add_argument("--focus", choices=FOCUS, default="", help="as the plan named it")
     rule = verbs.add_parser("rule", help="record the human's ruling")
     rule.add_argument("id")
     rule.add_argument("ruling", choices=STATES)
@@ -542,13 +574,22 @@ def main(argv=None):
                     print(_describe(row, args.repo, args.tip))
             return 0
         if args.verb == "record":
-            new, left_out = updates(
+            here = str(Path(__file__).resolve().parent)
+            if here not in sys.path:
+                sys.path.append(here)
+            import _remodelling_record  # here, as it reads this module
+
+            made = _remodelling_record.check(
+                args.mind,
                 args.repo,
                 _library(args.mind, args.library, args.repo),
                 _load_json(args.report),
                 _load_json(args.assessment),
-                rows,
+                focus=args.focus,
             )
+            _remodelling_record.write(args.mind, made, save=args.write)
+            new = made["ops"]
+            left_out = {**made["left_out"], **{f"bug in {f}": w for f, w in made["lost_bugs"].items()}}
         else:
             if args.id not in rows:
                 raise Refused(f"no finding {args.id}")
@@ -556,14 +597,7 @@ def main(argv=None):
                 rows[args.id], args.ruling, args.words, args.source, args.day, args.reopen_on
             )
             new = [update] if update else []
-        path = args.mind / FINDINGS_JSONL
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-        result = apply(text, new)
-        if args.write and new:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fresh = path.with_suffix(".tmp")
-            fresh.write_text(result, encoding="utf-8")
-            os.replace(fresh, path)
+            write(args.mind, FINDINGS_JSONL, new, save=args.write)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
     for name, why in left_out.items():
