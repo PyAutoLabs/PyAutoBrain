@@ -627,14 +627,14 @@ def _epic_mind(tmp_path: Path, *, issued=False) -> tuple[Path, dict[str, str]]:
     mind = tmp_path / "mind"
     p = {"p15d": _write(mind, "p15d", epic="orchestra", phase="15d")}
     p["p5"] = _write(mind, "p5", epic="orchestra", phase="5",
-                     blocked_by="PyAutoLabs/PyAutoHeart#871 (phase 15d)" if issued
+                     blocked_by="example-org/PyAutoHeart#871 (phase 15d)" if issued
                      else f"{p['p15d']} (ship 15d first)")
     p["p15e"] = _write(mind, "p15e", epic="orchestra", phase="15e", blocked_by=p["p5"])
     if issued:
         (mind / "active").mkdir()
         (mind / p["p15d"]).rename(mind / "active" / "p15d.md")
         (mind / "active.md").write_text(
-            "## phase-15d\n- issue: https://github.com/PyAutoLabs/PyAutoHeart/issues/871\n"
+            "## phase-15d\n- issue: https://github.com/example-org/PyAutoHeart/issues/871\n"
             "- prompt: active/p15d.md\n")
         p["p15f"] = _write(mind, "p15f", epic="orchestra", phase="15f")
     return mind, p
