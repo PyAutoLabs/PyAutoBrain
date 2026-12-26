@@ -13,11 +13,18 @@ Your folder: {folder}
 1. Read "Judge the leads" in {guide}. It says what an assessment holds.
 2. Make the report. Do not edit it:
    `python3 {discovery} {repo} {base} {tip} {limits} > {folder}/report.json`
-3. Group the leads by commit first: one change across several files makes many
-   leads. Then read the most promising pairs in the code at the tip, and the
-   commits they cite. Read committed objects (`cd {repo}`, then `git show`,
-   `git log`). The working tree may be on another branch.
-4. Write `{folder}/assessment.json`, in one go: a temporary file in your folder,
+3. Print the order to read the leads in: `{reading}`
+   {focus}
+   Read the first ones in that order, then the few picked from the rest, then on
+   down the list while there is time. Those left over are saved for a later review.
+   One change across several files makes many leads, so read each commit once. Read
+   the pair in the code at the tip and the commits it cites, as committed objects
+   (`cd {repo}`, then `git show`, `git log`). The working tree may be on another
+   branch.
+4. Put every fault you notice on the way in `bugs`, even when you leave the pair
+   alone. Say `reproduced` only if you ran something that showed it. A bug you
+   mention only in `investigate` or `reason` is easily lost.
+5. Write `{folder}/assessment.json`, in one go: a temporary file in your folder,
    then a rename. Writing it ends your session, so do it last. Leave time for it:
    a short honest assessment is worth more than an unfinished one.
 

@@ -9,7 +9,8 @@ finding stands now. A review recorded by a shift carries that shift's name, so
 the two are compared, and any difference is published as a problem.
 
 `handoffs` says where each approved finding's prompt has got to, read from the
-Mind's own prompts and records.
+Mind's own prompts and records. `bugs_open` and `leads_unread` count what earlier
+reviews noticed, or left, that nobody has dealt with yet.
 
 Writes `activity.json` only: `schema_version` 1, additive changes only. The
 reviewer's own prose stays in the Mind.
@@ -52,8 +53,11 @@ def shown(text: str) -> str:
 
 def recorded(rows: dict, slot: str, name: str) -> list[tuple[str, dict]]:
     """[(finding id, review)] the shift `slot` recorded for one named review."""
-    library, _, span = name.partition(" ")
-    base, _, tip = span.partition("..")
+    import process_remodelling
+    scope = process_remodelling.parse_scope(name)
+    if scope is None:
+        return []
+    library, base, tip = scope["library"], scope["base"], scope["tip"]
     return [(key, review) for key, row in rows.items() if row["library"] == library
             for review in row["reviews"]
             if review["reviewer"] == f"shift {slot}"
@@ -145,7 +149,32 @@ def build(mind: Path, now: datetime | None = None) -> dict:
                 reverse=True)
     states = [(row, findings.state(row)) for row in rows.values()]
     return {"generated": now, "shifts": shifts, "unread": unread, "findings": states,
-            "handoffs": handoffs(mind, states)}
+            "handoffs": handoffs(mind, states), **backlog(mind)}
+
+
+def backlog(mind: Path) -> dict:
+    """{bugs_open, leads_unread}: counts, each None when its ledger cannot be read."""
+    import _remodelling_bugs as bugs
+    import _remodelling_leads as leads
+    out = {}
+    for key, count in (
+            ("bugs_open", lambda: sum(map(bugs.is_open, bugs.load(mind).values()))),
+            ("leads_unread", lambda: sum(len(r["pairs"]) for r in leads.load(mind).values()))):
+        try:
+            out[key] = count()
+        except Exception:  # noqa: BLE001 — the rest of the feed still stands
+            out[key] = None
+    return out
+
+
+def rule_again(data: dict) -> list:
+    """The findings reviewed again since the human approved them, unless the work is
+    already under way or done: the approval no longer lets anything start."""
+    findings = _modules()[3]
+    settled = {h["id"] for h in data.get("handoffs") or []
+               if h["stage"] in ("active", "complete", "removed")}
+    return [row for row, _state in data["findings"]
+            if row["id"] not in settled and findings.reviewed_since_approval(row)]
 
 
 def handoffs(mind: Path, states: list) -> list[dict] | None:
@@ -174,6 +203,9 @@ def _next_action(data: dict, waiting: int) -> str:
     unfiled = sum(h["stage"] == "not filed" for h in data.get("handoffs") or [])
     if unfiled:
         return f"File {unfiled} approved finding{'s' if unfiled > 1 else ''}."
+    bugs = data.get("bugs_open")
+    if bugs:
+        return f"File or drop {bugs} bug{'s' if bugs > 1 else ''} a review noticed."
     if any(s["problems"] for s in data["shifts"]):
         return "Check the shift records that do not add up."
     return "Nothing for you to do."
@@ -185,7 +217,7 @@ def feed(data: dict, blob: str) -> dict:
     if data.get("error"):
         return dict(out, status="unread", next_action="The records could not be read.",
                     decisions=None, findings=None, latest=None, running=None, shifts=[],
-                    unread_records=[], handoffs=None)
+                    unread_records=[], handoffs=None, bugs_open=None, leads_unread=None)
     plain = _modules()[2].plain
 
     def row(s):
@@ -202,14 +234,16 @@ def feed(data: dict, blob: str) -> dict:
 
     decisions = [{"id": shown(r["id"]), "library": shown(r["library"]),
                   "paths": [shown(p) for p in r["paths"]], "state": state}
-                 for r, state in data["findings"] if state in WAITING]
+                 for r, state in [*((r, s) for r, s in data["findings"] if s in WAITING),
+                                  *((r, "reviewed-again") for r in rule_again(data))]]
     counts: dict = {}
     for _row, state in data["findings"]:
         counts[state] = counts.get(state, 0) + 1
     latest = next((s for s in data["shifts"] if s["state"] == "completed"), None)
     running = next((s for s in data["shifts"] if s["state"] in ("running", "unconfirmed")), None)
     return dict(
-        out, status="read", next_action=_next_action(data, len(decisions)),
+        out, bugs_open=data.get("bugs_open"), leads_unread=data.get("leads_unread"),
+        status="read", next_action=_next_action(data, len(decisions)),
         decisions=decisions, findings=counts, latest=row(latest) if latest else None,
         running=dict(row(running), as_of=page._iso(running["live"]["as_of"])) if running else None,
         handoffs=None if data.get("handoffs") is None else [

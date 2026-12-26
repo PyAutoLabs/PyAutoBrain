@@ -53,6 +53,10 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   assessment against them, and remember each finding with the human's rulings in
   Mind's `batches/remodelling/findings.jsonl`. A finding's state is worked out from
   its reviews and rulings, never stored. `_remodelling.py` is the phase 1 pilot.
+  `_remodelling_leads.py` gives the reading order and keeps what a review left unread
+  (`unread.jsonl`), `_remodelling_bugs.py` keeps the bugs it noticed until a person
+  files or drops each (`bugs.jsonl`). `_remodelling_record.py` checks one review and
+  gives every ledger row for it: the watcher, `record` and a cloud record all use it.
   How to use them: `docs/concepts/remodelling.md`.
 - `_remodelling_handoff.py` — writes one refactor prompt for one approved finding,
   with Intake's writer, outside any shift. It refuses an approval that no longer
@@ -61,7 +65,8 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   the Mind's own files and stored nowhere else.
 - `process_remodelling.py` — Remodelling (architecture orchestrator): the reviews a
   brief's `remodelling:` block names (`<library> <base>..<tip>`), why each cannot
-  run, and a planner that prints the lines to name. Its executor, `review`, only
+  run, and a planner that prints the lines to name. A third word, `unread` or
+  `recheck`, limits what it reads. Such a review never counts as covering its range. Its executor, `review`, only
   reads, and the registry refuses it a merge tier. The batch conductor's
   `_reviews.py` runs them.
 - `_metacognition.py` — the Metacognition pilot, **software only** (human,

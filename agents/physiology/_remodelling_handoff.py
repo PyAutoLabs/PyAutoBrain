@@ -141,6 +141,47 @@ def _filed_before(mind, key):
     return True if found.strip() else False if shallow == "false" else None
 
 
+# --- approvals that no longer stand ----------------------------------------------
+
+
+def approvals(mind, library, repo, tip="origin/main", ref="origin/main"):
+    """What the library's approvals need before work can start on them:
+
+    `stale`: [{id, paths, base, change}] whose files changed since the review, to be
+    reviewed again. `paths` are the names at `tip`.
+    `rule`: ids reviewed again since the approval, which only the human can settle.
+    `stuck`: {id: why} for those a review cannot help.
+
+    One whose work is under way, finished or was removed needs nothing here."""
+    out = {"stale": [], "rule": [], "stuck": {}}
+    for row in findings.load(mind, ref).values():
+        if row["library"] != library or findings.state(row) != "approved":
+            continue
+        if progress(mind, row)["stage"] in ("active", "complete", "removed"):
+            continue
+        latest = row["reviews"][-1]
+        if findings.reviewed_since_approval(row):
+            out["rule"].append(row[KEY])
+            continue
+        changed = findings.stale(repo, row, tip)
+        if changed is None:
+            out["stuck"][row[KEY]] = "this clone cannot tell whether its files changed"
+        if not changed:
+            continue
+        moved = findings.renames(repo, latest["tip"], tip)
+        paths = sorted(moved.get(path, path) for path in row["paths"])
+        gone = [path for path in paths if not findings._exists(repo, tip, path)]
+        if gone:
+            out["stuck"][row[KEY]] = f"{' and '.join(gone)} is gone: rule on it again"
+        elif latest["base"] is None:
+            out["stuck"][row[KEY]] = "its review has no base commit"
+        else:
+            out["stale"].append({
+                "id": row[KEY], "paths": paths, "base": latest["base"],
+                "change": latest["judgement"].get("smallest_change", "")})
+    return out
+
+
 # --- whether it may be filed ---------------------------------------------------
 
 

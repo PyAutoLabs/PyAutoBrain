@@ -135,7 +135,8 @@ shared literal lookup keys, more conditional branches or a single returned
 call. A shared key can come from an ordinary dictionary. Branch counts miss
 some kinds of control flow. A similar syntax tree says nothing about units
 or numerical equivalence. Use the recorded symbols and commits to check the
-interpretation. Array ordering is by path and carries no priority.
+interpretation. Array ordering is by path and carries no priority. The
+[reading order](#choose-what-to-read-first) does.
 
 Pairs that include a test file are not leads. A change and its regression test
 often belong together. The scanner counts them in `test_pairs_excluded` and
@@ -164,6 +165,24 @@ the separate syntax comparison.
 Neither example ran science code. Deciding whether an intervention is worth
 its cost belongs to the subsequent human-reviewed assessment.
 
+## Choose what to read first
+
+A review rarely has time for every lead. This prints the order to read them in:
+
+```bash
+python3 agents/physiology/_remodelling_leads.py report.json
+```
+
+Pairs edited together most often come first. A joint edit counts for less when its
+commit appears in many leads, so one sweeping change cannot fill the top. The list
+gives the first 20, then 4 picked from the rest, then the others in order. The same
+report always gives the same list.
+
+On the four libraries reviewed on 26 December 2026, the proposals the human approved
+ranked 1, 3, 3 and 13 in their library. The declined ones ranked 19, 34, 37 and 89.
+That is ten rulings, and nobody knows what the unread leads held. The picked ones are
+there to test the order.
+
 ## Judge the leads
 
 Discovery reports what changed together. A named reviewer then decides what, if
@@ -178,8 +197,9 @@ python3 agents/physiology/_remodelling_judgement.py ../PyAutoFit report.json ass
 
 ### Write an assessment
 
-The file holds a `reviewer` name and a list of `findings`. Assess only the leads
-you have read. The rest appear under `unassessed`. An empty list of findings is
+The file holds a `reviewer` name, a list of `findings` and, if you noticed any, a
+list of [`bugs`](#report-a-bug). Assess only the leads you have read. The rest appear
+under `unassessed`, and are saved for a later review when this one is recorded. An empty list of findings is
 a valid result, and there is no target number of proposals. Every finding has
 all of these fields. `smallest_change` and `prediction` may be empty strings
 unless you propose a change.
@@ -216,6 +236,19 @@ in `<module>` therefore cannot support a proposal by itself.
 
 If part of a change would alter behaviour, describe the part that would not as
 the smallest change and list the rest under `investigate`.
+
+### Report a bug
+
+A review reads enough code to notice faults that no refactor covers. Put each one in
+`bugs`, even when you leave the pair alone:
+
+| Field | What to write |
+| --- | --- |
+| `file` | The file at fault, as it is named at the tip. |
+| `symptom` | What goes wrong, and when. |
+| `evidence` | `reproduced` if you ran something that showed it, else `read`. |
+
+`investigate` is for a question about one finding. Nothing follows it up.
 
 ### What the script does with it
 
@@ -304,8 +337,9 @@ $F list --library PyAutoFit --repo ../PyAutoFit
 $F rule "ID" defer --words "Not worth it yet." --source "chat 2026-12-23" --write
 ```
 
-Without `--write` nothing changes. With it, only that one file changes. Commit it
-with `prompt_sync_push`, like any other Mind state.
+Without `--write` nothing changes. Commit what it writes with `prompt_sync_push`,
+like any other Mind state. `rule` changes that one file. `record` also saves the
+review's [bugs and unread leads](#follow-up-what-a-review-leaves) beside it.
 
 `record` reads the report and the assessment, not the output of the judgement
 script. It runs discovery again and refuses a report that differs, then checks the
@@ -352,6 +386,36 @@ rewritten in the commit that moves it becomes a new finding. If new files later 
 both old names, that new pair cannot be recorded. Two different problems in the same
 pair share one row.
 
+## Follow up what a review leaves
+
+### Bugs
+
+Each bug is a line in the Mind's `batches/remodelling/bugs.jsonl`. It stays open, and
+every digest that reviews its library lists it, until you say what became of it:
+
+```bash
+B="python3 agents/physiology/_remodelling_bugs.py --mind ../PyAutoMind"
+$B list
+$B filed "ID" draft/bug/autofit/the_prompt.md --write
+$B dropped "ID" --reason "It is meant to do that." --write
+```
+
+File the prompt itself with Intake first. A shift cannot close a bug.
+
+### Unread leads
+
+The leads a review did not read are saved in `batches/remodelling/unread.jsonl`, one
+line per reviewed range, best first. The planner offers them before new commits, and
+the review it names reads only those. A pair leaves the list when a review of that
+range, or of a later commit, assesses it.
+
+### Approvals whose files changed
+
+An approval cannot be handed over once either file changes. The planner offers a short
+review of just those pairs, on the commits they were approved on and everything since.
+You then rule again. It skips an approval whose work is under way, finished or was
+removed.
+
 ## Hand an approved finding to Growth
 
 This turns one approved finding into one ordinary refactor prompt. A person runs
@@ -379,7 +443,8 @@ It is refused when:
 - the last ruling is not an approval, or new evidence reopened the finding;
 - it was reviewed again after you approved it, even at the same commit;
 - `origin/main` holds a ruling or review your Mind checkout does not;
-- either file changed on `origin/main` since the review, or the clone cannot tell;
+- either file changed on `origin/main` since the review, or the clone cannot tell. The
+  [planner](#run-reviews-in-a-shift) then offers a short review of it;
 - a prompt for it is under way, or this approval was already filed, even if that
   prompt was later removed;
 - it might change behaviour. That needs its own task.
@@ -404,8 +469,18 @@ First plan, outside any shift. This reads local checkouts and can take a minute:
 python3 agents/physiology/process_remodelling.py --mind ../PyAutoMind PyAutoFit PyAutoArray
 ```
 
-It prints one line per library, from the last reviewed commit to `origin/main`, or
-the last 90 days for a first review. Copy the lines you want into the brief:
+For each library it prints up to three kinds of line, in this order:
+
+| Line ends with | What the review reads |
+| --- | --- |
+| `recheck` | Approved findings whose files have changed. |
+| `unread` | Leads an earlier review of that range did not read. |
+| nothing | All leads from the last reviewed commit to `origin/main`, or the last 90 days for a first review. |
+
+A brief takes one review per library, so the first line is ready to paste and the
+others start with `# or:`. To read new commits first, paste that one. A `recheck` or
+`unread` review never counts as having covered the commits up to its tip. Copy the
+lines you want into the brief:
 
 ```text
   - processes:
@@ -418,8 +493,8 @@ the last 90 days for a first review. Copy the lines you want into the brief:
 ```
 
 Name each library once. The checkout needs both commits, the base behind the tip,
-the tip on `origin/main`, and no earlier review to that tip. `brief --check` says
-what is wrong.
+the tip on `origin/main`, and no earlier review to that tip unless the line ends with
+`recheck` or `unread`. `brief --check` says what is wrong.
 
 ### When a review starts
 
@@ -464,6 +539,7 @@ Every named review has one line: completed, no result or not run, with its token
 and minutes. The line for a completed review is also how a later plan knows the
 range is done, so one that found nothing is listed too. Under it:
 
+- each bug the review noticed, and each older one in that library still open;
 - each proposal waiting for your ruling;
 - each deferred pair, and why a proposal was held;
 - up to five pairs left alone, and a count of the rest;
@@ -473,11 +549,29 @@ range is done, so one that found nothing is listed too. Under it:
 The last line says what is left for you, or that there is nothing. `brief --check`
 refuses a record whose digest has no line, or more than one, for a named review.
 
+### Reviews with no shift
+
+A cloud session can run reviews without a watcher. Nothing then writes a digest, so
+finish with this. It checks each review as the watcher does, then writes the findings,
+bugs, unread leads and a batch record with the usual digest:
+
+```bash
+python3 agents/conductors/batch/_cloud_review.py --mind ../PyAutoMind \
+  --slot 2026-12-26-am --started 2026-12-26T11:54Z --ended 2026-12-26T12:14Z \
+  --review "PyAutoFit d7cf9d49fbbd..a7f2aa9885bd" out/PyAutoFit --write
+```
+
+Give `--review` once per library, with the planner's line and the folder that holds its
+`report.json` and `assessment.json`. Use it instead of `record`, not after it. The slot
+must be free. If one review is refused nothing is written. Without `--write` it prints
+the record. What each review cost is not known, and the digest says so.
+
 ### The activity feed
 
 The Brain board publishes `remodelling/activity.json`. There is no page yet. It
 lists every shift that named a review, what each review found and cost, and the
-findings waiting for you now, and where each approved one has got to.
+findings waiting for you now, and where each approved one has got to. It also counts
+open bugs and saved unread leads.
 
 It reads the digest's Remodelling section and the findings ledger, and compares
 them. A shift goes in `problems` when a review has no single line, when its counts
