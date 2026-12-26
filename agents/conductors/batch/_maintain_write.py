@@ -586,6 +586,14 @@ GROUP_WITNESS = ("every `Source-key:` of this prompt is absent from the next `ma
                  "`cli_noise.json` is the proof")
 
 
+def _title_text(text: str, limit: int = 90) -> str:
+    """`text` cut to a title at the end of a word, marked where it was cut."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(" .,;:([—-") + "…"
+
+
 def draft_text(f, read: dict, today: str, *, target: str, lane: str,
                difficulty: str, unattended: str, review_minutes,
                closed_as=(), also=()) -> str:
@@ -595,7 +603,7 @@ def draft_text(f, read: dict, today: str, *, target: str, lane: str,
     repo and where the fix lands, not every repo that shows it."""
     ev = f.evidence or {}
     lead = "Heart green" if f.source == "release" else "Maintenance"
-    title = f"{lead}: {(ev.get('text') or f.summary)[:90]}"
+    title = f"{lead}: {_title_text(ev.get('text') or f.summary)}"
     head = [f"# {title}", "", f"Type: {WORK_TYPE}", f"Target: {target}"]
     owner = str(ev.get("path_repo") or "") if f.source == "noise" else ""
     repos = [f"- {r}" for r in repos_of(f, also)]

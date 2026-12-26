@@ -176,7 +176,18 @@ _DANGLING = {
     "this", "to", "up", "via", "we", "what", "when", "which", "while",
     "with", "without",
 }
+# The part of `_DANGLING` that also never ends a whole title: "Turn the cache
+# on" and "What the solver is for" are complete, "fix the" is not.
+_CUT_ENDINGS = {"a", "an", "and", "but", "or", "our", "than", "the", "their"}
 TITLE_WORDS = 12
+
+
+def _cut_short(text: str) -> bool:
+    """Whether a heading was cut before it was filed: it leaves a bracket or a
+    backtick open, or its last word is one no title ends with."""
+    last = (text.split() or [""])[-1]   # as written: "Path A" is whole
+    return (text.count("(") > text.count(")") or text.count("`") % 2 == 1
+            or last in _CUT_ENDINGS)
 
 
 def _shorten(words: list) -> str:
@@ -240,7 +251,9 @@ def _title(text: str) -> str:
         words = s.split()
         if not words:
             return "Untitled"
-        return " ".join(words) if len(words) <= TITLE_WORDS else _shorten(words)
+        if len(words) <= TITLE_WORDS and not _cut_short(s):
+            return " ".join(words)
+        return _shorten(words)
     return "Untitled"
 
 
@@ -1960,6 +1973,23 @@ def pending_release(c: dict, mind: Path) -> list:
     return [groups[k] for k in sorted(groups)]
 
 
+def _pending_rows(group: dict) -> list:
+    """The PRs of one library, each once, with every record which names it.
+
+    One PR often closes several tasks, and each task's record carries it."""
+    rows: dict = {}
+    for pr in group["prs"]:
+        row = rows.setdefault(pr["url"], dict(pr, sources=[]))
+        if pr["source"] not in row["sources"]:
+            row["sources"].append(pr["source"])
+    return list(rows.values())
+
+
+def pending_count(groups: list) -> int:
+    """How many rows the Pending release section lists."""
+    return sum(len(_pending_rows(g)) + len(g["gated"]) for g in groups)
+
+
 def _mind_home(mind: Path) -> str:
     """The Mind repo's GitHub home (`https://github.com/<org>/PyAutoMind`).
 
@@ -2366,7 +2396,7 @@ def _dashboard_navigation(c: dict) -> list:
          "count": len(_ordinary(c["records"])) + len(c.get("human_review") or [])},
         {"label": "Recent", "href": "#recent", "count": len(c.get("recent") or [])},
         {"label": "Pending release", "href": "#pending-release",
-         "count": len(c.get("pending_release") or [])},
+         "count": pending_count(c.get("pending_release") or [])},
     ]
 
 
@@ -2615,7 +2645,8 @@ def render_dashboard(c: dict) -> str:
              "loudly rather than silently. Correct the prompt, or add the "
              "keyword to the vocabulary.", "",
              "<details>", "<summary>Unknown theme keywords</summary>", ""]
-            + [f"- `{t}`" for t in c["theme_flags"]]
+            + ["- `{}` — {}".format(*t.split(" — ", 1))
+               for t in c["theme_flags"]]
             + ["", "</details>"])
     if blocks:
         L += ["## Hygiene", ""]
@@ -2686,9 +2717,9 @@ def _pending_release_section(groups: list) -> list:
     for g in groups:
         L += [f"**{_summary_label(g['lib'])}**", ""]
         rows = []
-        for pr in g["prs"]:
+        for pr in _pending_rows(g):
             rows.append(f"- [{pr['label']}]({pr['url']}) — "
-                        f"`{pr['source']}`")
+                        + ", ".join(f"`{s}`" for s in pr["sources"]))
         for row in g["gated"]:
             rows.append(f"- ⏸ waiting: [{_md_inline(row['title'])}]"
                         f"({row['path']})")
@@ -3239,8 +3270,9 @@ def render_dashboard_html(c: dict) -> str:
         for g in groups:
             H.append(f"<h3>{_summary_label(g['lib'])}</h3>")
             items = [f'<li><a href="{_attr(pr["url"])}">{pr["label"]}</a> '
-                     f'<span class="facets">{_summary_label(pr["source"])}</span></li>'
-                     for pr in g["prs"]]
+                     f'<span class="facets">'
+                     f'{_summary_label(", ".join(pr["sources"]))}</span></li>'
+                     for pr in _pending_rows(g)]
             items += [f'<li>⏸ waiting: {link(row["path"], _summary_label(row["title"]))}'
                       "</li>" for row in g["gated"]]
             H.append("<ul>" + "".join(

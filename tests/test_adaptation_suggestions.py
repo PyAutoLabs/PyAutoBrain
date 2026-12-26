@@ -370,7 +370,8 @@ def test_an_unclear_solo_run_lowers_it_and_a_second_stops_it(world, solo):
     assert run(SPEED_ID, "unclear") == 0
     once = _by_id(_suggest(world))[SPEED_ID]
     assert not once["held"] and once["unknown"]["why"].startswith("tried 1 time")
-    assert run(SPEED_ID, "unclear", "--slot", "2026-12-26-solo") == 0
+    # A slot of the past: the first run is in the slot of today, and one slot holds one run.
+    assert run(SPEED_ID, "unclear", "--slot", "2026-12-01-solo") == 0
     assert len(rows()) == 2 and _by_id(_suggest(world))[SPEED_ID]["held"].startswith("stop")
 
 
