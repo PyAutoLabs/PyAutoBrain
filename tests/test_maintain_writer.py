@@ -1366,3 +1366,12 @@ def test_m3b_r_an_under_budget_row_shows_heart_s_leave_threshold():
     assert by["slow:gate:libalpha:Tests"].endswith(
         "470 s, budget 480 s (listed until < 400 s)")
     assert by["slow:gate:libalpha:Docs"].endswith("500 s vs 480 s budget")
+
+
+def test_a_long_title_ends_at_a_word_and_says_it_was_cut():
+    text = ("[over budget] 1 unit test in `test_widgets/point/model/test_point_family.py` "
+            "(PyWidgets; slowest 153 s vs 5 s budget)")
+    title = W._title_text(text)
+    assert len(title) <= 91 and title.endswith("…")
+    assert title[:-1] in text and text[len(title) - 1] in " (;"
+    assert W._title_text("a short summary") == "a short summary"

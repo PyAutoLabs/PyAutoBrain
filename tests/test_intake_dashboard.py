@@ -1072,7 +1072,7 @@ def test_an_unknown_keyword_is_counted_in_hygiene(tmp_path):
     assert [r["unknown_themes"] for r in c["records"]] == [["no-such-theme"]] * 2
     page = _page(mind)
     assert "2 prompt(s) with unknown theme keyword(s)" in page
-    assert "draft/feature/widgets/a.md — unknown theme keyword(s): " \
+    assert "draft/feature/widgets/a.md` — unknown theme keyword(s): " \
         "no-such-theme" in page
 
 
@@ -1428,6 +1428,41 @@ def test_pending_release_renders_on_the_html_page_too(tmp_path):
     assert '<a href="https://github.com/ExampleOrg/Widgets/pull/7">Widgets#7</a>' in html
 
 
+def test_pending_release_lists_a_pr_once_and_counts_what_it_lists(tmp_path):
+    def record(name, pr):
+        return (f"## {name}\n- completed: 2026-01-01\n- pending-release: "
+                f"Sprockets@https://github.com/ExampleOrg/Sprockets/pull/{pr}\n")
+    mind = _mind(tmp_path, complete={
+        "2026/01/one.md": record("one", 3), "2026/01/two.md": record("two", 3),
+        "2026/01/three.md": record("three", 4)})
+    section = _page(mind).split("## Pending release")[1]
+    assert section.count("Sprockets#3]") == 1 and section.count("Sprockets#4]") == 1
+    assert "`complete/2026/01/one.md`, `complete/2026/01/two.md`" in section
+    html = _intake.render_dashboard_html(_intake.census(mind))
+    assert html.count(">Sprockets#3</a>") == 1
+    assert ('board-nav-count">2</span><span class="board-nav-label">Pending release'
+            in html), "two PRs of one library are two rows, not one"
+
+
+@pytest.mark.parametrize("heading, title", [
+    ("Show a pixelized source + fix the", "Show a pixelized source + fix…"),
+    ("Magnification at cluster scale (no meshes", "Magnification at cluster scale…"),
+    ("2 slow tests in `test_refusal.py` (Wid", "2 slow tests in `test_refusal.py`…"),
+    ("Follow-up to issue #322 and Path A", "Follow-up to issue #322 and Path A"),
+    ("Turn the result cache on", "Turn the result cache on"),
+    ("Noise of a bright source (S/N above 100)", "Noise of a bright source (S/N above 100)"),
+])
+def test_a_heading_which_was_cut_is_marked_as_cut(heading, title):
+    assert _intake._title(f"# {heading}\n\nType: bug\n") == title
+
+
+def test_an_unknown_theme_is_not_part_of_the_path(tmp_path):
+    c = _intake.census(_mind(tmp_path))
+    c["theme_flags"] = ["draft/bug/widgets/a.md — unknown theme keyword(s): x, y"]
+    page = _intake.render_dashboard(c)
+    assert "- `draft/bug/widgets/a.md` — unknown theme keyword(s): x, y" in page
+
+
 # --------------------------------------------------------------------------- #
 # the cockpit feed — state.json (board/_state.py, contract v1; PyAutoBrain#418)
 #
@@ -1544,7 +1579,7 @@ def test_seven_navigation_counts_and_nested_review(tmp_path):
         ("Autopilot", 0), ("Start here", 2), ("Epics", len(c["epics"]) + 1),
         ("In flight", c["issued_count"]), ("Planned", 0), ("Backlog", 4),
         ("Recent", len(c["recent"])),
-        ("Pending release", len(c["pending_release"]))]
+        ("Pending release", 0)]
     assert 'style="--nav-columns:8"' in nav
     assert "Human review" not in nav and "Parked" not in nav and "Bundles" not in nav
     backlog = page.split('<a id="backlog"></a>')[1].split('<a id="recent"></a>')[0]
