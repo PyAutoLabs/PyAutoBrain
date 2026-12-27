@@ -25,15 +25,17 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     not `clean`. An unreadable reply or an empty head sha is RED too.
   * PENDING — a check or workflow run has not completed, or GitHub has not
     computed mergeability (`unknown`, or `unstable` while every check reads
-    green), or there are zero checks and the head commit is under
-    `NO_CHECKS_GRACE_S` old (GitHub has not registered its runs yet).
+    green), or the head commit is under `NO_CHECKS_GRACE_S` old and carries
+    zero checks, or commit statuses alone (GitHub has not registered its runs
+    yet; a repository that only has statuses is judged on them after that).
   * GREEN — at least one completed check, every completed check `success`
     (or skipped/neutral, which are listed by name), and `mergeable_state`
     `clean` (or `has_hooks`, GitHub Enterprise's clean with a pre-receive
-    hook). The summary then prints the full head sha: pin the merge to it.
+    hook).
   * MERGED — the PR is already merged: `MERGED (<sha>, <when>, by <who>)`,
     from the PR read alone (its checks decide nothing now), never GREEN.
     `/prm` skips the merge and goes on to the close-out (PyAutoBrain#790).
+Every summary ends with the full head sha: the merge is pinned to it.
 
 The watcher's network surface is `gh pr checks` only (AUTONOMY.md "The
 watcher's network surface"), so `pr_health` keeps that read and hands its rows
@@ -72,7 +74,7 @@ EXIT_USAGE = 64
 UNTIL_POLL_S = 30
 UNTIL_MAX_S = 540
 #: Zero checks this soon after the head commit's committer time is PENDING, not
-#: RED. A commit time this far ahead of our clock is skew; further is not
+#: RED, and commit statuses alone are PENDING, not GREEN. A commit time this far ahead of our clock is skew; further is not
 #: believed. A commit pushed later than this after it was made still reads RED.
 NO_CHECKS_GRACE_S = 120
 CLOCK_SKEW_S = 60
@@ -130,7 +132,8 @@ def judge(checks: list, *, mergeable_state: str | None = None,
     `checks` are rows `{name, kind, status, conclusion}` (`status`
     `completed` or not). `read_mergeable=False` judges the checks alone (the
     watcher's `gh pr checks` read carries no mergeability). `head_age_s` is
-    the head commit's age; without it zero checks is RED, whatever the time."""
+    the head commit's age; without it zero checks is RED, whatever the time,
+    and commit statuses alone are PENDING."""
     reasons: list[dict] = []
 
     def add(level, code, detail):
@@ -149,6 +152,10 @@ def judge(checks: list, *, mergeable_state: str | None = None,
         add(RED, code, ", ".join(names))
     in_grace = (not checks and head_age_s is not None
                 and -CLOCK_SKEW_S <= head_age_s < NO_CHECKS_GRACE_S)
+    # A status can land before Actions registers its runs. Here a passing
+    # verdict is at stake, so an unreadable or future commit time waits too.
+    runs_awaited = (bool(checks) and all(c.get("kind") == "status" for c in checks)
+                    and (head_age_s is None or head_age_s < NO_CHECKS_GRACE_S))
     if odd:
         add(RED, "check-unrecognised", "conclusion this reader does not know: "
             + ", ".join(f"{c['name']} ({c['conclusion'] or 'none'})" for c in odd))
@@ -164,6 +171,11 @@ def judge(checks: list, *, mergeable_state: str | None = None,
     elif not success and not red and not odd:
         add(RED, "skipped-only", "every check was skipped — nothing ran: "
             + ", ".join(c["name"] for c in skipped))
+    if runs_awaited:
+        add(PENDING, "no-runs-yet", "only commit statuses on the head sha: no workflow "
+            "run or check run yet (the statuses decide alone once the commit is "
+            f"{NO_CHECKS_GRACE_S} s old; its age: "
+            + ("unreadable" if head_age_s is None else f"{int(head_age_s)} s") + ")")
 
     state = str(mergeable_state or "").lower() or "unknown"
     note = None
@@ -181,7 +193,7 @@ def judge(checks: list, *, mergeable_state: str | None = None,
                 f"GitHub has not computed mergeability (mergeable_state {state})")
         elif state in MERGE_CLEAN:
             pass
-        elif pending or in_grace:
+        elif pending or in_grace or runs_awaited:
             pass  # blocked/unstable while checks run is GitHub waiting on them
         elif state == "unstable":
             add(PENDING, "mergeable-unstable", "mergeable_state unstable while every "
@@ -326,7 +338,7 @@ def collect(repo: str, sha: str, run) -> list:
 
 def head_age(repo: str, sha: str, run, now: _dt.datetime) -> float | None:
     """Seconds since the head commit's committer time, or None when it cannot
-    be read: an unknown age never earns the grace."""
+    be read: an unknown age never softens a RED or passes statuses alone."""
     try:
         got = _gh(run, f"repos/{repo}/commits/{sha}", "--jq", "{date: .commit.committer.date}")
         return (now - parse_until(got[0]["date"])).total_seconds()
@@ -350,7 +362,8 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
-        age = None if rows else head_age(repo, sha, run, (now or _utcnow)())
+        age = head_age(repo, sha, run, (now or _utcnow)()) \
+            if all(r["kind"] == "status" for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
     state = "draft" if pr.get("draft") and pr.get("state") == "open" else pr.get("mergeable_state")
@@ -376,11 +389,13 @@ def _refused(code: str, detail: str) -> dict:
 
 
 def summary(v: dict) -> str:
-    sha = (v.get("sha") or "")[:10] or "no sha"
+    full = v.get("sha") or ""
+    sha = full[:10] or "no sha"
     if v["verdict"] == MERGED:
         return (f"{v['pr']} @ {sha} — MERGED ({(v.get('merge_sha') or '?')[:10]}, "
                 f"{v.get('merged_at') or '?'}, by {v.get('merged_by') or '?'})\n"
-                "  merge: already merged — skip the merge, go to the close-out")
+                "  merge: already merged — skip the merge, go to the close-out\n"
+                f"  head: {full or 'none'}")
     lines = [f"{v['pr']} @ {sha} — {v['verdict']}"]
     c = v.get("counts") or {}
     if c:
@@ -400,8 +415,8 @@ def summary(v: dict) -> str:
         where = " — ".join(x for x in (log, row["url"]) if x)
         if where:
             lines.append(f"  log: {row['name']}: {where}")
-    if v["verdict"] == GREEN:
-        lines.append(f"  judged head: {v.get('sha')} (merge with --match-head-commit)")
+    if full:   # every verdict: a human may waive a RED, and that merge is pinned too
+        lines.append(f"  judged head: {full} (merge with --match-head-commit)")
     return "\n".join(lines)
 
 

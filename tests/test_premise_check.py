@@ -280,6 +280,26 @@ def test_a_path_removed_before_the_draft_was_filed_is_not_evidence(tmp_path, fil
     assert "pkg/old.py" in (gone + old)[0]
 
 
+@pytest.mark.parametrize("order", [("alpha", "beta"), ("beta", "alpha")])
+def test_a_removal_after_filing_counts_whichever_repo_is_listed_first(tmp_path, order):
+    root = tmp_path / "root"
+    for name, day in (("alpha", "2025-03-01"), ("beta", "2026-10-01")):
+        repo = _repo(root, name, {"pkg/old.py": "x = 1\n", "pkg/a.py": "y = 1\n"},
+                     date="2025-01-01T12:00:00Z")
+        (repo / "pkg" / "old.py").unlink()
+        _git(repo, "commit", "-q", "-am", "drop old", date=f"{day}T12:00:00Z")
+    d = _draft(tmp_path, "alpha", "Edit `pkg/a.py`.", witness="`pkg/old.py` is back")
+    d.write_text(d.read_text().replace("- alpha\n", "".join(f"- {r}\n" for r in order)))
+    res = _premise.check(d, root, fetch=False, offline=True)
+    assert res["status"] == "obsolete", res
+    assert any(e.startswith("GONE pkg/old.py — beta:") for e in res["evidence"])
+    # With no removal since, the older one is still reported.
+    d.write_text(d.read_text().replace("Filed: 2026-09-15", "Filed: 2026-11-01"))
+    res = _premise.check(d, root, fetch=False, offline=True)
+    assert res["status"] == "ok", res
+    assert any(e.startswith("removed before 2026-11-01") for e in res["evidence"])
+
+
 def test_a_crashing_check_is_unknown_and_exit_0(tmp_path, monkeypatch, capsys):
     root = _demo(tmp_path)
     mind, f = _mind_with(tmp_path, DEMO_DRAFT)

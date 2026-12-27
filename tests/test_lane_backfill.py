@@ -49,6 +49,9 @@ _spec.loader.exec_module(lb)
     ("Clean up the stale worktrees and clones on RAL.", "ral"),
     ("Delete the p2/p3 mirrors from the RAL.", "ral"),
     ("**RAL leftover cleanup.** The clones are still present.", "ral"),
+    ("rsync the outputs from RAL.", "ral"),
+    # ...an aside after a negation does not swallow the next clause:
+    ("Not the laptop - it is slow - re-run this on RAL.", "ral"),
 ])
 def test_intake_infers_the_new_lane_words(text, lane):
     assert _intake.infer_lane(text) == lane
@@ -71,6 +74,13 @@ def test_intake_infers_the_new_lane_words(text, lane):
     "The clones were deleted from RAL in September.",
     "Do not clean up the worktrees on RAL.",
     "Remove the dead branch in the parser; the RAL notes stay.",
+    # Documentation about RAL, not work on it:
+    "Delete the section on RAL in AGENTS.md.",
+    "Remove the hard dependence on RAL from the docs.",
+    "Wire `hpc/sync publish` (on RAL by default) into the card.",
+    # The dash opens an aside inside the negated clause:
+    "Do not - under any circumstances - re-run this on RAL.",
+    "Never — whatever the queue says — run this on RAL.",
 ])
 def test_intake_stays_narrow(text):
     assert _intake.infer_lane(text) == "any"

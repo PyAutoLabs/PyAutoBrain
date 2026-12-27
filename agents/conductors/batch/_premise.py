@@ -489,7 +489,15 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
             if where.endswith(".py"):
                 scripts.append((v.name, where))
             continue
-        dele = next(((v, d) for v in targets if (d := v.deleted(tok))), None)
+        # A removal since the draft was filed, in any named repo, outranks an
+        # older one: the order `Repos:` lists them in decides nothing.
+        dele = None
+        for v in targets:
+            d = v.deleted(tok)
+            if d and (dele is None or d["day"] >= since):
+                dele = (v, d)
+                if d["day"] >= since:
+                    break
         if dele and dele[1]["moved_to"]:
             v, d = dele
             moved.append(f"{token} → {v.name}:{d['moved_to']} ({d['commit'].split()[0]})")

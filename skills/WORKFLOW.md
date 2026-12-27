@@ -103,10 +103,12 @@ Mind paths are relative to its resolved checkout (`active.md`, `planned.md`,
 scripts, never hand-rolled transitions. `prompt_sync_push "<message>" <path>...`
 commits only the paths it is given and refuses while the checkout holds any
 other change. If those are another session's, never `git add -A`, stash or
-commit them: write from a temporary worktree on `origin/main` instead
-(`git worktree add --detach <tmp> origin/main`, edit there, then
+commit them: write from a temporary worktree instead. A local session uses
+`main` (`git worktree add --detach <tmp> origin/main`, edit there, then
 `PROMPT_REPO=<tmp> PROMPT_SYNC_PUSH_TO=main prompt_sync_push ...`; the full
-route is beside the helper in Mind's `REFERENCE.md`).
+route is beside the helper in Mind's `REFERENCE.md`). A branch-scoped session
+(`claude/**`, `codex/**`) never pushes Mind's `main`: it starts the worktree at
+`origin/<its branch>` and names `PROMPT_SYNC_PUSH_TO=<its branch>`.
 
 Local tasks use `bin/worktree.sh` and `feature/<task-name>` branches:
 `worktree_check_conflict` fails closed when it cannot read the registry and

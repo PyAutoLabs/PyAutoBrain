@@ -333,18 +333,70 @@ def test_has_hooks_is_clean():
     assert v["verdict"] == cv.GREEN and v["reasons"] == []
 
 
-def test_a_green_summary_ends_with_the_full_sha_the_merge_is_pinned_to():
-    assert SHA in cv.summary(verdict(FakeGh(GREEN_RUNS))).splitlines()[-1]
-    assert SHA not in cv.summary(verdict(FakeGh([])))
+@pytest.mark.parametrize("gh,expected", [
+    (dict(runs=GREEN_RUNS), "GREEN"),
+    (dict(), "RED"),                       # no-checks: the RED a human may waive
+    (dict(runs=GREEN_RUNS, pr={"mergeable_state": "unknown"}), "PENDING"),
+    (dict(pr={"merged": True, "state": "closed"}), "MERGED"),
+])
+def test_every_summary_ends_with_the_full_sha_the_merge_is_pinned_to(gh, expected):
+    v = verdict(FakeGh(**gh))
+    assert v["verdict"] == getattr(cv, expected)
+    assert SHA in cv.summary(v).splitlines()[-1]
 
 
-def test_every_prm_merge_call_is_pinned_to_the_judged_head():
+OK_STATUS = [{"context": "docs/rtd", "state": "success", "target_url": "https://rtd/1"}]
+
+
+@pytest.mark.parametrize("age,expected", [
+    (5, "PENDING"), (119, "PENDING"), (-86400, "PENDING"),    # dated tomorrow: wait
+    (120, "GREEN"), (86400, "GREEN"),      # a repository that only has statuses
+])
+def test_statuses_alone_wait_for_the_first_run_inside_the_grace(age, expected):
+    """A third-party status can land before Actions registers its runs."""
+    when, now = _committed(age)
+    for state in ("clean", "blocked"):
+        v = cv.verdict_for(REF, run=FakeGh(statuses=OK_STATUS, committed=when,
+                                           pr={"mergeable_state": state}),
+                           sleep=lambda s: None, now=now)
+        if expected == "PENDING":
+            assert v["verdict"] == cv.PENDING and codes(v) == ["no-runs-yet"], state
+        else:
+            assert v["verdict"] == (cv.GREEN if state == "clean" else cv.RED), state
+
+
+def test_the_statuses_only_wait_never_hides_a_red_or_delays_a_run():
+    when, now = _committed(5)
+
+    def fresh(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, **kw),
+                              sleep=lambda s: None, now=now)
+    failed = [dict(OK_STATUS[0], state="failure")]
+    assert fresh(statuses=failed)["verdict"] == cv.RED
+    assert fresh(statuses=OK_STATUS, runs=GREEN_RUNS)["verdict"] == cv.GREEN
+    app = [{"id": 9, "name": "lint", "status": "completed", "conclusion": "success"}]
+    assert fresh(statuses=OK_STATUS, extra_checks=app)["verdict"] == cv.GREEN
+    # A commit time that cannot be read is not proof that the window is over.
+    unread = fresh(statuses=OK_STATUS, fail_on=f"/commits/{SHA}")
+    assert unread["verdict"] != cv.GREEN
+    undated = cv.verdict_for(REF, run=FakeGh(statuses=OK_STATUS, committed=None),
+                             sleep=lambda s: None, now=now)
+    assert undated["verdict"] == cv.PENDING and codes(undated) == ["no-runs-yet"]
+
+
+def test_every_documented_merge_call_is_pinned_to_the_judged_head():
     """A push between the verdict and the merge must not merge unjudged."""
-    calls = [line for name in ("prm.md", "reference.md")
-             for line in (BRAIN_HOME / "skills" / "prm" / name).read_text(
-                 encoding="utf-8").splitlines() if re.search(r"gh pr merge <\w+>", line)]
-    assert len(calls) >= 4
-    assert [c for c in calls if "--match-head-commit <judged sha>" not in c] == []
+    pages = {p.relative_to(BRAIN_HOME).as_posix(): p.read_text(encoding="utf-8")
+             for p in (BRAIN_HOME / "skills").rglob("*.md")}
+    calls = [(name, m.group(0), " ".join(text[m.start():m.start() + 200].split()))
+             for name, text in pages.items()
+             for m in re.finditer(r"gh pr merge <\w+>|merge_method=merge", text)]
+    assert {n for n, _, _ in calls} >= {f"skills/{p}" for p in (
+        "prm/prm.md", "prm/reference.md", "GITHUB_ACCESS.md",
+        "ship_library/reference.md", "ship_workspace/reference.md")}
+    assert [(n, near) for n, call, near in calls
+            if not re.match(r"[^`|]*--match-head-commit <judged sha>" if "gh pr" in call
+                            else r"[^`|]*-f sha=<judged sha>", near)] == []
 
 
 # --- the CLI ---------------------------------------------------------------------------
@@ -394,6 +446,7 @@ def test_every_close_out_path_knows_merged():
     prm = (BRAIN_HOME / "skills" / "prm" / "prm.md").read_text(encoding="utf-8")
     step2 = prm.split("## 2.", 1)[1].split("## 3.", 1)[0]
     assert "**MERGED** (exit 3" in step2 and "skip the merge" in step2
-    sys.path.insert(0, str(BRAIN_HOME / "agents" / "conductors" / "batch"))
+    for home in ("faculties/sizing", "conductors/batch"):
+        sys.path.insert(0, str(BRAIN_HOME / "agents" / home))
     import _digest  # noqa: E402
     assert _digest.health_word({"verdict": cv.MERGED, "reasons": []}) == "MERGED"

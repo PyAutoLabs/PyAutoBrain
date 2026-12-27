@@ -751,8 +751,12 @@ _RUN_VERBS = (r"(?i:run|runs|ran|running|re-?run|reruns?|time|timed|profile[sd]?
 
 
 #: Housekeeping on a remote filesystem needs a login there as much as a run
-#: does. Imperative forms only: "deleted from RAL" is history.
-_SITE_VERBS = r"(?i:clean(?:ing)?[ -]?up|delete|remove|prune|r?sync)"
+#: does. Imperative forms only: "deleted from RAL" is history. What is cleaned
+#: must be something on a disk, named right before "on RAL": "delete the section
+#: on RAL" is documentation work.
+_SITE_VERBS = r"(?i:clean(?:ing)?[ -]?up|delete|remove|prune|rsync)"
+_SITE_OBJECTS = (r"(?i:clones?|checkouts?|worktrees?|mirrors?|files?|folders?|"
+                 r"director(?:y|ies)|outputs?|leftovers?)")
 #: The one resource that is a filesystem as well as a processor.
 _SITES = "RAL"
 
@@ -762,8 +766,9 @@ def _requirement_patterns(names: str) -> tuple:
     # the Witness:, a submit or a need — never a bare "on the HPC".
     placed = "|".join(n for n in names.split("|") if n != "HPC")
     site = () if _SITES not in names.split("|") else (
-        re.compile(rf"\b{_SITE_VERBS}\b[^.\n]{{0,60}}?\b(?:on|from)\s+(?:the\s+)?{_SITES}\b"),
-        re.compile(rf"\b{_SITES}\b[^.\n]{{0,20}}?\b(?i:clean[ -]?up)\b"),
+        re.compile(rf"\b{_SITE_VERBS}\b[^.\n]{{0,60}}?\b{_SITE_OBJECTS}\s+"
+                   rf"(?:on|from)\s+(?:the\s+)?{_SITES}\b"),
+        re.compile(rf"\b{_SITES}\s+(?:{_SITE_OBJECTS}\s+)?(?i:clean[ -]?up)\b"),
     )
     return site + (
         re.compile(rf"\b{_RUN_VERBS}\b[^.\n]{{0,40}}?\b(?:on|with)\s+"
@@ -783,10 +788,21 @@ _NEGATION = re.compile(r"\bnot\b|n't\b|\bno longer\b|\bunaffected\b|\bwithout\b"
 _CLAUSE_END = re.compile(r"[.\n;—]|\s(?:–|--?)\s")
 
 
+#: A dash straight after the negation word opens an aside; what it negates
+#: comes after the aside: "do not - under any circumstances - re-run this".
+_OPEN_NEGATION = re.compile(r"(?:\b(?:not|never|without)|n't)$", re.I)
+
+
 def _negated(text: str, start: int, end: int) -> bool:
     """A negation word in the same clause as the match."""
     line = text.rfind("\n", 0, start) + 1
-    lo = max((m.end() for m in _CLAUSE_END.finditer(text, line, start)), default=line)
+    ends = list(_CLAUSE_END.finditer(text, line, start))
+    lo = ends[-1].end() if ends else line
+    for m in reversed(ends[-2:]):   # the dash before the match, and its pair
+        if m.group().strip() in (".", ";"):
+            break
+        if _OPEN_NEGATION.search(text[line:m.start()].rstrip()):
+            return True
     after = _CLAUSE_END.search(text, end)
     return bool(_NEGATION.search(text[lo:after.start() if after else len(text)]))
 

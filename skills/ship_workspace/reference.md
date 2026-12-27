@@ -85,12 +85,14 @@ first breaks `main` for anyone who pulls it before the library.
 gh pr view <library-PR-url> --json state --jq '.state'
 ```
 
-- `MERGED` → offer to merge the workspace PR (`gh pr merge <n> --merge`).
+- `MERGED` → offer to merge the workspace PR
+  (`gh pr merge <n> --merge --match-head-commit <judged sha>`, the full sha
+  `pyauto-brain ci-verdict` prints).
 - `OPEN` / anything else → **refuse to merge**; display the block (library PR
   URL + state, workspace PR URL) and tell the user to merge the library first.
   Do **not** use `--auto` as a workaround — the gate is manual by design.
 
-Standalone (no upstream PR): just offer `gh pr merge <n> --merge`. If the user
+Standalone (no upstream PR): just offer the same pinned merge. If the user
 declines, leave the PR open.
 
 ## Issue completion + Mind state

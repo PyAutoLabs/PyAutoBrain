@@ -15,12 +15,17 @@ Hermetic: a fictional Mind and a fictional PyAutoMemory in tmp_path.
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from _helpers import load_module
 
 BRAIN_HOME = Path(__file__).resolve().parents[1]
 _intake = load_module("_intake_memory_under_test", "agents/conductors/intake/_intake.py")
+import _sizing  # noqa: E402 — on sys.path once intake is loaded
 
 RAW = ("Add a substructure lensing subhalo mass function fit so the subhalo "
        "detection sensitivity map can be produced from a fitted lens model.")
@@ -334,13 +339,26 @@ def test_apply_into_a_mind_worktree_cites_the_workspace_memory(tmp_path, monkeyp
     assert "wiki/lensing/concepts/subhalo.md" in line
 
 
-def test_unresolvable_memory_costs_the_citations_not_the_prompt(
-        tmp_path, monkeypatch, capsys):
-    mind = _worktree_mind(tmp_path)
-    _workspace(monkeypatch, mind.parent)
-    text = _apply_classify(mind, tmp_path)
+def test_unresolvable_memory_costs_the_citations_not_the_prompt(tmp_path):
+    """The command itself, in its own process: the ambiguous root is there
+    from the first import, as it is for a session."""
+    workspace = tmp_path / "workspace"
+    for parent in (workspace / "task-a", workspace / "task-b"):
+        (_memory(parent) / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    mind = _mind(workspace)          # one Mind: the import reads its body map
+    shutil.copy(_sizing.BODY_MAP_PATH, mind / "repos.yaml")
+    raw = tmp_path / "raw.md"
+    raw.write_text(_declared_raw(RAW), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYAUTO_")}
+    res = subprocess.run(
+        [sys.executable, str(BRAIN_HOME / "agents/conductors/intake/_intake.py"),
+         "--mind", str(mind), "--apply", "classify", "--file", str(raw), "--lane", "any"],
+        env={**env, "PYAUTO_ROOT": str(workspace)}, capture_output=True, text=True,
+        timeout=120)
+    assert res.returncode == 0, res.stderr
+    (prompt,) = (mind / "draft").rglob("*.md")
+    text = prompt.read_text(encoding="utf-8")
     assert "Memory:" not in text
     assert _intake.parse_header(text)["status"] == "formalised"
-    reasons = [line for line in capsys.readouterr().err.splitlines()
-               if "no Memory citations" in line]
-    assert len(reasons) == 1 and "ambiguous checkouts" in reasons[0]
+    reasons = [line for line in res.stderr.splitlines() if "no Memory citations" in line]
+    assert len(reasons) == 1 and "PyAutoMemory: ambiguous checkouts" in reasons[0]

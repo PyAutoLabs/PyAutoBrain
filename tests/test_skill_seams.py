@@ -50,3 +50,7 @@ def test_workflow_gives_the_route_past_a_prompt_sync_refusal():
     first = text[text.index("prompt_sync_push"):].split("\n\n", 1)[0]
     assert "git worktree add --detach" in first and "never `git add -A`" in first
     assert "PROMPT_SYNC_PUSH_TO=main prompt_sync_push" in first
+    # `main` is the local session's target only: a cloud branch never pushes it.
+    local, branch = first.split("A branch-scoped session", 1)
+    assert "A local session uses" in local and "PUSH_TO=main" not in branch
+    assert "claude/**" in branch and "PROMPT_SYNC_PUSH_TO=<its branch>" in branch

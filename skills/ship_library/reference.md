@@ -203,7 +203,8 @@ and `/review_release` clears it once a release has actually published
 (`lifecycle.py clear-released --version <v>`).
 
 **Shipped (option iii passed):** offer to merge the library PR
-(`gh pr merge <n> --merge --auto`), post a "Shipped" comment (PRs, summary,
+(`gh pr merge <n> --merge --auto --match-head-commit <judged sha>`, the full
+sha `pyauto-brain ci-verdict` prints), post a "Shipped" comment (PRs, summary,
 optional session notes), then record completion — the dated record **is** the
 ledger (issues #71/#81):
 - **Draft the rich completion body** to a temp file — `## <slug>`, `issue`,

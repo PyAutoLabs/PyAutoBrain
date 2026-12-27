@@ -139,7 +139,7 @@ leave it that way.
 | Find PRs by query | `gh search prs ...` | `search_pull_requests` |
 | Open a PR | `gh pr create` | `create_pull_request` |
 | Edit a PR (title, body, base) | `gh pr edit` | `update_pull_request` |
-| Merge a PR | `gh pr merge <n>` | `merge_pull_request` |
+| Merge a PR | `gh pr merge <n> --match-head-commit <judged sha>` | `merge_pull_request` |
 | Update a PR from its base | `gh pr update-branch` | `update_pull_request_branch` |
 | CI runs for a sha | `gh run list`, `gh pr checks` | `actions_list` (`workflow_runs`), `get_check_run` |
 | One run's detail / jobs | `gh run view <id>` | `actions_get`, `get_job_logs` |
@@ -208,7 +208,7 @@ session's GitHub client:
 | Add a label | `gh api repos/<o>/<r>/issues/<n>/labels -f 'labels[]=<name>'` |
 | Comment | `gh api repos/<o>/<r>/issues/<n>/comments -F body=@<file>` |
 | Open an issue | `gh api repos/<o>/<r>/issues -f title=… -F body=@<file>` |
-| Merge | `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge` |
+| Merge | `gh api -X PUT repos/<o>/<r>/pulls/<n>/merge -f merge_method=merge -f sha=<judged sha>` |
 | Update a PR from its base | `gh api -X PUT repos/<o>/<r>/pulls/<n>/update-branch -f expected_head_sha=<sha>` |
 | Check runs, failing job log | `gh api repos/<o>/<r>/commits/<sha>/check-runs`, `…/actions/jobs/<id>/logs` |
 

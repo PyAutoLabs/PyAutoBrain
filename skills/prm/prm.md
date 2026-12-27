@@ -73,16 +73,17 @@ It is the one CI judgement (PyAutoBrain#628; the close-out and the watcher
 use it too): REST head sha (an empty sha is refused), every check-run, commit
 status, workflow run and job on it, and mergeability. **GREEN** (exit 0) — at
 least one completed check, every one `success` or a named skip, and
-`mergeable_state` `clean` (or `has_hooks`); its last line is the full head sha
-it judged, which step 4 pins. **PENDING** (exit 2) — a check or run not
-completed, mergeability not computed yet, or no check yet on a head commit
-under 2 minutes old. **RED** (exit 1) — a check
-failed, was cancelled or timed out; no check at all, or only skipped ones;
+`mergeable_state` `clean` (or `has_hooks`). **PENDING** (exit 2) — a check or
+run not completed, mergeability not computed yet, or a head commit under 2
+minutes old with no check yet, or commit statuses only. **RED** (exit 1) — a
+check failed, was cancelled or timed out; no check at all, or only skipped ones;
 `conflicting` / `behind` / `blocked` / draft. **MERGED** (exit 3,
 `MERGED (<sha>, <when>, by <who>)`) — already merged, often by another
 session: skip the merge. Check that no other session holds the close-out (the
 task's `active.md` row is still there, and no other open close-out names this
-PR), then do the close-out (step 5). Each case prints its reason.
+PR), then do the close-out (step 5). Each case prints its reason, and every
+verdict ends with the full head sha it judged, which step 4 pins (a waived RED
+too).
 Obey the verdict: never re-judge GREEN as red or RED as green by hand. A
 GREEN that names a skipped **test** leg: say so — a tiered merge stops on it.
 Where `pyauto-brain` cannot run (mcp), apply the same rules by hand
@@ -142,8 +143,8 @@ the human to invoke `/prm` again. This never reaches a release or rehearsal.
    close nothing (`--allow-none`).
 4. `gh pr merge <n> --merge --match-head-commit <judged sha>` per PR
    (`-R owner/repo` without a checkout), the sha being the one `ci-verdict`
-   judged GREEN, never one read afterwards: a push since then makes GitHub
-   refuse, and the new head goes back to step 2. One
+   judged GREEN (or the RED a human waived), never one read afterwards: a push
+   since then makes GitHub refuse, and the new head goes back to step 2. One
    bare, unchained call per PR; a denied merge stops the run — then confirm
    `MERGED` (queued or auto-merge is not merged). Never `--delete-branch`: it
    takes the local branch too, orphaning a task worktree.
