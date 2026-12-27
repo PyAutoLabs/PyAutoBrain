@@ -113,7 +113,7 @@ def _one_line_error(res) -> str:
 
 def test_no_mind_anywhere_is_a_one_line_error(empty_root):
     line = _one_line_error(_run(empty_root, "census"))
-    assert str(empty_root) in line and "--mind" in line and "PYAUTO_MIND" in line
+    assert str(empty_root) in line and "PYAUTO_MIND" in line
 
 
 def test_two_minds_and_none_named_is_a_one_line_error(two_minds):

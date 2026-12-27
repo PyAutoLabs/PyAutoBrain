@@ -130,7 +130,7 @@ def _body_map_specs() -> dict:
 
         if not BODY_MAP_PATH.is_file():
             raise FileNotFoundError(f"no PyAutoMind body map at {BODY_MAP_PATH} "
-                                    "(name a checkout with --mind or PYAUTO_MIND)")
+                                    "(set PYAUTO_MIND to a PyAutoMind checkout)")
         _BODY_MAP_CACHE.update(yaml.safe_load(BODY_MAP_PATH.read_text())["repos"])
     return _BODY_MAP_CACHE
 
