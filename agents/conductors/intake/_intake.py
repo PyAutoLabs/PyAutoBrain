@@ -37,15 +37,36 @@ from pathlib import Path
 # repo resolution (incl. the organism repos), and the difficulty heuristic. Both
 # the Feature Agent and this agent consult it — one source of truth for sizing.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "faculties" / "sizing"))
-from _sizing import (  # noqa: E402
-    WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
-    LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
-    normalise_repo, norm_work_type,
-    declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
-    declared_inline, effective_difficulty, strip_declarations, _hits,
-    effective_consequence, effective_unattended, effective_review_minutes,
-    policy as _sizing_policy,
-)
+
+
+def _name_the_mind(argv) -> None:
+    """Put `--mind` in `PYAUTO_MIND`: `_sizing` reads that Mind's `repos.yaml`
+    when it is imported, which is before `main` parses the arguments."""
+    early = argparse.ArgumentParser(prog="intake", add_help=False)
+    early.add_argument("--mind", default="")
+    mind = early.parse_known_args(argv)[0].mind
+    if mind and (Path(mind) / "repos.yaml").is_file():
+        os.environ["PYAUTO_MIND"] = str(Path(mind).absolute())
+
+
+if __name__ == "__main__":
+    _name_the_mind(sys.argv[1:])
+
+try:
+    from _sizing import (  # noqa: E402
+        WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
+        LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
+        normalise_repo, norm_work_type,
+        declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
+        declared_inline, effective_difficulty, strip_declarations, _hits,
+        effective_consequence, effective_unattended, effective_review_minutes,
+        policy as _sizing_policy,
+    )
+except (OSError, ValueError) as exc:   # no Mind, or two under the root
+    if __name__ != "__main__":
+        raise
+    print(f"intake: {exc}", file=sys.stderr)
+    sys.exit(4)
 
 # The memory faculty, imported rather than shelled out to: intake files prompts
 # in bulk and a subprocess per prompt would pay the interpreter start-up every

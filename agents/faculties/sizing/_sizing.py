@@ -33,6 +33,7 @@ decomposition pass, never straight to dispatch (intake AGENTS.md).
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -88,7 +89,21 @@ def norm_work_type(value: str) -> str:
 
 BRAIN_HOME = Path(__file__).resolve().parents[3]
 POLICY_PATH = BRAIN_HOME / "config" / "policy.yaml"
-BODY_MAP_PATH = repo_path(pyauto_root(), "PyAutoMind") / "repos.yaml"
+
+
+def _body_map_path() -> Path:
+    """`repos.yaml` of the Mind `PYAUTO_MIND` names, else the workspace's.
+
+    A named Mind without one (a partial fixture) uses the workspace's. The
+    workspace is not searched for a Mind when one is named: it may hold none,
+    or several."""
+    named = os.environ.get("PYAUTO_MIND", "")
+    if named and (Path(named) / "repos.yaml").is_file():
+        return Path(named) / "repos.yaml"
+    return repo_path(pyauto_root(), "PyAutoMind") / "repos.yaml"
+
+
+BODY_MAP_PATH = _body_map_path()
 
 _POLICY_CACHE: dict = {}
 
@@ -113,6 +128,9 @@ def _body_map_specs() -> dict:
     if not _BODY_MAP_CACHE:
         import yaml
 
+        if not BODY_MAP_PATH.is_file():
+            raise FileNotFoundError(f"no PyAutoMind body map at {BODY_MAP_PATH} "
+                                    "(name a checkout with --mind or PYAUTO_MIND)")
         _BODY_MAP_CACHE.update(yaml.safe_load(BODY_MAP_PATH.read_text())["repos"])
     return _BODY_MAP_CACHE
 
