@@ -38,8 +38,8 @@ else echo "mcp"; fi
   and `pr_body_check.py` run as written. Every `gh pr`/`gh issue` step becomes
   its `gh api` REST call: see
   [`../GITHUB_ACCESS.md`](../GITHUB_ACCESS.md) → "Measured 2026-12-20". Merge
-  with `gh api -X PUT …/pulls/<n>/merge -f merge_method=merge`. The Mind
-  close-out runs from the session's Mind checkout.
+  with `gh api -X PUT …/pulls/<n>/merge -f merge_method=merge -f sha=<judged
+  sha>`. The Mind close-out runs from the session's Mind checkout.
 - **`mcp`** — GitHub is the `mcp__github__*` surface, mapped in
   [`../GITHUB_ACCESS.md`](../GITHUB_ACCESS.md): read [mcp.md](mcp.md) for the
   exact calls (not the local recipes), skip the local-only cleanup with a
@@ -73,8 +73,10 @@ It is the one CI judgement (PyAutoBrain#628; the close-out and the watcher
 use it too): REST head sha (an empty sha is refused), every check-run, commit
 status, workflow run and job on it, and mergeability. **GREEN** (exit 0) — at
 least one completed check, every one `success` or a named skip, and
-`mergeable_state` `clean`. **PENDING** (exit 2) — a check or run not
-completed, or mergeability not computed yet. **RED** (exit 1) — a check
+`mergeable_state` `clean` (or `has_hooks`); its last line is the full head sha
+it judged, which step 4 pins. **PENDING** (exit 2) — a check or run not
+completed, mergeability not computed yet, or no check yet on a head commit
+under 2 minutes old. **RED** (exit 1) — a check
 failed, was cancelled or timed out; no check at all, or only skipped ones;
 `conflicting` / `behind` / `blocked` / draft. **MERGED** (exit 3,
 `MERGED (<sha>, <when>, by <who>)`) — already merged, often by another
@@ -102,7 +104,8 @@ Where `pyauto-brain` cannot run (mcp), apply the same rules by hand
     cap, stop and hand back.
     (A tiered merge's ~60-min watch is the one other in-turn wait.)
 - **Red on a check** — **fetch the failing job's log immediately** (GitHub
-  purges it), quote the failing step, and stop: no merge, no re-run, no
+  purges it; `ci-verdict` prints the command on its `log:` line), quote the
+  failing step, and stop: no merge, no re-run, no
   waiting for the flake. Offer `/bug`, or a named re-run if the user judges
   it a flake.
 - **Red on mergeability** (`conflicting`, `behind`, `blocked`, draft) — quote
@@ -137,7 +140,10 @@ the human to invoke `/prm` again. This never reaches a release or rehearsal.
    task's active.md row). Exit ≠ 0 → stop, do not merge; report its output
    so the human fixes the description. A PR outside the issue's repo may
    close nothing (`--allow-none`).
-4. `gh pr merge <n> --merge` per PR (`-R owner/repo` without a checkout) — one
+4. `gh pr merge <n> --merge --match-head-commit <judged sha>` per PR
+   (`-R owner/repo` without a checkout), the sha being the one `ci-verdict`
+   judged GREEN, never one read afterwards: a push since then makes GitHub
+   refuse, and the new head goes back to step 2. One
    bare, unchained call per PR; a denied merge stops the run — then confirm
    `MERGED` (queued or auto-merge is not merged). Never `--delete-branch`: it
    takes the local branch too, orphaning a task worktree.

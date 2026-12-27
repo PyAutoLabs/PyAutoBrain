@@ -7,7 +7,9 @@ pending; an empty head sha refused; mergeable BEHIND or CONFLICTING.
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,12 +28,14 @@ REF = "ExampleOrg/WidgetLib#7"
 def wf(rid, jobs, *, name="Tests", event="pull_request", status="completed",
        conclusion=None):
     """A workflow run with its jobs: `jobs` are (name, status, conclusion)."""
-    js = [{"id": rid * 100 + i, "name": n, "status": s, "conclusion": c}
+    js = [{"id": rid * 100 + i, "name": n, "status": s, "conclusion": c,
+           "html_url": f"https://x/runs/{rid}/job/{rid * 100 + i}"}
           for i, (n, s, c) in enumerate(jobs)]
     if conclusion is None and status == "completed":
         concl = [j["conclusion"] for j in js]
         conclusion = next((c for c in concl if c not in ("success", "skipped")), "success")
     return {"id": rid, "name": name, "event": event, "head_sha": SHA,
+            "html_url": f"https://x/runs/{rid}",
             "status": status, "conclusion": conclusion}, js
 
 
@@ -39,7 +43,7 @@ class FakeGh:
     """`gh api` by path. `prs` is one PR object or a list of successive reads."""
 
     def __init__(self, runs=(), *, pr=None, prs=None, extra_checks=(), statuses=(),
-                 fail_on=None):
+                 fail_on=None, committed="2026-11-14T09:00:00Z"):
         base = {"sha": SHA, "state": "open", "merged": False, "mergeable": True,
                 "mergeable_state": "clean", "draft": False, "url": "https://x/pull/7"}
         self.prs = [dict(base, **p) for p in (prs or [pr or {}])]
@@ -50,6 +54,7 @@ class FakeGh:
                            for js in self.jobs.values() for j in js] + list(extra_checks)
         self.statuses = list(statuses)
         self.fail_on = fail_on
+        self.committed = committed
         self.calls: list[list[str]] = []
 
     def __call__(self, argv, **kw):
@@ -64,6 +69,8 @@ class FakeGh:
             out = self.check_runs
         elif "/status?" in path:
             out = self.statuses
+        elif path.endswith(f"/commits/{SHA}"):
+            out = [{"date": self.committed}]
         elif "/jobs" in path:
             out = self.jobs[int(path.split("/runs/")[1].split("/")[0])]
         elif "/actions/runs?" in path:
@@ -169,7 +176,7 @@ def test_an_empty_head_sha_is_refused_before_any_run_query(sha):
     ({"mergeable_state": "unknown", "mergeable": False}, "conflicting"),
     ({"mergeable_state": "blocked"}, "blocked"),
     ({"mergeable_state": "draft", "draft": True}, "draft"),
-    ({"mergeable_state": "has_hooks"}, "not-clean"),
+    ({"mergeable_state": "mystery"}, "not-clean"),
 ])
 def test_mergeable_states_that_stop_a_merge_are_red(pr, code):
     v = verdict(FakeGh(GREEN_RUNS, pr=pr))
@@ -261,6 +268,83 @@ def test_paginated_output_of_several_pages_is_read_whole():
     out = '{"a": 1}\n{"a": 2}\n{\n "a": 3\n}\n'
     got = cv._gh(lambda argv, **kw: subprocess.CompletedProcess(argv, 0, out, ""), "x")
     assert got == [{"a": 1}, {"a": 2}, {"a": 3}]
+
+
+# --- the M4.6 review follow-ups ------------------------------------------------------
+
+def _committed(seconds_ago):
+    """Zero checks on a head committed `seconds_ago`, and the clock to read it by."""
+    now = _dt.datetime(2026, 11, 14, 12, 0, tzinfo=_dt.timezone.utc)
+    when = (now - _dt.timedelta(seconds=seconds_ago)).isoformat()
+    return when, lambda: now
+
+
+@pytest.mark.parametrize("age,expected,code", [
+    (5, "PENDING", "no-checks-yet"),
+    (-30, "PENDING", "no-checks-yet"),                    # clock skew
+    (119, "PENDING", "no-checks-yet"),
+    (120, "RED", "no-checks"),
+    (86400, "RED", "no-checks"),
+    (-86400, "RED", "no-checks"),                         # a commit dated tomorrow
+])
+def test_zero_checks_just_after_the_head_commit_is_pending(age, expected, code):
+    when, now = _committed(age)
+    v = cv.verdict_for(REF, run=FakeGh([], committed=when), sleep=lambda s: None, now=now)
+    assert v["verdict"] == getattr(cv, expected) and codes(v) == [code]
+
+
+def test_the_no_checks_grace_only_ever_gives_pending():
+    """The grace replaces one RED reason with a PENDING one: no input makes it
+    GREEN, and another RED reason still wins."""
+    when, now = _committed(5)
+
+    def fresh(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, **kw),
+                              sleep=lambda s: None, now=now)
+    for state in ("clean", "has_hooks", "unstable", "blocked", "unknown"):
+        assert fresh(pr={"mergeable_state": state})["verdict"] == cv.PENDING, state
+    assert fresh(pr={"mergeable_state": "dirty", "mergeable": False})["verdict"] == cv.RED
+    assert fresh(fail_on=f"/commits/{SHA}")["verdict"] == cv.RED      # reads failed
+    red = [wf(1, [("pytest", "completed", "failure")])]
+    assert fresh(runs=red)["verdict"] == cv.RED
+    skipped = [wf(1, [("smoke", "completed", "skipped")])]
+    assert codes(fresh(runs=skipped)) == ["skipped-only"]
+    # an age that cannot be read earns no grace
+    bad = cv.verdict_for(REF, run=FakeGh(committed=None), sleep=lambda s: None, now=now)
+    assert bad["verdict"] == cv.RED and codes(bad) == ["no-checks"]
+
+
+def test_a_red_row_says_where_its_log_is():
+    runs = [wf(1, [("ok", "completed", "success"), ("bad", "completed", "failure")])]
+    statuses = [{"context": "docs/rtd", "state": "failure", "target_url": "https://rtd/1"}]
+    v = verdict(FakeGh(runs, statuses=statuses))
+    row = next(c for c in v["checks"] if c["name"].endswith("/ bad"))
+    assert (row["job_id"], row["url"]) == (101, "https://x/runs/1/job/101")
+    logs = [line for line in cv.summary(v).splitlines() if line.startswith("  log:")]
+    assert logs == [
+        "  log: Tests [pull_request] / bad: gh api "
+        "repos/ExampleOrg/WidgetLib/actions/jobs/101/logs — https://x/runs/1/job/101",
+        "  log: docs/rtd (status): https://rtd/1"]
+
+
+def test_has_hooks_is_clean():
+    """GitHub Enterprise's word for a mergeable PR with a pre-receive hook."""
+    v = verdict(FakeGh(GREEN_RUNS, pr={"mergeable_state": "has_hooks"}))
+    assert v["verdict"] == cv.GREEN and v["reasons"] == []
+
+
+def test_a_green_summary_ends_with_the_full_sha_the_merge_is_pinned_to():
+    assert SHA in cv.summary(verdict(FakeGh(GREEN_RUNS))).splitlines()[-1]
+    assert SHA not in cv.summary(verdict(FakeGh([])))
+
+
+def test_every_prm_merge_call_is_pinned_to_the_judged_head():
+    """A push between the verdict and the merge must not merge unjudged."""
+    calls = [line for name in ("prm.md", "reference.md")
+             for line in (BRAIN_HOME / "skills" / "prm" / name).read_text(
+                 encoding="utf-8").splitlines() if re.search(r"gh pr merge <\w+>", line)]
+    assert len(calls) >= 4
+    assert [c for c in calls if "--match-head-commit <judged sha>" not in c] == []
 
 
 # --- the CLI ---------------------------------------------------------------------------

@@ -85,7 +85,8 @@ new head); a path filter excluded the change; the branch's workflow only fires o
 ## A red leg: grab the log *now*
 
 GitHub purges job logs; once purged, `BlobNotFound` leaves the failure
-unnameable forever. Fetch before reporting:
+unnameable forever. Fetch before reporting. `ci-verdict` prints the command for
+each red job on a `log:` line (`job_id` and `url` in its `--json` rows); by hand:
 
 ```bash
 job=$(gh api repos/$repo/actions/runs/$run/jobs --jq '.jobs[] | select(.conclusion=="failure") | .id')
@@ -104,12 +105,12 @@ re-run; `/prm` does not decide that for them.
 pyauto-heart freeze --show || echo "frozen: stop unless /prm --thaw \"<why>\""
 
 # 1. library PR
-gh pr merge <lib_n> -R <owner>/<lib_repo> --merge
+gh pr merge <lib_n> -R <owner>/<lib_repo> --merge --match-head-commit <judged sha>
 gh pr view <lib_n> -R <owner>/<lib_repo> --json state --jq '.state'   # must print MERGED
 
 # 2. only then the workspace PR
 gh pr view <ws_n> -R <owner>/<ws_repo> --json body --jq '.body' | grep -iE 'PyAuto[A-Za-z]+/pull/[0-9]+'
-gh pr merge <ws_n> -R <owner>/<ws_repo> --merge
+gh pr merge <ws_n> -R <owner>/<ws_repo> --merge --match-head-commit <judged sha>
 ```
 
 The library-first gate is `../ship_workspace/reference.md` → "Library-first merge
@@ -176,7 +177,8 @@ differences:
   If the take succeeded and the merge call then fails, run
   `pyauto-brain merge-slot release <pr-url> --task <slug> --why "merge failed"` so the
   slot returns to the shift, then stop as above.
-- **The merge call.** `gh pr merge <n> --merge` as a **bare, unchained** Bash
+- **The merge call.** `gh pr merge <n> --merge --match-head-commit <judged sha>`
+  as a **bare, unchained** Bash
   call (no `&&`, `;` or pipe); if the permission layer denies it, stop and
   report — never retry it another way. For `glance`, the close-out appends the
   Shadow-window row (`merged-unchanged`, closeout.md 3b) and the ledger is the
