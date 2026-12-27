@@ -41,3 +41,12 @@ def test_workflow_heart_gate_mentions_the_door():
     section = text[text.index("## Heart gate"):]
     section = section[:section.index("\n## ", 1)]
     assert STEP in section and "heart_feed.py" in section
+
+
+def test_workflow_gives_the_route_past_a_prompt_sync_refusal():
+    """The helper refuses in a shared Mind checkout that holds another
+    session's edit; the page that first names it says what to do instead."""
+    text = _read("WORKFLOW.md")
+    first = text[text.index("prompt_sync_push"):].split("\n\n", 1)[0]
+    assert "git worktree add --detach" in first and "never `git add -A`" in first
+    assert "PROMPT_SYNC_PUSH_TO=main prompt_sync_push" in first
