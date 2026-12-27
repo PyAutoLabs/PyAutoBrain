@@ -25,9 +25,9 @@ BODY_MAP = BRAIN.parent / "PyAutoMind" / "repos.yaml"
 def _mind(home: Path, *, body_map: bool = True, checkout: bool = False) -> Path:
     """A PyAutoMind under `home` holding one draft."""
     mind = home / "PyAutoMind"
-    draft = mind / "draft" / "bug" / "autofit" / "a_task.md"
+    draft = mind / "draft" / "bug" / "widgetlib" / "a_task.md"
     draft.parent.mkdir(parents=True)
-    draft.write_text("# A task\n\nType: bug\nTarget: PyAutoFit\nStatus: formalised\n",
+    draft.write_text("# A task\n\nType: bug\nTarget: WidgetLib\nStatus: formalised\n",
                      encoding="utf-8")
     if body_map:
         shutil.copy(BODY_MAP, mind / "repos.yaml")
@@ -82,7 +82,7 @@ def test_mind_is_read_from_the_variable_when_the_root_has_none(tmp_path, empty_r
     res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True,
                          text=True, timeout=120)
     assert res.returncode == 0, res.stderr
-    assert "onlyhere" in res.stdout and "autofit" not in res.stdout
+    assert res.stdout.strip() == "['onlyhere']"
 
 
 def test_the_flag_wins_over_the_variable(tmp_path, empty_root):
