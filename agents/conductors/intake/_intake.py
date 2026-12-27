@@ -53,6 +53,7 @@ from _sizing import (  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "faculties" / "memory"))
 import _memory  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from _pyauto_root import pyauto_root  # noqa: E402
 from _repo_paths import manifest_field, repo_path  # noqa: E402
 
 # The shared board theme: the one place that answers "what does a one-tap board
@@ -953,14 +954,24 @@ MEMORY_NAV_PAGES = frozenset({"index.md", "log.md", "AGENTS.md", "README.md",
                               "reading-queue.md"})
 
 
-def _memory_home(mind: Path) -> Path | None:
-    """The PyAutoMemory checkout beside this Mind, or None when it is absent."""
+def _memory_home() -> Path | None:
+    """The workspace's PyAutoMemory checkout, or None when it has none.
+
+    `PYAUTO_MEMORY` first, then the workspace root, as the shell
+    `resolve_memory` does. Never the Mind checkout's parent: for a Mind
+    worktree that directory holds other tasks' checkouts, not the workspace.
+    A checkout that cannot be resolved costs the citations, not the filing.
+    """
     override = os.environ.get("PYAUTO_MEMORY", "")
-    home = Path(override) if override else repo_path(mind.parent, "PyAutoMemory")
+    try:
+        home = Path(override) if override else repo_path(pyauto_root(), "PyAutoMemory")
+    except (OSError, ValueError) as exc:
+        print(f"intake: no Memory citations: {exc}", file=sys.stderr)
+        return None
     return home if home.is_dir() else None
 
 
-def memory_citations(mind: Path, title: str, body_text: str,
+def memory_citations(title: str, body_text: str,
                      limit: int = MEMORY_CITATIONS) -> list:
     """The top PyAutoMemory pages for this prompt, as repo-relative paths.
 
@@ -970,7 +981,7 @@ def memory_citations(mind: Path, title: str, body_text: str,
     distinctive-term floor (see the block comment above) are returned, in the
     faculty's ranking order; navigation pages never are.
     """
-    home = _memory_home(mind)
+    home = _memory_home()
     if home is None:
         return []
     query = " ".join(f"{title} {body_text}".split()[:MEMORY_QUERY_WORDS])
@@ -1073,7 +1084,7 @@ def write_prompt(mind: Path, decision: dict, body_text: str, source_note: str):
     # prompt that is actually going to exist. The decision carries the header
     # that was written, so `--json` reports the file's real contents.
     target = decision.get("target")
-    cites = (memory_citations(mind, decision.get("title", ""), body_text)
+    cites = (memory_citations(decision.get("title", ""), body_text)
              if _cites_memory(target) else [])
     decision["memory"] = cites
     decision["header"] = _with_memory(decision["header"], cites, target)

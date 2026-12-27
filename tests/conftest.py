@@ -40,6 +40,16 @@ def _no_task_worktree_paths(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_memory(monkeypatch, tmp_path_factory):
+    """Intake cites the workspace's PyAutoMemory in the prompts it files, so a
+    test filing into a tmp Mind would read the developer's real one. Point it
+    at nothing; a test that wants citations deletes the variable and sets
+    `PYAUTO_ROOT` to its own fixture (PyAutoBrain#723)."""
+    monkeypatch.setenv("PYAUTO_MEMORY",
+                       str(tmp_path_factory.getbasetemp() / "no_memory"))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_launch_probes(monkeypatch):
     """M3.6a (PyAutoBrain#659): `brief --check` and the watcher's first tick
     run `claude auth status --json`, and `brief --new --out` makes one `gh

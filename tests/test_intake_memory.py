@@ -26,6 +26,12 @@ RAW = ("Add a substructure lensing subhalo mass function fit so the subhalo "
        "detection sensitivity map can be produced from a fitted lens model.")
 
 
+def _workspace(monkeypatch, root: Path) -> None:
+    """Make `root` the workspace intake resolves PyAutoMemory from."""
+    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    monkeypatch.setenv("PYAUTO_ROOT", str(root))
+
+
 def _mind(tmp_path: Path) -> Path:
     mind = tmp_path / "PyAutoMind"
     (mind / "draft").mkdir(parents=True)
@@ -70,7 +76,7 @@ def _memory_line(text: str) -> str:
 
 
 def test_a_filed_prompt_cites_pyautomemory(tmp_path, monkeypatch):
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _memory(tmp_path)
     text = _file_one(mind)
@@ -87,7 +93,7 @@ def test_a_filed_prompt_cites_pyautomemory(tmp_path, monkeypatch):
 
 
 def test_no_memory_checkout_writes_no_line(tmp_path, monkeypatch):
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)          # deliberately no PyAutoMemory beside it
     text = _file_one(mind)
     assert "Memory:" not in text
@@ -99,7 +105,7 @@ def test_no_memory_checkout_writes_no_line(tmp_path, monkeypatch):
 
 def test_no_hits_writes_no_line(tmp_path, monkeypatch):
     """An empty `Memory:` would read as "nothing is known"."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     mem = _memory(tmp_path)
     for page in mem.rglob("*.md"):
@@ -113,7 +119,7 @@ def test_mind_history_is_not_cited(tmp_path, monkeypatch):
     """PyAutoMemory only: `complete/` records are operational recall, not
     what the science says, and the faculty's other two surfaces would drown
     the wiki pages the line exists to surface."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _memory(tmp_path)
     record = mind / "complete" / "2026" / "01"
@@ -126,7 +132,7 @@ def test_mind_history_is_not_cited(tmp_path, monkeypatch):
 
 
 def test_seed_stubs_are_never_cited(tmp_path, monkeypatch):
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     mem = _memory(tmp_path)
     seed = mem / "wiki" / "lensing" / "seed"
@@ -146,7 +152,7 @@ def _declared(target: str) -> str:
 def test_organ_target_gets_no_memory_line(tmp_path, monkeypatch):
     """An organ-targeted prompt is about the organism's own machinery: there is
     no science question, and the digest only matches on shared vocabulary."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _memory(tmp_path)
     organs = ("PyAutoBrain", "PyAutoMind", "PyAutoCortex", "PyAutoHeart",
@@ -171,7 +177,7 @@ def test_organ_target_gets_no_memory_line(tmp_path, monkeypatch):
 
 
 def test_library_target_with_hits_still_gets_memory_line(tmp_path, monkeypatch):
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _memory(tmp_path)
     raw = _declared(sorted(_intake.LIBRARY_REPOS)[0])  # any library, read from repos.yaml
@@ -188,7 +194,7 @@ def test_organ_target_spellings_get_no_memory_line(tmp_path, monkeypatch):
     The loop also covers every repo the body map checks out under organs/
     without `category: organ` (read from repos.yaml, never named here — the
     tenant firewall keeps instance facts out of test files)."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _memory(tmp_path)
     organs_dir_only = sorted(_intake._ORGANS_DIR_REPOS - _intake.ORGANISM_REPOS)
@@ -244,7 +250,7 @@ def test_vocabulary_only_overlap_gets_no_memory_line(tmp_path, monkeypatch):
     """Witness: a library-targeted tooling prompt whose only overlap with the
     digest is generic words is filed with no `Memory:` line, even though the
     raw-count ranking has hits (massive-ellipticals.md tops it)."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     mem = _floor_memory(tmp_path)
     raw = _declared_raw(TOOLING)
@@ -260,7 +266,7 @@ def test_vocabulary_only_overlap_gets_no_memory_line(tmp_path, monkeypatch):
 def test_distinctive_terms_still_get_memory_line(tmp_path, monkeypatch):
     """...while a prompt naming a page's distinctive terms still cites it, and
     only it: the generic-vocabulary pages stay below the floor."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
+    _workspace(monkeypatch, tmp_path)
     mind = _mind(tmp_path)
     _floor_memory(tmp_path)
     raw = _declared_raw("Fix the expectation propagation cavity moment matching "
@@ -274,19 +280,67 @@ def test_distinctive_terms_still_get_memory_line(tmp_path, monkeypatch):
 def test_navigation_pages_are_never_cited(tmp_path, monkeypatch):
     """reading-queue.md, index.md and a wiki's log.md list sources; they are
     not one, however many distinctive terms they share with the prompt."""
-    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
-    mind = _mind(tmp_path)
+    _workspace(monkeypatch, tmp_path)
     mem = _memory(tmp_path)
     query = "Einstein ring quasar microlensing caustic crossing"
     navs = ("reading-queue.md", "index.md", "wiki/lensing/log.md")
     for i, rel in enumerate(navs):
         (mem / rel).write_text(f"# Nav {i}\n\n{query}\n" * 10, encoding="utf-8")
     assert len(_intake._memory.digest(query, mem, None, None, 9)["pages"]) == 3
-    assert _intake.memory_citations(mind, "", query) == []
+    assert _intake.memory_citations("", query) == []
     # the same text on a source page is cited
     (mem / "wiki" / "lensing" / "concepts" / "caustics.md").write_text(
         f"# Caustics\n\n{query}\n", encoding="utf-8")
     for rel in navs:
         (mem / rel).unlink()
-    assert _intake.memory_citations(mind, "", query) == [
+    assert _intake.memory_citations("", query) == [
         "wiki/lensing/concepts/caustics.md"]
+
+
+# --- a Mind worktree (PyAutoBrain#723) ------------------------------------------
+# Mind writes go through a worktree, whose parent directory holds one folder
+# per task, several with their own PyAutoMind. Memory comes from the workspace
+# root, never from there.
+
+def _worktree_mind(tmp_path: Path) -> Path:
+    """A Mind directory whose parent holds sibling `*/PyAutoMind` checkouts."""
+    tasks = tmp_path / "workspace-wt"
+    for name in ("task-a", "task-b", "task-c"):
+        checkout = tasks / name / "PyAutoMind"
+        checkout.mkdir(parents=True)
+        (checkout / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        (checkout / "repos.yaml").write_text("repos:\n", encoding="utf-8")
+    mind = tasks / "mind-write"
+    (mind / "draft").mkdir(parents=True)
+    return mind
+
+
+def _apply_classify(mind: Path, tmp_path: Path) -> str:
+    raw = tmp_path / "raw.md"
+    raw.write_text(_declared_raw(RAW), encoding="utf-8")
+    assert _intake.main(["--mind", str(mind), "--apply", "classify",
+                         "--file", str(raw), "--lane", "any"]) == 0
+    (prompt,) = (mind / "draft").rglob("*.md")
+    return prompt.read_text(encoding="utf-8")
+
+
+def test_apply_into_a_mind_worktree_cites_the_workspace_memory(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / ".pyauto-root").touch()
+    _memory(workspace)
+    _workspace(monkeypatch, workspace)
+    line = _memory_line(_apply_classify(_worktree_mind(tmp_path), tmp_path))
+    assert "wiki/lensing/concepts/subhalo.md" in line
+
+
+def test_unresolvable_memory_costs_the_citations_not_the_prompt(
+        tmp_path, monkeypatch, capsys):
+    mind = _worktree_mind(tmp_path)
+    _workspace(monkeypatch, mind.parent)
+    text = _apply_classify(mind, tmp_path)
+    assert "Memory:" not in text
+    assert _intake.parse_header(text)["status"] == "formalised"
+    reasons = [line for line in capsys.readouterr().err.splitlines()
+               if "no Memory citations" in line]
+    assert len(reasons) == 1 and "ambiguous checkouts" in reasons[0]

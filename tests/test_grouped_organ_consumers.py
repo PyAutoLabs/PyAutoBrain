@@ -30,8 +30,9 @@ def test_intake_memory_finds_grouped_checkout(tmp_path, monkeypatch):
     (organs / "PyAutoMind" / "repos.yaml").write_text(
         (BRAIN.parent / "PyAutoMind" / "repos.yaml").read_text())
     monkeypatch.setenv("PYAUTO_ROOT", str(tmp_path))
+    monkeypatch.delenv("PYAUTO_MEMORY", raising=False)
     intake = _load("grouped_intake", "agents/conductors/intake/_intake.py")
-    assert intake._memory_home(organs / "PyAutoMind") == organs / "PyAutoMemory"
+    assert intake._memory_home() == organs / "PyAutoMemory"
 
 
 def test_hygiene_map_and_heart_board_find_grouped_checkouts(tmp_path, monkeypatch):
