@@ -100,9 +100,19 @@ onto the surface actually available via `GITHUB_ACCESS.md`.
 
 Mind paths are relative to its resolved checkout (`active.md`, `planned.md`,
 `draft/ → active/ → complete/YYYY/MM/`); use Mind's lifecycle and prompt-sync
-scripts, never hand-rolled transitions. Local tasks use `bin/worktree.sh` and
-`feature/<task-name>` branches: `worktree_check_conflict` fails closed when it
-cannot read the registry and warns on unclaimed on-disk worktrees;
+scripts, never hand-rolled transitions. `prompt_sync_push "<message>" <path>...`
+commits only the paths it is given and refuses while the checkout holds any
+other change. If those are another session's, never `git add -A`, stash or
+commit them: write from a temporary worktree instead. A local session uses
+`main` (`git worktree add --detach <tmp> origin/main`, edit there, then
+`PROMPT_REPO=<tmp> PROMPT_SYNC_PUSH_TO=main prompt_sync_push ...`; the full
+route is beside the helper in Mind's `REFERENCE.md`). A branch-scoped session
+(`claude/**`, `codex/**`) never pushes Mind's `main`: it starts the worktree at
+`origin/<its branch>` and names `PROMPT_SYNC_PUSH_TO=<its branch>`.
+
+Local tasks use `bin/worktree.sh` and `feature/<task-name>` branches:
+`worktree_check_conflict` fails closed when it cannot read the registry and
+warns on unclaimed on-disk worktrees;
 `worktree_audit_orphans` is the report-only sweep. A repo bullet under an
 active task's `repos:` is a claim; tasks on the same repo serialize unless a
 human authorizes coordination. Source the generated `activate.sh` before

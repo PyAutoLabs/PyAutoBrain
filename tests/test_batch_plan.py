@@ -7,6 +7,7 @@ under full backpressure).
 
 from __future__ import annotations
 
+import datetime as _dt
 
 from _shift_fixtures import _batch  # noqa: E402
 
@@ -38,6 +39,34 @@ def test_the_budget_is_review_minutes_not_a_task_count():
     assert len(d["members"]) == 2
     assert d["review_minutes_planned"] == 40
     assert "exceed the budget" in why(d, "c.md")
+
+
+def test_at_equal_cost_a_recently_verified_draft_goes_first():
+    """A `Verified:` stamp breaks a tie; it never outranks the queue, a
+    priority or a cheaper review."""
+    a, b = rec("a.md"), dict(rec("b.md"), recently_verified=True)
+    assert paths(_batch.plan([a, b], budget=20)) == ["b.md"]
+    assert paths(_batch.plan([a, b], budget=20, queue=["a.md"])) == ["a.md"]
+    assert paths(_batch.plan([rec("a.md", priority="high"), b], budget=20)) == ["a.md"]
+    assert paths(_batch.plan([rec("a.md", minutes=10), b], budget=20)) == ["a.md"]
+
+
+def test_a_verified_stamp_is_recent_for_fourteen_days(tmp_path):
+    today = _dt.date(2026, 12, 27)
+
+    def recent(value):
+        return _batch.recently_verified(f"# T\n\nType: bug\nVerified: {value}\n", today)
+    assert recent("2026-12-27 d8ec5306 (WidgetLib)") and recent("2026-12-13 d8ec5306")
+    assert recent("2026-12-28 d8ec5306")          # stamped ahead of our time zone
+    for value in ("2026-12-12 d8ec5306", "2027-02-01 d8ec5306", "yes", ""):
+        assert not recent(value), value
+    # ...and the survey carries it to the planner.
+    draft = tmp_path / "draft" / "bug" / "x"
+    draft.mkdir(parents=True)
+    (draft / "new.md").write_text(f"# T\n\nType: bug\nVerified: {_dt.date.today()} abc\n")
+    (draft / "old.md").write_text("# T\n\nType: bug\nVerified: 2020-01-01 abc\n")
+    assert {r["path"].rsplit("/", 1)[-1]: r["recently_verified"]
+            for r in _batch.survey(tmp_path)} == {"new.md": True, "old.md": False}
 
 
 def test_notify_tier_work_costs_the_human_nothing():

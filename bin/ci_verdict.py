@@ -25,13 +25,17 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     not `clean`. An unreadable reply or an empty head sha is RED too.
   * PENDING — a check or workflow run has not completed, or GitHub has not
     computed mergeability (`unknown`, or `unstable` while every check reads
-    green).
+    green), or the head commit is under `NO_CHECKS_GRACE_S` old and carries
+    zero checks, or commit statuses alone (GitHub has not registered its runs
+    yet; a repository that only has statuses is judged on them after that).
   * GREEN — at least one completed check, every completed check `success`
     (or skipped/neutral, which are listed by name), and `mergeable_state`
-    `clean`.
+    `clean` (or `has_hooks`, GitHub Enterprise's clean with a pre-receive
+    hook).
   * MERGED — the PR is already merged: `MERGED (<sha>, <when>, by <who>)`,
     from the PR read alone (its checks decide nothing now), never GREEN.
     `/prm` skips the merge and goes on to the close-out (PyAutoBrain#790).
+Every summary ends with the full head sha: the merge is pinned to it.
 
 The watcher's network surface is `gh pr checks` only (AUTONOMY.md "The
 watcher's network surface"), so `pr_health` keeps that read and hands its rows
@@ -69,6 +73,11 @@ EXIT_USAGE = 64
 #: `--until`: seconds between judgements, and the most one call polls for.
 UNTIL_POLL_S = 30
 UNTIL_MAX_S = 540
+#: Zero checks this soon after the head commit's committer time is PENDING, not
+#: RED, and commit statuses alone are PENDING, not GREEN. A commit time this far ahead of our clock is skew; further is not
+#: believed. A commit pushed later than this after it was made still reads RED.
+NO_CHECKS_GRACE_S = 120
+CLOCK_SKEW_S = 60
 
 #: Completed conclusions that are green.
 SUCCESS = frozenset({"success"})
@@ -82,6 +91,8 @@ FAILED = {"failure": "check-failed", "error": "check-failed",
           "timed_out": "check-timed-out"}
 #: Mergeable states that are red whatever the checks say.
 MERGE_RED_ALWAYS = {"dirty": "conflicting", "behind": "behind", "draft": "draft"}
+#: Mergeable states that let a merge through.
+MERGE_CLEAN = frozenset({"clean", "has_hooks"})
 
 _REF_RE = re.compile(
     r"^(?:https?://github\.com/)?([\w.-]+/[\w.-]+)(?:#|/pull/|/pulls/)(\d+)/?$")
@@ -101,21 +112,28 @@ def parse_ref(ref: str) -> tuple[str, int]:
 
 # --- the judgement ----------------------------------------------------------------
 
-def _row(name, status, conclusion, kind="check") -> dict:
+def _row(name, status, conclusion, kind="check", job_id=None, url=None) -> dict:
+    """One judged row. `job_id` is the Actions job whose log
+    `gh api repos/<r>/actions/jobs/<id>/logs` prints (None for anything that
+    is not a job); `url` is the page to open."""
     status = str(status or "").lower()
     return {"name": str(name or "?"), "kind": kind,
             "status": "completed" if status == "completed" else (status or "pending"),
-            "conclusion": str(conclusion or "").lower() or None}
+            "conclusion": str(conclusion or "").lower() or None,
+            "job_id": job_id, "url": url or None}
 
 
 def judge(checks: list, *, mergeable_state: str | None = None,
           mergeable: bool | None = None, pr_state: str = "open",
-          merged: bool = False, read_mergeable: bool = True) -> dict:
+          merged: bool = False, read_mergeable: bool = True,
+          head_age_s: float | None = None) -> dict:
     """The verdict for one PR head: GREEN, PENDING or RED, with reasons.
 
     `checks` are rows `{name, kind, status, conclusion}` (`status`
     `completed` or not). `read_mergeable=False` judges the checks alone (the
-    watcher's `gh pr checks` read carries no mergeability)."""
+    watcher's `gh pr checks` read carries no mergeability). `head_age_s` is
+    the head commit's age; without it zero checks is RED, whatever the time,
+    and commit statuses alone are PENDING."""
     reasons: list[dict] = []
 
     def add(level, code, detail):
@@ -132,18 +150,32 @@ def judge(checks: list, *, mergeable_state: str | None = None,
         names = [f"{c['name']} ({c['conclusion']})" for c in red
                  if FAILED[c["conclusion"]] == code]
         add(RED, code, ", ".join(names))
+    in_grace = (not checks and head_age_s is not None
+                and -CLOCK_SKEW_S <= head_age_s < NO_CHECKS_GRACE_S)
+    # A status can land before Actions registers its runs. Here a passing
+    # verdict is at stake, so an unreadable or future commit time waits too.
+    runs_awaited = (bool(checks) and all(c.get("kind") == "status" for c in checks)
+                    and (head_age_s is None or head_age_s < NO_CHECKS_GRACE_S))
     if odd:
         add(RED, "check-unrecognised", "conclusion this reader does not know: "
             + ", ".join(f"{c['name']} ({c['conclusion'] or 'none'})" for c in odd))
     if pending:
         add(PENDING, "checks-pending", f"{len(pending)} of {len(checks)} not completed: "
             + ", ".join(f"{c['name']} ({c['status']})" for c in pending))
+    elif in_grace:
+        add(PENDING, "no-checks-yet", f"no check on the head sha, {max(0, int(head_age_s))} s "
+            f"after its commit time (RED no-checks from {NO_CHECKS_GRACE_S} s)")
     elif not checks:
         add(RED, "no-checks", "no check on the head sha — no CI ran (no workflow, a "
             "path filter, an outage, or a conflicting PR GitHub cannot build)")
     elif not success and not red and not odd:
         add(RED, "skipped-only", "every check was skipped — nothing ran: "
             + ", ".join(c["name"] for c in skipped))
+    if runs_awaited:
+        add(PENDING, "no-runs-yet", "only commit statuses on the head sha: no workflow "
+            "run or check run yet (the statuses decide alone once the commit is "
+            f"{NO_CHECKS_GRACE_S} s old; its age: "
+            + ("unreadable" if head_age_s is None else f"{int(head_age_s)} s") + ")")
 
     state = str(mergeable_state or "").lower() or "unknown"
     note = None
@@ -156,12 +188,12 @@ def judge(checks: list, *, mergeable_state: str | None = None,
             add(RED, "conflicting", f"mergeable=false (mergeable_state {state})")
         if state in MERGE_RED_ALWAYS:
             add(RED, MERGE_RED_ALWAYS[state], f"mergeable_state {state}")
-        elif state == "unknown" or (mergeable is None and state != "clean"):
+        elif state == "unknown" or (mergeable is None and state not in MERGE_CLEAN):
             add(PENDING, "mergeable-unknown",
                 f"GitHub has not computed mergeability (mergeable_state {state})")
-        elif state == "clean":
+        elif state in MERGE_CLEAN:
             pass
-        elif pending:
+        elif pending or in_grace or runs_awaited:
             pass  # blocked/unstable while checks run is GitHub waiting on them
         elif state == "unstable":
             add(PENDING, "mergeable-unstable", "mergeable_state unstable while every "
@@ -278,29 +310,43 @@ def collect(repo: str, sha: str, run) -> list:
         for j in jobs:
             seen.add(j.get("id"))
             rows.append(_row(f"{label} / {j.get('name')}", j.get("status"),
-                             j.get("conclusion"), kind="job"))
+                             j.get("conclusion"), kind="job", job_id=j.get("id"),
+                             url=j.get("html_url")))
         run_done = str(wr.get("status") or "").lower() == "completed"
         run_concl = str(wr.get("conclusion") or "").lower()
         jobs_open = any(str(j.get("status") or "").lower() != "completed" for j in jobs)
         jobs_red = any(str(j.get("conclusion") or "").lower() in FAILED for j in jobs)
         if (not run_done and not jobs_open) or \
            (run_done and run_concl in FAILED and not jobs_red):
-            rows.append(_row(label, wr.get("status"), wr.get("conclusion"), kind="run"))
+            rows.append(_row(label, wr.get("status"), wr.get("conclusion"), kind="run",
+                             url=wr.get("html_url")))
     for c in checks:
         if c.get("id") in seen:
             continue
         app = (c.get("app") or {}).get("slug") if isinstance(c.get("app"), dict) else None
         rows.append(_row(f"{c.get('name')}" + (f" ({app})" if app else ""),
-                         c.get("status"), c.get("conclusion"), kind="check-run"))
+                         c.get("status"), c.get("conclusion"), kind="check-run",
+                         url=c.get("html_url") or c.get("details_url")))
     for s in statuses:
         st = str(s.get("state") or "").lower()
         rows.append(_row(f"{s.get('context')} (status)",
                          "pending" if st == "pending" else "completed",
-                         None if st == "pending" else st, kind="status"))
+                         None if st == "pending" else st, kind="status",
+                         url=s.get("target_url")))
     return rows
 
 
-def verdict_for(ref: str, run=None, sleep=time.sleep) -> dict:
+def head_age(repo: str, sha: str, run, now: _dt.datetime) -> float | None:
+    """Seconds since the head commit's committer time, or None when it cannot
+    be read: an unknown age never softens a RED or passes statuses alone."""
+    try:
+        got = _gh(run, f"repos/{repo}/commits/{sha}", "--jq", "{date: .commit.committer.date}")
+        return (now - parse_until(got[0]["date"])).total_seconds()
+    except (GhError, UsageError, IndexError, KeyError, TypeError):
+        return None
+
+
+def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
     """The whole read and judgement for one PR reference."""
     run = run or subprocess.run
     repo, number = parse_ref(ref)
@@ -316,11 +362,14 @@ def verdict_for(ref: str, run=None, sleep=time.sleep) -> dict:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
+        age = head_age(repo, sha, run, (now or _utcnow)()) \
+            if all(r["kind"] == "status" for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
     state = "draft" if pr.get("draft") and pr.get("state") == "open" else pr.get("mergeable_state")
     out.update(judge(rows, mergeable_state=state, mergeable=pr.get("mergeable"),
-                     pr_state=str(pr.get("state") or "open"), merged=bool(pr.get("merged"))))
+                     pr_state=str(pr.get("state") or "open"), merged=bool(pr.get("merged")),
+                     head_age_s=age))
     out["checks"] = rows
     return out
 
@@ -340,11 +389,13 @@ def _refused(code: str, detail: str) -> dict:
 
 
 def summary(v: dict) -> str:
-    sha = (v.get("sha") or "")[:10] or "no sha"
+    full = v.get("sha") or ""
+    sha = full[:10] or "no sha"
     if v["verdict"] == MERGED:
         return (f"{v['pr']} @ {sha} — MERGED ({(v.get('merge_sha') or '?')[:10]}, "
                 f"{v.get('merged_at') or '?'}, by {v.get('merged_by') or '?'})\n"
-                "  merge: already merged — skip the merge, go to the close-out")
+                "  merge: already merged — skip the merge, go to the close-out\n"
+                f"  head: {full or 'none'}")
     lines = [f"{v['pr']} @ {sha} — {v['verdict']}"]
     c = v.get("counts") or {}
     if c:
@@ -356,6 +407,16 @@ def summary(v: dict) -> str:
     lines.append(f"  merge: {merge}")
     for r in v.get("reasons") or []:
         lines.append(f"  {r['level']} {r['code']}: {r['detail']}")
+    repo = v["pr"].split("#")[0]
+    for row in v.get("checks") or []:
+        if row["status"] != "completed" or row["conclusion"] in SUCCESS | SKIPPED:
+            continue
+        log = f"gh api repos/{repo}/actions/jobs/{row['job_id']}/logs" if row["job_id"] else ""
+        where = " — ".join(x for x in (log, row["url"]) if x)
+        if where:
+            lines.append(f"  log: {row['name']}: {where}")
+    if full:   # every verdict: a human may waive a RED, and that merge is pinned too
+        lines.append(f"  judged head: {full} (merge with --match-head-commit)")
     return "\n".join(lines)
 
 

@@ -53,6 +53,7 @@ from _sizing import (  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "faculties" / "memory"))
 import _memory  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from _pyauto_root import pyauto_root  # noqa: E402
 from _repo_paths import manifest_field, repo_path  # noqa: E402
 
 # The shared board theme: the one place that answers "what does a one-tap board
@@ -727,10 +728,10 @@ def _declared_passthrough(header_lines) -> list[tuple[str, str]]:
 # wherever it appears. A bare resource NAME — RAL, A100, HPC, GPU — is not:
 # drafts mention them as context ("GPU runs are unaffected"). Those count only
 # in a requirement context: the title or the `Witness:` line, or a phrase that
-# puts the work there ("re-run ... on the A100", "needs a GPU"). A negated
-# mention never counts. A100 and HPC are RAL resources; a GPU is the laptop's.
-# The Lane backfill (`bin/lane_backfill.py`) reads this same table, so filing
-# and backfill cannot drift apart.
+# puts the work there ("re-run ... on the A100", "needs a GPU", "clean up ...
+# on RAL"). A negated mention never counts. A100 and HPC are RAL resources; a
+# GPU is the laptop's. The Lane backfill (`bin/lane_backfill.py`) reads this
+# same table, so filing and backfill cannot drift apart.
 LANE_ORDER = ("ral", "gpu", "wsl-data", "local-dev")
 LANE_SIGNALS = (
     ("ral", re.compile(r"\bSLURM\b|\bsbatch\b|\bsqueue\b|--gres\b|euclid_jump"
@@ -749,11 +750,27 @@ _RUN_VERBS = (r"(?i:run|runs|ran|running|re-?run|reruns?|time|timed|profile[sd]?
               r"execute[sd]?)")
 
 
+#: Housekeeping on a remote filesystem needs a login there as much as a run
+#: does. Imperative forms only: "deleted from RAL" is history. What is cleaned
+#: must be something on a disk, named right before "on RAL": "delete the section
+#: on RAL" is documentation work.
+_SITE_VERBS = r"(?i:clean(?:ing)?[ -]?up|delete|remove|prune|rsync)"
+_SITE_OBJECTS = (r"(?i:clones?|checkouts?|worktrees?|mirrors?|files?|folders?|"
+                 r"director(?:y|ies)|outputs?|leftovers?)")
+#: The one resource that is a filesystem as well as a processor.
+_SITES = "RAL"
+
+
 def _requirement_patterns(names: str) -> tuple:
     # "rerun on the HPC" is how drafts weigh an OPTION; HPC needs the title,
     # the Witness:, a submit or a need — never a bare "on the HPC".
     placed = "|".join(n for n in names.split("|") if n != "HPC")
-    return (
+    site = () if _SITES not in names.split("|") else (
+        re.compile(rf"\b{_SITE_VERBS}\b[^.\n]{{0,60}}?\b{_SITE_OBJECTS}\s+"
+                   rf"(?:on|from)\s+(?:the\s+)?{_SITES}\b"),
+        re.compile(rf"\b{_SITES}\s+(?:{_SITE_OBJECTS}\s+)?(?i:clean[ -]?up)\b"),
+    )
+    return site + (
         re.compile(rf"\b{_RUN_VERBS}\b[^.\n]{{0,40}}?\b(?:on|with)\s+"
                    rf"(?:the\s+|an?\s+|\d+\s+|two\s+|four\s+|eight\s+)?(?:RAL\s+)?"
                    rf"(?:{placed})\b"),
@@ -766,11 +783,28 @@ _NEGATION = re.compile(r"\bnot\b|n't\b|\bno longer\b|\bunaffected\b|\bwithout\b"
                        r"|\bnever\b|\bnor\b", re.I)
 
 
+#: What ends a clause: a dash too ("needs the A100 — not the laptop"), but not
+#: a hyphen inside a word or a flag (`CPU-only`, `--gres`).
+_CLAUSE_END = re.compile(r"[.\n;—]|\s(?:–|--?)\s")
+
+
+#: A dash straight after the negation word opens an aside; what it negates
+#: comes after the aside: "do not - under any circumstances - re-run this".
+_OPEN_NEGATION = re.compile(r"(?:\b(?:not|never|without)|n't)$", re.I)
+
+
 def _negated(text: str, start: int, end: int) -> bool:
     """A negation word in the same clause as the match."""
-    lo = max(text.rfind(c, 0, start) for c in ".\n;") + 1
-    his = [i for i in (text.find(c, end) for c in ".\n;") if i != -1]
-    return bool(_NEGATION.search(text[lo:min(his) if his else len(text)]))
+    line = text.rfind("\n", 0, start) + 1
+    ends = list(_CLAUSE_END.finditer(text, line, start))
+    lo = ends[-1].end() if ends else line
+    for m in reversed(ends[-2:]):   # the dash before the match, and its pair
+        if m.group().strip() in (".", ";"):
+            break
+        if _OPEN_NEGATION.search(text[line:m.start()].rstrip()):
+            return True
+    after = _CLAUSE_END.search(text, end)
+    return bool(_NEGATION.search(text[lo:after.start() if after else len(text)]))
 
 
 def _snippet(text: str, start: int, end: int) -> str:
@@ -953,14 +987,24 @@ MEMORY_NAV_PAGES = frozenset({"index.md", "log.md", "AGENTS.md", "README.md",
                               "reading-queue.md"})
 
 
-def _memory_home(mind: Path) -> Path | None:
-    """The PyAutoMemory checkout beside this Mind, or None when it is absent."""
+def _memory_home() -> Path | None:
+    """The workspace's PyAutoMemory checkout, or None when it has none.
+
+    `PYAUTO_MEMORY` first, then the workspace root, as the shell
+    `resolve_memory` does. Never the Mind checkout's parent: for a Mind
+    worktree that directory holds other tasks' checkouts, not the workspace.
+    A checkout that cannot be resolved costs the citations, not the filing.
+    """
     override = os.environ.get("PYAUTO_MEMORY", "")
-    home = Path(override) if override else repo_path(mind.parent, "PyAutoMemory")
+    try:
+        home = Path(override) if override else repo_path(pyauto_root(), "PyAutoMemory")
+    except (OSError, ValueError) as exc:
+        print(f"intake: no Memory citations: {exc}", file=sys.stderr)
+        return None
     return home if home.is_dir() else None
 
 
-def memory_citations(mind: Path, title: str, body_text: str,
+def memory_citations(title: str, body_text: str,
                      limit: int = MEMORY_CITATIONS) -> list:
     """The top PyAutoMemory pages for this prompt, as repo-relative paths.
 
@@ -970,7 +1014,7 @@ def memory_citations(mind: Path, title: str, body_text: str,
     distinctive-term floor (see the block comment above) are returned, in the
     faculty's ranking order; navigation pages never are.
     """
-    home = _memory_home(mind)
+    home = _memory_home()
     if home is None:
         return []
     query = " ".join(f"{title} {body_text}".split()[:MEMORY_QUERY_WORDS])
@@ -1073,7 +1117,7 @@ def write_prompt(mind: Path, decision: dict, body_text: str, source_note: str):
     # prompt that is actually going to exist. The decision carries the header
     # that was written, so `--json` reports the file's real contents.
     target = decision.get("target")
-    cites = (memory_citations(mind, decision.get("title", ""), body_text)
+    cites = (memory_citations(decision.get("title", ""), body_text)
              if _cites_memory(target) else [])
     decision["memory"] = cites
     decision["header"] = _with_memory(decision["header"], cites, target)

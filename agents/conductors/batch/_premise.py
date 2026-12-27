@@ -16,6 +16,8 @@ replay), then checks what the draft names:
   history (a file the work may be meant to create: never evidence);
 - **functions** (backticked `name()`): defined on main, or removed (the
   pickaxe commit is the evidence), or never defined;
+  a path or function removed before the draft was filed is not evidence: the
+  author wrote the draft with it already gone;
 - **issues and PRs** (`Repo#N`, GitHub URLs): their state, reported only;
 - **a timing premise**: a title that claims a smoke duration ("330–354 s")
   against the Heart's permanent smoke-timing record for each named script —
@@ -209,10 +211,10 @@ class RepoView:
 
     def deleted(self, token: str) -> dict | None:
         """The newest commit on main that deleted — or renamed away — the file
-        this token names."""
+        this token names, with its commit `day`."""
         name = token.rsplit("/", 1)[-1]
         out = _git(self.path, "log", self.sha, "--diff-filter=DR", "-M", "--name-status",
-                   "--date=short", "--format=%x00%h %ad %s", "--",
+                   "--date=short", "--format=%x00%cs %h %ad %s", "--",
                    f":(glob)**/{name}", run=self.run)
         for block in (out or "").split("\x00")[1:]:
             lines = [ln for ln in block.splitlines() if ln.strip()]
@@ -229,9 +231,9 @@ class RepoView:
                 if p == token or p.endswith("/" + token) \
                         or ("/" in p and token.endswith("/" + p)) \
                         or ("/" not in token and p.rsplit("/", 1)[-1] == token):
-                    commit = lines[0]
+                    day, commit = lines[0].split(" ", 1)
                     renamed = parts[2] if parts[0].startswith("R") and len(parts) > 2 else None
-                    return {"commit": commit, "path": p,
+                    return {"commit": commit, "day": day, "path": p,
                             "moved_to": renamed or self._moved_to(commit.split()[0], p),
                             "ignored": False if renamed else self._ignored(p)}
         return None
@@ -468,7 +470,8 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
     if unresolved:
         evidence.append("unresolved repo(s): " + ", ".join(unresolved))
 
-    found, gone, absent, moved = [], [], [], []
+    since = _since(text, at)
+    found, gone, absent, moved, before = [], [], [], [], []
     scripts: list[tuple[str, str]] = []
     for token in named["paths"]:
         targets, tok = repos, token
@@ -486,7 +489,15 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
             if where.endswith(".py"):
                 scripts.append((v.name, where))
             continue
-        dele = next(((v, d) for v in targets if (d := v.deleted(tok))), None)
+        # A removal since the draft was filed, in any named repo, outranks an
+        # older one: the order `Repos:` lists them in decides nothing.
+        dele = None
+        for v in targets:
+            d = v.deleted(tok)
+            if d and (dele is None or d["day"] >= since):
+                dele = (v, d)
+                if d["day"] >= since:
+                    break
         if dele and dele[1]["moved_to"]:
             v, d = dele
             moved.append(f"{token} → {v.name}:{d['moved_to']} ({d['commit'].split()[0]})")
@@ -494,6 +505,8 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
             v, d = dele
             moved.append(f"{token} → untracked, now in {v.name}'s .gitignore "
                          f"({d['commit'].split()[0]})")
+        elif dele and dele[1]["day"] < since:
+            before.append(f"{token} ({dele[1]['commit'][:60]})")
         elif dele:
             v, d = dele
             gone.append({"token": token, "repo": v.name, "path": d["path"],
@@ -502,7 +515,6 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
             absent.append(token)
 
     funcs_found, funcs_gone = [], []
-    since = _since(text, at)
     elsewhere = None
     for func in named["functions"]:
         hit = next(((v, d) for v in repos if (d := v.defines(func))), None)
@@ -576,6 +588,8 @@ def check(draft: Path, root: Path, *, fetch: bool = True, at: str | None = None,
     if absent:
         evidence.append("absent, no history (may be work to create): "
                         + ", ".join(absent[:8]))
+    if before:
+        evidence.append(f"removed before {since}, so not evidence: " + "; ".join(before[:6]))
     evidence += refs
     for v in repos:
         evidence += v.notes

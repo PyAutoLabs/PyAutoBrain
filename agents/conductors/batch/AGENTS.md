@@ -96,7 +96,8 @@ an entry up *is* the act of prioritising it.
 A queued prompt outranks an unqueued one; among queued ones the file's order
 wins; below the queue a declared `Priority:` comes first and cheapest review
 second (M2.3, 2026-11-12 — cheapest-first let the cheapest review win and broke
-ties by filename). An unattended plan with an **empty or absent** `queue.md`
+ties by filename); at equal cost a draft whose `Verified:` stamp is at most 14
+days old goes before one without. An unattended plan with an **empty or absent** `queue.md`
 dips into no backlog at all: only a brief's named tasks run, and the plan and
 the digest say so. `lifecycle.py check` (Mind) fails on a `kind: prompt` ref
 that resolves to no draft or active prompt, so the list stays honest. A
@@ -175,8 +176,9 @@ programme M1.3, `_premise.py`):
   `Witness:` names is gone (the deleting commit is the evidence), or every
   named path is gone; renames and newly-gitignored paths are *moved*, not
   gone, and a path with no history is work to create, never evidence. A
-  function counts as gone only if no library or organ checkout still defines
-  it and it was removed after the draft's `Filed:` date. For a bug it also
+  path or function counts as gone only if it was removed after the draft's
+  `Filed:` date (else `Issued:`, else the last 180 days), and a function only
+  if no library or organ checkout still defines it. For a bug it also
   prints what a worker must reproduce. Exit 1 on `obsolete` only: a check
   that crashes prints `unknown (check failed: …)` and exits 0.
 - `--write-verified` stamps `Verified: <date> <sha> (<repo>)` on an `ok`
