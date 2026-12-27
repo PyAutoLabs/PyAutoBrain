@@ -26,8 +26,9 @@ else any PENDING reason makes it PENDING, else it is GREEN.
   * PENDING — a check or workflow run has not completed, or GitHub has not
     computed mergeability (`unknown`, or `unstable` while every check reads
     green), or the head commit is under `NO_CHECKS_GRACE_S` old and carries
-    zero checks, or commit statuses alone (GitHub has not registered its runs
-    yet; a repository that only has statuses is judged on them after that).
+    zero checks, or outside checks alone: commit statuses and check runs of
+    other apps (GitHub Actions has not registered its runs yet; a repository
+    that only has outside checks is judged on them after that).
   * GREEN — at least one completed check, every completed check `success`
     (or skipped/neutral, which are listed by name), and `mergeable_state`
     `clean` (or `has_hooks`, GitHub Enterprise's clean with a pre-receive
@@ -74,10 +75,17 @@ EXIT_USAGE = 64
 UNTIL_POLL_S = 30
 UNTIL_MAX_S = 540
 #: Zero checks this soon after the head commit's committer time is PENDING, not
-#: RED, and commit statuses alone are PENDING, not GREEN. A commit time this far ahead of our clock is skew; further is not
-#: believed. A commit pushed later than this after it was made still reads RED.
+#: RED, and outside checks alone are PENDING, not GREEN. A commit time this far
+#: ahead of our clock is skew; further is not believed. A commit pushed later
+#: than this after it was made is not waited for: zero checks reads RED, and
+#: outside checks decide alone.
 NO_CHECKS_GRACE_S = 120
 CLOCK_SKEW_S = 60
+
+#: The app whose check runs are GitHub Actions jobs, and the kinds of row that
+#: say nothing about whether Actions has registered its runs.
+ACTIONS_APP = "github-actions"
+OUTSIDE = frozenset({"status", "outside-check"})
 
 #: Completed conclusions that are green.
 SUCCESS = frozenset({"success"})
@@ -133,7 +141,7 @@ def judge(checks: list, *, mergeable_state: str | None = None,
     `completed` or not). `read_mergeable=False` judges the checks alone (the
     watcher's `gh pr checks` read carries no mergeability). `head_age_s` is
     the head commit's age; without it zero checks is RED, whatever the time,
-    and commit statuses alone are PENDING."""
+    and outside checks alone are PENDING."""
     reasons: list[dict] = []
 
     def add(level, code, detail):
@@ -150,11 +158,12 @@ def judge(checks: list, *, mergeable_state: str | None = None,
         names = [f"{c['name']} ({c['conclusion']})" for c in red
                  if FAILED[c["conclusion"]] == code]
         add(RED, code, ", ".join(names))
-    in_grace = (not checks and head_age_s is not None
-                and -CLOCK_SKEW_S <= head_age_s < NO_CHECKS_GRACE_S)
-    # A status can land before Actions registers its runs. Here a passing
+    just_committed = (head_age_s is not None
+                      and -CLOCK_SKEW_S <= head_age_s < NO_CHECKS_GRACE_S)
+    in_grace = not checks and just_committed
+    # An outside check can land before Actions registers its runs. Here a passing
     # verdict is at stake, so an unreadable or future commit time waits too.
-    runs_awaited = (bool(checks) and all(c.get("kind") == "status" for c in checks)
+    runs_awaited = (bool(checks) and all(c.get("kind") in OUTSIDE for c in checks)
                     and (head_age_s is None or head_age_s < NO_CHECKS_GRACE_S))
     if odd:
         add(RED, "check-unrecognised", "conclusion this reader does not know: "
@@ -168,12 +177,12 @@ def judge(checks: list, *, mergeable_state: str | None = None,
     elif not checks:
         add(RED, "no-checks", "no check on the head sha — no CI ran (no workflow, a "
             "path filter, an outage, or a conflicting PR GitHub cannot build)")
-    elif not success and not red and not odd:
+    elif not success and not red and not odd and not (runs_awaited and just_committed):
         add(RED, "skipped-only", "every check was skipped — nothing ran: "
             + ", ".join(c["name"] for c in skipped))
     if runs_awaited:
-        add(PENDING, "no-runs-yet", "only commit statuses on the head sha: no workflow "
-            "run or check run yet (the statuses decide alone once the commit is "
+        add(PENDING, "no-runs-yet", "only outside checks on the head sha: no GitHub "
+            "Actions run yet (they decide alone once the commit is "
             f"{NO_CHECKS_GRACE_S} s old; its age: "
             + ("unreadable" if head_age_s is None else f"{int(head_age_s)} s") + ")")
 
@@ -325,7 +334,8 @@ def collect(repo: str, sha: str, run) -> list:
             continue
         app = (c.get("app") or {}).get("slug") if isinstance(c.get("app"), dict) else None
         rows.append(_row(f"{c.get('name')}" + (f" ({app})" if app else ""),
-                         c.get("status"), c.get("conclusion"), kind="check-run",
+                         c.get("status"), c.get("conclusion"),
+                         kind="check-run" if app == ACTIONS_APP else "outside-check",
                          url=c.get("html_url") or c.get("details_url")))
     for s in statuses:
         st = str(s.get("state") or "").lower()
@@ -338,7 +348,7 @@ def collect(repo: str, sha: str, run) -> list:
 
 def head_age(repo: str, sha: str, run, now: _dt.datetime) -> float | None:
     """Seconds since the head commit's committer time, or None when it cannot
-    be read: an unknown age never softens a RED or passes statuses alone."""
+    be read: an unknown age never softens a RED or passes outside checks alone."""
     try:
         got = _gh(run, f"repos/{repo}/commits/{sha}", "--jq", "{date: .commit.committer.date}")
         return (now - parse_until(got[0]["date"])).total_seconds()
@@ -363,7 +373,7 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
         age = head_age(repo, sha, run, (now or _utcnow)()) \
-            if all(r["kind"] == "status" for r in rows) else None
+            if all(r["kind"] in OUTSIDE for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
     state = "draft" if pr.get("draft") and pr.get("state") == "open" else pr.get("mergeable_state")
