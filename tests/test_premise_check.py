@@ -156,6 +156,7 @@ def test_a_release_profile_claim_is_not_compared_with_smoke_timings(tmp_path):
 def _draft(tmp_path, repo: str, body: str, witness: str = "") -> Path:
     f = tmp_path / "d.md"
     f.write_text(f"# A task\n\nType: feature\nTarget: {repo}\nRepos:\n- {repo}\n"
+                 "Filed: 2026-09-15\n"          # before the demo repo's removals
                  + (f"Witness: {witness}\n" if witness else "") + f"\n{body}\n")
     return f
 
@@ -261,6 +262,22 @@ def test_a_removal_older_than_the_draft_is_not_evidence(tmp_path):
     # The same removal AFTER the draft was filed is evidence.
     d.write_text(text.replace("Type: feature\n", "Type: feature\nFiled: 2020-02-01\n"))
     assert _premise.check(d, root, fetch=False, offline=True)["status"] == "obsolete"
+
+
+@pytest.mark.parametrize("filed, status", [("2026-09-30", "obsolete"),
+                                           ("2026-10-01", "obsolete"),   # the same day
+                                           ("2026-10-02", "ok")])
+def test_a_path_removed_before_the_draft_was_filed_is_not_evidence(tmp_path, filed, status):
+    """A path has the age bound a function has: the author of a draft filed
+    after the removal wrote it knowing the file was gone."""
+    d = _draft(tmp_path, "demo_repo", "Edit `pkg/a.py`.", witness="`pkg/old.py` is back")
+    d.write_text(d.read_text().replace("Filed: 2026-09-15", f"Filed: {filed}"))
+    res = _premise.check(d, _demo(tmp_path), fetch=False, offline=True)
+    assert res["status"] == status, res
+    gone = [e for e in res["evidence"] if e.startswith("GONE")]
+    old = [e for e in res["evidence"] if e.startswith(f"removed before {filed}")]
+    assert (len(gone), len(old)) == ((1, 0) if status == "obsolete" else (0, 1))
+    assert "pkg/old.py" in (gone + old)[0]
 
 
 def test_a_crashing_check_is_unknown_and_exit_0(tmp_path, monkeypatch, capsys):

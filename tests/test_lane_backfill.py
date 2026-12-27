@@ -41,6 +41,14 @@ _spec.loader.exec_module(lb)
     ("Read the cutouts from /mnt/d/archive.", "wsl-data"),
     ("Fit the Euclid private data release.", "local-dev"),
     ("Needs the private datasets on the laptop.", "local-dev"),
+    # A negation ends at a dash:
+    ("This needs the A100 — not the laptop.", "ral"),
+    ("This needs a GPU - not a CPU node.", "gpu"),
+    ("Not the laptop -- run it on RAL.", "ral"),
+    # Housekeeping on RAL needs RAL as much as a run does:
+    ("Clean up the stale worktrees and clones on RAL.", "ral"),
+    ("Delete the p2/p3 mirrors from the RAL.", "ral"),
+    ("**RAL leftover cleanup.** The clones are still present.", "ral"),
 ])
 def test_intake_infers_the_new_lane_words(text, lane):
     assert _intake.infer_lane(text) == lane
@@ -59,6 +67,10 @@ def test_intake_infers_the_new_lane_words(text, lane):
     "The chunked vmap for inversion-heavy A100 likelihoods was removed with NSS.",
     "Either scrape output, or doing large reruns on the HPC, if elegant.",
     "We do not run this on RAL.",
+    "Do not re-run this on RAL - it is CPU work.",
+    "The clones were deleted from RAL in September.",
+    "Do not clean up the worktrees on RAL.",
+    "Remove the dead branch in the parser; the RAL notes stay.",
 ])
 def test_intake_stays_narrow(text):
     assert _intake.infer_lane(text) == "any"

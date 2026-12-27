@@ -1800,7 +1800,8 @@ RESUME_RULE = "the answer's release (no dip rule applies)"
 def rank_note(record: dict) -> str:
     """The planner's order, as it applied to this record (`_batch.plan`):
     queue.md position first; below the queue, priority, then cheapest review,
-    then the path — so a tie is alphabetical, and says so."""
+    then a recent `Verified:` stamp, then the path — so a tie is alphabetical,
+    and says so."""
     parts = []
     if record.get("queued"):
         parts.append(f"queue.md #{record['queue_rank'] + 1}"
@@ -1810,6 +1811,8 @@ def rank_note(record: dict) -> str:
         parts.append(f"priority {record.get('priority') or 'normal'}")
         if record.get("review_minutes") is not None:
             parts.append(f"~{record['review_minutes']} review-min")
+        if record.get("recently_verified"):
+            parts.append("premise verified recently")
     if record.get("epic"):
         phase = record.get("phase")
         parts.append(f"epic {record['epic']}" + (f" phase {phase:g}" if isinstance(phase, (int, float))

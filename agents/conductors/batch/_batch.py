@@ -226,6 +226,21 @@ def _phase_declared(text: str) -> bool:
     return bool(_header_of(text, "phase"))
 
 
+#: How long a `Verified:` stamp (`batch premise --write-verified`) counts as
+#: recent when the planner orders its picks.
+VERIFIED_RECENT_DAYS = 14
+
+
+def recently_verified(text: str, today: _dt.date | None = None) -> bool:
+    """Whether the draft's `Verified: <date> <sha>` stamp is recent. A day
+    ahead is a clock in another time zone; further ahead is not believed."""
+    try:
+        day = _dt.date.fromisoformat(_header_of(text, "verified")[:10])
+    except ValueError:
+        return False
+    return -1 <= ((today or _dt.date.today()) - day).days <= VERIFIED_RECENT_DAYS
+
+
 def survey(mind: Path) -> list[dict]:
     """Grade every backlog prompt. Epic membership rides along for the
     one-slice-per-epic rule."""
@@ -247,6 +262,7 @@ def survey(mind: Path) -> list[dict]:
         g["themes"] = _themes_of(text)
         g["title"] = _title_of(text)
         g["source_key"] = _header_of(text, "source-key")
+        g["recently_verified"] = recently_verified(text)
         out.append(g)
     mark_later_phase_waits(mind, out)
     return out
@@ -267,6 +283,7 @@ def grade_text(text: str, rel: str, mind: Path) -> dict:
     g["themes"] = _themes_of(text)
     g["title"] = _title_of(text)
     g["source_key"] = _header_of(text, "source-key")
+    g["recently_verified"] = recently_verified(text)
     mark_later_phase_waits(mind, [g])
     return g
 
@@ -779,14 +796,17 @@ def plan(records: list[dict], *, budget: int = DEFAULT_REVIEW_BUDGET,
     # unqueued one, and among queued ones the file's order wins, because moving
     # an entry up IS the act of prioritising it. Below the queue a declared
     # `Priority:` outranks cost: cheapest-first alone would pick work the
-    # human did not ask for. Cheapest first still decides within a priority.
+    # human did not ask for. Cheapest first still decides within a priority;
+    # at the same cost a draft whose premise was checked recently goes first,
+    # because a worker sent on an obsolete one is paid for as a full run.
     for r in pool:
         r["queue_rank"], via = queue_standing(r, queue, epic_ranks)
         r["queued"] = r["queue_rank"] < len(queue)
         if via:
             r["queued_via"] = via
     pool.sort(key=lambda r: (r["queue_rank"], priority_rank(r),
-                             r["review_minutes"], r["path"]))
+                             r["review_minutes"], not r.get("recently_verified"),
+                             r["path"]))
     if contention and brief is not None:
         pool = contention_order(pool, brief, named_names, contention)
 
