@@ -37,21 +37,6 @@ from pathlib import Path
 # repo resolution (incl. the organism repos), and the difficulty heuristic. Both
 # the Feature Agent and this agent consult it — one source of truth for sizing.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "faculties" / "sizing"))
-
-
-def _name_the_mind(argv) -> None:
-    """Put `--mind` in `PYAUTO_MIND`: `_sizing` reads that Mind's `repos.yaml`
-    when it is imported, which is before `main` parses the arguments."""
-    early = argparse.ArgumentParser(prog="intake", add_help=False)
-    early.add_argument("--mind", default="")
-    mind = early.parse_known_args(argv)[0].mind
-    if mind and (Path(mind) / "repos.yaml").is_file():
-        os.environ["PYAUTO_MIND"] = str(Path(mind).absolute())
-
-
-if __name__ == "__main__":
-    _name_the_mind(sys.argv[1:])
-
 try:
     from _sizing import (  # noqa: E402
         WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,

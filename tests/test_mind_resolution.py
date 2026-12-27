@@ -1,4 +1,4 @@
-"""Intake finds the PyAutoMind it was given before it reads `repos.yaml`.
+"""Every command reads `repos.yaml` from the PyAutoMind it was given.
 
 The import used to read the body map from the workspace root, whatever `--mind`
 and `PYAUTO_MIND` said, so a root with no PyAutoMind, or with two, stopped every
@@ -43,6 +43,20 @@ def _run(root: Path, *args, mind_env: Path | None = None):
         env["PYAUTO_MIND"] = str(mind_env)
     return subprocess.run([sys.executable, str(INTAKE), *map(str, args)],
                           env=env, capture_output=True, text=True, timeout=120)
+
+
+def _body_map(script: Path, args: list, *, root: Path, mind_env: Path) -> Path:
+    """The `repos.yaml` that `script` read when it was run with `args`."""
+    probe = ("import runpy, sys\nsys.argv = sys.argv[1:]\n"
+             "try: runpy.run_path(sys.argv[0], run_name='__main__')\n"
+             "except SystemExit: pass\n"
+             "print('BODY MAP', sys.modules['_sizing'].BODY_MAP_PATH)")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYAUTO_")}
+    res = subprocess.run([sys.executable, "-c", probe, str(script), *map(str, args)],
+                         env={**env, "PYAUTO_ROOT": str(root), "PYAUTO_MIND": str(mind_env)},
+                         capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    return Path(res.stdout.splitlines()[-1].removeprefix("BODY MAP "))
 
 
 def _census(res) -> dict:
@@ -91,11 +105,56 @@ def test_the_flag_wins_over_the_variable(tmp_path, empty_root):
     _census(_run(empty_root, "--mind", flag, "--json", "census", mind_env=variable))
 
 
+AGENTS = BRAIN / "agents"
+#: One harmless call of each command that takes `--mind` and reads the body map.
+COMMANDS = {
+    "feature": (AGENTS / "conductors/feature/_feature.py", ["specific", "{draft}"]),
+    "bug": (AGENTS / "conductors/bug/_bug.py", ["specific", "{draft}"]),
+    "refactor": (AGENTS / "conductors/refactor/_refactor.py", ["{draft}"]),
+    "intake": (INTAKE, ["census"]),
+    "batch": (AGENTS / "conductors/batch/_batch.py", ["calibrate"]),
+    "merge-mode": (BRAIN / "bin/merge_mode.py", ["{draft}"]),
+    "lane_backfill": (BRAIN / "bin/lane_backfill.py", []),
+    "orchestrator_watch": (BRAIN / "bin/orchestrator_watch.py", ["--help"]),
+}
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_every_command_reads_the_body_map_of_its_mind_flag(tmp_path, command):
+    named, other = _mind(tmp_path / "named"), _mind(tmp_path / "other")
+    script, args = COMMANDS[command]
+    args = [a.format(draft=named / "draft/bug/widgetlib/a_task.md") for a in args]
+    flag = ["--mind", named]
+    # `batch` takes its verb first; the conductors take `--mind` before theirs.
+    argv = args + flag if command == "batch" else flag + args
+    assert _body_map(script, argv, root=tmp_path / "named",
+                     mind_env=other) == named / "repos.yaml"
+
+
+def test_sizing_knows_the_repositories_of_the_named_mind(tmp_path):
+    named, other = _mind(tmp_path / "named"), _mind(tmp_path / "other")
+    for mind, repo in ((named, "OnlyInNamed"), (other, "OnlyInOther")):
+        (mind / "repos.yaml").write_text(
+            f"repos:\n  {repo}:\n    category: library\n", encoding="utf-8")
+    draft = named / "draft/bug/widgetlib/a_task.md"
+    draft.write_text("# A task\n\nType: bug\nRepos:\n- OnlyInNamed\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYAUTO_")}
+    res = subprocess.run(
+        [sys.executable, str(AGENTS / "faculties/sizing/_sizing.py"), "--mind", str(named), str(draft), "--json"],
+        env={**env, "PYAUTO_ROOT": str(tmp_path / "named"), "PYAUTO_MIND": str(other)},
+        capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout)["repos"] == ["onlyinnamed"]
+
+
 def test_a_mind_without_a_body_map_still_uses_the_workspace_one(tmp_path, empty_root):
     """A partial Mind (a fixture, a bare folder) has prompts and no `repos.yaml`."""
     _mind(empty_root)
     partial = _mind(tmp_path / "elsewhere", body_map=False)
     _census(_run(empty_root, "--mind", partial, "--json", "census"))
+    other = _mind(tmp_path / "other")          # not the one the flag named
+    assert _body_map(INTAKE, ["--mind", partial, "census"], root=empty_root,
+                     mind_env=other) == empty_root / "PyAutoMind" / "repos.yaml"
 
 
 def test_two_minds_under_the_root_do_not_stop_a_named_one(two_minds):

@@ -33,6 +33,7 @@ decomposition pass, never straight to dispatch (intake AGENTS.md).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import re
 from pathlib import Path
@@ -91,15 +92,26 @@ BRAIN_HOME = Path(__file__).resolve().parents[3]
 POLICY_PATH = BRAIN_HOME / "config" / "policy.yaml"
 
 
+def _named_mind() -> str:
+    """The Mind this command was given: its `--mind`, else `PYAUTO_MIND`.
+
+    `--mind` means a PyAutoMind checkout in every command that takes it. It is
+    read here because the tables below are built when this module is imported,
+    before any command has parsed its arguments."""
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--mind", nargs="?", default="")   # the command reports a missing value
+    return early.parse_known_args(sys.argv[1:])[0].mind or os.environ.get("PYAUTO_MIND", "")
+
+
 def _body_map_path() -> Path:
-    """`repos.yaml` of the Mind `PYAUTO_MIND` names, else the workspace's.
+    """`repos.yaml` of the named Mind, else the workspace's.
 
     A named Mind without one (a partial fixture) uses the workspace's. The
     workspace is not searched for a Mind when one is named: it may hold none,
     or several."""
-    named = os.environ.get("PYAUTO_MIND", "")
+    named = _named_mind()
     if named and (Path(named) / "repos.yaml").is_file():
-        return Path(named) / "repos.yaml"
+        return Path(named).absolute() / "repos.yaml"
     return repo_path(pyauto_root(), "PyAutoMind") / "repos.yaml"
 
 
@@ -1274,7 +1286,6 @@ def _disagree(field: str, declared, derived) -> None:
 
 
 def _main(argv=None):
-    import argparse
     import json
 
     ap = argparse.ArgumentParser(
@@ -1285,7 +1296,7 @@ def _main(argv=None):
         "--mind",
         type=Path,
         default=BODY_MAP_PATH.parent,
-        help="PyAutoMind root (defaults to the sibling checkout)",
+        help="PyAutoMind root (default: $PYAUTO_MIND, else the workspace's)",
     )
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args(argv)
