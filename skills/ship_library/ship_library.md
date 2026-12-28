@@ -176,4 +176,10 @@ Who merges follows the prompt's **declared** `Consequence:` header —
   that judges every run/leg, merges in library-first order, then runs this
   skill's completion contract itself (Shipped comment, issue closed, Mind record,
   worktree + branches removed).
+- **A CI failure the diff does not explain:** library CI (PyAutoHeart's
+  `lib-tests.yml`) tests against the branch of the same name in each dependency,
+  if there is one, and `main` otherwise. It says so only in the clone step's log.
+  Look there for an old branch, including this task's own companion PR. Merge
+  `main` into it if its work is live. If its work is closed, delete it once the
+  human agrees. Then run CI again.
 - Never skip the readiness gate; never `--no-verify`; fix the underlying issue.

@@ -204,6 +204,11 @@ The other six stay. The Lenstool lesson is about software, because it guides
 point-source development. It stays in the lensing wiki, where a new lesson could not
 be added today.
 
+The [second batch](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/consolidation_batch_2026_12_28/README.md),
+on 28 December 2026, was the first under the software-only scope. It read 10 records and
+gave 6 lessons. The reviewer kept 3 and narrowed 3, and the human accepted all six. Five
+went to Memory and one to the `ship_library` skill.
+
 ## Recommendation
 
 **Run a batch by hand once a month. Do not make it a process of its own yet.**
@@ -213,14 +218,14 @@ in.
 
 - **There is regular work for it.** December has over 400 software records, and the
   finder can pick from them without being told where to look.
-- **The software-only scope is untried on a real batch.** The first batch shows how
-  the method works, not how many software lessons to expect.
+- **The software-only scope has held up so far.** Its first batch gave 6 lessons from 10 records, and
+  the reviewer judged all six to be software.
 - **It cannot run unattended.** Every lesson passed the automatic checks, and most
   needed new wording. A reviewer and a human ruling are both needed.
 - **Its value is not shown yet.** A lesson is only worth its cost if later work
   uses it. That takes time to see.
 
-The next step is a first software-only batch. After two of them, count how many
+The next step is a second software-only batch. After that, count how many
 lessons were accepted, how many later tasks used one, and which mistakes were
 repeated anyway. If few are accepted or used, stop.
 

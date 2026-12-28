@@ -6,7 +6,8 @@ orphan: true
 
 The first batch under the [software-only scope](../../concepts/consolidation.md). A
 script picked the records, one session wrote the lessons and a second session judged
-them. **No human has ruled on these lessons yet, and none is in Memory.**
+them. The human then accepted all six, with the reviewer's wording and corrections.
+Five were added to Memory and the one on library CI to the `ship_library` skill.
 
 ## Result
 
@@ -20,18 +21,19 @@ automatic checks. The reviewer called all 6 software, kept 3 and narrowed 3.
 | Time a JAX compile with an empty cache for each variant. | keep | |
 | When a JAX fit is slow, count compiles made outside the likelihood. | keep | |
 | Check hypergeometric series out to the edges of the priors. | narrow | Pfaff's transformation alone did not fix `PowerLawBroken`. It also needed 200 terms instead of 20. |
-| Library CI tests against old dependency branches of the same name. | keep | It would suit the `ship_library` skill or PyAutoHeart's documentation better than Memory. |
+| Library CI tests against old dependency branches of the same name. | keep | It suits the `ship_library` skill or PyAutoHeart's documentation better than Memory. |
 
 The full lessons are in `lessons.json`, as the author wrote them. The reasons and the
 new wording are in `review.json`. `found.json` lists the records.
 
-## To correct before anything is kept
+## Corrections made when they were added
 
-The reviewer's new wording replaces only the claim. These lines also need a change:
+The reviewer's new wording replaces only the claim. These lines were also corrected.
+`lessons.json` keeps the original text:
 
-- **Fixed jitter:** cite `complete/2026/12/mge-fits-independent-of-units.md`. The
-  August record is no longer an exception. Say too that `ConstantZeroth` still adds a
-  fixed 1e-8, which is filed as an open bug.
+- **Fixed jitter:** it now cites `complete/2026/12/mge-fits-independent-of-units.md`. The
+  August record is no longer an exception. It also says that `ConstantZeroth` still
+  adds a fixed 1e-8, which is filed as an open bug.
 - **Removing a jitter:** the suite now has tests for two sources and for pixels with
   no neighbours, though not for every scheme.
 - **JAX compile timing:** JAX's own cache key already includes the tuning flag. It is
