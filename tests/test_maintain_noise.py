@@ -418,6 +418,55 @@ def test_791_the_shipped_list_is_well_formed_and_each_entry_has_a_why():
     assert all(e["why"] and e["added"] for e in entries)
 
 
+_NUFFT = "autoarray.inversion.inversion.interferometer.inversion_interferometer_util"
+_SCRAPE = "autofit.database.aggregator.scrape"
+
+
+@pytest.mark.parametrize("module, msg", [
+    # As Heart stores them: numbers normalised, long messages cut short.
+    ("autofit.non_linear.search.mcmc.blackjax.nuts.search",
+     "TEST MODE <n> (reduced iterations): BlackJAXNUTS will run with num_warmup=<n>, "
+     "num_samples=<n>, num_chains<=<n> for"),
+    ("autofit.non_linear.search.mcmc.blackjax.smc.search",
+     "TEST MODE <n> (reduced iterations): SMC will run with num_particles<=<n>, "
+     "num_mcmc_steps=<n>,"),
+    (_SCRAPE, "Failed to load samples for <hash>: there is no samples_info.json or "
+              "samples.csv in files"),
+    (_SCRAPE, "Fit already existed with identifier <hash>, and is updated from optimization_0"),
+    (_NUFFT, "INTERFEROMETER - `PYAUTO_DISABLE_JAX=<n>` is set, so the NUFFT precision "
+             "operator cannot be built with method='jax' on"),
+    (_NUFFT, "INTERFEROMETER - No NUFFT backend is installed for use_jax=False (`nufftax` for "
+             "use_jax=True, `finufft` or `nufftax`"),
+    ("autoarray.dataset.imaging.dataset",
+     "IMAGING - apply_noise_scaling changes the mask or noise-map, which invalidates the "
+     "sparse operator attached to this"),
+    ("autolens.point.model.analysis",
+     "PointSolver extent (-<n>, <n>, -<n>, <n>) is too close to, or excludes, observed "
+     "positions for dataset 'point_0'"),
+    ("autolens.point.solver.point_solver",
+     "PointSolver.solve found no images for source-plane coordinate (<n>, <n>), so an empty "
+     "grid is returned. This means"),
+    ("autolens.analysis.analysis.lens",
+     "The model has a `dataset_model`, which AnalysisWeak does not support: its grid offset, "
+     "rotation, linear map and"),
+])
+def test_the_shipped_list_expects_the_messages_as_heart_stores_them(module, msg):
+    entries, _ = _maintain.load_noise_expected()
+    assert _maintain.noise_is_expected(_xrow("log.WARNING", module, msg), entries)
+
+
+@pytest.mark.parametrize("module, msg", [
+    # A samples table which is there but could not be read.
+    (_SCRAPE, "Failed to load samples for <hash>_0"),
+    (_NUFFT, "INTERFEROMETER - pooled sigma_re / sigma_im in quadrature"),
+    ("autolens.point.solver.point_solver", "PointSolver.solve is short-circuited: "
+                                           "PYAUTO_SMALL_DATASETS=<n> is set"),
+])
+def test_the_shipped_list_keeps_the_other_messages_of_the_same_modules(module, msg):
+    entries, _ = _maintain.load_noise_expected()
+    assert not _maintain.noise_is_expected(_xrow("log.WARNING", module, msg), entries)
+
+
 def test_791_same_text_from_another_module_or_class_is_kept():
     other_mod = _xrow("log.WARNING", "autofit.non_linear.search.other", _MSG_BYPASS)
     other_cls = _xrow("UserWarning", _TM, _MSG_REDUCED)

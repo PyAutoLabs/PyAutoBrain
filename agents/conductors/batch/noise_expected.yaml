@@ -44,3 +44,73 @@ expected:
       The multiprocessing hint tells users to pin the thread-count environment
       variables; it is advice to the user, not a defect in the code.
     added: "2026-12-01"
+  - warncls: log.WARNING
+    module: autofit.non_linear.search.mcmc.blackjax.nuts.search
+    msg: '^TEST MODE (?:<n>|\d+) \(reduced iterations\): .*$'
+    why: >-
+      PYAUTO_TEST_MODE announces the reduced sampler settings it applies; it
+      appears in every smoke run by design.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autofit.non_linear.search.mcmc.blackjax.smc.search
+    msg: '^TEST MODE (?:<n>|\d+) \(reduced iterations\): .*$'
+    why: >-
+      PYAUTO_TEST_MODE announces the reduced sampler settings it applies; it
+      appears in every smoke run by design.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autofit.database.aggregator.scrape
+    msg: '^Failed to load samples for .*: there is no samples_info\.json or samples\.csv in .*$'
+    why: >-
+      A result folder without samples is scraped without them, and the user is
+      told so. A samples table which is there but cannot be read gives another
+      message, which is still reported.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autofit.database.aggregator.scrape
+    msg: '^Fit already existed with identifier .*, and is updated from .*$'
+    why: >-
+      Scraping a result again updates its row in the database, and the message
+      says from which folder.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autoarray.inversion.inversion.interferometer.inversion_interferometer_util
+    msg: '^INTERFEROMETER - .PYAUTO_DISABLE_JAX=(?:<n>|\d+). is set, so the NUFFT precision operator cannot be built with .*$'
+    why: >-
+      Tells the user that a slower method is used because JAX is switched off,
+      as it is in the runs without JAX.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autoarray.inversion.inversion.interferometer.inversion_interferometer_util
+    msg: '^INTERFEROMETER - No NUFFT backend is installed for use_jax=(?:True|False) .*$'
+    why: >-
+      Tells the user that a slower method is used and which optional package
+      to install.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autoarray.dataset.imaging.dataset
+    msg: '^IMAGING - (?:apply_mask|apply_noise_scaling) changes the mask or noise-map, which invalidates the sparse operator .*$'
+    why: >-
+      Tells the user to build the sparse operator again after a call that makes
+      it out of date.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autolens.point.model.analysis
+    msg: '^PointSolver extent \(.*\) is too close to, or excludes, observed positions for dataset .*$'
+    why: >-
+      A solver grid that can miss images must be reported to the user.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autolens.point.solver.point_solver
+    msg: '^PointSolver\.solve found no images for source-plane coordinate \(.*\), so an empty grid is returned\. .*$'
+    why: >-
+      A solve without images must be reported to the user, not returned as an
+      empty grid without a word.
+    added: "2026-12-28"
+  - warncls: log.WARNING
+    module: autolens.analysis.analysis.lens
+    msg: '^The model has a .dataset_model., which Analysis(?:Point|Weak) does not support: .*$'
+    why: >-
+      A model component that has no effect on the fit must be reported to the
+      user.
+    added: "2026-12-28"
