@@ -47,8 +47,8 @@
 #                                --apply writes looks_shipped.json (never
 #                                draft/); dismiss in looks_shipped_dismissed.md
 #
-# Flags (place before the subcommand; both default OFF):
-#   --apply    write the formal prompt file(s) / dashboard.md; else dry-run only
+# Flags (place before the subcommand; --mind DIR names the PyAutoMind checkout):
+#   --apply    write the formal prompt file(s) / dashboard.md (default: dry-run)
 #   --json     emit the machine-readable IntakeDecision / census
 #
 # The analysis core lives in _intake.py (stdlib-only). It writes ONLY under
@@ -70,6 +70,13 @@ while [[ $# -gt 0 ]]; do
     -h|--help) sed -n '2,58p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --json) as_json=1; shift ;;
     --apply) apply=1; shift ;;
+    --mind|--mind=*)   # the same checkout PYAUTO_MIND names
+      if [[ "$1" == --mind=* ]]; then named="${1#--mind=}"; shift
+      else named="${2:-}"; shift $(( $# > 1 ? 2 : 1 )); fi
+      if [[ ! -d "$named" ]]; then
+        echo "intake: --mind names no directory: '$named'" >&2; exit 4
+      fi
+      export PYAUTO_MIND="$named" ;;
     *) forward+=("$1"); shift ;;
   esac
 done

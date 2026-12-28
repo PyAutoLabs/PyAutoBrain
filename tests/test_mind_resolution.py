@@ -182,3 +182,38 @@ def test_two_minds_and_none_named_is_a_one_line_error(two_minds):
 
 def test_a_mind_that_is_not_there_is_a_one_line_error(tmp_path, empty_root):
     _one_line_error(_run(empty_root, "--mind", tmp_path / "typo", "census"))
+
+
+def _pyauto_brain(root: Path, *args):
+    """The command as a person types it, from a Brain with no PyAutoMind beside it."""
+    lone = root / "PyAutoBrain"
+    if not lone.exists():
+        for part in ("agents", "bin", "config", "board"):
+            shutil.copytree(BRAIN / part, lone / part, symlinks=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYAUTO_")}
+    return subprocess.run([str(lone / "bin/pyauto-brain"), *map(str, args)], cwd=root,
+                          env={**env, "PYAUTO_ROOT": str(root), "HOME": str(root)},
+                          capture_output=True, text=True, timeout=120)
+
+
+@pytest.mark.parametrize("command", ["feature", "bug", "refactor", "intake", "batch"])
+def test_the_command_line_without_a_mind_gives_one_line(empty_root, command):
+    res = _pyauto_brain(empty_root, command)
+    assert res.returncode != 0 and res.stdout == ""
+    (line,) = res.stderr.splitlines()
+    assert "PyAutoMind" in line and "PYAUTO_MIND" in line
+
+
+@pytest.mark.parametrize("spelling", ["--mind {}", "--mind={}"])
+def test_the_intake_command_line_takes_a_mind(tmp_path, empty_root, spelling):
+    mind = _mind(tmp_path / "elsewhere")
+    res = _pyauto_brain(empty_root, "intake", *spelling.format(mind).split(),
+                        "--json", "census")
+    assert "a_task.md" in json.dumps(_census(res))
+
+
+def test_the_intake_command_line_refuses_a_mind_that_is_not_there(tmp_path, empty_root):
+    assert "typo" in _one_line_error(
+        _pyauto_brain(empty_root, "intake", "--mind", tmp_path / "typo", "census"))
+    _one_line_error(_pyauto_brain(empty_root, "intake", "--mind"))

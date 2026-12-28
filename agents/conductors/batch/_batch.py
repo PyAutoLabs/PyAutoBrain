@@ -40,11 +40,17 @@ from pathlib import Path
 
 BRAIN = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(BRAIN / "agents" / "faculties" / "sizing"))
-from _sizing import (  # noqa: E402
-    BODY_MAP_PATH, LIBRARY_REPOS, effective_autonomy, effective_consequence,
-    effective_difficulty, pyauto_root, effective_review_minutes, effective_unattended,
-    LANE_VALUES, lane_is_local, normalise_repo, parse_prompt, priority_rank,
-)
+try:
+    from _sizing import (  # noqa: E402
+        BODY_MAP_PATH, LIBRARY_REPOS, effective_autonomy, effective_consequence,
+        effective_difficulty, pyauto_root, effective_review_minutes, effective_unattended,
+        LANE_VALUES, lane_is_local, normalise_repo, parse_prompt, priority_rank,
+    )
+except (OSError, ValueError) as exc:   # no Mind, or two under the root
+    if __name__ != "__main__":
+        raise
+    print(f"batch: {exc}", file=sys.stderr)
+    sys.exit(4)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _brief  # noqa: E402
 import _green  # noqa: E402 — the keep-Heart-green lane
