@@ -25,8 +25,8 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     not `clean`. An unreadable reply or an empty head sha is RED too.
   * PENDING — a check or workflow run has not completed, or GitHub has not
     computed mergeability (`unknown`, or `unstable` while every check reads
-    green), or the head commit is under `NO_CHECKS_GRACE_S` old and carries
-    zero checks, or outside checks alone: commit statuses and check runs of
+    green), or the head commit was made or pushed under `NO_CHECKS_GRACE_S`
+    ago and carries zero checks, or outside checks alone: commit statuses and check runs of
     other apps (GitHub Actions has not registered its runs yet; a repository
     that only has outside checks is judged on them after that).
   * GREEN — at least one completed check, every completed check `success`
@@ -74,11 +74,10 @@ EXIT_USAGE = 64
 #: `--until`: seconds between judgements, and the most one call polls for.
 UNTIL_POLL_S = 30
 UNTIL_MAX_S = 540
-#: Zero checks this soon after the head commit's committer time is PENDING, not
-#: RED, and outside checks alone are PENDING, not GREEN. A commit time this far
-#: ahead of our clock is skew; further is not believed. A commit pushed later
-#: than this after it was made is not waited for: zero checks reads RED, and
-#: outside checks decide alone.
+#: Zero checks this soon after the head commit was made or pushed (the later of
+#: the two, see `head_age`) is PENDING, not RED, and outside checks alone are
+#: PENDING, not GREEN. A time this far ahead of our clock is skew; further is not
+#: believed.
 NO_CHECKS_GRACE_S = 120
 CLOCK_SKEW_S = 60
 
@@ -173,7 +172,7 @@ def judge(checks: list, *, mergeable_state: str | None = None,
             + ", ".join(f"{c['name']} ({c['status']})" for c in pending))
     elif in_grace:
         add(PENDING, "no-checks-yet", f"no check on the head sha, {max(0, int(head_age_s))} s "
-            f"after its commit time (RED no-checks from {NO_CHECKS_GRACE_S} s)")
+            f"after it was committed or pushed (RED no-checks from {NO_CHECKS_GRACE_S} s)")
     elif not checks:
         add(RED, "no-checks", "no check on the head sha — no CI ran (no workflow, a "
             "path filter, an outage, or a conflicting PR GitHub cannot build)")
@@ -182,8 +181,8 @@ def judge(checks: list, *, mergeable_state: str | None = None,
             + ", ".join(c["name"] for c in skipped))
     if runs_awaited:
         add(PENDING, "no-runs-yet", "only outside checks on the head sha: no GitHub "
-            "Actions run yet (they decide alone once the commit is "
-            f"{NO_CHECKS_GRACE_S} s old; its age: "
+            "Actions run yet (they decide alone "
+            f"{NO_CHECKS_GRACE_S} s after the commit or its push; time since: "
             + ("unreadable" if head_age_s is None else f"{int(head_age_s)} s") + ")")
 
     state = str(mergeable_state or "").lower() or "unknown"
@@ -347,13 +346,25 @@ def collect(repo: str, sha: str, run) -> list:
 
 
 def head_age(repo: str, sha: str, run, now: _dt.datetime) -> float | None:
-    """Seconds since the head commit's committer time, or None when it cannot
-    be read: an unknown age never softens a RED or passes outside checks alone."""
+    """Seconds since the head commit was made or pushed, whichever is later, or
+    None when the commit time cannot be read: an unknown age never softens a RED
+    or passes outside checks alone.
+
+    GitHub opens a check suite for every installed app when a commit is pushed,
+    so the oldest suite dates the push; a commit can be pushed long after it was
+    made. Without a readable suite the commit time decides."""
     try:
         got = _gh(run, f"repos/{repo}/commits/{sha}", "--jq", "{date: .commit.committer.date}")
-        return (now - parse_until(got[0]["date"])).total_seconds()
+        age = (now - parse_until(got[0]["date"])).total_seconds()
     except (GhError, UsageError, IndexError, KeyError, TypeError):
         return None
+    try:
+        suites = _gh(run, "--paginate", f"repos/{repo}/commits/{sha}/check-suites?per_page=100",
+                     "--jq", ".check_suites[]")
+        return min(age, max((now - parse_until(s["created_at"])).total_seconds()
+                            for s in suites))
+    except (GhError, UsageError, KeyError, TypeError, ValueError):   # none, or unreadable
+        return age
 
 
 def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
