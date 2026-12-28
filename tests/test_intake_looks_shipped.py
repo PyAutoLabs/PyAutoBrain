@@ -503,3 +503,29 @@ def test_an_epic_campaign_map_is_not_scanned(fp_organism):
     res = _shipped.detect(mind, fp_organism["root"])
     assert path not in _flags(res)
     assert path not in {d["path"] for d in _shipped.open_drafts(mind)}
+
+
+def test_a_flagged_maintenance_prompt_is_not_offered_as_work_to_start(tmp_path):
+    """`Looks shipped` drafts are held out of what the page offers to start. The
+    group of generated prompts and the Start here badge used to include them."""
+    folder = tmp_path / "draft" / "maintenance" / "widgets"
+    folder.mkdir(parents=True)
+    for name in ("done", "todo"):
+        (folder / f"{name}.md").write_text(
+            f"# Generated {name}\n\nType: maintenance\nTarget: widgets\n"
+            "Difficulty: small\nAutonomy: supervised\nPriority: normal\n"
+            "Status: draft\nConsequence: judge\nLane: any\nUnattended: ready\n"
+            f"Source-key: ci:{name}\n\nBody.\n\n<!-- maint-key: ci:{name} -->\n", encoding="utf-8")
+    (folder / "ordinary.md").write_text(
+        "# Ordinary\n\nType: maintenance\nTarget: widgets\nPriority: high\n"
+        "Status: formalised\nLane: any\n\nBody.\n", encoding="utf-8")
+    c = _intake.census(tmp_path)
+    c["looks_shipped"] = [
+        {"path": f"draft/maintenance/widgets/{name}.md", "title": name, "signals": [],
+         "close": "", "dismiss": ""} for name in ("done", "ordinary")]
+    assert [r["path"] for r in _intake._promoted(c)] == ["draft/maintenance/widgets/todo.md"]
+    nav = {i["label"]: i["count"] for i in _intake._dashboard_navigation(c)}
+    assert nav["Start here"] == 0
+    start = "Use the start-dev skill. draft/maintenance/widgets/done.md"
+    assert start not in _intake.render_dashboard(c)
+    assert start not in _intake.render_dashboard_html(c)
