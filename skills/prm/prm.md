@@ -74,7 +74,7 @@ use it too): REST head sha (an empty sha is refused), every check-run, commit
 status, workflow run and job on it, and mergeability. **GREEN** (exit 0) — at
 least one completed check, every one `success` or a named skip, and
 `mergeable_state` `clean` (or `has_hooks`). **PENDING** (exit 2) — a check or
-run not completed, mergeability not computed yet, or no run yet on a head commit
+run not completed, mergeability not computed yet, or no Actions run yet on a commit
 under 2 minutes old. **RED** (exit 1) — a check failed, was cancelled or timed
 out; no check at all, or only skipped ones; `conflicting` / `behind` /
 `blocked` / draft. **MERGED** (exit 3, `MERGED (<sha>, <when>, by <who>)`) —

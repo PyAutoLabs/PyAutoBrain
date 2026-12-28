@@ -348,15 +348,28 @@ def test_every_summary_ends_with_the_full_sha_the_merge_is_pinned_to(gh, expecte
 OK_STATUS = [{"context": "docs/rtd", "state": "success", "target_url": "https://rtd/1"}]
 
 
+def _app_check(conclusion="success", slug="pre-commit-ci", status="completed"):
+    """A check run from an app; not one of the jobs the workflow runs list."""
+    return [{"id": 9, "name": "lint", "status": status, "conclusion": conclusion,
+             "app": {"slug": slug}}]
+
+
+OUTSIDE = {"a status": dict(statuses=OK_STATUS),
+           "an app's check run": dict(extra_checks=_app_check()),
+           "a check run of an unnamed app": dict(extra_checks=_app_check(slug=None)),
+           "both": dict(statuses=OK_STATUS, extra_checks=_app_check())}
+
+
+@pytest.mark.parametrize("outside", OUTSIDE)
 @pytest.mark.parametrize("age,expected", [
     (5, "PENDING"), (119, "PENDING"), (-86400, "PENDING"),    # dated tomorrow: wait
-    (120, "GREEN"), (86400, "GREEN"),      # a repository that only has statuses
+    (120, "GREEN"), (86400, "GREEN"),      # a repository that only has outside checks
 ])
-def test_statuses_alone_wait_for_the_first_run_inside_the_grace(age, expected):
-    """A third-party status can land before Actions registers its runs."""
+def test_outside_checks_alone_wait_for_the_first_run_inside_the_grace(age, expected, outside):
+    """An outside check can pass before Actions registers its runs."""
     when, now = _committed(age)
     for state in ("clean", "blocked"):
-        v = cv.verdict_for(REF, run=FakeGh(statuses=OK_STATUS, committed=when,
+        v = cv.verdict_for(REF, run=FakeGh(**OUTSIDE[outside], committed=when,
                                            pr={"mergeable_state": state}),
                            sleep=lambda s: None, now=now)
         if expected == "PENDING":
@@ -365,7 +378,18 @@ def test_statuses_alone_wait_for_the_first_run_inside_the_grace(age, expected):
             assert v["verdict"] == (cv.GREEN if state == "clean" else cv.RED), state
 
 
-def test_the_statuses_only_wait_never_hides_a_red_or_delays_a_run():
+@pytest.mark.parametrize("age,expected,code", [
+    (5, "PENDING", "no-runs-yet"), (120, "RED", "skipped-only"),
+    (-86400, "RED", "skipped-only"),       # dated tomorrow: earns no grace
+])
+def test_a_skipped_outside_check_waits_for_the_first_run(age, expected, code):
+    when, now = _committed(age)
+    v = cv.verdict_for(REF, run=FakeGh(extra_checks=_app_check("neutral"), committed=when),
+                       sleep=lambda s: None, now=now)
+    assert v["verdict"] == getattr(cv, expected) and code in codes(v)
+
+
+def test_the_wait_never_hides_a_red_or_delays_a_run():
     when, now = _committed(5)
 
     def fresh(**kw):
@@ -373,13 +397,20 @@ def test_the_statuses_only_wait_never_hides_a_red_or_delays_a_run():
                               sleep=lambda s: None, now=now)
     failed = [dict(OK_STATUS[0], state="failure")]
     assert fresh(statuses=failed)["verdict"] == cv.RED
-    assert fresh(statuses=OK_STATUS, runs=GREEN_RUNS)["verdict"] == cv.GREEN
-    app = [{"id": 9, "name": "lint", "status": "completed", "conclusion": "success"}]
-    assert fresh(statuses=OK_STATUS, extra_checks=app)["verdict"] == cv.GREEN
+    assert fresh(extra_checks=_app_check("failure"))["verdict"] == cv.RED
+    running = fresh(extra_checks=_app_check(None, status="in_progress"))
+    assert running["verdict"] == cv.PENDING and "checks-pending" in codes(running)
+    assert fresh(**OUTSIDE["both"], runs=GREEN_RUNS)["verdict"] == cv.GREEN
+    # Actions' own check run is evidence of a run, even one the runs list lacks.
+    actions = _app_check(slug="github-actions")
+    assert fresh(statuses=OK_STATUS, extra_checks=actions)["verdict"] == cv.GREEN
     # A commit time that cannot be read is not proof that the window is over.
     unread = fresh(statuses=OK_STATUS, fail_on=f"/commits/{SHA}")
     assert unread["verdict"] != cv.GREEN
     undated = cv.verdict_for(REF, run=FakeGh(statuses=OK_STATUS, committed=None),
+                             sleep=lambda s: None, now=now)
+    assert undated["verdict"] == cv.PENDING and codes(undated) == ["no-runs-yet"]
+    undated = cv.verdict_for(REF, run=FakeGh(extra_checks=_app_check(), committed=None),
                              sleep=lambda s: None, now=now)
     assert undated["verdict"] == cv.PENDING and codes(undated) == ["no-runs-yet"]
 

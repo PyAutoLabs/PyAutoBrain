@@ -37,15 +37,21 @@ from pathlib import Path
 # repo resolution (incl. the organism repos), and the difficulty heuristic. Both
 # the Feature Agent and this agent consult it — one source of truth for sizing.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "faculties" / "sizing"))
-from _sizing import (  # noqa: E402
-    WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
-    LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
-    normalise_repo, norm_work_type,
-    declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
-    declared_inline, effective_difficulty, strip_declarations, _hits,
-    effective_consequence, effective_unattended, effective_review_minutes,
-    policy as _sizing_policy,
-)
+try:
+    from _sizing import (  # noqa: E402
+        WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
+        LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
+        normalise_repo, norm_work_type,
+        declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
+        declared_inline, effective_difficulty, strip_declarations, _hits,
+        effective_consequence, effective_unattended, effective_review_minutes,
+        policy as _sizing_policy,
+    )
+except (OSError, ValueError) as exc:   # no Mind, or two under the root
+    if __name__ != "__main__":
+        raise
+    print(f"intake: {exc}", file=sys.stderr)
+    sys.exit(4)
 
 # The memory faculty, imported rather than shelled out to: intake files prompts
 # in bulk and a subprocess per prompt would pay the interpreter start-up every

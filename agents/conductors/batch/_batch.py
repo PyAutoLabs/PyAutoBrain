@@ -1474,7 +1474,8 @@ def _main_calibrate(argv: list[str]) -> int:
     review minutes say about the budget and the per-task seeds."""
     ap = argparse.ArgumentParser(prog="batch calibrate")
     ap.add_argument("--mind", type=Path, default=None,
-                    help="the PyAutoMind checkout (default: the canonical one)")
+                    help="the PyAutoMind checkout (default: "
+                         "$PYAUTO_MIND, else the workspace's)")
     ap.add_argument("--json", action="store_true", dest="as_json")
     a = ap.parse_args(argv)
     mind = (a.mind or BODY_MAP_PATH.parent).resolve()
@@ -1670,7 +1671,8 @@ def _main_interventions(argv: list[str]) -> int:
     judged interventions phase 7b rules on (physiology-life p7a)."""
     ap = argparse.ArgumentParser(prog="batch interventions")
     ap.add_argument("--mind", type=Path, default=None,
-                    help="the PyAutoMind checkout (default: the canonical one)")
+                    help="the PyAutoMind checkout (default: "
+                         "$PYAUTO_MIND, else the workspace's)")
     ap.add_argument("--json", action="store_true", dest="as_json")
     a = ap.parse_args(argv)
     mind = (a.mind or BODY_MAP_PATH.parent).resolve()
@@ -1722,7 +1724,8 @@ def main(argv=None) -> int:
                     help="slice: the needs-slicing prompt to decompose; "
                          "premise: the draft whose premise to check")
     ap.add_argument("--mind", type=Path, default=None,
-                    help="the PyAutoMind checkout (default: the canonical one)")
+                    help="the PyAutoMind checkout (default: "
+                         "$PYAUTO_MIND, else the workspace's)")
     ap.add_argument("--budget", type=int, default=DEFAULT_REVIEW_BUDGET,
                     help="review-minutes available in the slot")
     ap.add_argument("--awaiting-review", type=int, default=None,
