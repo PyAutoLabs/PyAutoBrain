@@ -43,7 +43,7 @@ class FakeGh:
     """`gh api` by path. `prs` is one PR object or a list of successive reads."""
 
     def __init__(self, runs=(), *, pr=None, prs=None, extra_checks=(), statuses=(),
-                 fail_on=None, committed="2026-11-14T09:00:00Z"):
+                 fail_on=None, committed="2026-11-14T09:00:00Z", suites=()):
         base = {"sha": SHA, "state": "open", "merged": False, "mergeable": True,
                 "mergeable_state": "clean", "draft": False, "url": "https://x/pull/7"}
         self.prs = [dict(base, **p) for p in (prs or [pr or {}])]
@@ -55,6 +55,7 @@ class FakeGh:
         self.statuses = list(statuses)
         self.fail_on = fail_on
         self.committed = committed
+        self.suites = [{"created_at": at} for at in suites]
         self.calls: list[list[str]] = []
 
     def __call__(self, argv, **kw):
@@ -69,6 +70,8 @@ class FakeGh:
             out = self.check_runs
         elif "/status?" in path:
             out = self.statuses
+        elif "/check-suites" in path:
+            out = self.suites
         elif path.endswith(f"/commits/{SHA}"):
             out = [{"date": self.committed}]
         elif "/jobs" in path:
@@ -387,6 +390,49 @@ def test_a_skipped_outside_check_waits_for_the_first_run(age, expected, code):
     v = cv.verdict_for(REF, run=FakeGh(extra_checks=_app_check("neutral"), committed=when),
                        sleep=lambda s: None, now=now)
     assert v["verdict"] == getattr(cv, expected) and code in codes(v)
+
+
+@pytest.mark.parametrize("pushed,suites,outside_only,nothing", [
+    (5, 2, "PENDING", "PENDING"),          # made an hour ago, pushed just now
+    (119, 1, "PENDING", "PENDING"),
+    (120, 1, "GREEN", "RED"),
+    (None, 0, "GREEN", "RED"),             # no suite: the commit time decides
+])
+def test_the_wait_counts_from_the_push_of_an_older_commit(pushed, suites, outside_only, nothing):
+    when, now = _committed(3600)
+    # The oldest suite dates the push; an app that re-ran later has a newer one.
+    at = [(now() - _dt.timedelta(seconds=pushed - 3 * i)).isoformat() for i in range(suites)]
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, suites=at, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    assert read(statuses=OK_STATUS) == getattr(cv, outside_only)
+    assert read() == getattr(cv, nothing)
+    # An unreadable push time never passes outside checks, or softens a RED.
+    assert read(statuses=OK_STATUS, fail_on="/check-suites") == cv.PENDING
+    assert read(fail_on="/check-suites") == cv.RED
+
+
+@pytest.mark.parametrize("opened,outside_only,nothing", [
+    (4, "PENDING", "PENDING"), (119, "PENDING", "PENDING"), (120, "GREEN", "RED")])
+def test_the_wait_counts_from_the_opening_of_the_pr(opened, outside_only, nothing):
+    """PyAutoBrain#974: pushed 40 minutes before its PR; Actions began 4 s after the PR."""
+    when, now = _committed(2500)
+    pr = {"opened": (now() - _dt.timedelta(seconds=opened)).isoformat()}
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, suites=[when], pr=pr, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    assert read(statuses=OK_STATUS) == getattr(cv, outside_only)
+    assert read() == getattr(cv, nothing)
+
+
+def test_an_old_push_does_not_shorten_the_wait_of_a_new_commit():
+    when, now = _committed(5)
+    v = cv.verdict_for(REF, run=FakeGh(committed=when, statuses=OK_STATUS,
+                                       suites=["2026-11-01T00:00:00Z"]),
+                       sleep=lambda s: None, now=now)
+    assert codes(v) == ["no-runs-yet"]
 
 
 def test_the_wait_never_hides_a_red_or_delays_a_run():

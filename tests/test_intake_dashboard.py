@@ -1672,3 +1672,43 @@ def test_no_homeostasis_link_without_an_owner_or_a_well_formed_address(tmp_path,
              "https://someorg.github.io/Brain/homeostasis/")):
         policy.write_text(text)
         assert _intake._homeostasis_url(home) == want
+
+
+_LONG_EPICS = """# Epics
+
+## widget-programme
+- title: Widget programme — ten phases of widgets, their boards, and `every` tool they need
+- ledger: draft/feature/widgets/ledger.md
+"""
+
+
+def test_backlog_line_accounts_for_every_prompt_in_the_badge(tmp_path):
+    """The badge counts epic phases, which are listed under Epics, and leaves out
+    the maintenance writer's prompts. The line under it must add up the same way."""
+    lane = "Consequence: judge\nLane: {}\n"
+    mind = _mind(tmp_path, registries={"epics.md": _LONG_EPICS}, drafts={
+        "feature/widgets/one.md": _prompt("One").replace("\nBody", "Lane: ral\n\nBody"),
+        "feature/widgets/two.md": _prompt("Two").replace("\nBody", "Lane: any\n\nBody"),
+        "feature/widgets/phase.md": _epic_prompt_body("Phase", "widget-programme", 1),
+        "maintenance/widgets/made.md": _prompt("Made").replace(
+            "\nBody", lane.format("local-dev") + "Source-key: ci:widgets\n\n<!-- maint-key: ci:widgets -->\n\nBody"),
+        "human_review/widgets/review.md": _review("Review shipped work"),
+    })
+    c = _intake.census(mind)
+    badge = {i["label"]: i["count"] for i in _intake._dashboard_navigation(c)}["Backlog"]
+    assert badge == 4
+    line = "3 listed here · 1 under Epics. Lanes: any 2 · ral 1"
+    assert f"\n{line}\n" in _intake.render_dashboard(c)
+    assert f"<p>{line}</p>" in _intake.render_dashboard_html(c)
+
+
+def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
+    mind = _mind(tmp_path, registries={"epics.md": _LONG_EPICS}, drafts={
+        "feature/widgets/phase.md": _epic_prompt_body("Phase", "widget-programme", 1)})
+    c = _intake.census(mind)
+    md = _intake.render_dashboard(c)
+    assert "<summary><b>Widget programme</b> — 1 queued prompt(s), in order</summary>" in md
+    page = _intake.render_dashboard_html(c)
+    assert "<summary>Widget programme — 1 queued prompt(s), in order</summary>" in page
+    for text in (md, page):
+        assert text.count("<b>Widget programme — ten phases of widgets") == 1

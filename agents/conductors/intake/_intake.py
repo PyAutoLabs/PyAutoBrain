@@ -1658,9 +1658,11 @@ def _ordinary(records: list) -> list:
 
 
 def _promoted(c: dict) -> list:
-    """Generated judge prompts, pick-ordered."""
-    return sorted((r for r in c["records"] if r.get("generated") == "judge"),
-                  key=_pick_key)
+    """Generated judge prompts, pick-ordered, without the ones held out under
+    `Looks shipped`: like the pick lists above it, the group offers work to
+    start."""
+    return _unflagged(c, sorted(
+        (r for r in c["records"] if r.get("generated") == "judge"), key=_pick_key))
 
 
 def homeostasis_board_url(home: str) -> str:
@@ -2424,21 +2426,43 @@ def _fits_a_slot(records: list) -> list:
     return sorted(ready, key=lambda r: (cost(r), _pick_key(r)))
 
 
+def _backlog_line(c: dict) -> str:
+    """The line under the Backlog heading: what its badge counts, and where
+    those prompts can run. The badge includes the phases of epics, which are
+    listed under Epics, so without this the sections do not add up to it."""
+    rows = _ordinary(c["records"])
+    if not rows:
+        return ""
+    phases = sum(1 for r in rows if r.get("epic"))
+    here = len(rows) - phases + len(c.get("human_review") or [])
+    lanes: dict = {}
+    for r in rows:
+        lanes[r["lane"]] = lanes.get(r["lane"], 0) + 1
+    parts = [f"{here} listed here"]
+    if phases:
+        parts.append(f"{phases} under Epics")
+    ranked = sorted(lanes.items(), key=lambda kv: (-kv[1], kv[0]))
+    return (" · ".join(parts) + ". Lanes: "
+            + " · ".join(f"{k} {n}" for k, n in ranked))
+
+
+def _epic_name(e: dict) -> str:
+    """An epic's name for its group heading: its title up to the first dash.
+    The epic's own row, first in the group, carries the title in full."""
+    return (e.get("title") or e["slug"]).split(" — ", 1)[0].strip() or e["slug"]
+
+
 def _dashboard_navigation(c: dict) -> list:
     """Eight stable destinations, counted from the content actually rendered.
 
     Autopilot leads: its number is `_autopilot_reading`'s, the same reading
     as the block's badge."""
-    standalone = sorted((r for r in _ordinary(c["records"]) if not r.get("epic")),
-                        key=_pick_key)
-    high = [r for r in standalone if r["priority"] == "high"][:PICK_LIST_MAX]
-    quick = _fits_a_slot(standalone)[:PICK_LIST_MAX]
     epics = {e["slug"] for e in c.get("epics") or []} | set(_epic_members(c))
     return [
         {"label": "Autopilot", "href": f"#{AUTOPILOT_ANCHOR}",
          "count": _autopilot_reading(c)[0]},
         {"label": "Start here", "href": "#start-here",
-         "count": len({r["path"] for r in high + quick})},
+         "count": len(_start_here_picks(c))},
         {"label": "Epics", "href": "#epics", "count": len(epics)},
         {"label": "In flight", "href": "#in-flight", "count": c["issued_count"]},
         {"label": "Planned", "href": "#planned", "count": len(c["planned"])},
@@ -2587,7 +2611,7 @@ def render_dashboard(c: dict) -> str:
                 L += _items([resume]) + [""]
                 continue
             L += ["<details>",
-                  f"<summary><b>{_summary_label(e.get('title') or e['slug'])}"
+                  f"<summary><b>{_summary_label(_epic_name(e))}"
                   f"</b> — {len(rows)} queued prompt(s), in order</summary>", ""]
             L += _items([resume] + [_bullet(r) for r in rows])
             L += ["", "</details>", ""]
@@ -2634,8 +2658,8 @@ def render_dashboard(c: dict) -> str:
         L += ["", "</details>", ""]
 
     L += ["## Backlog", ""]
-    if c.get("by_lane"):
-        L += ["Lanes: " + " · ".join(f"{k} {n}" for k, n in c["by_lane"].items()), ""]
+    if _backlog_line(c):
+        L += [_backlog_line(c), ""]
     reviews = c.get("human_review") or []
     L += ['<a id="human-review"></a>', "<details>",
           f"<summary><b>Human review</b> — {len(reviews)}</summary>", ""]
@@ -3211,7 +3235,7 @@ def render_dashboard_html(c: dict) -> str:
                 H.append(resume)
                 continue
             H += ["<details>",
-                  f"<summary>{_summary_label(e.get('title') or e['slug'])} — "
+                  f"<summary>{_summary_label(_epic_name(e))} — "
                   f"{len(rows)} queued prompt(s), in order</summary>",
                   resume]
             H += [record_row(r) for r in rows]
@@ -3260,9 +3284,8 @@ def render_dashboard_html(c: dict) -> str:
         H.append("</details>")
 
     H += [h2("Backlog", "draft").replace("/blob/main/draft", "/tree/main/draft")]
-    if c.get("by_lane"):
-        H.append("<p>Lanes: " + " · ".join(
-            f"{k} {n}" for k, n in c["by_lane"].items()) + "</p>")
+    if _backlog_line(c):
+        H.append(f"<p>{_backlog_line(c)}</p>")
     reviews = c.get("human_review") or []
     H += ['<details id="human-review">',
           f'<summary>Human review — {len(reviews)}</summary>']
