@@ -408,8 +408,23 @@ def test_the_wait_counts_from_the_push_of_an_older_commit(pushed, suites, outsid
                               sleep=lambda s: None, now=now)["verdict"]
     assert read(statuses=OK_STATUS) == getattr(cv, outside_only)
     assert read() == getattr(cv, nothing)
-    if pushed == 5:                        # an unreadable push time changes nothing
-        assert read(statuses=OK_STATUS, fail_on="/check-suites") == cv.GREEN
+    # An unreadable push time never passes outside checks, or softens a RED.
+    assert read(statuses=OK_STATUS, fail_on="/check-suites") == cv.PENDING
+    assert read(fail_on="/check-suites") == cv.RED
+
+
+@pytest.mark.parametrize("opened,outside_only,nothing", [
+    (4, "PENDING", "PENDING"), (119, "PENDING", "PENDING"), (120, "GREEN", "RED")])
+def test_the_wait_counts_from_the_opening_of_the_pr(opened, outside_only, nothing):
+    """PyAutoBrain#974: pushed 40 minutes before its PR; Actions began 4 s after the PR."""
+    when, now = _committed(2500)
+    pr = {"opened": (now() - _dt.timedelta(seconds=opened)).isoformat()}
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, suites=[when], pr=pr, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    assert read(statuses=OK_STATUS) == getattr(cv, outside_only)
+    assert read() == getattr(cv, nothing)
 
 
 def test_an_old_push_does_not_shorten_the_wait_of_a_new_commit():

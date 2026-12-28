@@ -25,8 +25,8 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     not `clean`. An unreadable reply or an empty head sha is RED too.
   * PENDING — a check or workflow run has not completed, or GitHub has not
     computed mergeability (`unknown`, or `unstable` while every check reads
-    green), or the head commit was made or pushed under `NO_CHECKS_GRACE_S`
-    ago and carries zero checks, or outside checks alone: commit statuses and check runs of
+    green), or the head commit was made, was pushed or got its PR under
+    `NO_CHECKS_GRACE_S` ago and carries zero checks, or outside checks alone: commit statuses and check runs of
     other apps (GitHub Actions has not registered its runs yet; a repository
     that only has outside checks is judged on them after that).
   * GREEN — at least one completed check, every completed check `success`
@@ -74,8 +74,8 @@ EXIT_USAGE = 64
 #: `--until`: seconds between judgements, and the most one call polls for.
 UNTIL_POLL_S = 30
 UNTIL_MAX_S = 540
-#: Zero checks this soon after the head commit was made or pushed (the later of
-#: the two, see `head_age`) is PENDING, not RED, and outside checks alone are
+#: Zero checks this soon after the head commit was made, was pushed or got its
+#: PR (the latest of the three, see `head_age`) is PENDING, not RED, and outside checks alone are
 #: PENDING, not GREEN. A time this far ahead of our clock is skew; further is not
 #: believed.
 NO_CHECKS_GRACE_S = 120
@@ -172,7 +172,7 @@ def judge(checks: list, *, mergeable_state: str | None = None,
             + ", ".join(f"{c['name']} ({c['status']})" for c in pending))
     elif in_grace:
         add(PENDING, "no-checks-yet", f"no check on the head sha, {max(0, int(head_age_s))} s "
-            f"after it was committed or pushed (RED no-checks from {NO_CHECKS_GRACE_S} s)")
+            f"after it was committed, pushed or its PR opened (RED no-checks from {NO_CHECKS_GRACE_S} s)")
     elif not checks:
         add(RED, "no-checks", "no check on the head sha — no CI ran (no workflow, a "
             "path filter, an outage, or a conflicting PR GitHub cannot build)")
@@ -182,7 +182,7 @@ def judge(checks: list, *, mergeable_state: str | None = None,
     if runs_awaited:
         add(PENDING, "no-runs-yet", "only outside checks on the head sha: no GitHub "
             "Actions run yet (they decide alone "
-            f"{NO_CHECKS_GRACE_S} s after the commit or its push; time since: "
+            f"{NO_CHECKS_GRACE_S} s after the commit, its push and its PR; time since: "
             + ("unreadable" if head_age_s is None else f"{int(head_age_s)} s") + ")")
 
     state = str(mergeable_state or "").lower() or "unknown"
@@ -280,7 +280,7 @@ def _gh(run, *args) -> list:
 PR_JQ = ("{sha: .head.sha, state: .state, merged: .merged, mergeable: .mergeable, "
          "mergeable_state: .mergeable_state, draft: .draft, url: .html_url, "
          "merged_at: .merged_at, merged_by: .merged_by.login, "
-         "merge_sha: .merge_commit_sha}")
+         "merge_sha: .merge_commit_sha, opened: .created_at}")
 
 
 def read_pr(repo: str, number: int, run, sleep=time.sleep) -> dict:
@@ -345,26 +345,29 @@ def collect(repo: str, sha: str, run) -> list:
     return rows
 
 
-def head_age(repo: str, sha: str, run, now: _dt.datetime) -> float | None:
-    """Seconds since the head commit was made or pushed, whichever is later, or
-    None when the commit time cannot be read: an unknown age never softens a RED
-    or passes outside checks alone.
+def head_age(repo: str, sha: str, run, now: _dt.datetime,
+             opened: str | None = None) -> float | None:
+    """Seconds since the head commit was made, was pushed, or got its PR
+    (`opened`), whichever is latest, or None when one of them cannot be read:
+    an unknown age never softens a RED or passes outside checks alone.
 
     GitHub opens a check suite for every installed app when a commit is pushed,
     so the oldest suite dates the push; a commit can be pushed long after it was
-    made. Without a readable suite the commit time decides."""
+    made. Workflows that run on `pull_request` start only when the PR opens. A
+    commit with no suite at all is dated by the other two."""
+    base = f"repos/{repo}/commits/{sha}"
     try:
-        got = _gh(run, f"repos/{repo}/commits/{sha}", "--jq", "{date: .commit.committer.date}")
-        age = (now - parse_until(got[0]["date"])).total_seconds()
+        got = _gh(run, base, "--jq", "{date: .commit.committer.date}")
+        times = [parse_until(got[0]["date"])]
+        suites = [parse_until(s["created_at"]) for s in _gh(
+            run, "--paginate", f"{base}/check-suites?per_page=100", "--jq", ".check_suites[]")]
+        if suites:
+            times.append(min(suites))
+        if opened:
+            times.append(parse_until(opened))
+        return (now - max(times)).total_seconds()
     except (GhError, UsageError, IndexError, KeyError, TypeError):
         return None
-    try:
-        suites = _gh(run, "--paginate", f"repos/{repo}/commits/{sha}/check-suites?per_page=100",
-                     "--jq", ".check_suites[]")
-        return min(age, max((now - parse_until(s["created_at"])).total_seconds()
-                            for s in suites))
-    except (GhError, UsageError, KeyError, TypeError, ValueError):   # none, or unreadable
-        return age
 
 
 def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
@@ -383,7 +386,7 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
-        age = head_age(repo, sha, run, (now or _utcnow)()) \
+        age = head_age(repo, sha, run, (now or _utcnow)(), pr.get("opened")) \
             if all(r["kind"] in OUTSIDE for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
