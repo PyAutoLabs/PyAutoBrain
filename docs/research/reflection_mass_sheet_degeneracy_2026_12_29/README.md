@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 # Pilot: the mass-sheet degeneracy
 
 The first real run of Reflection (knowledge review orchestrator), 29 December 2026, on

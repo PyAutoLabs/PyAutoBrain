@@ -1,3 +1,7 @@
+---
+orphan: true
+---
+
 # Reflection on lensing/mass-sheet-degeneracy
 
 Proposals: a human decides what Memory changes. Nothing in PyAutoMemory was changed.
