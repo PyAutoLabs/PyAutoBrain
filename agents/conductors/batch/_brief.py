@@ -471,12 +471,12 @@ PROCESSES_KEY = "processes"
 #: The keys a process block may carry. `maintenance:` only in Homeostasis's,
 #: `campaigns:` only in Adaptation's.
 BLOCK_KEYS = ("share", "tasks", "backlog", "scoped", "exclude", "maintenance", "campaigns",
-              "reviews")
+              "reviews", "topics")
 #: The block keys that stand in for the brief's own in a `block_view`.
 _BLOCK_VIEW_KEYS = ("tasks", "backlog", "scoped", "exclude", "maintenance", "campaigns")
 #: Keys a `processes:` brief carries only inside its blocks.
 _BLOCK_ONLY_KEYS = ("process", "maintenance", "tasks", "backlog", "scoped", "campaigns",
-                    "reviews")
+                    "reviews", "topics")
 #: Adaptation (experiment orchestrator), phase 15c: its block names campaigns
 #: on the Pulse and Insight boards, never Mind tasks, and it runs only as a
 #: block under `processes:`.
@@ -486,7 +486,11 @@ CAMPAIGN_PROCESSES = (ADAPTATION,)
 #: Remodelling (architecture orchestrator): its block names read-only reviews.
 REMODELLING = "remodelling"
 #: The processes that take no Mind task and run only as a block.
-BLOCK_ONLY_PROCESSES = (*CAMPAIGN_PROCESSES, REMODELLING)
+#: Reflection (knowledge review orchestrator): its block names PyAutoMemory topics.
+REFLECTION = "reflection"
+#: {process whose block names read-only reviews: (the key that names them, what they are)}.
+REVIEW_PROCESSES = {REMODELLING: ("reviews", "reviews"), REFLECTION: ("topics", "topics")}
+BLOCK_ONLY_PROCESSES = (*CAMPAIGN_PROCESSES, *REVIEW_PROCESSES)
 #: The keys an Adaptation block refuses: they name or dip Mind tasks.
 _MIND_TASK_KEYS = ("tasks", "backlog", "scoped", "maintenance")
 #: The whole-brief share of a brief without process blocks.
@@ -526,8 +530,9 @@ def processes_of(brief: dict) -> dict[str, dict]:
 
 def takes_mind_tasks(name: str) -> bool:
     """Whether process `name` takes Mind tasks: every process but Adaptation
-    (experiment orchestrator), which takes campaigns, and Remodelling
-    (architecture orchestrator), which takes reviews."""
+    (experiment orchestrator), which takes campaigns, and the two that
+    take read-only reviews, Remodelling (architecture orchestrator) and Reflection
+    (knowledge review orchestrator)."""
     return name not in BLOCK_ONLY_PROCESSES
 
 
@@ -755,13 +760,18 @@ def _adaptation_block_errors(blocks: dict[str, dict]) -> list[str]:
 
 def _review_block_errors(brief: dict, blocks: dict[str, dict]) -> list[str]:
     """`processes_errors`' refusals for reviews: only a Remodelling block names
-    them, each once and well formed, and it names nothing else."""
-    import process_remodelling  # noqa: E402 — the physiology directory is on sys.path
-    errors = [f"brief.processes.{name}.reviews: only a Remodelling block names reviews"
-              for name, b in blocks.items() if name != REMODELLING and "reviews" in b["block"]]
-    errors += [f"brief.processes.{REMODELLING}.{key}: Remodelling takes reviews, not Mind tasks"
-               for key in _MIND_TASK_KEYS if key in (blocks.get(REMODELLING) or {}).get("block", ())]
-    return errors + process_remodelling.scope_errors(brief)
+    `reviews:` and only a Reflection block `topics:`, each once and well formed,
+    and such a block names no Mind task."""
+    import process_reflection  # noqa: E402 — the physiology directory is on sys.path
+    import process_remodelling  # noqa: E402
+    errors = []
+    for owner, (key, what) in REVIEW_PROCESSES.items():
+        title = PROCESSES[owner]["display"]
+        errors += [f"brief.processes.{name}.{key}: only a {title} block names {what}"
+                   for name, b in blocks.items() if name != owner and key in b["block"]]
+        errors += [f"brief.processes.{owner}.{task}: {title} takes {what}, not Mind tasks"
+                   for task in _MIND_TASK_KEYS if task in (blocks.get(owner) or {}).get("block", ())]
+    return errors + process_remodelling.scope_errors(brief) + process_reflection.scope_errors(brief)
 
 
 def campaign_refusal(camps: dict[str, dict], name: str, eligibility: bool = True) -> str:
@@ -1096,10 +1106,14 @@ def check(path: Path, mind: Path, record: str | None = None,
             errors.extend(campaign_errors(brief, mind, campaign_eligibility,
                                           holds=_digest.DIGEST_HEADING not in text.splitlines()))
             if campaign_eligibility and _digest.DIGEST_HEADING not in text.splitlines():
+                import process_reflection  # noqa: E402
                 import process_remodelling  # noqa: E402
-                errors.extend(f"brief.processes.{REMODELLING}.reviews: {r['name']}: {r['reason']}"
-                              for r in process_remodelling.PROCESS.report(mind, brief)
-                              if not r["eligible"])
+                for owner, module in ((REMODELLING, process_remodelling),
+                                      (REFLECTION, process_reflection)):
+                    errors.extend(
+                        f"brief.processes.{owner}.{REVIEW_PROCESSES[owner][0]}: "
+                        f"{r['name']}: {r['reason']}"
+                        for r in module.PROCESS.report(mind, brief) if not r["eligible"])
     else:
         views = {process_of(brief): brief}
         errors.extend(processes_errors(brief))   # only a top-level `campaigns:`

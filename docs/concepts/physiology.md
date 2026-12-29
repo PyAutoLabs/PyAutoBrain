@@ -12,7 +12,8 @@ The organism is described in three layers:
 
 **Life** is the processes running together, one cycle per shift.
 **Consciousness** is a name kept for later: setting goals and reflecting
-without you.
+without you. The process called Reflection is something else. It reviews our notes
+on a topic you name.
 
 This page is about the third layer.
 
@@ -22,7 +23,9 @@ Each process has a physiology name and a plain one. You always see the two
 together, as in "Growth (dev orchestrator)".
 
 A process works for software or for science, never both. They may share code. (Human
-decision, 2026-12-24.)
+decision, 2026-12-24.) Reflection (knowledge review orchestrator) works for neither: it
+is the first process for knowledge, which is what PyAutoMemory holds. (Human decision,
+2026-12-29.)
 
 Two more are pilots, both for software only. You run them by hand, and they are not in
 the list below. [Metacognition](metacognition.md) challenges the evidence behind our
@@ -38,6 +41,7 @@ into lessons.
 | **Adaptation (experiment orchestrator)** | Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. | live |
 | **Remodelling (architecture orchestrator)** | Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. | live |
 | **Digestion (software waste orchestrator)** | Inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. | building |
+| **Reflection (knowledge review orchestrator)** | Reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research. | live |
 <!-- physiology_sync:end -->
 
 A **shift** is one unattended working session: you write a short plan for it
@@ -51,7 +55,9 @@ and so does the Mind's dashboard while a shift is running.
 Testing is part of Homeostasis, not a process of its own.
 
 Remodelling (architecture orchestrator) runs only the reviews a brief names, in room
-nothing else wants. [Remodelling reviews](remodelling.md) explains it.
+nothing else wants. [Remodelling reviews](remodelling.md) explains it. Reflection
+(knowledge review orchestrator) does the same for the topics a brief names, and you can
+also run it by hand. [Reflection](reflection.md) explains it.
 
 Digestion (software waste orchestrator) is still being built, so no shift can run it. You
 can run it by hand. [Digestion inspections](digestion.md) explains how, and how it differs

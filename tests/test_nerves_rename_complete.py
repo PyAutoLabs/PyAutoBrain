@@ -34,6 +34,9 @@ DELIBERATE = {
     "config/policy.yaml",
     # The intake conductor's own legacy alias, labelled as such.
     "agents/conductors/intake/_intake.py",
+    # Cites a July 2026 Mind record as written. The Consolidation checker refuses
+    # a citation that does not match its record, which uses the old name.
+    "docs/research/consolidation_batch_2026_12_28/lessons.json",
     # The tests that pin the aliases and the gate's repo set.
     "tests/test_policy_seams.py",
     "tests/test_activity_gate.py",

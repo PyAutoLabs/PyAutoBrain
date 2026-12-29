@@ -176,4 +176,6 @@ Who merges follows the prompt's **declared** `Consequence:` header —
   that judges every run/leg, merges in library-first order, then runs this
   skill's completion contract itself (Shipped comment, issue closed, Mind record,
   worktree + branches removed).
+- **A CI failure the diff does not explain:** check for an old same-named branch in a
+  dependency, see [`reference.md`](reference.md) → "Same-named branches in CI".
 - Never skip the readiness gate; never `--no-verify`; fix the underlying issue.

@@ -36,6 +36,7 @@ PAIRED = {
     "adaptation": "Adaptation (experiment orchestrator)",
     "remodelling": "Remodelling (architecture orchestrator)",
     "digestion": "Digestion (software waste orchestrator)",
+    "reflection": "Reflection (knowledge review orchestrator)",
     "autonomic": "Autonomic (master orchestrator)",
 }
 
@@ -61,7 +62,7 @@ def _sync(*args) -> subprocess.CompletedProcess:
 
 # --------------------------------------------------------------- registry ---
 
-def test_registry_holds_six_processes_and_autonomic_with_their_paired_names():
+def test_registry_holds_seven_processes_and_autonomic_with_their_paired_names():
     entries = _entries()
     assert [e["name"] for e in entries] == list(PAIRED)
     assert {e["name"]: physiology_sync.label(e) for e in entries} == PAIRED
@@ -70,7 +71,7 @@ def test_registry_holds_six_processes_and_autonomic_with_their_paired_names():
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
                       "adaptation": "live", "remodelling": "live", "digestion": "building",
-                      "autonomic": "building"}
+                      "reflection": "live", "autonomic": "building"}
 
 
 def test_no_entry_merges_judge_unattended_and_only_live_processes_merge():

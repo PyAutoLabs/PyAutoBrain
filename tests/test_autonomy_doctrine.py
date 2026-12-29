@@ -365,6 +365,7 @@ PAIRED_NAMES = (
     "Adaptation (experiment orchestrator)",
     "Remodelling (architecture orchestrator)",
     "Digestion (software waste orchestrator)",
+    "Reflection (knowledge review orchestrator)",
     "Autonomic (master orchestrator)",
 )
 

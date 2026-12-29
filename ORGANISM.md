@@ -138,6 +138,7 @@ The list below is generated from `config/physiology.yaml` by
 - **Adaptation (experiment orchestrator)** runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. Status: live.
 - **Remodelling (architecture orchestrator)** reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. Status: live.
 - **Digestion (software waste orchestrator)** inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. Status: building.
+- **Reflection (knowledge review orchestrator)** reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research. Status: live.
 <!-- physiology_sync:end -->
 
 **Life** is the processes running together: one cycle per shift.
@@ -146,7 +147,8 @@ two halves: **reflexes**, deterministic health checks in the watcher's tick
 with no LLM in them, and **attention**, a session started only when a reflex
 fires, which diagnoses, acts, writes an intervention record and ends.
 **Consciousness** is reserved for future autonomous goal-setting and
-reflection. (Renamed by the human 2026-12-08: the master was called Life.)
+reflection, which is not the process called Reflection: that one reviews recorded
+knowledge on a topic a human names. (Renamed by the human 2026-12-08: the master was called Life.)
 
 Status today: Growth (dev orchestrator) and Homeostasis (maintenance
 orchestrator) run as one loop in `agents/conductors/batch/`; a brief's
@@ -160,6 +162,10 @@ names; the watcher does not run them yet. Metabolism (science orchestrator)
 is planned. Remodelling (architecture orchestrator) has a contract module
 (`process_remodelling.py`) and a read-only executor that can never merge. A shift
 runs it only when its brief names reviews, and only in room nothing else wants.
+Reflection (knowledge review orchestrator) runs the same way
+(`process_reflection.py`), for the PyAutoMemory topics a brief names, and also by hand.
+It is the one process in the knowledge domain. It reads PyAutoMemory and writes only
+proposals, to the Mind.
 Digestion (software waste orchestrator) has a contract module
 (`process_digestion.py`) and the same read-only executor. It is not live, so no brief
 can name it; a person runs it with `pyauto-brain digestion`.
@@ -169,6 +175,7 @@ whether it is healthy now, Remodelling whether its shape keeps costing us, Diges
 whether we still need it, and Growth makes the change a human approved. Only the
 Gut, driven by Hygiene, eliminates condemned material: Digestion recommends, and has no
 deletion path of its own. `docs/concepts/digestion.md` "Who does what" has the detail.
+
 Autonomic (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
 reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,

@@ -35,11 +35,12 @@
 #   code          its contract module (the loop itself is still the batch
 #                 conductor's watcher), or empty
 #
-# Six processes and Autonomic. Testing is not one of them: the human confirmed on
+# Seven processes and Autonomic. Testing is not one of them: the human confirmed on
 # 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator). The human
-# approved registering Remodelling (architecture orchestrator) on 2026-12-23 and asked for
-# Digestion (software waste orchestrator) on 2026-12-29. It is read-only and not live: no
-# brief can name it, and a person runs it.
+# approved registering Remodelling (architecture orchestrator) on 2026-12-23. On 2026-12-29
+# they asked for Digestion (software waste orchestrator), which is read-only and not live,
+# so no brief can name it and a person runs it, and for Reflection (knowledge review
+# orchestrator), the first in the knowledge domain.
 
 physiology:
   - name: growth
@@ -119,6 +120,19 @@ physiology:
     board: ""
     goals-prefix: ""
     code: agents/physiology/process_digestion.py
+
+  - name: reflection
+    display: Reflection
+    descriptive: knowledge review orchestrator
+    role: "Reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research."
+    kind: process
+    status: live
+    sources: [topics]
+    executor: review
+    merge-tiers: []
+    board: ""
+    goals-prefix: ""
+    code: agents/physiology/process_reflection.py
 
   - name: autonomic
     display: Autonomic

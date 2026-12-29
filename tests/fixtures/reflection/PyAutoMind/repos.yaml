@@ -1,0 +1,5 @@
+repos:
+  PyAutoMemory:
+    github: Example/Memory
+  PyAutoBrain:
+    github: Example/Brain

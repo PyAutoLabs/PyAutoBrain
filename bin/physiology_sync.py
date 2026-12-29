@@ -4,7 +4,8 @@
 config/physiology.yaml is the single source of process identity: Growth (dev
 orchestrator), Homeostasis (maintenance orchestrator), Metabolism (science
 orchestrator), Adaptation (experiment orchestrator), Remodelling (architecture
-orchestrator), Digestion (software waste orchestrator) and Autonomic (master orchestrator). This script renders it into the marked generated blocks that
+orchestrator), Digestion (software waste orchestrator), Reflection (knowledge review
+orchestrator) and Autonomic (master orchestrator). This script renders it into the marked generated blocks that
 show those names, modelled on PyAutoMind's `scripts/repos_sync.py`:
 
   * ORGANISM.md                            — the process list in "Physiology:

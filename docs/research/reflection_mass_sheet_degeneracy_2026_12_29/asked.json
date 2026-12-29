@@ -1,0 +1,47 @@
+{
+ "topic": "lensing/mass-sheet-degeneracy",
+ "fingerprint": "0e91e10f04f02d3c",
+ "findings": [
+  {
+   "id": "f2",
+   "kind": "unsupported",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "relaxed the power-law assumption and allowed an internal MSD, yielding a larger H0 uncertainty (~8%) that converges towards Planck."
+    },
+    {
+     "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+     "quote": "TDCOSMO 2020, releasing the power-law assumption, broadened the uncertainty to overlap Planck."
+    },
+    {
+     "page": "wiki/lensing/entities/tdcosmo.md",
+     "quote": "Combining with external velocity-dispersion data from SLACS partially closed the [[mass-sheet-degeneracy]] and tightened the posterior."
+    }
+   ],
+   "evidence": [],
+   "comparison": null,
+   "infers": "A wider error that overlaps Planck and a central value that moves to Planck mean different things for the Hubble tension. The pages do not say which data give which.",
+   "unknown": [
+    "Which data set each of ~8% and \"towards Planck\" belongs to."
+   ],
+   "recommendation": {
+    "action": "read-paper",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Until the paper is read, mark the ~8% and the move towards Planck as unverified. Then give the value and error separately for the time-delay lenses alone and for those lenses with SLACS added.",
+    "paper": "Birrer2020",
+    "question": "Does the ~8% error belong to the time-delay lenses alone, with the shift towards Planck appearing only once the SLACS lenses are added? That is my unconfirmed recollection."
+   },
+   "second_reader": {
+    "id": "f2",
+    "verdict": "narrow",
+    "reason": "The need to read the paper is real. But the finding says the pages do not say which data give which, and it leaves out the TDCOSMO sentence before the one it quotes. That sentence ties ~8% to the free λ_int, and the next says that adding SLACS tightened the result. So the pages already agree on the error. The central value is what is unclear.",
+    "should_say": "Read Birrer 2020 and record the H0 value and error for the time-delay lenses alone and with SLACS added. Until then, mark ~8% and \"towards Planck\" as unverified on the mass-sheet, time-delay and TDCOSMO pages. The TDCOSMO page already ties ~8% to the free λ_int, before SLACS is added. What no page says is which case moves the central value towards Planck. An error does not \"converge towards Planck\", so reword that sentence.",
+    "reworked": null
+   },
+   "papers_we_name": {
+    "Birrer2020": "arXiv:2007.02941"
+   }
+  }
+ ]
+}

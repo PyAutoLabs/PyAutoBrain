@@ -1,0 +1,108 @@
+{
+  "since": "2026-12",
+  "counts": {
+    "considered": 522,
+    "already read": 14
+  },
+  "records": [
+    {
+      "record": "PyAutoMind/complete/2026/12/adapt-fixed-jitter-wrong-at-tiny-coefficients.md",
+      "subject": "autoarray",
+      "signs": [
+        "cause",
+        "failure",
+        "comparison",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/cluster-visualization-hessians.md",
+      "subject": "autogalaxy",
+      "signs": [
+        "cause",
+        "limit",
+        "failure",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/fnnls-stops-before-the-solution.md",
+      "subject": "autoarray",
+      "signs": [
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/heart-reason-identity.md",
+      "subject": "our own tooling",
+      "signs": [
+        "cause",
+        "limit",
+        "failure",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/physiology-life-p4.md",
+      "subject": "our own tooling",
+      "signs": [
+        "cause",
+        "limit",
+        "failure",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/power-law-broken-high-ellipticity.md",
+      "subject": "autogalaxy",
+      "signs": [
+        "limit",
+        "failure",
+        "comparison",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/cti-smoke-fpa-database-load-once.md",
+      "subject": "autocti_workspace",
+      "signs": [
+        "failure",
+        "comparison",
+        "measurement",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/ep-output-identity.md",
+      "subject": "autofit",
+      "signs": [
+        "cause",
+        "limit",
+        "failure",
+        "trap"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/ep-workspace-unpark.md",
+      "subject": "autofit_workspace",
+      "signs": [
+        "cause",
+        "failure",
+        "comparison",
+        "measurement"
+      ]
+    },
+    {
+      "record": "PyAutoMind/complete/2026/12/joint-inversion-p2c.md",
+      "subject": "autolens_workspace_test",
+      "signs": [
+        "failure",
+        "comparison",
+        "trap"
+      ]
+    }
+  ]
+}

@@ -874,6 +874,7 @@ PHYSIOLOGY_LABELS = ["Growth (dev orchestrator)", "Homeostasis (maintenance orch
                      "Metabolism (science orchestrator)", "Adaptation (experiment orchestrator)",
                      "Remodelling (architecture orchestrator)",
                      "Digestion (software waste orchestrator)",
+                     "Reflection (knowledge review orchestrator)",
                      "Autonomic (master orchestrator)"]
 
 

@@ -200,11 +200,12 @@ def ruling_update(row, ruling, words, source, day=None, gh=None):
     latest = row["reviews"][-1]
     if ruling == "approve" and latest["outcome"] not in ACT:
         raise Refused("the latest review recommends no change to approve")
-    new = {"ruling": ruling, **ledger.said(words, source, day, gh), "review": digest(latest)}
+    day, chat = ledger.statement(words, source, day, gh)
+    new = {"ruling": ruling, "words": words.strip(), "source": source.strip(), "day": day,
+           "review": digest(latest)}
     if new in row["rulings"][-1:]:
         return None
-    if ledger.said_before(row, new):
-        raise Refused("that statement is already recorded: a new ruling needs new words")
+    ledger.refuse_repeat(row, new, chat)
     return {KEY: row[KEY], "rulings": [new]}
 
 
