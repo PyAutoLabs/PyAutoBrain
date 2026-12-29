@@ -141,6 +141,19 @@ unless a bounded exception in `../MODEL_DELEGATION.md` applies. The judgment
 model drafts the commit/PR text first and consumes any worker's
 result. In other environments run the same steps directly.
 
+## Same-named branches in CI
+
+Library CI (PyAutoHeart's `lib-tests.yml`) tests against the branch of the same name
+in each dependency, if there is one, and `main` otherwise. It says so only in the
+clone step's log. If a pull request fails for a reason its diff does not explain, look
+there for an old branch, including this task's own companion PR.
+
+- **Its work is live:** merge `main` into it.
+- **Its work is closed:** delete it once the human agrees.
+
+Then run CI again. Three PyAutoLens pull requests hit this in December 2026
+(`docs/research/consolidation_batch_2026_12_28/`).
+
 ## Workspace-impact analysis
 
 Read the `## API Changes` from the PR(s). For each changed public symbol, grep

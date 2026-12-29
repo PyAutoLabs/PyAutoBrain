@@ -1,0 +1,47 @@
+{
+ "reviewer": "independent lesson reviewer session, 2026-12-28",
+ "reviews": [
+  {
+   "id": "fixed-constant-against-matrix-scale",
+   "purpose": "software",
+   "verdict": "narrow",
+   "reason": "The main advice and its four faults are right. The last sentence is out of date and now misleads. The value that PyAutoMind's curvature-floor-scale-aware-prototype checked and left alone is the fixed 1e-3 (`no_regularization_add_to_curvature_diag_value`). PyAutoArray#803, merged on 28 December 2026, replaced it with 1e-11 of the largest diagonal entry, because fits of data in counts were wrong with no error: log evidences were off by 55,000 to 71,000 for data 10,000 times larger (record: complete/2026/12/mge-fits-independent-of-units.md). The August check only changed the noise by factors of 0.5 to 2. So this is the pattern again, not an exception to it. The lesson should cite the newer record. Also, the assumption that all the faults are fixed holds only for the classes named: `ConstantZeroth` still adds a fixed 1e-8, which is filed as open.",
+   "should_say": "Before a source inversion adds a fixed number to a matrix, or treats values below a fixed number as zero, compare that number with the matrix's own values at the ends of the coefficient priors and for images in counts. Fixed numbers in PyAutoArray were too large or too small for some allowed fits: a 1e-8 on the diagonal of the Adapt, Constant and adaptive Matern matrices, a zero threshold of 2.2e-16 x n in the CPU positive-only solver, and a 1e-3 on the curvature matrix diagonal of linear light, such as a multi-Gaussian expansion. Depending on the case, the cure was to scale the number to the matrix's own values or to remove it. One test problem does not clear a fixed number: the 1e-3 was checked in one, with the noise changed by factors of 0.5 to 2, and left alone. It was later found to make fits of data in counts badly wrong, with no error."
+  },
+  {
+   "id": "removing-jitter-test-unconstrained-directions",
+   "purpose": "software",
+   "verdict": "narrow",
+   "reason": "The two-source regression and its numbers are right. But the change was not right for every one-source fit, as the claim says. It also made the `Adapt` and `AdaptPower` matrices singular if a mesh pixel has no neighbours, such as a Delaunay vertex at the same position as another, and those fits failed where they worked before (commit 3211522e in PyAutoArray#797). The list of cases to test leaves this one out.",
+   "should_say": "Before removing or shrinking a term that keeps an inversion matrix positive-definite, test fits in which that term may be the only thing holding a direction: two or more pixelized sources, mesh pixels with no neighbours (such as Delaunay vertices at the same position), more mesh pixels than the data constrain, and a coefficient of zero. Removing the fixed 1e-8 from the Adapt matrices corrected the evidences of ordinary one-source fits, and PyAutoArray's full test suite passed. But on `main`, fits with two or more pixelized sources then failed or gave unstable evidences, and `Adapt` and `AdaptPower` fits failed if a mesh pixel had no neighbours. A fix for both merged the next day."
+  },
+  {
+   "id": "jax-compile-timing-needs-empty-cache",
+   "purpose": "software",
+   "verdict": "keep",
+   "reason": "True as worded. The defaults match `jax_wrapper.py`. The 25.5 ms and 4.8 ms match the probe's table: both had the same flags, and only the run that filled the folder differed. JAX 0.12.2's source confirms that turning off the compilation cache also stops the use of XLA's stored tuning choices. `revisit_if` needs a small fix: JAX's compile cache key already includes the tuning flag. It is XLA's own store of tuning choices that ignores it.",
+   "should_say": null
+  },
+  {
+   "id": "count-compiles-outside-the-likelihood",
+   "purpose": "software",
+   "verdict": "keep",
+   "reason": "Every part of the claim is in the records and pull requests, and `knn.py` has not changed since, so those two meshes should still recompile. Two supporting statements go too far. `why`: tracing costs far more than the calculation for a derivative at 3 or 4 points (about 9 s each), but the six million-point derivatives of the same run took about 100 s each. Assumptions: the last-digit differences (at most 2.7e-11 relative in the likelihood) are not shown to be why NumPy does not suit the likelihood. The search's likelihood was left alone because it is a compiled JAX function.",
+   "should_say": null
+  },
+  {
+   "id": "hypergeometric-series-at-prior-edges",
+   "purpose": "software",
+   "verdict": "narrow",
+   "reason": "Pfaff's transformation alone did not fix `PowerLawBroken`. The number of terms also went from 20 to 200, and the record says that 150 were not enough for the accuracy wanted. The error falls as the ellipticity to the power of the number of terms, so 20 transformed terms would still be wrong by roughly 1% at an axis ratio of 0.1 (my estimate). `Too slow` is also more than was shown: one variable-length version was tried, and its 125 times is for the series alone, on a CPU, at the flattest shape allowed. In `why`, the wrong sign was not at an axis ratio of 1/3, where the error reached 0.63. It appeared by about 0.25. In the assumptions, NumPy keeps the direct call at every concentration, not only above 412.",
+   "should_say": "Compare a mass profile's hypergeometric series, or JAX's own `hyp2f1`, with a high-precision reference out to the edges of its priors. A sum of 20 terms was accurate for round lenses and badly wrong for flat ones, and JAX's `hyp2f1` was wrong for arguments below -1. Pfaff's transformation, which brings such arguments inside the unit circle, fixed the JAX fault by itself. `PowerLawBroken` needed the transformation and 200 terms instead of 20, because the transformed series still converges slowly for flat lenses. More terms alone cannot help where the original series diverges. Check the transformed form too, because it is not better everywhere: in SciPy it was less accurate than the direct call at high concentrations. For the `PowerLaw` series, choosing the number of terms from the axis ratio works in NumPy, tested for axis ratios of 0.05 to 0.99. The JAX `PowerLaw` still uses a fixed 20 terms. The one variable-length version tried was 125 times slower than 20 terms at the flattest shape allowed, and one small test likelihood moved by at most 0.005575."
+  },
+  {
+   "id": "ci-tests-against-same-named-branches",
+   "purpose": "software",
+   "verdict": "keep",
+   "reason": "True as worded. The clone step in PyAutoHeart's `lib-tests.yml` does this and only prints a line, and the scheduled branch sweep only reports. In two of the three cases the branch was not abandoned: it was the companion pull request of the same task, behind its `main`. So the reader should suspect their own open branch too. Merged branches are already deleted automatically in PyAutoGalaxy, and the leftover one came from a pull request closed without merging. I found no guide for authors that states this trap. The ship_library skill or PyAutoHeart's documentation would suit it better than Memory, because that is where someone with a failing pull request looks.",
+   "should_say": null
+  }
+ ]
+}
