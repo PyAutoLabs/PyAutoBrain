@@ -1448,6 +1448,12 @@ def test_pending_release_lists_a_pr_once_and_counts_what_it_lists(tmp_path):
     ("Show a pixelized source + fix the", "Show a pixelized source + fix…"),
     ("Magnification at cluster scale (no meshes", "Magnification at cluster scale…"),
     ("2 slow tests in `test_refusal.py` (Wid", "2 slow tests in `test_refusal.py`…"),
+    # The maintenance writer's old cut: 90 characters after its lead.
+    ("Maintenance: dependency cap on `widget-toolkit` `<=1.8.0` in Widgets/pyproject.toml "
+     "excludes the releas",
+     "Maintenance: dependency cap on `widget-toolkit` `<=1.8.0` in Widgets/pyproject.toml "
+     "excludes the releas…"),
+    ("Maintenance: speed up the widget tests", "Maintenance: speed up the widget tests"),
     ("Follow-up to issue #322 and Path A", "Follow-up to issue #322 and Path A"),
     ("Turn the result cache on", "Turn the result cache on"),
     ("Noise of a bright source (S/N above 100)", "Noise of a bright source (S/N above 100)"),
@@ -1526,6 +1532,49 @@ def test_an_awaiting_input_row_turns_the_feed_red(tmp_path):
     assert state["status"] == "red"
     assert state["headline"].startswith("RED — ")
     assert state["items"][0]["severity"] == "red"
+
+
+@pytest.mark.parametrize("status, severity", [
+    ("awaiting-ruling", "red"),
+    ("awaiting-compute-go", "red"),
+    ("awaiting-review", "yellow"),
+    ("PR open, CI red on a known test, awaiting the human", "yellow"),
+    ("research (offline grid done, awaiting human judgement)", "yellow"),
+    ("research — plan approved by the human; awaiting human close", "yellow"),
+    ("awaiting review", "yellow"),
+    ("awaiting a human", "yellow"),
+    ("awaiting-human", "yellow"),
+    ("awaiting ruling", "red"),
+    ("awaiting the human's ruling", "red"),
+    ("blocked on Sprockets#4", "red"),
+    ("was approved, PR open", "yellow"),
+    ("library-dev", None),
+    ("library-dev (no PR open yet)", None),
+    ("library-dev, no longer awaiting human", None),
+    ("was awaiting-ruling, ruled 12-20", None),
+    ("unblocked 2026-12-20", None),
+    ("not blocked", None),
+    ("research (offline, no claim)", None),
+])
+def test_every_status_which_waits_on_a_person_is_in_the_feed(tmp_path, status, severity):
+    mind = _mind(tmp_path,
+                 active={"widget_rework.md": _prompt("Widget rework")},
+                 registries={"active.md": PR_LEDGER_ACTIVE.replace(
+                     "library-shipped, awaiting-merge", status)})
+    rows = [i for i in _feed(mind)["items"] if i["text"].startswith("Widget rework")]
+    assert [i["severity"] for i in rows] == ([severity] if severity else [])
+
+
+def test_the_feed_lists_a_pull_request_once_and_names_its_library_once(tmp_path):
+    record = ("## {slug}\n- pending-release: Sprockets@https://github.com/ExampleOrg/"
+              "Sprockets/pull/3\n- completed: 2026-01-02\n")
+    mind = _mind(tmp_path)
+    for slug in ("one", "two", "three"):
+        path = mind / "complete" / "2026" / "01" / f"{slug}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(record.format(slug=slug), encoding="utf-8")
+    rows = [i["text"] for i in _intake._state_items(_intake.census(mind), [])]
+    assert rows == ["pending release: Sprockets#3 — one and 2 more"]
 
 
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
@@ -1712,3 +1761,25 @@ def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
     assert "<summary>Widget programme — 1 queued prompt(s), in order</summary>" in page
     for text in (md, page):
         assert text.count("<b>Widget programme — ten phases of widgets") == 1
+
+
+@pytest.mark.parametrize("title, name", [
+    # No dash: the name ends at the colon.
+    ("Widget pipeline formalised around PyWidget: " + "write-ups, a maturity record, " * 12,
+     "Widget pipeline formalised around PyWidget"),
+    # Neither: it is cut at a word.
+    ("widget " * 30, " ".join(["widget"] * 12) + "…"),
+    # A colon or a space in a code span or a link is not a place to cut.
+    ("Use `a: b` spans in every widget: " + "words and " * 12,
+     "Use `a: b` spans in every widget"),
+    ("Rework of [the widget: a guide](https://example.org/guide) for each "
+     + "kind of widget " * 8,
+     "Rework of [the widget: a guide](https://example.org/guide) for each kind of widget kind…"),
+    ("Rework `" + "one two " * 14 + "`", "Rework " + ("one two " * 10).strip() + "…"),
+    # A colon near the start would leave a stub.
+    ("A: " + "word " * 30, "A: " + ("word " * 17).strip() + "…"),
+    # Short enough to stand as it is.
+    ("Widget meshes: repeat the experiment", "Widget meshes: repeat the experiment"),
+])
+def test_an_epic_heading_without_a_dash_is_still_short(title, name):
+    assert _intake._epic_name({"slug": "widgets", "title": title.strip()}) == name
