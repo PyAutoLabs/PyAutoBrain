@@ -82,7 +82,14 @@ def test_the_install_scan_picks_the_skill_up():
 
 @pytest.mark.skipif(not (MIND / "scripts" / "queue_edit.py").is_file(),
                     reason="sibling PyAutoMind with queue_edit.py not checked out")
-def test_a_pasted_copy_line_is_written_as_a_queue_entry(tmp_path):
+@pytest.mark.parametrize("paste", [
+    _intake._prompt_payload("draft/feature/widgets/sprockets.md"),
+    # An epic's own row: its ledger is the prompt, and the whole epic is queued.
+    _intake._epic_prompt({"slug": "s", "title": "Sprocket programme",
+                          "ledger": "draft/feature/widgets/sprockets.md",
+                          "notes": "see draft/feature/widgets/other.md"}),
+], ids=["prompt", "epic"])
+def test_a_pasted_copy_line_is_written_as_a_queue_entry(tmp_path, paste):
     root = tmp_path / "mind"
     (root / "scripts").mkdir(parents=True)
     for name in ("lifecycle.py", "queue_edit.py"):
@@ -91,7 +98,6 @@ def test_a_pasted_copy_line_is_written_as_a_queue_entry(tmp_path):
     prompt.parent.mkdir(parents=True)
     prompt.write_text("# Sprockets\n\nType: feature\n")
     (root / "queue.md").write_text("# Queue\n\n## Retired\n")
-    paste = _intake._prompt_payload("draft/feature/widgets/sprockets.md")
     env = dict(os.environ, LIFECYCLE_NO_GH="1")
     res = subprocess.run([sys.executable, "scripts/queue_edit.py", "add", "-"], cwd=root,
                          input=paste, env=env, capture_output=True, text=True)

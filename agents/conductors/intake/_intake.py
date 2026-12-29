@@ -1411,10 +1411,15 @@ def _epic_prompt(e: dict) -> str:
 
     Deliberately a procedure, not a snapshot — any phase/issue state baked in
     here would go stale the moment the epic advances, which is exactly the
-    problem the button exists to solve."""
+    problem the button exists to solve.
+
+    The first line is the ledger's path when this Mind holds it: a `/queue`
+    chat reads that line alone and queues the whole epic."""
     name = e.get("title") or e.get("slug", "this")
     ledger = e.get("ledger", "")
-    parts = [f"Continue the '{name}' epic."]
+    href = _ledger_href(e)
+    first = f"{href}\n" if href.endswith(".md") and not href.startswith("https://") else ""
+    parts = [f"{first}Continue the '{name}' epic."]
     if ledger:
         parts.append(
             f"Its canonical state lives in {ledger} — read that ledger (and "
