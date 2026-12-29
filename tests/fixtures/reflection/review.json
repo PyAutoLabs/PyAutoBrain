@@ -1,0 +1,269 @@
+{
+ "author": "example author",
+ "topic": "fluids/settling-speed",
+ "fingerprint": "00a71f408924d989",
+ "opened": [],
+ "claims": [
+  {
+   "id": "c1",
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "The settling speed of a small sphere grows as the square of its radius."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "supported",
+   "evidence": [
+    {
+     "page": "wiki/fluids/sources/settling.md",
+     "entry": "Example 2011 — glass beads in oil",
+     "quote": "grows as the square of the radius for smooth spheres at Reynolds numbers below 0.1",
+     "bears": "supports"
+    }
+   ],
+   "derivation": null,
+   "assumptions": [
+    "The flow around the sphere is smooth."
+   ],
+   "infers": "The page gives no regime, but the one entry behind it does.",
+   "unknown": [
+    "Where between 0.1 and 1000 the law fails."
+   ]
+  },
+  {
+   "id": "c2",
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "Doubling the radius doubles the settling speed."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "opposed",
+   "evidence": [],
+   "derivation": "The page says v is proportional to r squared. Then v(2r)/v(r) = 4, not 2.",
+   "assumptions": [],
+   "infers": "The second sentence contradicts the first.",
+   "unknown": []
+  },
+  {
+   "id": "c3",
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "holds for particles of any size and shape"
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "opposed",
+   "evidence": [
+    {
+     "page": "wiki/fluids/sources/settling.md",
+     "entry": "Model 2020 — flakes",
+     "quote": "Flakes settle at about half the speed of spheres of the same volume.",
+     "bears": "opposes"
+    }
+   ],
+   "derivation": null,
+   "assumptions": [],
+   "infers": "Shape matters, so one law cannot hold for every shape.",
+   "unknown": []
+  },
+  {
+   "id": "c4",
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "Sample 1999 shows that temperature has no effect."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [],
+   "derivation": null,
+   "assumptions": [],
+   "infers": "Memory records this paper's title only. The claim may still be true.",
+   "unknown": [
+    "What the paper found."
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "f1",
+   "kind": "incorrect",
+   "claims": [
+    "c2"
+   ],
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "Doubling the radius doubles the settling speed."
+    }
+   ],
+   "evidence": [],
+   "derivation": "v is proportional to r squared, so doubling r gives 4 times v.",
+   "comparison": null,
+   "looked_for": [
+    "A different power law on the page: there is none."
+   ],
+   "infers": "This is a slip in the arithmetic, not a different law.",
+   "unknown": [],
+   "consequence": "high",
+   "confidence": "high",
+   "recommendation": {
+    "action": "correct",
+    "page": "wiki/fluids/concepts/settling-speed.md",
+    "proposal": "Say that doubling the radius makes the settling speed four times larger.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f2",
+   "kind": "overgeneralised",
+   "claims": [
+    "c3"
+   ],
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "holds for particles of any size and shape"
+    }
+   ],
+   "evidence": [
+    {
+     "page": "wiki/fluids/sources/settling.md",
+     "entry": "Model 2020 — flakes",
+     "quote": "Flakes settle at about half the speed of spheres of the same volume.",
+     "bears": "opposes"
+    }
+   ],
+   "derivation": null,
+   "comparison": null,
+   "looked_for": [
+    "Any entry covering all shapes: none does."
+   ],
+   "infers": "The page turns a result for spheres into one for every shape.",
+   "unknown": [
+    "The size of the effect for other shapes."
+   ],
+   "consequence": "medium",
+   "confidence": "high",
+   "recommendation": {
+    "action": "narrow",
+    "page": "wiki/fluids/concepts/settling-speed.md",
+    "proposal": "Limit the law to smooth spheres, and say that flakes settle at about half the speed.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f3",
+   "kind": "contradiction",
+   "claims": [
+    "c1"
+   ],
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "The settling speed of a small sphere grows as the square of its radius."
+    },
+    {
+     "page": "wiki/fluids/concepts/hail-fall.md",
+     "quote": "of a hailstone grows as the square root of its radius, because its wake is turbulent."
+    }
+   ],
+   "evidence": [],
+   "derivation": null,
+   "comparison": {
+    "sides": [
+     {
+      "says": "Speed grows as the square of the radius.",
+      "page": "wiki/fluids/concepts/settling-speed.md",
+      "quote": "The settling speed of a small sphere grows as the square of its radius.",
+      "conditions": {
+       "Reynolds number": {
+        "min": null,
+        "max": 0.1
+       }
+      },
+      "inferred": [
+       "Reynolds number"
+      ]
+     },
+     {
+      "says": "Speed grows as the square root of the radius.",
+      "page": "wiki/fluids/concepts/hail-fall.md",
+      "quote": "of a hailstone grows as the square root of its radius, because its wake is turbulent.",
+      "conditions": {
+       "Reynolds number": {
+        "min": 1000,
+        "max": null
+       }
+      },
+      "inferred": [
+       "Reynolds number"
+      ]
+     }
+    ],
+    "reading": "compatible",
+    "why": "One law is for smooth flow and the other for a turbulent wake."
+   },
+   "looked_for": [
+    "A regime in which both laws are claimed: neither page claims one."
+   ],
+   "infers": "The pages look opposed only because neither gives its regime.",
+   "unknown": [],
+   "consequence": "medium",
+   "confidence": "high",
+   "recommendation": {
+    "action": "clarify",
+    "page": "wiki/fluids/concepts/settling-speed.md",
+    "proposal": "Say that the square law is for smooth flow, and point to hail for the turbulent case.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f4",
+   "kind": "unsupported",
+   "claims": [
+    "c4"
+   ],
+   "says": [
+    {
+     "page": "wiki/fluids/concepts/settling-speed.md",
+     "quote": "Sample 1999 shows that temperature has no effect."
+    }
+   ],
+   "evidence": [],
+   "derivation": null,
+   "comparison": null,
+   "looked_for": [
+    "Another entry on temperature: there is none."
+   ],
+   "infers": "The title alone cannot show a null result.",
+   "unknown": [
+    "Whether the paper reports one."
+   ],
+   "consequence": "medium",
+   "confidence": "medium",
+   "recommendation": {
+    "action": "add-evidence",
+    "page": "wiki/fluids/sources/settling.md",
+    "proposal": "Read the paper and record what it found, or mark the sentence as unverified.",
+    "paper": null,
+    "question": null
+   }
+  }
+ ],
+ "unchecked": [
+  "No paper was opened."
+ ]
+}

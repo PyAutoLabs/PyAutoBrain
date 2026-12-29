@@ -78,6 +78,15 @@
 #                                 to try next and why, and runs nothing; record adds what a
 #                                 session outside a shift tried, so it is not repeated — 0 done,
 #                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
+#   pyauto-brain reflection plan | collect <topic> <folder> | check <folder> | record <folder>
+#                                 | lookup <folder> | search <folder> <words> | fetch <folder> <id>
+#                                 | list | rule <id> accept|defer|decline --words ... --source ...
+#                                 (tool)      Reflection's review of one PyAutoMemory topic, by
+#                                 hand: rank topics, make the pack and briefs for two fresh
+#                                 sessions, check what they wrote, remember it in the Mind.
+#                                 lookup asks published papers what a review could not settle. It
+#                                 writes nothing to PyAutoMemory
+#                                 (agents/physiology/process_reflection.py)
 #   pyauto-brain ral-packet park|submit|finish|status [<packet>]
 #                                 (tool)      the one RAL packet path (phase 5): park awaiting
 #                                 the human's /go, submit through `hpc/sync act submit` after
@@ -172,13 +181,14 @@ SURFACE_ORDER=(board physiology)
 # reads these to list them, and `pyauto-brain physiology` lists the registry.
 # Kept out of the CONDUCTOR/FACULTY orders for the same reason as surfaces.
 # physiology_sync:begin — generated from config/physiology.yaml; edit the yaml, then run bin/physiology_sync.py --write
-PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation remodelling autonomic)
+PHYSIOLOGY_ORDER=(growth homeostasis metabolism adaptation remodelling reflection autonomic)
 declare -A PHYSIOLOGY_LABEL=(
   [growth]="Growth (dev orchestrator)"
   [homeostasis]="Homeostasis (maintenance orchestrator)"
   [metabolism]="Metabolism (science orchestrator)"
   [adaptation]="Adaptation (experiment orchestrator)"
   [remodelling]="Remodelling (architecture orchestrator)"
+  [reflection]="Reflection (knowledge review orchestrator)"
   [autonomic]="Autonomic (master orchestrator)"
 )
 declare -A PHYSIOLOGY_STATUS=(
@@ -187,6 +197,7 @@ declare -A PHYSIOLOGY_STATUS=(
   [metabolism]="planned"
   [adaptation]="live"
   [remodelling]="live"
+  [reflection]="live"
   [autonomic]="building"
 )
 declare -A PHYSIOLOGY_ROLE=(
@@ -195,6 +206,7 @@ declare -A PHYSIOLOGY_ROLE=(
   [metabolism]="Will run science work."
   [adaptation]="Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them."
   [remodelling]="Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code."
+  [reflection]="Reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research."
   [autonomic]="Supervises Life, the processes running together, within one shift, through reflexes and attention."
 )
 # physiology_sync:end
@@ -323,6 +335,9 @@ main() {
   fi
   if [[ "$sub" == "physiology" ]]; then
     exec python3 "$BRAIN_HOME/bin/physiology.py" "$@"
+  fi
+  if [[ "$sub" == "reflection" ]]; then
+    exec python3 "$BRAIN_HOME/agents/physiology/process_reflection.py" "$@"
   fi
   if [[ "$sub" == "adaptation" ]]; then
     exec python3 "$BRAIN_HOME/bin/adaptation.py" "$@"

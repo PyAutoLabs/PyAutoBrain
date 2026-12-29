@@ -5,7 +5,7 @@ is typed; `bin/physiology_sync.py` renders it into generated blocks and
 `--check` fails when one drifts. These tests are the phase's witness:
 
 - `--check` exits 0 on the branch and 1 after a hand edit inside any block;
-- `pyauto-brain physiology` lists the five processes and Autonomic (master
+- `pyauto-brain physiology` lists the six processes and Autonomic (master
   orchestrator) with status;
 - the names in the yaml equal the paired names in ORGANISM.md.
 """
@@ -35,6 +35,7 @@ PAIRED = {
     "metabolism": "Metabolism (science orchestrator)",
     "adaptation": "Adaptation (experiment orchestrator)",
     "remodelling": "Remodelling (architecture orchestrator)",
+    "reflection": "Reflection (knowledge review orchestrator)",
     "autonomic": "Autonomic (master orchestrator)",
 }
 
@@ -60,7 +61,7 @@ def _sync(*args) -> subprocess.CompletedProcess:
 
 # --------------------------------------------------------------- registry ---
 
-def test_registry_holds_five_processes_and_autonomic_with_their_paired_names():
+def test_registry_holds_six_processes_and_autonomic_with_their_paired_names():
     entries = _entries()
     assert [e["name"] for e in entries] == list(PAIRED)
     assert {e["name"]: physiology_sync.label(e) for e in entries} == PAIRED
@@ -69,7 +70,7 @@ def test_registry_holds_five_processes_and_autonomic_with_their_paired_names():
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
                       "adaptation": "live", "remodelling": "live",
-                      "autonomic": "building"}
+                      "reflection": "live", "autonomic": "building"}
 
 
 def test_no_entry_merges_judge_unattended_and_only_live_processes_merge():
@@ -176,7 +177,7 @@ def test_registry_names_equal_the_paired_names_in_organism_md():
     the hand-written prose included, is a registry label, and every registry
     label appears there."""
     section = _physiology_section((BRAIN_HOME / "ORGANISM.md").read_text(encoding="utf-8"))
-    found = set(re.findall(r"\b([A-Z][a-z]+ \([a-z]+ orchestrator\))", section))
+    found = set(re.findall(r"\b([A-Z][a-z]+ \([a-z ]+ orchestrator\))", section))
     assert found == set(PAIRED.values())
 
 
@@ -186,7 +187,7 @@ def test_every_paired_name_anywhere_in_the_brain_is_a_registry_label():
     a rename in the yaml that misses one fails here, not on a page."""
     files = subprocess.run(["git", "-C", str(BRAIN_HOME), "ls-files"],
                            capture_output=True, text=True, timeout=60).stdout.split()
-    pair = re.compile(r"\b([A-Z][a-z]+ \([a-z]+ orchestrator\))")
+    pair = re.compile(r"\b([A-Z][a-z]+ \([a-z ]+ orchestrator\))")
     labels = set(PAIRED.values())
     stray = {}
     for rel in files:

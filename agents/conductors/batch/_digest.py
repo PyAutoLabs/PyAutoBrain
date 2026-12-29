@@ -2138,46 +2138,55 @@ ADAPTATION_SECTION = "### Adaptation steps"
 
 #: The heading of a Remodelling-only shift's reviews.
 REVIEWS_SECTION = "### Remodelling reviews"
+#: {process with read-only reviews: its heading in a shift that runs nothing else}.
+REVIEW_SECTIONS = {_brief.REMODELLING: REVIEWS_SECTION,
+                   _brief.REFLECTION: "### Reflection reviews"}
 
 
-def review_lines(brief: dict, counters: dict) -> list[str]:
-    """What each review a `remodelling:` block names found, or why it did not
-    run. A shadow shift runs none."""
+def review_lines(brief: dict, counters: dict, process: str = _brief.REMODELLING) -> list[str]:
+    """What each review a process's block names found, or why it did not run. A
+    shadow shift runs none."""
     import _reviews  # noqa: E402 — deferred: it imports `_brief`
     try:
+        if process == _brief.REFLECTION:
+            return _reviews.reflection.digest_lines(brief, counters, _reviews.plain, _reviews._cost)
         return _reviews.digest_lines(brief, counters)
     except Exception as e:  # noqa: BLE001 — never break the digest
         return [f"- the reviews could not be listed: {type(e).__name__}"]
 
 
 def review_errors(text: str) -> list[str]:
-    """Each review the record's brief names has one line, and only in
-    Remodelling's own section. `text` is the whole record."""
+    """Each review the record's brief names has one line, and only in its own
+    process's section. `text` is the whole record."""
+    import process_reflection  # noqa: E402
     import process_remodelling  # noqa: E402
     import _reviews  # noqa: E402
     try:
         brief = _brief.parse(text)["brief"] or {}
     except _brief.BriefError:
         return []   # a digest on its own, with no brief to hold it to
-    names = process_remodelling.named(brief)
-    if not names:
-        return []
-    digest = text.partition("\n" + DIGEST_HEADING)[2]
-    ours = [r["name"] for r in _reviews.read_lines(review_section(text))]
-    everywhere = [r["name"] for r in _reviews.read_lines(digest)]
-    return [f"digest: review {name} has {ours.count(name)} line(s) in Remodelling's section "
-            f"and {everywhere.count(name)} in all — expected one"
-            for name in names if (ours.count(name), everywhere.count(name)) != (1, 1)]
+    digest, errors = text.partition("\n" + DIGEST_HEADING)[2], []
+    for process, names, read in (
+        (_brief.REMODELLING, process_remodelling.named(brief),
+         lambda part: [r["name"] for r in _reviews.read_lines(part)]),
+        (_brief.REFLECTION, process_reflection.named(brief), _reviews.reflection.read_names),
+    ):
+        ours, everywhere = read(review_section(text, process)), read(digest)
+        title = _brief.PROCESSES[process]["display"]
+        errors += [f"digest: review {name} has {ours.count(name)} line(s) in {title}'s section "
+                   f"and {everywhere.count(name)} in all — expected one"
+                   for name in names if (ours.count(name), everywhere.count(name)) != (1, 1)]
+    return errors
 
 
-def review_section(text: str) -> str:
-    """Remodelling's own part of a record's digest: its process section, or a
-    Remodelling-only shift's reviews."""
+def review_section(text: str, process: str = _brief.REMODELLING) -> str:
+    """One process's own part of a record's digest: its process section, or the
+    reviews of a shift that runs nothing else."""
     out, inside = [], False
-    label = PROCESS_SECTION_PREFIX + _brief.PROCESSES[_brief.REMODELLING]["label"]
+    label = PROCESS_SECTION_PREFIX + _brief.PROCESSES[process]["label"]
     for line in text.partition("\n" + DIGEST_HEADING)[2].splitlines():
         if re.match(r"#{1,3} ", line):
-            inside = line == REVIEWS_SECTION or line.startswith(label + " — ")
+            inside = line == REVIEW_SECTIONS[process] or line.startswith(label + " — ")
         elif inside:
             out.append(line)
     return "\n".join(out)
@@ -2242,9 +2251,11 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
     which gets its steps section."""
     if not _brief.is_multi(brief):
         steps = adaptation_lines(brief, counters, mind)
-        reviews = review_lines(brief, counters)
-        return (["", ADAPTATION_SECTION] + steps if steps else []) \
-            + (["", REVIEWS_SECTION] + reviews if reviews else [])
+        out = ["", ADAPTATION_SECTION] + steps if steps else []
+        for name, heading in REVIEW_SECTIONS.items():
+            reviews = review_lines(brief, counters, name)
+            out += ["", heading] + reviews if reviews else []
+        return out
     totals = process_totals(counters, brief)
     forecast = process_forecast(counters, brief)
     budget = brief.get("review-minutes", {}).get("value", "?")
@@ -2259,7 +2270,7 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
         if p and not str(w.get("key") or "").startswith("launch-"):
             started[p] = started.get(p, 0) + 1
     import _reviews  # noqa: E402 — deferred: it imports `_brief`
-    started[_brief.REMODELLING] = _reviews.launched(counters)
+    started.update({p: _reviews.launched(counters, p) for p in REVIEW_SECTIONS})
     out = []
     for name, t in totals.items():
         label = _brief.PROCESSES[name]["label"] if name in _brief.PROCESSES else name
@@ -2284,8 +2295,8 @@ def process_lines(brief: dict, counters: dict, mind=None) -> list[str]:
                 for m in moves if m.get("to") == name]
         if name == _brief.ADAPTATION:
             out += adaptation_lines(brief, counters, mind)
-        if name == _brief.REMODELLING:
-            out += review_lines(brief, counters)
+        if name in REVIEW_SECTIONS:
+            out += review_lines(brief, counters, name)
     unassigned = len(merged_prs(counters)) - sum(t["merges"] for t in totals.values())
     if unassigned:
         out.extend(["", f"Unassigned merges across the shift: {unassigned}"])

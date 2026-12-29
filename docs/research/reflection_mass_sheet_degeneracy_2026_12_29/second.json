@@ -1,0 +1,147 @@
+{
+ "reviewer": "reflection pilot second reader",
+ "topic": "lensing/mass-sheet-degeneracy",
+ "fingerprint": "0e91e10f04f02d3c",
+ "verdicts": [
+  {
+   "id": "c1",
+   "verdict": "keep",
+   "reason": "The error is real. It follows from the page's own formula, and λ = 1 shows it at once. The source reconstruction passage in the pack scales the source by (1 − κ_∞), which agrees with λβ.",
+   "should_say": null,
+   "reworked": "Magnification matrix: A = 1 − ∂α/∂θ. A sheet of convergence s has A = 1 − s. With κ' = λκ + (1 − λ), A' = 1 − λ∂α/∂θ − (1 − λ) = λA. Integrating, β' = λβ. Delays: ½(θ − λβ)² − λψ − ½(1 − λ)θ² = λ(½θ² − θ·β − ψ) + ½λ²β² = λφ + ½λ(λ − 1)β². The last term is the same for every image, so Δt' = λΔt. The page's (1 − λ) is wrong for its own κ formula. I reach the author's result."
+  },
+  {
+   "id": "c2",
+   "verdict": "narrow",
+   "reason": "It is fair that no entry ranks the systematics. But Williams 2026 is about differences between cluster mass maps, not errors on H0 from galaxy lenses, so it does not narrow this claim. The claim's own assumption already limits it to galaxy-scale lenses.",
+   "should_say": "No entry in the pack ranks the systematics on H0, so \"dominant\" is not shown here. That does not make it doubtful. Williams 2026 concerns clusters and does not bear on it.",
+   "reworked": null
+  },
+  {
+   "id": "c3",
+   "verdict": "keep",
+   "reason": "The sentence holds for one source plane with no prior on the mass profile or the source, and Johnson 2026 is quoted fairly as a limit on it, not a refutation.",
+   "should_say": null,
+   "reworked": "A' = λA and β' = λβ, so each image maps to the same place and shape with a source smaller by λ. Positions, shapes and flux ratios therefore carry no information on λ. Fluxes scale as 1/λ², so only a source of known size or luminosity would help."
+  },
+  {
+   "id": "c4",
+   "verdict": "keep",
+   "reason": "The scaling is right for the lens's own mass, and the conclusion stops at what the entries show. Ballard 2026 is a double-source-plane case, as the author's last sentence allows for.",
+   "should_say": null,
+   "reworked": "The Jeans equation is linear in enclosed mass, so at fixed tracer and anisotropy σ² ∝ M ∝ λ, and δλ/λ = 2 δσ/σ. This neglects the sheet's own small 3D mass in the inner region. With the 2.4% average uncertainty in Knabel 2026 this alone gives about 5% in λ per lens."
+  },
+  {
+   "id": "c5",
+   "verdict": "keep",
+   "reason": "The working is right: the page's definition describes only part of the change. The distinction the page draws between the two kinds is sound. The label \"not shown\" is milder than the working, which contradicts the definition.",
+   "should_say": null,
+   "reworked": "With κ = Aθ^−(γ−1), dκ'/dlnθ = −(γ − 1)λκ, so the log slope is −(γ − 1)λκ/(λκ + 1 − λ). Check for an isothermal lens at θ_E, where κ = ½: the slope is −λ/(2 − λ), which is −1 at λ = 1 and −0.82 at λ = 0.9. The slope changes locally, but by an amount that varies with radius. I agree with the author."
+  },
+  {
+   "id": "c6",
+   "verdict": "keep",
+   "reason": "The only entry in the pack for this is Wertz 2018, and it is unverified. The author says \"not shown\", not \"false\".",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "c7",
+   "verdict": "keep",
+   "reason": "The Birrer 2020 entry is title only and warns against quoting numbers from it. The author does not say the numbers are wrong.",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "c8",
+   "verdict": "keep",
+   "reason": "The degeneracy leaves θ_E alone, and the Einstein radius page says the opposite.",
+   "should_say": null,
+   "reworked": "Take the circle where the mean of κ is 1. The mean is linear, so the mean of κ' is λ·1 + (1 − λ) = 1 on the same circle, for any λ. The enclosed projected mass is πθ_E² times the critical density, so it is unchanged too at fixed distances. For a line-of-sight sheet the galaxy's share is λ = 1 − κ_ext. For an internal transformation all the mass is still the lens's, and only its radial distribution changes."
+  },
+  {
+   "id": "c9",
+   "verdict": "narrow",
+   "reason": "The multipole argument is right. But the Li 2026 quote is cut: the entry says the H0 problem was found when exploring inference without stellar kinematics, for one lens. The claim leaves out that condition.",
+   "should_say": "A power law with multipoles is flexible in angle only. A composite model has radial freedom, but for WFI2033, analysed without stellar kinematics, it left H0 degenerate with the halo scale radius.",
+   "reworked": "The average of cos(mφ) over a circle is 0 for m ≥ 1. The average of an elliptical power law over circles is still a power law of the same slope, because its shape is the same at every radius. The transformation adds a constant to that average, which no multipole can supply. I agree with the author."
+  },
+  {
+   "id": "c10",
+   "verdict": "keep",
+   "reason": "The split is right, and the author admits that the size of the effect is unknown.",
+   "should_say": null,
+   "reworked": "κ' = λκ_macro + (1 − λ) + λκ_sub, so the subhalo's projected mass inside a fixed angle scales by λ at fixed critical density. Flux ratios are unchanged, since every magnification scales by 1/λ². A virial mass need not scale by exactly λ: raising an NFW amplitude at fixed scale radius also changes its concentration and virial radius."
+  },
+  {
+   "id": "f1",
+   "verdict": "keep",
+   "reason": "This is the most important fault on the page, and the correction is right. The same wrong factor also appears in the source-size bullet, which the proposal does not mention; see missed. When adding λ = 1 − κ_ext, say that it takes a model fitted without the sheet to the true mass.",
+   "should_say": null,
+   "reworked": "Magnification matrix: A = 1 − ∂α/∂θ. A sheet of convergence s has A = 1 − s. With κ' = λκ + (1 − λ), A' = 1 − λ∂α/∂θ − (1 − λ) = λA. Integrating, β' = λβ. Delays: ½(θ − λβ)² − λψ − ½(1 − λ)θ² = λ(½θ² − θ·β − ψ) + ½λ²β² = λφ + ½λ(λ − 1)β². The last term is the same for every image, so Δt' = λΔt. The page's (1 − λ) is wrong for its own κ formula. I reach the author's result."
+  },
+  {
+   "id": "f2",
+   "verdict": "narrow",
+   "reason": "The need to read the paper is real. But the finding says the pages do not say which data give which, and it leaves out the TDCOSMO sentence before the one it quotes. That sentence ties ~8% to the free λ_int, and the next says that adding SLACS tightened the result. So the pages already agree on the error. The central value is what is unclear.",
+   "should_say": "Read Birrer 2020 and record the H0 value and error for the time-delay lenses alone and with SLACS added. Until then, mark ~8% and \"towards Planck\" as unverified on the mass-sheet, time-delay and TDCOSMO pages. The TDCOSMO page already ties ~8% to the free λ_int, before SLACS is added. What no page says is which case moves the central value towards Planck. An error does not \"converge towards Planck\", so reword that sentence.",
+   "reworked": null
+  },
+  {
+   "id": "f3",
+   "verdict": "narrow",
+   "reason": "The correction to θ_E is right. The proposed wording then describes only a line-of-sight sheet. For an internal transformation there is no separate sheet, and all the mass belongs to the lens.",
+   "should_say": "On the Einstein radius page, say that the transformation leaves θ_E and the total projected mass inside it unchanged, at fixed distances. What stays uncertain is the lens galaxy's share of that mass, if the sheet is along the line of sight, or how the lens's own mass is spread in radius, if the transformation is internal. On the mass-sheet page, make the same exception where it speaks of absolute masses.",
+   "reworked": "Take the circle where the mean of κ is 1. The mean is linear, so the mean of κ' is λ·1 + (1 − λ) = 1 on the same circle, for any λ. The enclosed projected mass is πθ_E² times the critical density, so it is unchanged too at fixed distances. For a line-of-sight sheet the galaxy's share is λ = 1 − κ_ext. For an internal transformation all the mass is still the lens's, and only its radial distribution changes."
+  },
+  {
+   "id": "f4",
+   "verdict": "narrow",
+   "reason": "The definition does need fixing, and galaxy counts do not reach an internal transformation. But the proposal says the same of weak lensing with nothing to show it. Weak lensing around the lens also responds to the lens's own mass at large radius. The claim that the new slope varies with radius separates the two cases only for a power law.",
+   "should_say": "Define the internal kind as the same transformation applied to the lens's own profile. It changes the normalisation, and changes the slope by an amount that depends on radius. For each item in the list, say what it limits: galaxy counts reach only the line-of-sight part, while source size and, nearly, stellar kinematics respond to the product of the two. Do not say that weak lensing reaches only the line-of-sight part unless a source is found.",
+   "reworked": "Slope as in c5: −(γ − 1)λκ/(λκ + 1 − λ), which varies with radius. For both kinds together, start from a model κ_m fitted without a sheet. The lens is (1 − κ_ext)[λ_int κ_m + 1 − λ_int], and adding κ_ext gives λκ_m + (1 − λ) with λ = λ_int(1 − κ_ext). The source scales by this product. So does the part of the lens mass that follows κ_m, and hence σ², if the internal sheet is spread out enough to add little mass in the centre."
+  },
+  {
+   "id": "f5",
+   "verdict": "narrow",
+   "reason": "The page's advice is wrong for the mass sheet, and the high consequence is fair. Two parts of the proposal go too far. Multipoles are not a wholly separate matter: the pack links the slope to the radial-angular degeneracy, so missing angular structure can still affect the slope. How much radial freedom an H0 analysis needs is also a matter of expert judgement, and the pack does not settle it.",
+   "should_say": "Do not offer \"power-law with multipoles\" as enough flexibility for H0: multipoles add angular freedom only and leave the mass-sheet freedom untouched. Say that an H0 analysis should test radial freedom, for example with an internal mass-sheet parameter or a composite profile, and use kinematics to limit it. Keep multipoles as a separate requirement, because angular structure can also affect the inferred slope.",
+   "reworked": "The average of cos(mφ) over a circle is 0 for m ≥ 1. The average of an elliptical power law over circles is still a power law of the same slope, because its shape is the same at every radius. The transformation adds a constant to that average, which no multipole can supply. I agree with the author."
+  },
+  {
+   "id": "f6",
+   "verdict": "narrow",
+   "reason": "\"Limits\" is better than \"closes\". But the finding says the authors are not named, and its quote stops just before the page's links to H0LiCOW and TDCOSMO. The page also reports this as what authors argue, not as settled. The finding should admit that the Knabel 2026 entry itself describes the data as \"used to break the MSD\".",
+   "should_say": "Say that kinematics limits the degeneracy, to a precision set by the velocity errors and by what is assumed about stellar orbits and the lens's shape in depth. Keep the links to H0LiCOW and TDCOSMO, but cite a paper for the claim. Cite Ballard 2026 for a double-source-plane lens, and Knabel 2026 only for the velocity data on three time-delay lenses, since it reports no H0. On the kinematics page, change \"breaks\" and \"the absolute radial mass profile\" to match.",
+   "reworked": "σ² ∝ λ at fixed orbits, so δλ/λ = 2 δσ/σ. The width is never zero, and a change in assumed anisotropy that moves the predicted σ² by x% moves λ by x%. Resolved data can limit the orbits as well, so the size of that error is not fixed by this argument. I agree with the author."
+  },
+  {
+   "id": "f7",
+   "verdict": "narrow",
+   "reason": "The two missing routes are real and worth adding. But the warning about arguing in a circle is too broad. Johnson 2026 needs a prior on the relative expansion history and no H0 prior, and says a second source can improve H0 by up to ~50%. Using it for H0 is not circular. The finding also omits that the images fix only one combination of the two planes' sheets.",
+   "should_say": "Limit the sentence to one source plane with no prior on the mass profile. Add two routes. A second source plane, given a prior on the relative expansion history but not on H0, constrains one combination of the two planes' mass sheets, and is forecast to improve H0 from a time-delay lens by up to ~50% (Johnson 2026). Time delays, given an external cosmology, restrict the sheet (Li 2026 on WFI2033), so that result cannot also be used to measure the same cosmology. Warn that the first source's mass can bias double-plane distance ratios (Bowden 2026, from simulations).",
+   "reworked": null
+  },
+  {
+   "id": "f8",
+   "verdict": "narrow",
+   "reason": "The point is right and its low rank is fair. The working covers projected mass inside a fixed angle, but the proposal says it of any subhalo mass. A quoted virial mass need not scale by exactly λ.",
+   "should_say": "Keep image positions, flux ratios and subhalo detections in the list of relative quantities, and take subhalo masses out. Say that a subhalo's convergence, and so its projected mass at fixed distances, is multiplied by λ along with the rest of the lens, and that nothing recorded here shows whether this matters next to other errors.",
+   "reworked": "κ' = λκ_macro + (1 − λ) + λκ_sub, so the subhalo's projected mass inside a fixed angle scales by λ at fixed critical density. Flux ratios are unchanged, since every magnification scales by 1/λ². A virial mass need not scale by exactly λ: raising an NFW amplitude at fixed scale radius also changes its concentration and virial radius."
+  }
+ ],
+ "missed": [
+  "The bullet on source size repeats the wrong factor, \"the (1-λ) source-plane rescaling\", so correcting only the summary and the formula would leave the page contradicting itself.",
+  "The page never says that absolute magnifications scale by 1/λ², which is why a source of known luminosity breaks the degeneracy, and it does not link to the lensed supernovae page, which already lists this use of Type Ia supernovae.",
+  "The page does not warn that assuming a power law removes the degeneracy by assumption, so a fit to images alone can give a tight slope or H0 whose small error comes from the model and not the data.",
+  "The Source Position Transformation page says these transformations bias time delays \"in the same direction as the MSD\", but the mass sheet has no fixed direction, because λ can be above or below 1.",
+  "Claim c6 leads to no finding, though the page could say when the wider transformation is exact: always for a constant rescaling, for any radial one if the lens is axisymmetric, and in general not otherwise, because the deflection it needs is not the gradient of a potential."
+ ],
+ "unchecked": [
+  "No paper was opened, so neither of us checked what any paper found, including the author's recollection about Birrer 2020.",
+  "Whether Memory holds an entry for Schneider & Sluse, which the page cites, outside the entries in the pack.",
+  "Whether PyAutoLens accepts velocity-dispersion or κ_ext priors in the way the page says.",
+  "Whether the mass sheet is the largest systematic on H0, and how large an internal transformation real galaxies allow.",
+  "The TDCOSMO, H0LiCOW, Hubble tension and Source Position Transformation pages were seen only as passages in the pack."
+ ]
+}

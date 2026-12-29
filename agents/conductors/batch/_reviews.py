@@ -1,6 +1,9 @@
-"""A shift's Remodelling (architecture orchestrator) reviews.
+"""A shift's read-only reviews: Remodelling (architecture orchestrator)'s, and
+Reflection (knowledge review orchestrator)'s.
 
-A brief opts in by naming reviews in a `remodelling:` block. The watcher starts
+A brief opts in by naming reviews in a `remodelling:` block, or topics in a
+`reflection:` one. What is Reflection's own is in `_reflection_reviews.py`. The
+rest of this module says what is common, then Remodelling's. The watcher starts
 one read-only session at a time, only when nothing else in the shift is waiting
 for the room. It has no lease, no PR and no close-out, so nothing here can reach
 the merge path. The session writes two files in its own slot folder; the watcher
@@ -22,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 import _brief  # puts the physiology directory on the path
+import _reflection_reviews as reflection
 import process_remodelling as pr
 
 MINUTES = 45
@@ -60,9 +64,28 @@ def session_dir(slot: Path, n: int) -> Path:
     return Path(slot) / "reviews" / str(int(n))
 
 
-def launched(counters: dict) -> int:
-    """The review sessions this shift used. A launch that failed used none."""
-    return sum(not r.get("failed_launch") for r in (counters.get("reviews") or {}).values())
+def process_name(rec: dict) -> str:
+    """Whose review it is. A record from before Reflection has no name for it."""
+    return rec.get("process", pr.PROCESS.NAME)
+
+
+def named(brief: dict, done: dict | None = None) -> dict[str, list[str]]:
+    """{process: the sessions its block asks for, in order}. `done` holds the shift's
+    sessions so far: a Reflection review can lead to a lookup."""
+    return {pr.PROCESS.NAME: pr.named(brief), reflection.NAME: reflection.names(brief, done)}
+
+
+def search_guard(rec: dict, slot: Path) -> str:
+    """The command that must pass each web search of this session, or "" when it may
+    make none: all but a Reflection lookup."""
+    return reflection.search_guard(rec, session_dir(slot, rec["n"])) \
+        if process_name(rec) == reflection.NAME else ""
+
+
+def launched(counters: dict, process: str) -> int:
+    """The review sessions a process used this shift. A launch that failed used none."""
+    return sum(not r.get("failed_launch") and process_name(r) == process
+               for r in (counters.get("reviews") or {}).values())
 
 
 def running(counters: dict) -> list[dict]:
@@ -117,7 +140,8 @@ def settle(folder: Path, mind: Path, rec: dict, reviewer: str) -> list[dict]:
 
 def _record(o, slot: Path, mind: Path, rec: dict) -> None:
     """`settle` for a session of this shift, queued for the one Mind writer."""
-    ops = settle(session_dir(slot, rec["n"]), mind, rec, f"shift {Path(slot).name}")
+    judge = reflection.settle if process_name(rec) == reflection.NAME else settle
+    ops = judge(session_dir(slot, rec["n"]), mind, rec, f"shift {Path(slot).name}")
     try:
         for op in ops:
             o._mind_writer.queue_op(Path(slot) / o._mind_writer.LEDGER_DIR, op)
@@ -175,7 +199,8 @@ def _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why
     key = f"review-{rec['n']}"
     alive, gone = o._attention_liveness(counters, rec, now, agents, tokens,
                                         ukey=key, kind="review")
-    written = _read(session_dir(slot, rec["n"]) / ASSESSMENT_FILE) is not None
+    last = reflection.DONE if process_name(rec) == reflection.NAME else ASSESSMENT_FILE
+    written = _read(session_dir(slot, rec["n"]) / last) is not None
     end = rec.get("pending_end") or why or ("finished" if written else "") or gone \
         or o._attention.over_cap(rec, now) \
         or ("" if rec.get("agent_id") else "no session ran")
@@ -198,8 +223,8 @@ def _poll_one(o, slot, counters, mind, now, rec, ended, agents, tokens, run, why
 
 
 def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live: dict,
-          waiting, paused: bool, login_expired: bool) -> str:
-    """Why no review may start on this tick, whichever one is next."""
+          waiting, paused: bool, login_expired: bool, process: str = pr.PROCESS.NAME) -> str:
+    """Why no review of this process may start on this tick, whichever one is next."""
     if paused:
         return "the shift was paused"
     if login_expired:
@@ -220,13 +245,21 @@ def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live:
     budget = _brief._nonneg_int((brief.get("token-budget") or {}).get("value", ""))
     if budget is not None and o._committed_tokens(counters) + TOKENS > budget:
         return f"fewer than {TOKENS:,} tokens were left in the shift"
-    used = o.process_used(brief, counters)[pr.PROCESS.NAME]
-    cap = o.process_ceilings(brief, counters)[1][pr.PROCESS.NAME]
+    used = o.process_used(brief, counters)[process]
+    cap = o.process_ceilings(brief, counters)[1][process]
     if used["sessions"] >= cap["sessions"]:
         return "its share of sessions was used"
     if cap["tokens"] is not None and used["tokens"] + TOKENS > cap["tokens"]:
         return f"its share held fewer than {TOKENS:,} tokens"
     return ""
+
+
+def _no_pair(o, counters: dict, brief: dict, process: str) -> str:
+    """Why a session that is worth nothing unless another follows it may not start."""
+    left = min(_brief.cap_of(brief, "max-sessions") - counters["sessions"],
+               o.process_ceilings(brief, counters)[1][process]["sessions"]
+               - o.process_used(brief, counters)[process]["sessions"])
+    return "" if left >= 2 else "its share had no room for the session that judges it"
 
 
 def _claimed(o, claims, counters: dict, live: dict, library: str, now) -> str:
@@ -256,45 +289,72 @@ def start(o, slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datet
     except Exception as e:  # noqa: BLE001 — a review never breaks the tick
         why = f"the watcher could not start it: {type(e).__name__}: {e}"[:300]
         done = counters.get("reviews") or {}
-        counters["review_holds"] = {n: why for n in pr.named(brief) if n not in done}
+        counters["review_holds"] = {
+            n: why for names in named(brief, done).values() for n in names if n not in done}
         o._write_counters(slot, counters)
         return ""
 
 
 def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
     done = counters.setdefault("reviews", {})
-    left = [name for name in pr.named(brief) if name not in done]
-    if not left:
+    left = {process: [n for n in names if n not in done]
+            for process, names in named(brief, done).items()}
+    if not any(left.values()):
         return ""
     holds = counters["review_holds"] = {}
-    why = _hold(o, counters, brief, now, **room)
-    if not why and not hasattr(spawner, "spawn_review"):
-        why = "this shift cannot start review sessions"
-    if why:
-        holds.update(dict.fromkeys(left, why))
-        o._write_counters(slot, counters)
-        return ""
-    claims, started, tried = o.origin_claims(mind), "", ""
-    for review in pr.PROCESS.report(mind, brief):
+    claims, started, tried = None, "", ""
+    for process, names in left.items():
+        if not names:
+            continue
+        why = _hold(o, counters, brief, now, process=process, **room)
+        if not why and not hasattr(spawner, "spawn_review"):
+            why = "this shift cannot start review sessions"
+        if why:
+            holds.update(dict.fromkeys(names, why))
+            continue
+        if claims is None:
+            claims = (o.origin_claims(mind),)
+        one, tried = _start_one(o, slot, counters, brief, mind, now, spawner, process,
+                                claims[0], tried, room["live"])
+        started = started or one
+    o._write_counters(slot, counters)
+    return started
+
+
+def _start_one(o, slot, counters, brief, mind, now, spawner, process, claims, tried,
+               live) -> tuple[str, str]:
+    """`_start` for one process: (the review it started or "", why no other may start)."""
+    done, holds, started = counters["reviews"], counters["review_holds"], ""
+    ours = process == reflection.NAME
+    asked = reflection.report(mind, brief, done, lambda n: session_dir(slot, n)) if ours \
+        else pr.PROCESS.report(mind, brief)
+    keep = ("name", "library", "repo", "topic", "stage", "cycle", "second", "looked", "day") \
+        if ours \
+        else ("name", "library", "base", "tip", "repo", "focus")
+    for review in asked:
         name = review["name"]
         if name in done:
             continue
         # One launch a tick, whether or not it works.
         why = tried or review["reason"] \
-            or _claimed(o, claims, counters, room["live"], review["library"], now)
+            or _claimed(o, claims, counters, live, review["library"], now)
+        if not why and review.get("stage") == reflection.LOOKER:
+            why = _no_pair(o, counters, brief, process)
         if not why and _login_expired(o, spawner):
             why = tried = "the CLI login had expired"
         if why:
             holds[name] = why
             continue
         tried = "another review was running"
-        rec = {**{k: review[k] for k in ("name", "library", "base", "tip", "repo", "focus")},
+        rec = {**{k: review[k] for k in keep if k in review}, "process": process,
                "n": len(done) + 1, "mind": str(mind), "key": f"review:{name}", "started": o._iso(now),
                "state": "running", "session_minutes": MINUTES, "session_tokens": TOKENS}
         done[name] = rec
         counters["sessions"] += 1
         o._write_counters(slot, counters)      # spent before the launch: never twice
         try:
+            if ours:
+                reflection.prepare(rec, session_dir(slot, rec["n"]), mind)
             rec["agent_id"] = spawner.spawn_review(rec, slot, slot / "leases").get("agent_id")
         except Exception as e:  # noqa: BLE001 — a failed launch is that review's result
             rec.update(state="ended", end="it could not start", ended=o._iso(now),
@@ -308,12 +368,11 @@ def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
         started = name
         if rec["agent_id"]:
             counters["usage"][f"review-{rec['n']}"] = {
-                "kind": "review", "task": rec["key"], "process": pr.PROCESS.NAME,
+                "kind": "review", "task": rec["key"], "process": process,
                 "total": None, "reserve": TOKENS}
         # At once: a session the counters do not name is never stopped.
         o._write_counters(slot, counters)
-    o._write_counters(slot, counters)
-    return started
+    return started, tried
 
 
 def _cost(counters: dict, rec: dict) -> str:
