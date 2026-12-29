@@ -1,8 +1,9 @@
-"""A shift that names Reflection topics: two sessions a topic, in order, writing nothing
-but their own files and the Mind's ledger."""
+"""A shift that names Reflection topics: two sessions a topic, then a lookup of what they
+left open, writing nothing but their own files and the Mind's ledger."""
 
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,12 +13,22 @@ from test_remodelling_shift import Agents, Spawner
 import _brief
 import _digest
 import _orchestrator as orch
+import _reflection_ledger as ledger
+import _reflection_papers as papers
 import _reviews
+from test_reflection_lookup import SMOOTH, nothing, shelve
 
 FIXTURE = Path(__file__).parent / "fixtures/reflection"
 TOPIC = "fluids/settling-speed"
 LATER = TOPIC + " second reading"
 MEMORY = "PyAutoMemory"
+LOOK, JUDGE = TOPIC + " lookup", TOPIC + " lookup second reading"
+
+
+@pytest.fixture(autouse=True)
+def online(monkeypatch):
+    """arXiv can be read here. No test asks it."""
+    monkeypatch.setattr(papers, "ready", lambda: None)
 
 
 class Shift:
@@ -87,7 +98,7 @@ def queued(monkeypatch):
 
 
 def test_a_topic_is_written_then_judged_by_another_session(tmp_path, queued):
-    shift = Shift(tmp_path)
+    shift = Shift(tmp_path, sessions=12)
     before = {p: p.read_bytes() for p in shift.memory.rglob("*") if p.is_file()}
     assert _brief.check(shift.brief, shift.mind)["ok"], _brief.check(shift.brief, shift.mind)
     assert shift.tick(0)["reviews"]["started"] == TOPIC
@@ -114,7 +125,7 @@ def test_a_topic_is_written_then_judged_by_another_session(tmp_path, queued):
     assert "rule on 4 recommendations" in lines[-1]
     assert (shift.folder(2) / "report.md").is_file()
     shift.tick(12)
-    assert shift.spawner.reviews == [TOPIC, LATER] and shift.counters["sessions"] == 2
+    assert shift.spawner.reviews == [TOPIC, LATER, LOOK] and shift.counters["sessions"] == 3
     assert {p: p.read_bytes() for p in shift.memory.rglob("*") if p.is_file()} == before
 
 
@@ -231,3 +242,155 @@ def test_a_dry_shift_starts_no_session(tmp_path):
     shift.tick(0)
     shift.tick(3)
     assert "no result" in shift.digest()[0]
+
+
+# --- the lookup ------------------------------------------------------------------------
+
+
+def reviewed(shift):
+    shift.tick(0)
+    shift.write(1, "review.json")
+    shift.tick(3)
+    shift.write(2, "second.json")
+    shift.tick(6)
+
+
+def answered(shift, minutes=9, **change):
+    """What the lookup's reader leaves: one paper that bears on f4."""
+    folder = shift.folder(3)
+    shelve(folder, SMOOTH, "Smoothly", "Stones settle more slowly than beads.")
+    asked = json.loads((folder / "asked.json").read_text())
+    one = {**nothing(), "answer": "partly", "sources": [
+        {"paper": SMOOTH, "quote": "Stones settle more slowly", "bears": "narrows"}], **change}
+    (folder / "lookup.json").write_text(json.dumps({
+        "topic": TOPIC, "fingerprint": asked["fingerprint"], "reader": "same name",
+        "answers": [one], "unchecked": []}))
+    (folder / "done.json").write_text("{}")
+    shift.tick(minutes)
+
+
+def judged(shift, verdict="keep", minutes=12):
+    folder = shift.folder(4)
+    asked = json.loads((folder / "asked.json").read_text())
+    (folder / "lookup_second.json").write_text(json.dumps({
+        "topic": TOPIC, "fingerprint": asked["fingerprint"], "reviewer": "same name",
+        "verdicts": [{"finding": "f4", "verdict": verdict, "reason": "Read it.",
+                      "should_say": None}], "unchecked": []}))
+    (folder / "done.json").write_text("{}")
+    shift.tick(minutes)
+
+
+def test_what_a_review_leaves_open_is_looked_up_and_judged(tmp_path, queued):
+    shift = Shift(tmp_path, sessions=12)
+    reviewed(shift)
+    assert [f["id"] for f in json.loads((shift.folder(3) / "asked.json").read_text())["findings"]] \
+        == ["f4"]
+    recorded = len(queued)
+    answered(shift)
+    assert len(queued) == recorded and shift.spawner.reviews[-1] == JUDGE   # nobody has judged it
+    assert not (shift.folder(4) / "done.json").exists()
+    assert (shift.folder(4) / "papers/arXiv_2101.00001.json").is_file()
+    judged(shift)
+    added = [op["row"] for op in queued[recorded:] if "findings" in op["path"]]
+    looked = [r for row in added for r in row["reviews"] if r["cycle"].endswith("+lookup")]
+    assert len(looked) == 1 and SMOOTH in looked[0]["evidence"][0]
+    assert looked[0]["author"].endswith("lookup session") and shift.slot.name in looked[0]["reviewer"]
+    lines = shift.digest()
+    assert "looked up in published papers (partly)" in "\n".join(lines)
+    assert "it read 1 paper that PyAutoMemory does not have" in "\n".join(lines)
+    assert "rule on 4 recommendations" in lines[-1]        # answered ones are not counted twice
+    assert lines[0].count("tokens") == 4
+    assert "What published papers say" in (shift.folder(4) / "report.md").read_text()
+    shift.tick(15)
+    assert len(shift.spawner.reviews) == 4
+
+
+def test_a_lookup_adds_to_a_finding_this_mind_checkout_has_not_pulled(tmp_path, queued,
+                                                                     monkeypatch):
+    shift = Shift(tmp_path, sessions=12)
+    reviewed(shift)
+    pushed = {op["row"]["id"]: op["row"] for op in queued if "findings" in op["path"]}
+    monkeypatch.setattr(ledger, "load", lambda _mind, ref=None: pushed)     # origin/main alone
+    recorded = len(queued)
+    answered(shift)
+    judged(shift)
+    assert "error" not in shift.counters["reviews"][JUDGE]
+    (op,) = queued[recorded:]
+    old = pushed[op["row"]["id"]]
+    assert op["row"]["reviews"][0]["cycle"] == old["reviews"][0]["cycle"] + "+lookup"
+    text = orch._mind_writer.jsonl_upsert(json.dumps(old) + "\n", "id", op["row"], op["union"])
+    assert len(json.loads(text)["reviews"]) == 2
+
+
+def test_every_named_topic_is_reviewed_before_any_lookup(tmp_path, queued):
+    shift = Shift(tmp_path, topics=(TOPIC, "fluids/hail-fall"), sessions=12)
+    reviewed(shift)
+    assert shift.spawner.reviews == [TOPIC, LATER, "fluids/hail-fall"]
+    shift.tick(60)                                   # that one runs out of time
+    shift.tick(63)
+    assert shift.spawner.reviews[-1] == LOOK
+
+
+def test_a_rejected_answer_is_not_recorded(tmp_path, queued):
+    shift = Shift(tmp_path, sessions=12)
+    reviewed(shift)
+    answered(shift)
+    judged(shift, "reject")
+    assert not [op for op in queued if any(
+        r["cycle"].endswith("+lookup") for r in op["row"].get("reviews", []))]
+    assert "the finding stands as it was (f4)" in "\n".join(shift.digest())
+
+
+def test_no_session_is_spent_when_papers_cannot_be_read(tmp_path, queued, monkeypatch):
+    def offline():
+        raise OSError("arXiv cannot be reached from here")
+    monkeypatch.setattr(papers, "ready", offline)
+    shift = Shift(tmp_path, sessions=12)
+    reviewed(shift)
+    assert shift.spawner.reviews == [TOPIC, LATER] and shift.counters["sessions"] == 2
+    text = "\n".join(shift.digest())
+    assert "completed: 4 recommended" in text       # the review itself still counts
+    assert "not looked up: f4: arXiv cannot be reached" in text
+
+
+def test_only_the_lookup_may_search_and_each_search_is_passed_first(tmp_path, queued):
+    shift = Shift(tmp_path, sessions=12)
+    reviewed(shift)
+    answered(shift)
+    settings = {}
+    for name, rec in shift.counters["reviews"].items():
+        argv = orch.review_command(rec, shift.brief, shift.slot / "leases", shift.slot, "auto")
+        settings[name] = json.loads(argv[argv.index("--settings") + 1])
+        deny = set(settings[name]["permissions"]["deny"])
+        assert {"WebFetch", "Edit", "Bash(curl:*)", "Bash(gh:*)", "Agent"} <= deny
+        assert ("WebSearch" in deny) == (name != LOOK) == ("hooks" not in settings[name])
+        assert "$" not in argv[-1] and f"{shift.folder(rec['n'])}/done.json" in argv[-1]
+    (hook,) = settings[LOOK]["hooks"]["PreToolUse"]
+    assert hook["matcher"] == "WebSearch"
+    command = hook["hooks"][0]["command"]
+
+    def search(query, command=command):
+        call = query if isinstance(query, bytes) else json.dumps(
+            {"tool_name": "WebSearch", "tool_input": {"query": query}}).encode()
+        return subprocess.run(command, shell=True, input=call, capture_output=True, timeout=60)
+    assert search("settling speed of beads, 5 km/s/Mpc").returncode == 0
+    for bad in ("silt_cores settling", "settling PyAutoLens", "beads in /home/me/x",
+                "a@b.org beads", "", b"not json", b"{}"):
+        done = search(bad)
+        assert done.returncode == 2 and b"not sent" in done.stderr
+    assert search("beads", command.replace("_reflection_guard", "_gone")).returncode == 2
+    (tmp_path / "PyAutoCortex/projects.yaml").rename(tmp_path / "hidden")
+    assert search("beads").returncode == 2               # cannot tell what is ours
+    (tmp_path / "hidden").rename(tmp_path / "PyAutoCortex/projects.yaml")
+    sent = papers.searches(shift.folder(3), "web.json")
+    assert sent == ["settling speed of beads, 5 km/s/Mpc"]
+    papers._keep(shift.folder(3), "web.json", json.dumps(sent * papers.BUDGET["web"]))
+    assert search("beads").returncode == 2
+    assert len(papers.held(shift.folder(3))) == 1        # the log is not a paper
+
+
+def test_a_lookup_starts_only_with_room_for_its_judge(tmp_path, queued):
+    shift = Shift(tmp_path, sessions=6, share=50)      # three sessions, two of them used
+    reviewed(shift)
+    assert shift.spawner.reviews == [TOPIC, LATER]
+    assert "no room for the session that judges it" in "\n".join(shift.digest())

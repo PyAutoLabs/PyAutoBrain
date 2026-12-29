@@ -615,13 +615,20 @@ REVIEW_DENY = (*ATTENTION_DENY, "Edit", "NotebookEdit", "Agent", "Task", "Workfl
 
 
 def attention_settings(lease_dir: Path, brief_path: Path, base: dict | None = None,
-                       deny: tuple = ATTENTION_DENY) -> str:
+                       deny: tuple = ATTENTION_DENY, search: str = "") -> str:
     """`--settings` JSON for an attention session or, with its own `deny`, a
     Remodelling review: the shift env with `ATTENTION_BLANK_ENV` blanked, and
-    the deny rules."""
+    the deny rules. `search` is the command that must pass each web search before
+    it goes out: with it, WebSearch alone is let through."""
     env = shift_env(lease_dir, brief_path, base)
     env.update({k: "" for k in ATTENTION_BLANK_ENV})
-    return json.dumps({"env": env, "permissions": {"deny": list(deny)}})
+    settings = {"env": env, "permissions": {"deny": list(deny)}}
+    if search:
+        settings["permissions"] = {"deny": [d for d in deny if d != "WebSearch"],
+                                   "allow": ["WebSearch"]}
+        settings["hooks"] = {"PreToolUse": [{"matcher": "WebSearch", "hooks": [
+            {"type": "command", "command": search, "timeout": 60}]}]}
+    return json.dumps(settings)
 
 
 def attention_prompt(n: int, anomaly: dict, brief_path: Path, slot: Path,
@@ -712,7 +719,8 @@ def review_command(rec: dict, brief_path: Path, lease_dir: Path, slot: Path,
                                 + ", ".join(_brief.WORKER_MODES))
     return ["claude", "--bg", "--name", _review_name(rec), "--model",
             WORKER_MODEL, "--effort", WORKER_EFFORT, "--permission-mode", mode, "--settings",
-            attention_settings(lease_dir, brief_path, deny=REVIEW_DENY),
+            attention_settings(lease_dir, brief_path, deny=REVIEW_DENY,
+                               search=_reviews.search_guard(rec, slot)),
             review_prompt(rec, brief_path, slot)]
 
 

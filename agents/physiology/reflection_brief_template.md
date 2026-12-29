@@ -154,9 +154,10 @@ public id of papers our pages rely on. Start with those.
 
 1. **Find papers.** You may use web search, and this command:
    `python3 $script --memory $memory search $folder "<words>"`. Every word must
-   match, so use three or four. Search with scientific terms only. Never put in a search the name of one of our projects, a person who is not
-   a paper's author, a file path, or a result of ours. You have $max_searches of the
-   command's searches.
+   match, so use three or four. Search with scientific terms only. Never put in a search
+   the name of one of our projects, a person who is not a paper's author, a file path, or
+   a result of ours. You have $max_searches of the command's searches and $max_web web
+   searches. If one is refused, reword it. Do not work around the refusal.
 2. **Read papers only this way:** `python3 $script --memory $memory fetch $folder <id>`,
    with an arXiv id for the full text or a DOI for its abstract. You may fetch
    $max_papers. It prints a text file: search it for the part you need, then read enough

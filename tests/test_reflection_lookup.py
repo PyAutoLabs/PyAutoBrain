@@ -125,6 +125,51 @@ def test_an_out_of_scope_finding_is_never_looked_up(world, tmp_path):  # noqa: F
     assert "out of scope" in run(world, "lookup", folder, "--finding", "f4", code=2)
 
 
+def test_a_cycle_goes_on_to_its_lookup_by_itself(world, tmp_path):  # noqa: F811
+    folder = tmp_path / "one"
+    cycle(world, folder)
+    second = folder / "second.json"
+    judged = second.read_text()
+    second.unlink()
+    run(world, "check", folder)
+    assert not (folder / "asked.json").exists()
+    second.write_text(judged)
+    assert "lookup_brief.md" in run(world, "check", folder)
+    assert [f["id"] for f in json.loads((folder / "asked.json").read_text())["findings"]] == ["f4"]
+    assert "## Not looked up yet" in (folder / "report.md").read_text()
+    assert "Not looked up yet: f4" in run(world, "record", folder, "--write")
+    run(world, "lookup", folder, "--finding", "f2")      # a person's choice is kept
+    run(world, "check", folder)
+    assert [f["id"] for f in json.loads((folder / "asked.json").read_text())["findings"]] == ["f2"]
+
+
+def test_what_was_looked_up_or_ruled_on_is_not_looked_up_again(case):
+    root, folder = case
+    write(folder, answer(), nothing())
+    run(root, "record", folder, "--write")
+    for name in ("lookup.json", "lookup_second.json", "asked.json"):
+        (folder / name).unlink()
+    run(root, "check", folder)
+    outcome = json.loads((folder / "outcome.json").read_text())
+    assert outcome["to_look_up"] == [] and not (folder / "asked.json").exists()
+    assert "looked up on" in next(f for f in outcome["findings"] if f["id"] == "f3")["leave"]
+    run(root, "lookup", folder, "--finding", "f3")       # unless a person asks
+
+
+def test_a_declined_finding_is_left_alone(world, tmp_path):  # noqa: F811
+    folder = tmp_path / "one"
+    cycle(world, folder)
+    run(world, "record", folder, "--write")
+    outcome = json.loads((folder / "outcome.json").read_text())
+    assert outcome["to_look_up"] == ["f4"]
+    run(world, "check", folder)
+    name = next(f for f in json.loads((folder / "outcome.json").read_text())["findings"]
+                if f["id"] == "f4")["recorded"]
+    run(world, "rule", name, "decline", "--words", "No.", "--source", "chat 2026-12-29", "--write")
+    run(world, "check", folder)
+    assert json.loads((folder / "outcome.json").read_text())["to_look_up"] == []
+
+
 # --- answers ------------------------------------------------------------------------------
 
 
@@ -273,6 +318,16 @@ def test_only_public_paper_records_are_ever_asked():
         with pytest.raises(ValueError, match="not a place"):
             papers.get(url)
     assert not re.search(r"pyauto|lens|@", papers.CLIENT, re.I)
+
+
+def test_a_lookup_does_not_start_where_nothing_can_be_read(monkeypatch):
+    monkeypatch.setattr(papers.shutil, "which", lambda _name: None)
+    with pytest.raises(ValueError, match="pdftotext"):
+        papers.ready()
+    monkeypatch.setattr(papers.shutil, "which", lambda _name: "/usr/bin/pdftotext")
+    monkeypatch.setattr(papers, "get", lambda *a, **k: b"<html>blocked")
+    with pytest.raises(OSError, match="not an answer"):
+        papers.ready()
 
 
 def test_words_split_across_lines_are_joined(monkeypatch):

@@ -154,7 +154,7 @@ def _lookup(found):
     for one in found["answers"]:
         out += _answer(one)
     return out + _list("Found by the searches and not read", found["not_read"]) \
-        + _list("Not checked", found["unchecked"])
+        + _list("Web searches", found["web"]) + _list("Not checked", found["unchecked"])
 
 
 def markdown(outcome):
@@ -193,6 +193,10 @@ def markdown(outcome):
             out += _finding(number, one)
     if outcome.get("lookup"):
         out += [*_lookup(outcome["lookup"]), ""]
+    elif outcome.get("to_look_up"):
+        out += ["", "## Not looked up yet", "",
+                "Published papers may settle these: "
+                + ", ".join(f"`{name}`" for name in outcome["to_look_up"]) + ".", ""]
     out += ["## What Memory claims, and how far its evidence goes", "",
             "“Not shown” is about our records. It does not mean the claim is false.", "",
             "| Claim | Written as | Evidence here | Second reader | Raised |",

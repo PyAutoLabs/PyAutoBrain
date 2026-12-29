@@ -38,6 +38,8 @@ CYCLE = {KEY, "version", "topic", "question", "day", "commit", "fingerprint", "b
 DECISIONS = ("recommend", "retain", "rejected", "held", "out-of-scope")
 RULINGS = ("accept", "defer", "decline")
 STATES = {"accept": "accepted", "defer": "deferred", "decline": "declined"}
+#: What a cycle's id ends in when the review came from its lookup.
+LOOKED = "+lookup"
 WAITING = ("awaiting-ruling", "reopened")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -197,12 +199,30 @@ def settled(row, finding, memory):
     return ""
 
 
+def _leave(row, finding, memory):
+    """Why a cycle does not take this finding to the papers by itself, or ""."""
+    before = [r for r in row["reviews"] if r["cycle"].endswith(LOOKED)]
+    fresh = {e["entry"] for e in finding["evidence"]} - {
+        e for r in row["reviews"] for e in r["evidence"]}
+    since = (_dt.date.fromisoformat(today()) - _dt.timedelta(days=365)).isoformat()
+    if before and before[-1]["day"] >= since and not fresh:
+        return f"looked up on {before[-1]['day']}"
+    return "" if state(row, memory) in WAITING else finding["repeat"]
+
+
+def _more(row, review):
+    """The row that adds one review to a finding on record. It names the finding in full,
+    as this Mind checkout may not have it yet."""
+    return {**row, "reviews": [review], "rulings": []}
+
+
 def compare(outcome, rows, memory):
     """The outcome with what earlier cycles already said about each finding."""
     for finding in outcome["findings"]:
         row, related = matching(rows, finding)
         finding["recorded"] = row[KEY] if row else None
         finding["repeat"] = settled(row, finding, memory) if row else ""
+        finding["leave"] = _leave(row, finding, memory) if row else ""
         finding["related"] = [other[KEY] for other in related]
     return outcome
 
@@ -235,8 +255,8 @@ def answered(outcome, row_of, cycle, day):
         if one["decision"] != "recommend":
             continue
         finding, advice, second = findings[one["finding"]], one["recommendation"], one["second"]
-        ops.append(shared.op({KEY: row_of[one["finding"]], "reviews": [{
-            "cycle": f"{cycle}+lookup", "day": day,
+        ops.append(shared.op(_more(row_of[one["finding"]], {
+            "cycle": f"{cycle}{LOOKED}", "day": day,
             "author": found["reader"], "reviewer": found["reviewer"],
             "decision": "retain" if advice["action"] == "retain" else "recommend",
             "why": f"looked up, {one['answer']}: {second['reason']}",
@@ -245,12 +265,12 @@ def answered(outcome, row_of, cycle, day):
             "consequence": finding["consequence"], "confidence": finding["confidence"],
             "action": advice["action"], "page": advice["page"],
             "proposal": second["should_say"] or advice["proposal"],
-        }]}, FINDINGS_JSONL, UNION))
+        }), FINDINGS_JSONL, UNION))
     return ops
 
 
 def recorded(outcome, rows):
-    """({finding: its row's id}, the cycle's id) when every finding of this very review is
+    """({finding: its row}, the cycle's id) when every finding of this very review is
     already in the ledger, else (None, "")."""
     row_of, cycle = {}, ""
     for finding in outcome["findings"]:
@@ -260,7 +280,7 @@ def recorded(outcome, rows):
             if row else []
         if not same:
             return None, ""
-        row_of[finding["id"]], cycle = row[KEY], same[-1]
+        row_of[finding["id"]], cycle = row, same[-1]
     return (row_of, cycle) if row_of else (None, "")
 
 
@@ -278,7 +298,7 @@ def updates(memory, outcome, rows, day, cost=None):
     for finding in outcome["findings"]:
         row, _ = matching(rows, finding)
         review = _review(outcome, finding, cycle, day)
-        new = {KEY: row[KEY], "reviews": [review]} if row else {
+        new = _more(row, review) if row else {
             KEY: finding_id(outcome["topic"], finding["kind"], finding["says"]),
             "version": VERSION, "topic": outcome["topic"], "kind": finding["kind"],
             "says": finding["says"], "reviews": [review], "rulings": [],
@@ -286,7 +306,7 @@ def updates(memory, outcome, rows, day, cost=None):
         if new[KEY] in named:
             raise Refused(f"{finding['id']}: two findings are about the same words: join them")
         named[new[KEY]] = finding["decision"]
-        row_of[finding["id"]] = new[KEY]
+        row_of[finding["id"]] = new
         ops.append(shared.op(new, FINDINGS_JSONL, UNION))
     ops.append(shared.op({
         KEY: cycle, "version": VERSION, "topic": outcome["topic"],

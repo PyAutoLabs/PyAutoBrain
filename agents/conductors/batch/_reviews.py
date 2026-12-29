@@ -69,9 +69,17 @@ def process_name(rec: dict) -> str:
     return rec.get("process", pr.PROCESS.NAME)
 
 
-def named(brief: dict) -> dict[str, list[str]]:
-    """{process: the sessions its block asks for, in order}."""
-    return {pr.PROCESS.NAME: pr.named(brief), reflection.NAME: reflection.names(brief)}
+def named(brief: dict, done: dict | None = None) -> dict[str, list[str]]:
+    """{process: the sessions its block asks for, in order}. `done` holds the shift's
+    sessions so far: a Reflection review can lead to a lookup."""
+    return {pr.PROCESS.NAME: pr.named(brief), reflection.NAME: reflection.names(brief, done)}
+
+
+def search_guard(rec: dict, slot: Path) -> str:
+    """The command that must pass each web search of this session, or "" when it may
+    make none: all but a Reflection lookup."""
+    return reflection.search_guard(rec, session_dir(slot, rec["n"])) \
+        if process_name(rec) == reflection.NAME else ""
 
 
 def launched(counters: dict, process: str) -> int:
@@ -246,6 +254,14 @@ def _hold(o, counters: dict, brief: dict, now: _dt.datetime, *, review_at, live:
     return ""
 
 
+def _no_pair(o, counters: dict, brief: dict, process: str) -> str:
+    """Why a session that is worth nothing unless another follows it may not start."""
+    left = min(_brief.cap_of(brief, "max-sessions") - counters["sessions"],
+               o.process_ceilings(brief, counters)[1][process]["sessions"]
+               - o.process_used(brief, counters)[process]["sessions"])
+    return "" if left >= 2 else "its share had no room for the session that judges it"
+
+
 def _claimed(o, claims, counters: dict, live: dict, library: str, now) -> str:
     """Who is working on the library, or why that cannot be told."""
     if claims and claims.get("error"):
@@ -274,14 +290,15 @@ def start(o, slot: Path, counters: dict, brief: dict, mind: Path, now: _dt.datet
         why = f"the watcher could not start it: {type(e).__name__}: {e}"[:300]
         done = counters.get("reviews") or {}
         counters["review_holds"] = {
-            n: why for names in named(brief).values() for n in names if n not in done}
+            n: why for names in named(brief, done).values() for n in names if n not in done}
         o._write_counters(slot, counters)
         return ""
 
 
 def _start(o, slot, counters, brief, mind, now, spawner, **room) -> str:
     done = counters.setdefault("reviews", {})
-    left = {process: [n for n in names if n not in done] for process, names in named(brief).items()}
+    left = {process: [n for n in names if n not in done]
+            for process, names in named(brief, done).items()}
     if not any(left.values()):
         return ""
     holds = counters["review_holds"] = {}
@@ -311,7 +328,8 @@ def _start_one(o, slot, counters, brief, mind, now, spawner, process, claims, tr
     ours = process == reflection.NAME
     asked = reflection.report(mind, brief, done, lambda n: session_dir(slot, n)) if ours \
         else pr.PROCESS.report(mind, brief)
-    keep = ("name", "library", "repo", "topic", "stage", "cycle") if ours \
+    keep = ("name", "library", "repo", "topic", "stage", "cycle", "second", "looked", "day") \
+        if ours \
         else ("name", "library", "base", "tip", "repo", "focus")
     for review in asked:
         name = review["name"]
@@ -320,6 +338,8 @@ def _start_one(o, slot, counters, brief, mind, now, spawner, process, claims, tr
         # One launch a tick, whether or not it works.
         why = tried or review["reason"] \
             or _claimed(o, claims, counters, live, review["library"], now)
+        if not why and review.get("stage") == reflection.LOOKER:
+            why = _no_pair(o, counters, brief, process)
         if not why and _login_expired(o, spawner):
             why = tried = "the CLI login had expired"
         if why:

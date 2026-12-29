@@ -5,7 +5,7 @@ takes one topic from PyAutoMemory and looks for what we have wrong, what we beli
 without enough evidence, and what we have not noticed.
 
 It only makes proposals. It never edits PyAutoMemory or adds a paper to a reading list.
-You decide what happens to each proposal. A review reads only our own notes. If you ask, a
+You decide what happens to each proposal. A review reads only our own notes. A
 [lookup](#look-up-the-papers) then reads published papers on what the review could not
 settle.
 
@@ -25,8 +25,10 @@ bin/pyauto-brain reflection collect lensing/mass-sheet-degeneracy ~/msd
 2. Run `bin/pyauto-brain reflection check ~/msd`. It checks the review and writes
    `reviewer_brief.md`.
 3. Give that to **another** fresh session. It writes `second.json`.
-4. Run `check` again and read `report.md`. `outcome.json` holds the same for a program.
-5. Remember the result, then rule on each finding in your own words:
+4. Run `check` again. If it finds open questions, it also writes the instructions for a
+   [lookup](#look-up-the-papers) of published papers.
+5. Read `report.md`. `outcome.json` holds the same for a program.
+6. Remember the result, then rule on each finding in your own words:
 
 ```bash
 bin/pyauto-brain reflection record ~/msd --write
@@ -43,36 +45,37 @@ to `collect`.
 
 ### Look up the papers
 
-After the second reading, open questions can go to the published papers: a contradiction
-nobody could settle, a claim resting on a paper's title, or a question for a specialist.
-
-```bash
-bin/pyauto-brain reflection lookup ~/msd                 # the open findings, at most 4
-bin/pyauto-brain reflection lookup ~/msd --finding f4    # or the ones you choose
-```
+A cycle ends by taking its open questions to the published papers: a contradiction nobody
+could settle, a claim resting on a paper's title, or a question for a specialist. After the
+second reading, `check` writes the lookup's instructions by itself, for at most 4 findings.
+If nothing is open, the cycle is over.
 
 1. Give `lookup_brief.md` to a fresh session that can use the web. It writes `lookup.json`.
 2. Run `check`, and give `lookup_reviewer_brief.md` to another fresh session.
 3. Run `check` again. The report gains a section, "What published papers say".
-4. Run `record` again. The answers join their findings. A finding you had declined comes
-   back to you if a paper now bears on it.
+4. Run `record`. The answers join their findings. You can also record before the lookup,
+   and again after it.
+
+To choose the findings yourself, run `bin/pyauto-brain reflection lookup ~/msd --finding f4`
+before step 1. By itself, a cycle leaves alone a finding looked up in the last year, or one
+you have ruled on, unless it cites something new.
 
 The session may search the web to find papers, but **only a paper counts as evidence**. A
 script fetches each one from arXiv, or its abstract by DOI, so every quotation is checked
 against the paper's own words. The report says whether the full text or only the abstract
-was read. One lookup may fetch 4 papers and make 6 arXiv searches.
+was read. One lookup may fetch 4 papers and make 6 arXiv searches and 8 web searches.
 
 For a contradiction, the session looks for the definition, data and range behind each
 passage. The code then decides again whether they are compatible.
 
 - **Nothing is filed.** The report names any paper PyAutoMemory lacks. Adding it is yours.
-- **Nothing about us is sent.** The arXiv search refuses words that name our science
-  projects with an underscore in their name. The brief forbids project names and
-  unpublished results in any search. No code can check what a session types into a web search.
+- **Nothing about us is sent.** The brief forbids project names and unpublished results in
+  any search. Code refuses an arXiv search that holds a repository name, a file path, an
+  address, or a science project whose name has an underscore. In a shift, web searches pass
+  the same check and are listed in the report. By hand, nothing checks a web search.
 - **It needs** `pdftotext`, and access to `arxiv.org` and `export.arxiv.org`. DOIs also
   need `api.crossref.org`, and `api.openalex.org` or `api.semanticscholar.org` for
   abstracts Crossref lacks.
-- **A shift never does this.** Its sessions have no web access.
 
 ### In a shift
 
@@ -86,9 +89,15 @@ Name the topics in the brief. A shift runs none that you did not name.
         - lensing/mass-sheet-degeneracy
 ```
 
-Each topic uses two sessions, one after the other, and only when nothing else needs the
-room. Each session stops at 45 minutes or 500,000 tokens. The digest lists what waits for
-your ruling. A review whose second session never ran records nothing.
+Each topic uses two sessions, one after the other, and two more if it needs a lookup. Allow
+four sessions a topic. Every named topic is reviewed before any lookup starts. A session
+runs only when nothing else needs the room, and stops at 45 minutes or 500,000 tokens. The
+digest lists what waits for your ruling. A review whose second session never ran records
+nothing.
+
+Only the session that reads the papers may search the web. No session may open a web page.
+A lookup does not start if papers cannot be read from that machine, or if there is no room
+for the session that judges it. The digest says why, and the review itself still counts.
 
 ## What it reads
 

@@ -12,6 +12,7 @@ Requests carry a generic client name and scientific search terms, nothing about 
 import html
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -25,7 +26,7 @@ from pathlib import Path
 from _checks import require
 from _reflection_memory import flat
 
-BUDGET = {"searches": 6, "papers": 4}
+BUDGET = {"searches": 6, "papers": 4, "web": 8}
 FULL, ABSTRACT = "full text", "abstract only"
 HOSTS = ("export.arxiv.org", "arxiv.org", "api.crossref.org", "api.openalex.org",
          "api.semanticscholar.org")
@@ -41,13 +42,13 @@ _ARXIV = re.compile(
 _DOI = re.compile(r"(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)", re.I)
 
 
-def get(url, sleep=time.sleep):
+def get(url, sleep=time.sleep, waits=RETRY, timeout=60):
     """The bytes at a URL. Only the hosts above are ever asked."""
     require(urllib.parse.urlparse(url).hostname in HOSTS, f"{url} is not a place papers are read")
     ask = urllib.request.Request(url, headers={"User-Agent": CLIENT})
-    for wait in (*RETRY, None):
+    for wait in (*waits, None):
         try:
-            with urllib.request.urlopen(ask, timeout=60) as reply:
+            with urllib.request.urlopen(ask, timeout=timeout) as reply:
                 got = reply.read(SIZE + 1)
             require(len(got) <= SIZE, f"{url} is too large")
             return got
@@ -60,6 +61,26 @@ def get(url, sleep=time.sleep):
             if wait is None or "Tunnel connection failed" in str(error):
                 raise OSError(f"{url} cannot be reached from here: {error}") from error
         sleep(wait)
+
+
+def ready():
+    """Refuse when a lookup could read nothing here, before a session is spent on one that
+    would then report finding nothing."""
+    require(shutil.which("pdftotext"), "pdftotext is not installed, so no paper can be read")
+    _entries(get("https://export.arxiv.org/api/query?search_query=all:gravity&max_results=1",
+                 waits=(5,), timeout=15))
+
+
+#: What no search may carry: our repositories, a file path or an address.
+_OURS = re.compile(r"pyauto|(?:^|[\s\"'(])(?:~|\.{0,2}/\w)[\w.-]*/|\b[a-z]:\\|\w@\w", re.I)
+
+
+def refuse_private(terms, projects):
+    """Refuse a search that says who we are or what we work on."""
+    ours = [name for name in projects if name.casefold() in terms.casefold()]
+    require(not ours, f"a search must not name our own projects: {', '.join(ours)}")
+    require(not _OURS.search(terms), "a search must hold scientific terms only: no "
+            "repository, file path or address")
 
 
 def paper_id(text):
@@ -88,14 +109,14 @@ def held(folder):
     """{id: paper} of everything fetched for this cycle."""
     out = {}
     for path in sorted(shelf(folder).glob("*.json")):
-        if path.name != "searches.json":
+        if path.name not in ("searches.json", "web.json"):
             paper = json.loads(path.read_text(encoding="utf-8"))
             out[paper["id"]] = paper
     return out
 
 
-def searches(folder):
-    path = shelf(folder) / "searches.json"
+def searches(folder, name="searches.json"):
+    path = shelf(folder) / name
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
 
 
@@ -139,8 +160,7 @@ def search(folder, terms, projects=(), limit=8, fetch=get, sleep=time.sleep):
     """Papers on arXiv that match every word. Remembers the search, found or not."""
     words = re.findall(r"[\w-]+", terms)
     require(words, "search for something")
-    ours = [name for name in projects if name.casefold() in terms.casefold()]
-    require(not ours, f"a search must not name our own projects: {', '.join(ours)}")
+    refuse_private(terms, projects)
     done = searches(folder)
     require(len(done) < BUDGET["searches"], f"the {BUDGET['searches']} searches are used")
     found = _arxiv(sleep, fetch, search_query=" AND ".join(f"all:{w}" for w in words),
@@ -148,6 +168,15 @@ def search(folder, terms, projects=(), limit=8, fetch=get, sleep=time.sleep):
     done.append({"terms": terms, "found": [paper["id"] for paper in found]})
     _keep(folder, "searches.json", json.dumps(done, indent=1))
     return found
+
+
+def allow_web(folder, query, projects=()):
+    """Let one web search out, and remember it. Only a shift can hold a session to this."""
+    require(isinstance(query, str) and query.strip(), "search for something")
+    refuse_private(query, projects)
+    done = searches(folder, "web.json")
+    require(len(done) < BUDGET["web"], f"the {BUDGET['web']} web searches are used")
+    _keep(folder, "web.json", json.dumps([*done, query], indent=1, ensure_ascii=False))
 
 
 # --- fetching ----------------------------------------------------------------------------

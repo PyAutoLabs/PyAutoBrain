@@ -1,6 +1,6 @@
 """Ask published papers about what a Reflection review could not settle.
 
-A review sees only what Memory holds. This optional step takes its open findings, such
+A review sees only what Memory holds. The last step of a cycle takes its open findings, such
 as a contradiction whose conditions nobody gives, to the papers themselves. One session
 looks and answers, another judges the answers, and this script checks both: a quotation
 must be in the paper that was fetched, and two passages are compatible only when the
@@ -35,11 +35,13 @@ BASIS = "what a paper says, read for this lookup"
 
 
 def open_findings(outcome):
-    """The findings a paper could settle, most important first."""
+    """The findings a paper could settle, most important first. One that was looked up
+    lately, or that the human has ruled on, is left alone unless something new is cited."""
     out = []
     for one in outcome["findings"]:
         unsettled = one["comparison"] and one["comparison"]["found"]["reading"] != "compatible"
-        if one["decision"] in ("recommend", "held") and not one["out_of_scope"] and (
+        if one["decision"] in ("recommend", "held") and not one["out_of_scope"] \
+                and not one.get("leave") and (
             unsettled or one["kind"] in OPEN or one["recommendation"]["action"] in ASKS
             or one["recommendation"]["question"]
         ):
@@ -60,6 +62,7 @@ def asked(memory, outcome, chosen=()):
     require(picked, "every finding is settled by what Memory holds: nothing to look up")
     return {
         "topic": outcome["topic"], "fingerprint": outcome["fingerprint"],
+        "chosen": list(chosen),
         "findings": [{
             **{k: f[k] for k in ("id", "kind", "says", "evidence", "comparison", "infers",
                                  "unknown", "recommendation")},
@@ -278,7 +281,7 @@ def check(memory, folder, outcome, question, lookup, second=None):
         "reader": lookup["reader"], "reviewer": second["reviewer"] if second else None,
         "answers": [judge(memory, findings[a["finding"]], a, shelf, verdicts.get(a["finding"]))
                     for a in lookup["answers"]],
-        "searches": papers.searches(folder),
+        "searches": papers.searches(folder), "web": papers.searches(folder, "web.json"),
         "fetched": [{"cite": papers.citation(p), "read": p["read"], "url": p["url"]}
                     for p in shelf.values()],
         "not_read": sorted({name for search in papers.searches(folder)
