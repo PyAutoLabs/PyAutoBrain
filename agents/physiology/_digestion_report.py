@@ -194,7 +194,7 @@ def handoff(mind, repo, row):
         f"- What it was for: {_line(said['purpose'])}",
         f"- Case for keeping it: {_line(said['keep_case'])}",
         f"- If this is wrong: {_line(said['consequence'])}",
-        f"- Getting it back: {_line(said['recovery'])}. Reviewed at {review['tip']}.", "",
+        f"- Getting it back: {_line(said['recovery']).rstrip('.')}. Reviewed at {review['tip']}.", "",
         "## Before starting", "",
         "- Search for users again, by name and by import path. Stop if there is one.",
         "- Show the human the plan.", "",

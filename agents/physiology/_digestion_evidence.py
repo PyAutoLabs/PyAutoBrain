@@ -83,7 +83,9 @@ _BY_NAME = {"__init__.py", "__main__.py", "conftest.py", "setup.py", "README.md"
 #: Mind records about work that is not finished, and about work that is.
 _OPEN = ("draft/", "active/", "active.md", "parked.md", "planned.md", "condemned.md", "queue.md")
 _CONFIG = (".yaml", ".yml", ".toml", ".json", ".ini", ".cfg")
-_PROSE = (".md", ".rst", ".txt", ".ipynb", ".tex", ".html")
+_PROSE = (".md", ".rst", ".txt", ".ipynb", ".tex", ".html", ".jsonl")
+#: Digestion's own records name every subject it reviewed, which is not a use.
+_OWN = "batches/digestion/"
 _CODE_FILES = (".py", ".sh", ".js", ".cjs", ".yml", ".yaml", "")
 
 
@@ -467,6 +469,8 @@ class Inspection:
                 self.searched.pop(name)
                 continue
             for word, files in found.items():
+                for path in [p for p in files if p.startswith(_OWN)]:
+                    del files[path]
                 spread[word] += sum(not path.endswith(_PROSE) for path in files)
         if self.name not in self.searched:
             raise ValueError(f"{self.name} could not be searched at {self.tip[:12]}")

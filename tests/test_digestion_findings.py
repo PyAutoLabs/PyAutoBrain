@@ -110,6 +110,21 @@ def test_a_newly_searched_repository_counts_only_when_it_mentions_the_subject():
     assert "mentions gone" in findings.moved(review, gone, ["one"])[0]
 
 
+def test_its_own_records_are_not_a_use(space):
+    """Once the ledger is on main it names every subject, and nothing may move for that."""
+    manifest = (space["mind"] / "repos.yaml").read_text()
+    commit(space["mind"], {
+        "repos.yaml": manifest + "  PyAutoMind:\n    github: example-org/PyAutoMind\n"})
+    before = inspect(space)
+    assert "PyAutoMind" in before["searched"]
+    rows = record(space, *((one["id"].partition(":")[2], "retain") for one in before["leads"]))
+    commit(space["mind"], {})
+    after = inspect(space)
+    assert after["searched"]["PyAutoMind"] != before["searched"]["PyAutoMind"]
+    assert after["leads"] == before["leads"]
+    assert set(findings.known(rows, after)) == set(rows)
+
+
 def test_a_held_removal_comes_back_when_more_can_be_searched(tmp_path):
     space = ws.build(tmp_path)  # one repository has no checkout
     row = next(iter(record(space, ("dependencies.Spare-Dep", "remove")).values()))
