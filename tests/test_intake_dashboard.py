@@ -1448,6 +1448,12 @@ def test_pending_release_lists_a_pr_once_and_counts_what_it_lists(tmp_path):
     ("Show a pixelized source + fix the", "Show a pixelized source + fix…"),
     ("Magnification at cluster scale (no meshes", "Magnification at cluster scale…"),
     ("2 slow tests in `test_refusal.py` (Wid", "2 slow tests in `test_refusal.py`…"),
+    # The maintenance writer's old cut: 90 characters after its lead.
+    ("Maintenance: dependency cap on `widget-toolkit` `<=1.8.0` in Widgets/pyproject.toml "
+     "excludes the releas",
+     "Maintenance: dependency cap on `widget-toolkit` `<=1.8.0` in Widgets/pyproject.toml "
+     "excludes the releas…"),
+    ("Maintenance: speed up the widget tests", "Maintenance: speed up the widget tests"),
     ("Follow-up to issue #322 and Path A", "Follow-up to issue #322 and Path A"),
     ("Turn the result cache on", "Turn the result cache on"),
     ("Noise of a bright source (S/N above 100)", "Noise of a bright source (S/N above 100)"),
@@ -1526,6 +1532,24 @@ def test_an_awaiting_input_row_turns_the_feed_red(tmp_path):
     assert state["status"] == "red"
     assert state["headline"].startswith("RED — ")
     assert state["items"][0]["severity"] == "red"
+
+
+@pytest.mark.parametrize("status, severity", [
+    ("awaiting-ruling", "red"),
+    ("awaiting-compute-go", "red"),
+    ("awaiting-review", "yellow"),
+    ("PR open, CI red on a known test, awaiting the human", "yellow"),
+    ("research (offline grid done, awaiting human judgement)", "yellow"),
+    ("library-dev", None),
+    ("research (offline, no claim)", None),
+])
+def test_every_status_which_waits_on_a_person_is_in_the_feed(tmp_path, status, severity):
+    mind = _mind(tmp_path,
+                 active={"widget_rework.md": _prompt("Widget rework")},
+                 registries={"active.md": PR_LEDGER_ACTIVE.replace(
+                     "library-shipped, awaiting-merge", status)})
+    rows = [i for i in _feed(mind)["items"] if i["text"].startswith("Widget rework")]
+    assert [i["severity"] for i in rows] == ([severity] if severity else [])
 
 
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
@@ -1712,3 +1736,16 @@ def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
     assert "<summary>Widget programme — 1 queued prompt(s), in order</summary>" in page
     for text in (md, page):
         assert text.count("<b>Widget programme — ten phases of widgets") == 1
+
+
+@pytest.mark.parametrize("title, name", [
+    # No dash: the name ends at the colon.
+    ("Widget pipeline formalised around PyWidget: " + "write-ups, a maturity record, " * 12,
+     "Widget pipeline formalised around PyWidget"),
+    # Neither: it is cut at a word.
+    ("widget " * 30, " ".join(["widget"] * 12) + "…"),
+    # Short enough to stand as it is.
+    ("Widget meshes: repeat the experiment", "Widget meshes: repeat the experiment"),
+])
+def test_an_epic_heading_without_a_dash_is_still_short(title, name):
+    assert _intake._epic_name({"slug": "widgets", "title": title.strip()}) == name

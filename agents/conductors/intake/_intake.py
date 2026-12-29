@@ -187,6 +187,10 @@ _DANGLING = {
 # on" and "What the solver is for" are complete, "fix the" is not.
 _CUT_ENDINGS = {"a", "an", "and", "but", "or", "our", "than", "the", "their"}
 TITLE_WORDS = 12
+# The maintenance writer used to cut a heading at 90 characters after its lead
+# (`_maintain_write._title_text` now ends it at a word), so a heading of exactly
+# that length stops wherever it fell: "excludes the newe".
+_WRITER_CUT = re.compile(r"(?:Maintenance|Heart green): .{90}")
 
 
 def _cut_short(text: str) -> bool:
@@ -259,7 +263,7 @@ def _title(text: str) -> str:
         if not words:
             return "Untitled"
         if len(words) <= TITLE_WORDS and not _cut_short(s):
-            return " ".join(words)
+            return " ".join(words) + ("…" if _WRITER_CUT.fullmatch(s) else "")
         return _shorten(words)
     return "Untitled"
 
@@ -2446,10 +2450,17 @@ def _backlog_line(c: dict) -> str:
             + " · ".join(f"{k} {n}" for k, n in ranked))
 
 
+EPIC_NAME_MAX = 90
+
+
 def _epic_name(e: dict) -> str:
-    """An epic's name for its group heading: its title up to the first dash.
-    The epic's own row, first in the group, carries the title in full."""
-    return (e.get("title") or e["slug"]).split(" — ", 1)[0].strip() or e["slug"]
+    """An epic's name for its group heading: its title up to the first dash, or
+    up to the first colon when that is still a whole description. The epic's
+    own row, first in the group, carries the title in full."""
+    name = (e.get("title") or e["slug"]).split(" — ", 1)[0].strip()
+    if len(name) > EPIC_NAME_MAX:
+        name = name.split(": ", 1)[0]
+    return _clip(name, EPIC_NAME_MAX) or e["slug"]
 
 
 def _dashboard_navigation(c: dict) -> list:
@@ -3381,9 +3392,11 @@ def _dashboard_body(page: str) -> str:
 STATE_ITEM_CAP = 20
 # In-flight registry statuses that are a human's move. Red: the task cannot
 # advance until someone answers; yellow: it is done on its side and waits on a
-# merge or a release.
-_HUMAN_RED = ("awaiting-input", "blocked")
-_HUMAN_YELLOW = ("awaiting-merge", "library-shipped")
+# merge or a release, or its status says in words that it waits on a person.
+_HUMAN_RED = ("awaiting-input", "awaiting-ruling", "awaiting-compute-go",
+              "blocked")
+_HUMAN_YELLOW = ("awaiting-merge", "awaiting-review", "library-shipped",
+                 "pr open", "pr-open", "awaiting human", "awaiting the human")
 
 
 def _now_iso() -> str:
