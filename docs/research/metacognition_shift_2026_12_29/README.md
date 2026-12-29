@@ -208,6 +208,11 @@ the batch sizes tested**, which are 1 to 64 depending on the dataset and 16 for 
 - **The bug is still an open draft**, PyAutoMind's
   `draft/bug/autoarray/batched_jit_vmap_b50_wrong_log_likelihood_a100.md`. No fix or rerun was
   found. The designations do not mention it.
+- **Added after the shift: the cause is very probably a known XLA bug.** An inverse FFT with 2^31
+  or more output values skips part of its scaling, which HST with 1,500 source pixels reaches at
+  a batch of 45. Copying that error on a CPU gives the wrong A100 values for all four models
+  tested, to within 0.03. No jaxlib release has the fix yet, and a GPU run has still to confirm
+  it. The draft has the details.
 - **The rule names no batch limit.** `setup_rules.yaml` in PyAutoArray says "any imaging
   dataset", and Nautilus sends 100 models at a time by default. At 100 this case ran out of
   memory, which at least fails visibly. The recorded HST fits used 20.
