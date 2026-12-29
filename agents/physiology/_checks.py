@@ -1,4 +1,4 @@
-"""Small checks on the JSON the two software-only pilots read."""
+"""Small checks on the JSON the software-only pilots and Digestion read."""
 
 
 def require(condition, message):

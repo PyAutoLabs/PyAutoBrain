@@ -185,14 +185,15 @@ def approvals(mind, library, repo, tip="origin/main", ref="origin/main"):
 # --- whether it may be filed ---------------------------------------------------
 
 
-def behind(mind, row):
-    """Why this Mind checkout may miss a ruling or a review, or ""."""
+def behind(mind, row, ledger=findings):
+    """Why this Mind checkout may miss a ruling or a review, or "". `ledger` is the
+    module that keeps the row."""
     if _git(mind, "rev-parse", "-q", "--verify", "origin/main")[0]:
         return "this Mind clone has no origin/main to compare with"
     # A ledger that is not on main yet holds nothing this checkout could miss.
-    if _git(mind, "cat-file", "-e", f"origin/main:{findings.FINDINGS_JSONL}")[0]:
+    if _git(mind, "cat-file", "-e", f"origin/main:{ledger.FINDINGS_JSONL}")[0]:
         return ""
-    there = findings.load(mind, "origin/main").get(row[KEY]) or {"reviews": [], "rulings": []}
+    there = ledger.load(mind, "origin/main").get(row[KEY]) or {"reviews": [], "rulings": []}
     if any(item not in row[kind] for kind in ("reviews", "rulings") for item in there[kind]):
         return "origin/main holds a ruling or review this checkout does not: pull the Mind"
     return ""

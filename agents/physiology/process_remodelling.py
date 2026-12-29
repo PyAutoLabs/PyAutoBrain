@@ -122,22 +122,30 @@ def reviewed(mind: Path, library: str) -> list[str]:
     return list(dict.fromkeys(tips))
 
 
-def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
-    """(why the review cannot run, "" when it can; the scope with its checkout
-    and full commit IDs)."""
+def checkout_reason(mind: Path, name: str) -> tuple[str, Path | None]:
+    """(why this repository cannot be read, "" when it can; its checkout)."""
     from process_adaptation import organ_beside
     from _repo_paths import manifest_field
 
-    library = scope["library"]
     try:
         manifest = (Path(mind) / "repos.yaml").read_text(encoding="utf-8")
     except OSError:
-        return "the Mind's repos.yaml cannot be read", scope
-    if library not in manifest_field(manifest, "github"):
-        return f"{library} is not in the Mind's repos.yaml", scope
-    repo = organ_beside(Path(mind), library)
+        return "the Mind's repos.yaml cannot be read", None
+    if name not in manifest_field(manifest, "github"):
+        return f"{name} is not in the Mind's repos.yaml", None
+    repo = organ_beside(Path(mind), name)
     if not (repo / ".git").exists():
-        return f"no checkout of {library} at {repo}", scope
+        return f"no checkout of {name} at {repo}", None
+    return "", repo
+
+
+def scope_reason(mind: Path, scope: dict) -> tuple[str, dict]:
+    """(why the review cannot run, "" when it can; the scope with its checkout
+    and full commit IDs)."""
+    library = scope["library"]
+    why, repo = checkout_reason(mind, library)
+    if why:
+        return why, scope
     commits = {end: _resolve(repo, scope[end]) for end in ("base", "tip")}
     missing = [scope[end] for end, sha in commits.items() if sha is None]
     if missing:

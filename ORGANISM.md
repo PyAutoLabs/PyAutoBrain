@@ -137,6 +137,7 @@ The list below is generated from `config/physiology.yaml` by
 - **Metabolism (science orchestrator)** will run science work. Status: planned.
 - **Adaptation (experiment orchestrator)** runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. Status: live.
 - **Remodelling (architecture orchestrator)** reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. Status: live.
+- **Digestion (software waste orchestrator)** inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. Status: building.
 - **Reflection (knowledge review orchestrator)** reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research. Status: live.
 <!-- physiology_sync:end -->
 
@@ -165,6 +166,16 @@ Reflection (knowledge review orchestrator) runs the same way
 (`process_reflection.py`), for the PyAutoMemory topics a brief names, and also by hand.
 It is the one process in the knowledge domain. It reads PyAutoMemory and writes only
 proposals, to the Mind.
+Digestion (software waste orchestrator) has a contract module
+(`process_digestion.py`) and the same read-only executor. It is not live, so no brief
+can name it; a person runs it with `pyauto-brain digestion`.
+
+Four processes touch the same code and each asks its own question. Homeostasis asks
+whether it is healthy now, Remodelling whether its shape keeps costing us, Digestion
+whether we still need it, and Growth makes the change a human approved. Only the
+Gut, driven by Hygiene, eliminates condemned material: Digestion recommends, and has no
+deletion path of its own. `docs/concepts/digestion.md` "Who does what" has the detail.
+
 Autonomic (master orchestrator) is being built by the physiology-life epic
 (`PyAutoMind/draft/feature/pyautobrain/physiology_life_epic.md`). Its
 reflexes run and report only: eight checks in `agents/physiology/_reflexes.py`,
