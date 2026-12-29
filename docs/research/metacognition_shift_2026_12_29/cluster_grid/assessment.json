@@ -1,0 +1,125 @@
+{
+  "reviewer": "independent-session",
+  "purpose": "software",
+  "purpose_reason": "It sets a solver default and a check for missed images. The clusters are synthetic or stand-in test cases, and swapping them leaves the question unchanged.",
+  "observations": [
+    {
+      "text": "On the visualization cluster model the 1.0 arcsec grid misses 12 of 108 oracle roots, 9 of them the same central image in all 9 prior draws, against 3 of 108 at 0.2 arcsec. The decision record gives the 3/108 but not the 12/108.",
+      "evidence": [
+        "autolens_profiling@50339807e:results/misc/likelihood_breakdown/cluster/robust_settings_sweep_viz_cluster_laptop_cpu_fp64.json rows.control.verdict, rows.production_s0.2_p0.001.verdict",
+        "autolens_profiling@50339807e:wiki/campaigns/cluster/image_plane/cluster_pointsolver_campaign.md (table of #439 row sets)",
+        "PyAutoPulse:decisions/cluster-pointsolver-starting-grid.md lines 38-41, 49"
+      ]
+    },
+    {
+      "text": "On the simple sweep every grid covers 306/306 prior roots; of 300 stress roots 1.0 arcsec misses 5 and 0.5 arcsec misses 2. The misses fall on 3 of 100 stress draw-sources. No row met the campaign's pre-registered rule.",
+      "evidence": [
+        "autolens_profiling@50339807e:results/cluster/image_plane/simple/jax_cpu_na_fp64/hpc_ral_cpu/experiments/robust_settings_sweep/breakdown.json",
+        "autolens_profiling@50339807e:wiki/campaigns/cluster/image_plane/cluster_pointsolver_campaign.md"
+      ]
+    },
+    {
+      "text": "The only set that ranks 1.0 arcsec first is the A2744 pilot: 2/69 missed against 3/69 at 0.5 arcsec, from 3 draws of a synthetic prior-median model in a job that failed. The ledger itself says three draws cannot carry a decision.",
+      "evidence": [
+        "autolens_profiling@50339807e:wiki/campaigns/cluster/image_plane/cluster_pointsolver_campaign.md (A2744 pilot leg)"
+      ]
+    },
+    {
+      "text": "Later, larger evidence: at 1.0 arcsec the triangle solver lost 420 of 2,745 images on the 9 unseen cluster sets (my sum of the per-set rows), and 189 of 2,745 at 0.25 arcsec. The certified solver lost 0 of 4,026 on the 12 unseen sets it accepted. Several sets were built to be hard.",
+      "evidence": [
+        "autolens_profiling@50339807e:results/cluster/image_plane/point_solver/validation_summary.md lines 41-295 and 968-973"
+      ]
+    },
+    {
+      "text": "On the current Simple profiling cell the 1.0 arcsec solver finds 4 of 5 point_0 images and log L is -152,787.8. The certified solver finds 5 of 5 and log L is +29.30, at about 3 times the JIT cost.",
+      "evidence": [
+        "autolens_profiling@50339807e:wiki/campaigns/cluster/image_plane/certified_solver_profiling_ledger.md lines 49-81 and 116-130"
+      ]
+    },
+    {
+      "text": "The decision has been replaced in practice. The author chose 0.1 arcsec on 2026-11-28, then every workspace cluster script moved to CertifiedPointSolver, which became canonical in the cluster image-plane profiling cell on 2026-12-06. The Pulse decision record still says keep 1.0 arcsec.",
+      "evidence": [
+        "PyAutoMind:draft/research/autolens_profiling/cluster_point_solver_optimal_setup.md line 24",
+        "PyAutoMind:complete/2026/12/cluster-solver-grid-default.md",
+        "PyAutoMind:complete/2026/12/certified-point-solver.md",
+        "PyAutoPulse:decisions/cluster-pointsolver-starting-grid.md"
+      ]
+    },
+    {
+      "text": "The validation check was never built or tested. It is still a draft, and nothing in autolens/point matches observed to solved images and re-solves. AnalysisPoint only warns about the grid extent.",
+      "evidence": [
+        "PyAutoMind:draft/feature/autolens_workspace/cluster_point_solver_validation_check.md",
+        "PyAutoLens@80d96a46d:autolens/point/model/analysis.py lines 335-365"
+      ]
+    },
+    {
+      "text": "As drafted, the check matches within a few sigma and does not ask for one-to-one matching. Two of the 12 missed visualization images lie 0.28 and 0.45 arcsec from a solved image, and the missed simple pairs are 0.33 to 0.76 arcsec apart. At the 0.5 arcsec noise used for A2744 such a miss could pass. This is inferred, not run.",
+      "evidence": [
+        "autolens_profiling@50339807e:results/misc/likelihood_breakdown/cluster/robust_settings_sweep_viz_cluster_laptop_cpu_fp64.json rows.control.per_draw (distances recomputed)",
+        "PyAutoMind:draft/feature/autolens_workspace/cluster_point_solver_validation_check.md line 23",
+        "PyAutoMind:complete/2026/10/cluster-pointsolver-robust-settings.md (dataset table)"
+      ]
+    }
+  ],
+  "assumptions": [
+    "The solver is outside the likelihood. True of the workspace example described in October; false of the image-plane cluster likelihoods timed since.",
+    "A local re-solve of +/-1 arcsec at 0.05 arcsec recovers a missed image. Never run.",
+    "Observed images are the only ones whose loss matters. The check cannot see a missed predicted image that was not observed."
+  ],
+  "checks": {
+    "convergence": "Fails for the triangle solver: loss is not monotonic in grid scale, and 0.25 arcsec still loses images.",
+    "sample": "October: 101 draws of simple, 17 of the visualization model, 3 of the A2744 stand-in, no fitted cluster. December: 40 sets, 6,514 problems for the certified solver.",
+    "priors": "Covered by prior and stress draws. The visualization model fails already at its truth and on every prior draw.",
+    "tests": "No test or run of the validation check was found. The oracle is independent of the triangle solver and calibrated to 2.84e-8 arcsec."
+  },
+  "conclusion": "Not supported as a current default. In October the evidence fairly showed that no fixed triangle grid is safe, but not that 1.0 arcsec is the best one: it was ahead only on a 3-draw pilot. The check that was meant to make it safe was never built or tested. Later evidence shows large losses at 1.0 arcsec, and the certified solver has replaced it for clusters with one lens plane.",
+  "cases": [],
+  "uncertainties": [
+    "Whether 1.0 arcsec plus a working one-to-one check would be complete and cheap enough for a one-off validation solve. Nobody measured it.",
+    "Mass in more than one plane is refused by the certified solver, so the triangle solver may still be needed there. No evidence for its best grid in that case.",
+    "autolens_workspace is not on this machine, so the current cluster scripts were read only through the Mind records.",
+    "The 2026-11-28 four-cluster grid measurements are in a scratch folder that is not on this machine; only their summary was read."
+  ],
+  "experiment": {
+    "hypothesis": "The 1.0 arcsec triangle solver plus the drafted check reports and recovers every image that the oracle finds, at no more cost than the certified solver.",
+    "change": "Arm A: 1.0 arcsec solve, match to the observed images, re-solve +/-1 arcsec at 0.05 arcsec round each unmatched one. Arm B: CertifiedPointSolver with its fallback. Treat the oracle images as the observed ones, at position noise 0.005 and 0.5 arcsec.",
+    "measure": "Images lost with no alarm, images still lost after the re-solve, false alarms, and total time per model including re-solves and compile, for each set and each noise.",
+    "hold_fixed": [
+      "hardware",
+      "precision",
+      "software",
+      "timing",
+      "lens models",
+      "source positions",
+      "field",
+      "magnification threshold"
+    ],
+    "overturns_if": "Arm A leaves any image lost, with or without an alarm, on a problem where arm B loses none; or arm A is complete but slower than arm B.",
+    "supports_if": "Arm A ends with no image lost at either noise and takes no longer than arm B.",
+    "stop": "Stop after the committed simple, viz_cluster and pandora tuning sets and their fresh versions, or at the wall limit.",
+    "targets": "accuracy",
+    "accuracy_limit": 0,
+    "card": {
+      "compute": {
+        "packets": 0,
+        "partition": "none",
+        "cpu-hours": 0,
+        "gpu-hours": 0
+      },
+      "proposer": "profiling-conductor",
+      "routes": [
+        "pulse"
+      ],
+      "limits": {
+        "wall-minutes": 60,
+        "memory-gb": 16,
+        "threads": 4
+      },
+      "runs": {
+        "enough": 20,
+        "why": "20 warm timing calls per model. Completeness is deterministic, so each problem needs one solve per arm and noise."
+      },
+      "dataset": "Synthetic simple, viz_cluster and pandora problems with committed oracle truth in results/cluster/image_plane/point_solver/truth."
+    }
+  }
+}

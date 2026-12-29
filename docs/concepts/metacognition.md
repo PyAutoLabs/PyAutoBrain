@@ -192,7 +192,7 @@ applied this to a recorded solver decision. The controls passed three cases and
 the reviewer accepted none, because the timed batch was unlike a real search.
 
 [A one-hour shift on 29 December](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/metacognition_shift_2026_12_29/README.md)
-reviewed several claims by hand, including the first of the two Adaptation verdicts that the
+reviewed ten claims by hand, including the first of the two Adaptation verdicts that the
 recommendation below asks for.
 
 ## Recommendation

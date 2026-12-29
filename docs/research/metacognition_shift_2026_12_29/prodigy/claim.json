@@ -1,0 +1,54 @@
+{
+ "kind": "recovery",
+ "id": "prodigy-map-search",
+ "claim": "Of the maximum-posterior searches, only MultiStartProdigy finds the best fit on the three-Gaussian problems.",
+ "improves": "PyAutoFit",
+ "decision": "Which maximum-posterior search to recommend when a likelihood has several peaks.",
+ "producer": "wave-2-2026-10",
+ "evidence": {
+  "catalogue": "https://github.com/PyAutoLabs/autofit_inference/blob/8927a0f92da1c9ce020c2c776c615a19c47b5f25/catalogue/search_catalogue.json"
+ },
+ "method": "MultiStartProdigy",
+ "scope": [
+  "gaussian_x3_blend",
+  "gaussian_x3_separated",
+  "other problems"
+ ],
+ "tolerance": null,
+ "runs": [
+  {
+   "case": "gaussian_x3_blend",
+   "truth": {
+    "kind": "reference",
+    "from": "the best log posterior of the reference"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "PyAutoFit df6d218f, RAL CPU, fp64",
+    "settings": "wave 2"
+   },
+   "trials": 250,
+   "recovered": 152,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "catalogue"
+  },
+  {
+   "case": "gaussian_x3_separated",
+   "truth": {
+    "kind": "reference",
+    "from": "the best log posterior of the reference"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "PyAutoFit df6d218f, RAL CPU, fp64",
+    "settings": "wave 2"
+   },
+   "trials": 250,
+   "recovered": 250,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "catalogue"
+  }
+ ]
+}

@@ -1,0 +1,106 @@
+{
+ "reviewer": "independent-session-prodigy",
+ "purpose": "software",
+ "purpose_reason": "It asks which optimiser reaches a known best fit on made-up data, to choose a search to recommend in PyAutoFit. No conclusion about the Universe is drawn.",
+ "observations": [
+  {
+   "text": "Measured: the counts are right. Recomputed from the committed rows, MultiStartProdigy is within 1 nat on 152 of 250 blended runs (28, 33, 33, 26 and 32 of 50 on the five noise realisations) and 250 of 250 separated runs. MultiStartAdam, MultiStartADABelief and MultiStartLion are 0 of 250 on each problem. BFGS and LBFGS are 0 of 500 on each, being 250 on each of two backends.",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "Measured: BFGS and LBFGS ran from one start and MultiStartProdigy from 48. Their default start is the middle 2% of each prior (PyAutoFit posterior_kind.py line 294, and the same at df6d218f); wave 2 set no other (_runner.py lines 237-254). Prodigy draws from the middle 70% and redraws any invalid start.",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "Measured: on the blend, 210 of 250 LBFGS runs and 228 or 229 of 250 BFGS runs ended with the centres out of the order the model demands, and exactly those runs have a non-finite log posterior. Inferred: most began there, because three centres drawn from the same narrow range are in the wrong order 5 times in 6 (83%, against 84% for LBFGS).",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "Measured: started elsewhere, LBFGS does find the best fit on the blend. In the MAP references, LBFGS from the best point of a 256-start, 2000-step MultiStartAdam run ends within 0.001 nat of the adopted best fit on all five realisations. The same route fails on the separated problem, 54,500 to 55,700 nat short.",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "MultiStartAdam and MultiStartLion could not have reached the answer. The best fits need a normalisation of 48.9 to 51.7. Starts go up to 25.1, and 300 steps at the default rates of 0.01 and 0.001 add about 3 and 0.3. The largest value in any final best point is 28.25 for Adam and 25.31 for Lion (measured). That they fail for want of travel is inferred. MultiStartADABelief also stops short, at 40.6 at most.",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "Measured: Prodigy's misses on the blend are mostly unfinished, not wrong. Of 98, 60 are 1 to 5 nat short and 18 are 5 to 100 nat short, all with every centre within 5.5 pixels of the best fit. The other 20 are more than 100 nat short, 19 of them with a centre more than 5.5 pixels away.",
+   "evidence": [
+    "catalogue"
+   ]
+  },
+  {
+   "text": "Measured, and not cited by the claim: on the correlated_nd pilot in the same catalogue Prodigy is 10 of 10 on all four problems, BFGS and LBFGS are 10 of 10 on the three single-peak Gaussians, and BFGS is 8 of 10 per backend on the Rosenbrock problem. Adam, ADABelief and Lion are 0 of 10 on all four, single-peak ones included, so several peaks do not explain their failure.",
+   "evidence": [
+    "catalogue"
+   ]
+  }
+ ],
+ "assumptions": [
+  "The committed rows are what the searches returned. No search was rerun.",
+  "The adopted best fit is the true one. Nautilus followed by LBFGS and, on the blend, Adam followed by LBFGS agree on it to 0.01 nat, except one numpy case at 0.59 nat. Prodigy was not used to find it."
+ ],
+ "checks": {
+  "convergence": "Mixed. The Prodigy runs that miss on the blend are mostly close and still short at 300 steps. The other multi-start searches stop thousands of nat short, so their step budget ran out or their steps were too small.",
+  "sample": "Two made-up problems with ten parameters, five noise realisations each and 50 seeds. No lens model. On an HST lens likelihood, PyAutoMemory (gradient-optimizer-benchmarks.md lines 41-43) records Adam, ADABelief and Lion each reaching the right basin from 15 to 18% of 128 starts. PyAutoMind (lr-free-multi-start-optimizers.md) records Prodigy matching hand-tuned Adam there.",
+  "priors": "Starts are not alike. The multi-start searches use the middle 70% of each prior, BFGS and LBFGS the middle 2%. The claim file calls the start the prior.",
+  "tests": "Not settled. Several PyAutoFit and autofit_inference tests name these searches. They were listed, not read, so whether one compares the searches at equal starts is unknown."
+ },
+ "conclusion": "The counts are correct, and Prodigy's own result is sound: always on the separated problem, 61% of runs on the blend. The word 'only' holds for these default settings, not for the methods. BFGS and LBFGS had 1 start against 48, and the Adam and Lion defaults cannot travel far enough to reach the answer. The evidence supports 'Prodigy works here without tuning'. It does not show that the other searches fail when a likelihood has several peaks.",
+ "cases": [],
+ "uncertainties": [
+  "Whether LBFGS or BFGS from 48 valid starts would match Prodigy, and at what cost.",
+  "Whether Adam with a learning rate matched to the prior widths would settle within 1 nat in 300 steps.",
+  "Whether more steps would raise Prodigy above 61% on the blend.",
+  "How any of this carries to lens models. In the archived clipper campaign Prodigy reached the reference on one seed of two and missed by over 150,000 nat on the other, with 16 starts."
+ ],
+ "experiment": {
+  "hypothesis": "Given the same 48 starts as MultiStartProdigy, LBFGS finds the best fit in fewer than half of runs on both three-Gaussian problems.",
+  "change": "Run LBFGS from each of the 48 starting points that MultiStartProdigy draws for a seed, and keep the best of the 48. Run MultiStartProdigy on the same seeds. Use 10 new seeds on each of the five realisations of both problems.",
+  "measure": "The share of runs whose log posterior is within the frozen 1 nat of the reference best fit (gaussian_x3@2, section 4a), and the wall time per accepted run.",
+  "hold_fixed": [
+   "software",
+   "settings",
+   "starting points",
+   "datasets",
+   "reference best fits"
+  ],
+  "overturns_if": "LBFGS from 48 starts is accepted in at least 25 of 50 runs on either problem.",
+  "supports_if": "LBFGS from 48 starts is accepted in fewer than 25 of 50 runs on both problems.",
+  "stop": "Stop after 50 runs of each search on each problem. Do not add runs after seeing the result.",
+  "targets": "tolerance",
+  "accuracy_limit": null,
+  "card": {
+   "compute": {
+    "packets": 1,
+    "partition": "ral",
+    "cpu-hours": 20,
+    "gpu-hours": 0
+   },
+   "proposer": "samplers-faculty",
+   "routes": [
+    "insight"
+   ],
+   "limits": {
+    "wall-minutes": 30,
+    "memory-gb": 6,
+    "threads": 2
+   },
+   "runs": {
+    "enough": 50,
+    "why": "Half is the catalogue's own floor for a reliable search. LBFGS now stands at 0 of 250, so 25 of 50 would be a clear reversal."
+   },
+   "dataset": "gaussian_x3_blend and gaussian_x3_separated, realisations 1 to 5, whose best fits are known."
+  }
+ }
+}

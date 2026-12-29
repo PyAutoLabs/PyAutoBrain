@@ -1,0 +1,125 @@
+{
+ "reviewer": "independent-reviewer-a100",
+ "purpose": "software",
+ "purpose_reason": "It picks the compute setup PyAutoLens uses on an A100. The simulated datasets are test cases: another lens would leave the question unchanged.",
+ "observations": [
+  {
+   "text": "At the measured batch sizes dense is faster in all 8 cases, by 1.24x (Delaunay euclid) to 2.95x (rectangular ao). All 16 per-call times match the committed rows.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "The single-call times agree: dense is faster in all 8 cases and the p10-p90 ranges of 28-200 calls do not overlap. The narrowest is Delaunay euclid, 42.46-43.60 against 46.42-47.38 ms.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "Each quoted time is the mean of 10 repeats of one batch in one process. Its spread was not recorded.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "Each parity record compares one un-batched likelihood, at one model drawn from the prior, with a NumPy dense reference. The 16 differences are at most 5.3e-7 in log likelihood. The tolerance is 1e-4 of the log likelihood, which is 0.70 (rectangular euclid) to 66 (Delaunay ao).",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "The batched values are checked by the timing script to 1e-4 relative, but every member of the batch is a copy of the same model. The size of the difference is not recorded.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "Both arms used the same batch in every case: 64 euclid, 16 hst, 8 jwst, 1 ao. The batch table has no sparse imaging entry and falls back to the dense one, although sparse uses less memory.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "Not cited by the decisions: in September 2026 a dense hst likelihood in a batch of 50 different models gave wrong values for 44-50 of 50 models on both meshes, with a median error of about 5200 (Delaunay) and 6000 (rectangular) in log likelihood. Batches of 16 and 20 did not show it. A batch of 100 ran out of memory. The bug is still an open draft (PyAutoMind draft/bug/autoarray/batched_jit_vmap_b50_wrong_log_likelihood_a100.md).",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  },
+  {
+   "text": "The shipped rule names dense for any imaging dataset with these sources and states no batch limit. The default Nautilus batch is 100.",
+   "evidence": [
+    "imaging-delaunay",
+    "imaging-rectangular"
+   ]
+  }
+ ],
+ "assumptions": [
+  "The batch-of-50 fault still exists in the current libraries. No fix was found, but it was not re-run.",
+  "A larger batch would not make sparse faster than dense. Inferred from two batch sizes per arm: the extrapolated sparse floor is 17.5, 45.4 and 105.3 ms (Delaunay euclid, hst, jwst) and 12.6, 39.2 and 104.7 ms (rectangular), all above the measured dense time. For ao only a batch of 1 exists."
+ ],
+ "checks": {
+  "convergence": "Does not apply to timing. No larger batch or source size was compared between the arms.",
+  "sample": "Two meshes and four simulated datasets, with one model each, one process per row and one A100 node.",
+  "priors": "The model is draw 0 of a seeded sequence from the central part of the priors (0.4-0.6 of the unit range). It is not a best fit and not a sampler's proposals.",
+  "tests": "The timing scripts assert batched against single values on identical models only. No committed test compares different models in one large batch on an A100."
+ },
+ "conclusion": "Dense is the faster arm in all 8 cases at the measured batch sizes, and this is unlikely to change with batch size. Its values match for one model at those batches. The claim is too broad for hst: earlier evidence shows wrong dense values at a batch of 50, and the shipped rule sets no batch limit.",
+ "cases": [
+  "imaging-delaunay ao",
+  "imaging-delaunay euclid",
+  "imaging-delaunay jwst",
+  "imaging-rectangular ao",
+  "imaging-rectangular euclid",
+  "imaging-rectangular jwst"
+ ],
+ "uncertainties": [
+  "Whether the batch-of-50 fault remains, whether it affects sparse, and whether it affects euclid, jwst or ao at larger batches.",
+  "Whether the dense lead holds for a batch of different models. The timed batches hold identical ones, and no real fit has used sparse on the A100.",
+  "The rows date from 2026-10-30. The inversion code has changed since, and the A100 comparison was not repeated."
+ ],
+ "experiment": {
+  "hypothesis": "For hst imaging on an A100, dense gives the correct likelihood for every model at each batch size that fits in memory, and is faster per likelihood than sparse.",
+  "change": "Evaluate the same 50 different models, taken from real Nautilus proposals, with both arms on both meshes at batches of 16, 20, 32 and 50.",
+  "measure": "For each model, the difference between its batched value and its value computed alone. Also the median and p10-p90 time per likelihood over 20 repeats, and any allocator warning.",
+  "hold_fixed": [
+   "hardware",
+   "precision",
+   "software",
+   "problem_size"
+  ],
+  "overturns_if": "At a batch that runs, any dense model with a finite value alone differs by more than the recorded parity tolerance (1e-4 relative), or sparse is faster at the same batch.",
+  "supports_if": "Every dense value agrees at every batch that runs, and dense is faster with separate p10-p90 ranges.",
+  "stop": "Stop after both meshes and all four batches have run, or at 1 GPU hour.",
+  "targets": "accuracy",
+  "accuracy_limit": null,
+  "card": {
+   "compute": {
+    "packets": 1,
+    "partition": "gpu",
+    "cpu-hours": 0,
+    "gpu-hours": 1
+   },
+   "proposer": "profiling-conductor",
+   "routes": [
+    "pulse"
+   ],
+   "limits": {
+    "wall-minutes": 60,
+    "memory-gb": 64,
+    "threads": 8
+   },
+   "runs": {
+    "enough": 20,
+    "why": "Twenty repeats give a spread for each batched time. Fifty models match the batch that failed."
+   },
+   "dataset": "The simulated hst imaging dataset, with models from the September 2026 Nautilus captures, or new ones if those are gone."
+  }
+ }
+}

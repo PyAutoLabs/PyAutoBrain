@@ -1,0 +1,306 @@
+{
+ "id": "a100-dense-pixelized-imaging",
+ "claim": "On an A100 the dense mapping-matrix likelihood is the best setup for imaging with a pixelized source: it is the fastest, and its values match.",
+ "improves": "PyAutoLens",
+ "decision": "The recommended GPU setup for imaging with a pixelized source.",
+ "producer": "session-2026-10-31",
+ "evidence": {
+  "imaging-delaunay": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/imaging-delaunay-standard-gpu-a100.md",
+  "imaging-rectangular": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/imaging-rectangular-standard-gpu-a100.md"
+ },
+ "scope": [
+  "imaging-delaunay ao",
+  "imaging-delaunay euclid",
+  "imaging-delaunay hst",
+  "imaging-delaunay jwst",
+  "imaging-rectangular ao",
+  "imaging-rectangular euclid",
+  "imaging-rectangular hst",
+  "imaging-rectangular jwst"
+ ],
+ "baseline": "sparse operator",
+ "candidate": "dense mapping matrix",
+ "metric": {
+  "name": "time per likelihood",
+  "unit": "ms",
+  "better": "lower"
+ },
+ "accuracy": null,
+ "intended": {
+  "timing": "each arm at its own batch size"
+ },
+ "runs": [
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-delaunay ao",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "time per likelihood in a batch of 1"
+   },
+   "low": null,
+   "median": 347.9,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-delaunay ao",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "time per likelihood in a batch of 1"
+   },
+   "low": null,
+   "median": 821.5,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-delaunay euclid",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "time per likelihood in a batch of 64"
+   },
+   "low": null,
+   "median": 14.5,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-delaunay euclid",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "time per likelihood in a batch of 64"
+   },
+   "low": null,
+   "median": 17.96,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-delaunay hst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "time per likelihood in a batch of 16"
+   },
+   "low": null,
+   "median": 34.19,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-delaunay hst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "time per likelihood in a batch of 16"
+   },
+   "low": null,
+   "median": 47.16,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-delaunay jwst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "time per likelihood in a batch of 8"
+   },
+   "low": null,
+   "median": 69.7,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-delaunay jwst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "time per likelihood in a batch of 8"
+   },
+   "low": null,
+   "median": 107.6,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-rectangular ao",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "time per likelihood in a batch of 1"
+   },
+   "low": null,
+   "median": 317.1,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-rectangular ao",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "time per likelihood in a batch of 1"
+   },
+   "low": null,
+   "median": 937.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-rectangular euclid",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "time per likelihood in a batch of 64"
+   },
+   "low": null,
+   "median": 7.684,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-rectangular euclid",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "time per likelihood in a batch of 64"
+   },
+   "low": null,
+   "median": 12.93,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-rectangular hst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "time per likelihood in a batch of 16"
+   },
+   "low": null,
+   "median": 24.68,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-rectangular hst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "time per likelihood in a batch of 16"
+   },
+   "low": null,
+   "median": 40.52,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "dense mapping matrix",
+   "case": "imaging-rectangular jwst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "time per likelihood in a batch of 8"
+   },
+   "low": null,
+   "median": 60.71,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "sparse operator",
+   "case": "imaging-rectangular jwst",
+   "setup": {
+    "hardware": "RAL A100",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "time per likelihood in a batch of 8"
+   },
+   "low": null,
+   "median": 107.3,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  }
+ ]
+}

@@ -4,8 +4,8 @@ orphan: true
 
 # Metacognition shift, 29 December 2026
 
-Seven software claims, each reviewed in one hour by a separate session that did not
-produce the evidence. The reviewers read the original records and ran no solver, sampler
+Ten software claims, each reviewed by a separate session that did not produce the
+evidence. The reviewers read the original records and ran no solver, sampler
 or likelihood. Every number below marked "checked" was recomputed from the
 committed records a second time. No verdict, default or acceptance limit changed, and
 no experiment was filed.
@@ -21,6 +21,9 @@ no experiment was filed.
 | 5 | The route gate picks the faster interferometer route | **Wrong in one of eight cells**, by 18% | A default since October |
 | 6 | Numba gives the most likelihoods per CPU node | **Direction likely right, size overstated** | 31 October designations |
 | 7 | NSS is the best search on the blend problem | **Only where a likelihood is almost free** | How the search ranking is read |
+| 8 | Dense likelihoods are best on an A100, with matching values | **Faster: yes. Values: only in the batches tested** | A rule in the library that names no batch limit |
+| 9 | A 1.0" starting grid is right for cluster point sources | **No longer holds**; already replaced in practice | A decision record that was never updated |
+| 10 | Only Prodigy finds the best fit on three Gaussians | **Only at default settings** | Advice on maximum-posterior searches |
 
 ## 1. NSS release check (waiting for a ruling)
 
@@ -130,7 +133,7 @@ is from 15 October.
 at `alma_high` on a quiet RAL node it picks the FFT at 9.3 s, but `direct_conv` takes 7.9 s.
 An earlier run on a loaded node showed the same.
 
-- The answers agree, so the cost is time only: 18% of a call in this cell.
+- The answers agree, so the cost is time only: the call takes 18% longer in this cell.
 - The miss was noted on a loaded node and left for later. The quiet rerun confirms it, and
   the decision names such a timing as a reason to revisit it.
 - Refitting the constants may not be enough. An earlier RAL timing on another dataset has the
@@ -157,8 +160,9 @@ Each rate is one timing multiplied by the number of copies that fit.
 | `jvla` | 2.2 to 2.3 | 1.5 to 1.6 |
 
 - **JAX is charged eight cores per likelihood and seems to use one or two.** Checked: the
-  one-minute load on the quiet node was 1.0 to 1.6 at the start and end of all eight JAX runs. Its multi-threading was switched off by a flag. The right-hand column
-  is our calculation, not a measurement.
+  one-minute load on the quiet node was 1.0 to 1.6 at the start and end of all eight
+  JAX runs. Its multi-threading was switched off by a flag. The right-hand column is our
+  calculation, not a measurement.
 - **JAX has since got faster.** That flag cost 18 to 50% on pixelized likelihoods, and JAX 0.12
   no longer needs it. The rows were not repeated.
 - **Perfect scaling is assumed.** Later numba fits kept 28% efficiency at 32 cores. That
@@ -192,10 +196,67 @@ advice for lens models.
 **Test that could overturn it:** 60 NSS runs with 800 live points against 10 Nautilus runs on
 the same hardware, counting calls. A human sets the required share of right runs first.
 
+## 8. Dense likelihoods for pixelized imaging on an A100
+
+**Dense is faster in all eight cases, by 1.2 to 3 times. The matching values were shown only at
+the batch sizes tested**, which are 1 to 64 depending on the dataset and 16 for HST.
+
+- **An HST batch of 50 gave wrong likelihoods in September.** Checked: all 50 Delaunay models
+  differ from the same models run alone, by a median of 6,400 in log likelihood. So do
+  all 44 rectangular models with finite values. Batches of 16 and 20 were right.
+- **The bug is still an open draft**, PyAutoMind's
+  `draft/bug/autoarray/batched_jit_vmap_b50_wrong_log_likelihood_a100.md`. No fix or rerun was
+  found. The designations do not mention it.
+- **The rule names no batch limit.** `setup_rules.yaml` in PyAutoArray says "any imaging
+  dataset", and Nautilus sends 100 models at a time by default. At 100 this case ran out of
+  memory, which at least fails visibly. The recorded HST fits used 20.
+- **The parity check could not see it.** It runs one model alone. The batched check uses copies
+  of one model.
+
+**Test that could overturn it:** 50 different HST models from real searches in batches of 16, 20,
+32 and 50, each compared with the same model run alone. Up to one A100 hour.
+
+## 9. Starting grid for cluster point sources
+
+The [decision of 23 October](https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/cluster-pointsolver-starting-grid.md)
+keeps a 1.0" grid and adds a check for missed images.
+
+**Later evidence contradicts it, and practice has moved on.** Checked: on nine new cluster sets,
+some built to be hard, the 1.0" grid lost 420 of 2,745 images. The certified solver lost none on
+the 12 sets it accepts. The workspace scripts now use that solver.
+
+- The record still reads as current. It has no note that it was replaced.
+- It also omits that 1.0" missed 12 of 108 images on one of its own three datasets.
+- The check was never built. Its draft,
+  `draft/feature/autolens_workspace/cluster_point_solver_validation_check.md`, may no longer be needed.
+- The certified solver refuses lenses with mass in more than one plane. No evidence was found on
+  the best grid for those.
+
+No experiment is needed unless the 1.0" grid is still wanted somewhere.
+
+## 10. Only Prodigy finds the best fit
+
+**The counts are right, but they compare default settings, not methods.** Prodigy succeeded in 152
+of 250 blended runs and 250 of 250 separated ones. Five other searches never did.
+
+- **BFGS and LBFGS had one start against Prodigy's 48.** Checked: most of their blended runs, about
+  84% and 92% for LBFGS and BFGS, ended with the Gaussians in a forbidden order and a
+  non-finite value. Most probably started that way (inferred).
+- **LBFGS does find the blended best fit from a better start.** Checked: started from a long Adam
+  run, it matches the reference to within 0.01 on all five datasets. On the separated problem
+  the same route fails.
+- **Adam and Lion could not travel far enough** (inferred). The best fit needs a normalisation
+  near 50 and starts go up to about 25. At their default step sizes, 300 steps cover 3 and 0.3.
+- **On a lens the picture differs.** In an earlier HST test Adam, ADABelief and Lion each reached the
+  right solution from 15 to 18% of 128 starts.
+
+**Test that could overturn it:** LBFGS from the same 48 starts as Prodigy, 50 runs of each search per
+problem. About 20 CPU hours, a guess.
+
 ## What the pilot learned
 
-- **The reviewers gave the value again.** The script read "not shown" for five of the six claims
-  it could take and "narrowed" for one, mostly because no human had set a limit. It did flag the
+- **The reviewers gave the value again.** The script read "not shown" for seven of the eight
+  claims it could take and "narrowed" for one, mostly because no human had set a limit. It did flag the
   missing GPU case.
 - **A real Adaptation verdict did not fit either claim form.** "Nothing changed" is neither
   a speed claim nor a recovery claim. A ranking of two searches fits badly too, because
@@ -204,8 +265,9 @@ the same hardware, counting calls. A human sets the required share of right runs
   verdicts, recording whether each review narrowed the claim, corrected an error or improved the
   experiment. The NSS release check is the first. The review found stronger evidence than
   the proposal cites and named the next experiment. One verdict is left to try.
-- **Cost.** Seven reviews used about 1.46 million tokens, 146,000 to 255,000 each, and took about
-  three minutes each.
+- **Cost.** Ten reviews used about 2.1 million tokens, 167,000 to 255,000 each, and took about three
+  minutes each. The shift took under half an hour of its hour. Reading the results now takes
+  longer than producing them.
 
 ## Errors in the claim files
 
@@ -223,6 +285,8 @@ do not change the results above.
 - `cpu_node`: "one likelihood per core" is wrong where memory is the limit, for example 78
   copies on 236 cores. The software and nodes differ between arms in the imaging rows, and
   the file says they match.
+- `a100`: both arms used the same batch size, although the file says each had its own.
+- `prodigy`: it hides that the searches had different numbers of starts.
 
 ## Files
 
