@@ -658,22 +658,45 @@ def test_a_note_after_the_epic_slug_keeps_the_member_in_its_epic(tmp_path):
     assert "| [Epics](#epics) | 2 |" in page
 
 
-def test_an_epics_ledger_is_listed_in_its_epic_and_not_as_a_task(tmp_path):
-    """The ledger is the map of the epic: offered under Start here, it tells a
-    reader to start as one task what the page says to work in order."""
+def test_an_epics_ledger_is_linked_from_its_epic_and_is_no_task_anywhere(tmp_path):
+    """The ledger is the map of the epic: offered as a task, it tells a reader
+    to start as one what the page says to work in order. The epic's own row
+    links it; it is no row and no "queued prompt" of its own."""
     ledger = _prompt("Widget campaign map", priority="high", unattended="ready")
     mind = _mind(tmp_path, registries={"epics.md": (
         "# Epics\n\n## widget-campaign\n- title: Widget campaign\n"
         "- ledger: draft/feature/widgets/campaign_epic.md\n")},
         drafts={"feature/widgets/campaign_epic.md": ledger,
                 "feature/widgets/loner.md": _prompt("Standalone thing", priority="high")})
+    ledger = "draft/feature/widgets/campaign_epic.md"
     for page, epics, flight in ((_page(mind), "## Epics", "## In flight"),
                                 (_html(mind), "<h2>Epics", "<h2>In flight")):
         before, rest = page.split(epics)
         inside, after = rest.split(flight)
+        after = after.split("## Hygiene")[0]  # the audit list names every prompt
         assert "Standalone thing" in before
-        assert "Widget campaign map" in inside
-        assert "Widget campaign map" not in before + after
+        assert f'<a href="{ledger}"><code>{ledger}</code></a>' in inside
+        assert ledger not in before + after
+        assert "Widget campaign map" not in page
+        assert f"start-dev skill. {ledger}" not in page
+        assert "queued prompt(s)" not in page
+        assert "1 listed here. Lanes: any 1" in after
+    nav = {i["label"]: i["count"] for i in _intake._dashboard_navigation(_intake.census(mind))}
+    assert (nav["Epics"], nav["Backlog"]) == (1, 1)
+
+
+def test_a_queued_ledger_keeps_its_star_on_the_epics_own_row(tmp_path):
+    ledger = "draft/feature/widgets/campaign_epic.md"
+    mind = _mind(tmp_path, registries={
+        "epics.md": f"# Epics\n\n## widget-campaign\n- ledger: {ledger}\n\n"
+                    "## far\n- ledger: https://example.org/x/campaign_epic.md\n",
+        "queue.md": f"# Queue\n\n## 1. Campaign\n- kind: prompt\n- ref: {ledger}\n"},
+        drafts={"feature/widgets/campaign_epic.md": _prompt("Widget campaign map"),
+                "feature/widgets/phase.md": _epic_prompt_body("Phase one", "widget-campaign", 1)})
+    epics = _html(mind).split("<h2>Epics")[1].split("<h2>In flight")[0]
+    assert epics.count("★") == 1
+    assert epics.index("1 queued prompt(s), in order") < epics.index("★") < epics.index("Phase one")
+    assert '<a href="https://example.org/x/campaign_epic.md"><code>' in epics
 
 
 # --------------------------------------------------------------------------- #

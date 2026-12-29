@@ -1399,6 +1399,13 @@ def _epic_slug(header: dict, rel: str, ledgers: dict) -> str:
     return declared[0] if declared else ledgers.get(rel, "")
 
 
+def _ledger_href(e: dict) -> str:
+    """The link target of an epic's ledger: a web address, or the path of a
+    file of this Mind. "" for a file of another repository."""
+    ledger = (e.get("ledger", "").split() or [""])[0].strip("`")
+    return ledger if ledger.startswith(("https://", "draft/", "active/")) else ""
+
+
 def _epic_prompt(e: dict) -> str:
     """The one-tap resume prompt: work out where the epic is, then continue.
 
@@ -1661,6 +1668,11 @@ def _ordinary(records: list) -> list:
     return [r for r in records if not r.get("generated")]
 
 
+def _tasks(c: dict) -> list:
+    """`_ordinary` without the ledgers of epics, which map work and are none."""
+    return [r for r in _ordinary(c["records"]) if not r.get("ledger")]
+
+
 def _promoted(c: dict) -> list:
     """Generated judge prompts, pick-ordered, without the ones held out under
     `Looks shipped`: like the pick lists above it, the group offers work to
@@ -1751,6 +1763,9 @@ def census(mind: Path) -> dict:
                 "priority": header.get("priority", "-"),
                 "status": header.get("status", "-"),
                 "epic": _epic_slug(header, rel.as_posix(), ledgers),
+                # The epic's own ledger: its map, not one of its tasks.
+                "ledger": _epic_slug(header, rel.as_posix(), ledgers)
+                == ledgers.get(rel.as_posix(), "-"),
                 "phase": phase,
                 # What the work is ABOUT (`themes.md` vocabulary).
                 "themes": themes,
@@ -2358,9 +2373,10 @@ def _epic_members(c: dict) -> dict:
     (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by
     filename. A member naming a slug that is not in `epics.md` still groups —
     a typo shows up on the page instead of silently rendering standalone.
+    The epic's own ledger is not a member: its row is the resume row.
     """
     groups: dict = {}
-    for r in _ordinary(c["records"]):
+    for r in _tasks(c):
         if r.get("epic"):
             groups.setdefault(r["epic"], []).append(r)
     for rows in groups.values():
@@ -2475,7 +2491,7 @@ def _backlog_line(c: dict) -> str:
     """The line under the Backlog heading: what its badge counts, and where
     those prompts can run. The badge includes the phases of epics, which are
     listed under Epics, so without this the sections do not add up to it."""
-    rows = _ordinary(c["records"])
+    rows = _tasks(c)
     if not rows:
         return ""
     phases = sum(1 for r in rows if r.get("epic"))
@@ -2537,7 +2553,7 @@ def _dashboard_navigation(c: dict) -> list:
         {"label": "In flight", "href": "#in-flight", "count": c["issued_count"]},
         {"label": "Planned", "href": "#planned", "count": len(c["planned"])},
         {"label": "Backlog", "href": "#backlog",
-         "count": len(_ordinary(c["records"])) + len(c.get("human_review") or [])},
+         "count": len(_tasks(c)) + len(c.get("human_review") or [])},
         {"label": "Recent", "href": "#recent", "count": len(c.get("recent") or [])},
         {"label": "Pending release", "href": "#pending-release",
          "count": pending_count(c.get("pending_release") or [])},
@@ -2673,7 +2689,9 @@ def render_dashboard(c: dict) -> str:
             rows = members.get(e["slug"], [])
             head = f"<b>{_summary_label(e.get('title') or e['slug'])}</b>"
             if e.get("ledger"):
-                head += f" — ledger: {_summary_label('`' + e['ledger'] + '`')}"
+                ledger, href = _summary_label(f"`{e['ledger']}`"), _ledger_href(e)
+                head += " — ledger: " + (f'<a href="{_attr(href)}">{ledger}</a>'
+                                         if href else ledger)
             if e.get("status"):
                 head += f" — {_summary_label(_clip(e['status']))}"
             resume = _task_row(head, _epic_prompt(e))
@@ -3299,13 +3317,18 @@ def render_dashboard_html(c: dict) -> str:
         for e in c.get("epics") or []:
             rows = members.get(e["slug"], [])
             text = f"<b>{_summary_label(e.get('title') or e['slug'])}</b>"
+            href = _ledger_href(e)
             if e.get("ledger"):
-                text += (f' — <span class="facets">ledger: '
-                         f"<code>{_attr(e['ledger'])}</code></span>")
+                ledger = f"<code>{_attr(e['ledger'])}</code>"
+                if href:
+                    url = href if href.startswith("https://") else blob + href
+                    ledger = f'<a href="{_attr(url)}">{ledger}</a>'
+                text += f' — <span class="facets">ledger: {ledger}</span>'
             if e.get("status"):
                 text += (f' — <span class="facets">'
                          f'{_summary_label(_clip(e["status"]))}</span>')
-            resume = _html_task(text, _epic_prompt(e))
+            resume = _html_task(text, _epic_prompt(e),
+                                "" if href.startswith("https://") else star(href, ""))
             if not rows:
                 H.append(resume)
                 continue
