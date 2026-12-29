@@ -3553,6 +3553,7 @@ def _state_status(c: dict, picks: list) -> str:
 def _state_items(c: dict, picks: list) -> list:
     home = c.get("home", "")
     blob = f"{home}/blob/main/" if home else ""
+    pages = _pages_url(home)
 
     def link(path):
         return blob + path if blob else None
@@ -3567,7 +3568,6 @@ def _state_items(c: dict, picks: list) -> list:
     # item cap that may cut the per-prompt info rows below.
     promoted = _promoted(c)
     if promoted:
-        pages = _pages_url(home)
         items.append({"severity": "yellow",
                       "text": f"{PROMOTED_TITLE}: {len(promoted)} prompt(s) need you "
                               "— see the dashboard",
@@ -3598,7 +3598,16 @@ def _state_items(c: dict, picks: list) -> list:
                       "text": _one(f"human review: {title}"),
                       "url": link(r["path"]), "prompt": _review_payload(r)})
     for g in c.get("pending_release") or []:
-        for pr in _pending_rows(g):
+        rows = _pending_rows(g)
+        if len(rows) > 1:
+            # One release clears them all, and a row for each would fill the
+            # item cap: the page lists them.
+            items.append({"severity": "yellow",
+                          "text": f"pending release: {g['lib']} — {len(rows)} pull requests",
+                          "url": f"{pages}#pending-release" if pages else None,
+                          "prompt": None})
+            rows = []
+        for pr in rows:
             # The label names the repository, which is nearly always the library.
             lib = "" if pr["label"].startswith(f"{g['lib']}#") else f"{g['lib']} "
             more = len(pr["sources"]) - 1

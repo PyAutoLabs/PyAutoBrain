@@ -1660,6 +1660,37 @@ def test_the_feed_lists_a_pull_request_once_and_names_its_library_once(tmp_path)
     assert rows == ["pending release: Sprockets#3 — one and 2 more"]
 
 
+def test_pending_releases_leave_room_for_the_tasks_in_the_feed(tmp_path):
+    """47 pull requests which waited for a release filled the item cap, and
+    no suggested task was in the feed."""
+    libs = {"Cogs": 1, "Sprockets": 16, "Widgets": 30}
+    mind = _mind(
+        tmp_path,
+        drafts={f"feature/widgets/pick{i}.md": _prompt(f"Pick {i}", priority="high")
+                for i in range(5)},
+        active={f"t{i}.md": _prompt(f"Waits {i}") for i in range(6)},
+        registries={
+            "repos.yaml": "repos:\n  PyAutoMind:\n    github: ExampleOrg/PyAutoMind\n",
+            "active.md": "# Active\n\n" + "".join(
+                f"## t{i}\n- status: awaiting-input\n- prompt: active/t{i}.md\n\n"
+                for i in range(6))},
+        complete={f"2026/01/{lib.lower()}-{n}.md":
+                  f"## {lib.lower()}-{n}\n- pending-release: {lib}@https://github.com/"
+                  f"ExampleOrg/{lib}/pull/{n}\n- completed: 2026-01-02\n"
+                  for lib, count in libs.items() for n in range(1, count + 1)})
+    state = _feed(mind)
+    assert _state.validate_state(state) == []
+    texts = [i["text"] for i in state["items"]]
+    assert len([t for t in texts if t.startswith("Waits ")]) == 6
+    assert [t for t in texts if t.startswith("pending release")] == [
+        "pending release: Cogs#1 — cogs-1",
+        "pending release: Sprockets — 16 pull requests",
+        "pending release: Widgets — 30 pull requests"]
+    assert [t for t in texts if t.startswith("pick: ")] == [f"pick: Pick {i}" for i in range(5)]
+    row = next(i for i in state["items"] if "Widgets — 30" in i["text"])
+    assert row["url"] == "https://exampleorg.github.io/PyAutoMind/#pending-release"
+
+
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
     state = _feed(_mind(tmp_path))
     assert _state.validate_state(state) == []
