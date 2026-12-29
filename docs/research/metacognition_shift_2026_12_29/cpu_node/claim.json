@@ -1,0 +1,675 @@
+{
+ "id": "cpu-many-core-numba",
+ "claim": "On a many-core CPU node, one numba likelihood per core gives more likelihoods per second than JAX for lens fits with a pixelized source.",
+ "improves": "PyAutoLens",
+ "decision": "The recommended CPU setup for pixelized sources.",
+ "producer": "session-2026-10-31",
+ "evidence": {
+  "interferometer-delaunay": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/interferometer-delaunay-standard-cpu-many-core.md",
+  "interferometer-rectangular": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/interferometer-rectangular-standard-cpu-many-core.md",
+  "datacube-delaunay": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/datacube-delaunay-standard-cpu-many-core.md",
+  "imaging-rectangular": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/imaging-rectangular-standard-cpu-many-core.md",
+  "imaging-delaunay": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/imaging-delaunay-standard-cpu-many-core.md"
+ },
+ "scope": [
+  "interferometer-delaunay alma",
+  "interferometer-delaunay alma_high",
+  "interferometer-delaunay jvla",
+  "interferometer-delaunay sma",
+  "interferometer-rectangular alma",
+  "interferometer-rectangular alma_high",
+  "interferometer-rectangular jvla",
+  "interferometer-rectangular sma",
+  "datacube-delaunay alma",
+  "datacube-delaunay alma_high",
+  "datacube-delaunay sma",
+  "imaging-rectangular ao",
+  "imaging-rectangular euclid",
+  "imaging-rectangular hst",
+  "imaging-rectangular jwst",
+  "imaging-delaunay ao",
+  "imaging-delaunay euclid",
+  "imaging-delaunay hst",
+  "imaging-delaunay jwst"
+ ],
+ "baseline": "jax (8 threads per likelihood)",
+ "candidate": "numba (one likelihood per core)",
+ "metric": {
+  "name": "projected likelihoods per node",
+  "unit": "1/s",
+  "better": "higher"
+ },
+ "accuracy": null,
+ "intended": {},
+ "runs": [
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-delaunay alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 13.7,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-delaunay alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 308.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-delaunay alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 3.81,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-delaunay alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 25.3,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-delaunay jvla",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jvla",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 0.564,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-delaunay jvla",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jvla",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 1.22,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-delaunay sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 37.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-delaunay sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 845.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-rectangular alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 15.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-rectangular alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 266.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-rectangular alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 3.9,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-rectangular alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 26.5,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-rectangular jvla",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jvla",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 0.598,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-rectangular jvla",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jvla",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 1.37,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "interferometer-rectangular sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 45.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "interferometer-rectangular sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 1022.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "interferometer-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "datacube-delaunay alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 2.03,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "datacube-delaunay alma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 25.2,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "datacube-delaunay alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 1.31,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "datacube-delaunay alma_high",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "alma_high",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 3.8,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "datacube-delaunay sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 2.25,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "datacube-delaunay sma",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "sma",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 27.9,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "datacube-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-rectangular ao",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 0.378,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-rectangular ao",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 3.21,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-rectangular euclid",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 31.9,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-rectangular hst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 9.79,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-rectangular hst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 339.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-rectangular jwst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 5.04,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-rectangular jwst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 140.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-rectangular"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-delaunay ao",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 0.357,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-delaunay ao",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "ao",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 4.61,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-delaunay euclid",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 23.3,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-delaunay euclid",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "euclid",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 288.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-delaunay hst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 9.7,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-delaunay hst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "hst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 248.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "jax (8 threads per likelihood)",
+   "case": "imaging-delaunay jwst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 4.42,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  },
+  {
+   "arm": "numba (one likelihood per core)",
+   "case": "imaging-delaunay jwst",
+   "setup": {
+    "hardware": "RAL node, 236 cores, 921 GB",
+    "precision": "fp64",
+    "software": "PyAutoLens 2026.10.25.1",
+    "problem_size": "jwst",
+    "timing": "per call measured on its own, multiplied by how many fit on the node"
+   },
+   "low": null,
+   "median": 135.0,
+   "high": null,
+   "repeats": null,
+   "accuracy": null,
+   "evidence": "imaging-delaunay"
+  }
+ ]
+}

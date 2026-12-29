@@ -1,0 +1,275 @@
+{
+ "id": "psf-image-fft",
+ "claim": "The PSF blur of PyAutoArray#796 makes JAX likelihoods with Gaussian light faster, with the same answer. It is used on every JAX backend, CPU and GPU.",
+ "improves": "PyAutoArray",
+ "decision": "Using the smaller FFT frame with gathers for the JAX PSF blur on every backend.",
+ "producer": "adaptation-session-2026-12-27",
+ "evidence": {
+  "timings": "https://github.com/PyAutoLabs/autolens_profiling/tree/50339807e5993a5fd428aa3c6ffa8e527184930a/results/misc/likelihood_breakdown/psf_image_fft",
+  "plan": "https://github.com/PyAutoLabs/autolens_profiling/blob/50339807e5993a5fd428aa3c6ffa8e527184930a/wiki/research/adaptation_psf_image_fft.md",
+  "change": "https://github.com/PyAutoLabs/PyAutoArray/pull/796"
+ },
+ "scope": [
+  "JWST MGE call, as a search makes it",
+  "JWST MGE call, as the breakdown makes it",
+  "HST MGE call",
+  "Euclid MGE call",
+  "JWST MGE, four models under vmap",
+  "JWST MGE value and gradient",
+  "HST blur of a 400-column mapping matrix",
+  "JWST MGE call on a GPU"
+ ],
+ "baseline": "two-kernel FFT frame",
+ "candidate": "one-kernel FFT frame",
+ "metric": {
+  "name": "whole call",
+  "unit": "ms",
+  "better": "lower"
+ },
+ "accuracy": {
+  "measure": "largest relative difference of the log likelihood or gradient from the old code",
+  "limit": 1e-09,
+  "evidence": "plan"
+ },
+ "intended": {},
+ "runs": [
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "JWST MGE call, as a search makes it",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 99.667,
+   "median": 108.585,
+   "high": 112.822,
+   "repeats": 20,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "JWST MGE call, as a search makes it",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 67.841,
+   "median": 76.428,
+   "high": 80.331,
+   "repeats": 20,
+   "accuracy": 9.840776913977866e-16,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "JWST MGE call, as the breakdown makes it",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 142.704,
+   "median": 149.376,
+   "high": 156.021,
+   "repeats": 20,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "JWST MGE call, as the breakdown makes it",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 117.743,
+   "median": 122.978,
+   "high": 128.987,
+   "repeats": 20,
+   "accuracy": 9.840776913977866e-16,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "HST MGE call",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "15361 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 35.628,
+   "median": 39.35,
+   "high": 43.883,
+   "repeats": 12,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "HST MGE call",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "15361 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 19.5,
+   "median": 25.299,
+   "high": 27.735,
+   "repeats": 12,
+   "accuracy": 1.2081358432108298e-15,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "Euclid MGE call",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "3841 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 7.434,
+   "median": 8.219,
+   "high": 9.678,
+   "repeats": 12,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "Euclid MGE call",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "3841 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 5.77,
+   "median": 6.154,
+   "high": 6.552,
+   "repeats": 12,
+   "accuracy": 8.340163648382324e-16,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "JWST MGE, four models under vmap",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 429.375,
+   "median": 447.423,
+   "high": 481.205,
+   "repeats": 12,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "JWST MGE, four models under vmap",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 330.906,
+   "median": 346.677,
+   "high": 358.88,
+   "repeats": 12,
+   "accuracy": 6.767932333485301e-16,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "JWST MGE value and gradient",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 598.566,
+   "median": 628.618,
+   "high": 650.326,
+   "repeats": 12,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "JWST MGE value and gradient",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "42737 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 536.486,
+   "median": 560.181,
+   "high": 583.025,
+   "repeats": 12,
+   "accuracy": 1.5039339737000143e-15,
+   "evidence": "timings"
+  },
+  {
+   "arm": "two-kernel FFT frame",
+   "case": "HST blur of a 400-column mapping matrix",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "15361 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 330.575,
+   "median": 339.791,
+   "high": 355.954,
+   "repeats": 12,
+   "accuracy": 0,
+   "evidence": "timings"
+  },
+  {
+   "arm": "one-kernel FFT frame",
+   "case": "HST blur of a 400-column mapping matrix",
+   "setup": {
+    "hardware": "one core of a shared 4-core cloud container",
+    "precision": "fp64",
+    "software": "jax 0.12.2",
+    "problem_size": "15361 image pixels",
+    "timing": "warm, compile excluded, order swapped each draw"
+   },
+   "low": 237.462,
+   "median": 247.844,
+   "high": 270.685,
+   "repeats": 12,
+   "accuracy": 4.704498360983522e-16,
+   "evidence": "timings"
+  }
+ ]
+}

@@ -1,0 +1,109 @@
+{
+ "kind": "recovery",
+ "id": "nss-first-in-ranking",
+ "claim": "NSS is the best search on the blended three-Gaussian problem: it gives a right answer in the least time on a CPU.",
+ "improves": "PyAutoFit",
+ "decision": "Which search to recommend. NSS is ranked first, ahead of Nautilus.",
+ "producer": "wave-2-2026-10",
+ "evidence": {
+  "runs": "https://github.com/PyAutoLabs/autofit_inference/tree/8927a0f92da1c9ce020c2c776c615a19c47b5f25/results/searches/gaussian_x3_blend",
+  "ranking": "https://github.com/PyAutoLabs/autofit_inference/blob/8927a0f92da1c9ce020c2c776c615a19c47b5f25/README.md"
+ },
+ "method": "NSS",
+ "scope": [
+  "gaussian_x3_blend, data realisation 1",
+  "gaussian_x3_blend, data realisation 2",
+  "gaussian_x3_blend, data realisation 3",
+  "gaussian_x3_blend, data realisation 4",
+  "gaussian_x3_blend, data realisation 5",
+  "the other scored problems with a reference"
+ ],
+ "tolerance": null,
+ "runs": [
+  {
+   "case": "gaussian_x3_blend, data realisation 1",
+   "truth": {
+    "kind": "reference",
+    "from": "long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "wave 2, RAL, fp64 CPU",
+    "settings": "200 live points, 50 MCMC steps"
+   },
+   "trials": 50,
+   "recovered": 29,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "runs"
+  },
+  {
+   "case": "gaussian_x3_blend, data realisation 2",
+   "truth": {
+    "kind": "reference",
+    "from": "long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "wave 2, RAL, fp64 CPU",
+    "settings": "200 live points, 50 MCMC steps"
+   },
+   "trials": 50,
+   "recovered": 31,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "runs"
+  },
+  {
+   "case": "gaussian_x3_blend, data realisation 3",
+   "truth": {
+    "kind": "reference",
+    "from": "long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "wave 2, RAL, fp64 CPU",
+    "settings": "200 live points, 50 MCMC steps"
+   },
+   "trials": 50,
+   "recovered": 34,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "runs"
+  },
+  {
+   "case": "gaussian_x3_blend, data realisation 4",
+   "truth": {
+    "kind": "reference",
+    "from": "long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "wave 2, RAL, fp64 CPU",
+    "settings": "200 live points, 50 MCMC steps"
+   },
+   "trials": 50,
+   "recovered": 31,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "runs"
+  },
+  {
+   "case": "gaussian_x3_blend, data realisation 5",
+   "truth": {
+    "kind": "reference",
+    "from": "long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "wave 2, RAL, fp64 CPU",
+    "settings": "200 live points, 50 MCMC steps"
+   },
+   "trials": 50,
+   "recovered": 33,
+   "left_out": 0,
+   "width_ratio": null,
+   "evidence": "runs"
+  }
+ ]
+}

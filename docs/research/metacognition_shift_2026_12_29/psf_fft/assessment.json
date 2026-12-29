@@ -1,0 +1,114 @@
+{
+ "reviewer": "independent-reviewer-psf-fft",
+ "purpose": "software",
+ "purpose_reason": "It decides how PyAutoArray blurs images in JAX. The simulated JWST, HST and Euclid lenses are only test cases: the question is the same for any other image.",
+ "observations": [
+  {
+   "text": "Recomputed from the committed rows, all seven CPU cases are faster and in each the slowest new call beats the fastest old call. Median paired savings: JWST single model 29.3%, HST 35.0%, Euclid 24.7%, JWST four models under vmap 22.7%, JWST breakdown call 18.3%, JWST value and gradient 10.7%, 400-column mapping matrix blur 26.2%.",
+   "evidence": [
+    "timings"
+   ]
+  },
+  {
+   "text": "The headline '25 to 35%' covers only the three single-model calls. Four of the seven rows are not in it, and three of those are below 25% (22.7, 18.3 and 10.7%). The pull request's table shows the 11% gradient row but leaves out the 18% and 23% rows.",
+   "evidence": [
+    "timings",
+    "change"
+   ]
+  },
+  {
+   "text": "The row called 'as a search makes it' is one model per call. PyAutoFit's Nautilus evaluates a JAX analysis through jit(vmap) with n_batch = 100 by default (autofit/non_linear/search/nest/nautilus/search.py lines 289, 338, 499). The closest timed row is four models under vmap, at 22.7%, and it was run for JWST only.",
+   "evidence": [
+    "timings",
+    "plan"
+   ]
+  },
+  {
+   "text": "No GPU was timed. The plan says so, and the pull request asks readers to 'please time it on a GPU before relying on it there'. It was merged on the day it was timed, and the code has no backend switch, so GPUs use it.",
+   "evidence": [
+    "plan",
+    "change"
+   ]
+  },
+  {
+   "text": "The accuracy evidence is strong. New and old agree to about 1e-15 against the largest value in each run. Recomputed draw by draw the worst case is 1.4e-14 (four models under vmap), still far inside 1e-9. The new unit tests also compare with a direct convolution that cannot wrap, for odd, even and non-square kernels, and check the gradient against the transposed convolution.",
+   "evidence": [
+    "timings",
+    "change"
+   ]
+  },
+  {
+   "text": "The change has two parts, a smaller frame and gathers in place of scatters, and they were not timed apart in a likelihood. The mapping-matrix row has only the smaller frame and still saves 26% of the blur.",
+   "evidence": [
+    "timings",
+    "plan"
+   ]
+  }
+ ],
+ "assumptions": [
+  "Inferred, not measured: a GPU forward call probably gains from the smaller frame. On an A100, enlarging the HST mapping-matrix frame from 180 to 256 added 4.02 ms to a 7.11 ms blur, and the scatter was 1.99 ms of it (autolens_profiling wiki/campaigns/imaging/hst_gpu_residue_phase3_psf_2026_09.md lines 81-83). That is the pixelized path, not the light-profile path, and nothing there tests a gather.",
+  "Inferred, not measured: the GPU gradient is the likeliest place for a loss. Every empty frame pixel gathers element 0, about 13,000 of 65,536 for JWST by my count from the mask geometry, so the backward pass adds them all into one element. The indices are not declared unique.",
+  "The 'old' arm rebuilt in the timing script is the code that was replaced. I checked it by reading it against the diff, and its HST frame of 180 matches the frame recorded on the A100 in September. I did not rerun the program hash that the plan reports."
+ ],
+ "checks": {
+  "convergence": "Does not apply to the blur, which is exact in both arms up to rounding. The number of models per call is the setting that matters, and only 1 and 4 were timed, against 100 in a default Nautilus fit and 64 in the A100 records.",
+  "sample": "Three simulated datasets, one 21 x 21 kernel, one CPU core of one shared cloud machine. The mass model is fixed, so a real fit does extra work and saves a slightly smaller share. The largest dataset (ao), RAL's CPUs, 32-bit runs and every GPU are untimed.",
+  "priors": "Draws are from the central 20% of each prior and fit badly: JWST log likelihoods run from -236,598 to 55,648, against 74,707 at the prior medians. The blur does the same work for any parameters, so this should not change the saving much.",
+  "tests": "The tests check values and the gradient on the CPU against a direct convolution. They would catch flux wrapping round the frame. Nothing would catch a slowdown on a GPU."
+ },
+ "conclusion": "On one CPU core the claim holds: every measured call is faster and the answer is the same to rounding. The size is overstated for real fits, because '25 to 35%' describes one model per call and a default search batches them, where the only measurement is 23%. The GPU part of the claim, and so the decision to use it on every backend, has no timing at all. Older A100 work makes a forward gain likely but does not show it, and says nothing about the gradient.",
+ "cases": [
+  "JWST MGE call, as a search makes it",
+  "JWST MGE call, as the breakdown makes it",
+  "HST MGE call",
+  "Euclid MGE call",
+  "JWST MGE, four models under vmap",
+  "JWST MGE value and gradient",
+  "HST blur of a 400-column mapping matrix"
+ ],
+ "uncertainties": [
+  "Whether the change is faster or slower on a GPU, for the likelihood and above all for its gradient.",
+  "The CPU saving at 100 models per call, on RAL's CPUs, and for HST and Euclid under vmap.",
+  "'JWST MGE call, as a search makes it' is accepted only as a call with one model.",
+  "Two later PyAutoGalaxy changes (#929 and #933) alter the rest of the call, so today's percentages differ, most of all for the gradient."
+ ],
+ "experiment": {
+  "hypothesis": "On an A100 the new blur is no slower than the old one for the Gaussian-light likelihood and its gradient, at the batch sizes used there.",
+  "change": "Run psf_image_fft.py's old and new arms on one A100, for JWST and HST: one model, 64 models under vmap, and value and gradient for 8 models under vmap. Add a third arm with the smaller frame but the old scatters, to tell the two parts apart.",
+  "measure": "Warm time per call for each arm, order swapped every draw, with peak GPU memory. Each log likelihood and gradient is also compared with the old code run on the CPU one model at a time, because a batched A100 run has returned the same wrong values in both arms before.",
+  "hold_fixed": [
+   "hardware",
+   "precision",
+   "software",
+   "problem_size",
+   "timing"
+  ],
+  "overturns_if": "In any row the new arm is more than 3% slower than the old arm with separate spreads, or a value is outside the limit.",
+  "supports_if": "In every row the new arm is no more than 3% slower than the old arm and every value is inside the limit, and the JWST and HST likelihood rows are faster with separate spreads.",
+  "stop": "Stop when the six rows have 20 draws each, or after 60 minutes on the GPU.",
+  "targets": "sample",
+  "accuracy_limit": 1e-09,
+  "card": {
+   "compute": {
+    "packets": 1,
+    "partition": "gpu",
+    "cpu-hours": 0,
+    "gpu-hours": 1
+   },
+   "proposer": "profiling-conductor",
+   "routes": [
+    "pulse"
+   ],
+   "limits": {
+    "wall-minutes": 60,
+    "memory-gb": 64,
+    "threads": 8
+   },
+   "runs": {
+    "enough": 20,
+    "why": "Matches the deciding CPU rows, where 20 pairs separated the arms."
+   },
+   "dataset": "The simulated JWST and HST imaging datasets of autolens_profiling."
+  }
+ }
+}

@@ -1,0 +1,103 @@
+{
+ "reviewer": "independent-reviewer-nss-800",
+ "purpose": "software",
+ "purpose_reason": "It asks whether a PyAutoFit sampler setting recovers a known ln Z on a simulated toy problem. Another simulated dataset would do as well, and nothing is learned about the Universe.",
+ "observations": [
+  {
+   "text": "Recomputed from the 40 committed rows (realisation 1, seeds 100 to 119): accepted 19 of 20 with 800 live points and 13 of 20 with 200. ln Z error: mean -0.06, sd 0.51, range -0.90 to 1.01 nat with 800; mean -0.70, sd 1.78, range -6.46 to 2.04 nat with 200. The one 800 failure, seed 116, missed the 1 nat limit by 0.01 nat.",
+   "evidence": [
+    "runs"
+   ]
+  },
+  {
+   "text": "Six seeds passed only with 800 and none only with 200 (exact paired p = 0.03, as the write-up says). The gain was 6 against a rule of 5, so the improvement on realisation 1 is supported but narrowly.",
+   "evidence": [
+    "runs",
+    "plan"
+   ]
+  },
+  {
+   "text": "All 40 posteriors passed. With 800 live points every width is 0.961 to 1.029 of the reference and the worst median is 0.03 reference sigma off. With 200 the figures are 0.925 to 1.082 and 0.10. The gain is in ln Z only.",
+   "evidence": [
+    "runs",
+    "reference"
+   ]
+  },
+  {
+   "text": "Every 800 run used data realisation 1. In wave 2 at 200 live points that realisation had no complete failure in 50 runs, but realisation 2 had 2 in 50 (search seeds 37 and 46): wrong mode, ln Z about 2500 nat low. The trial could not have shown whether 800 cures that failure.",
+   "evidence": [
+    "runs",
+    "plan"
+   ]
+  },
+  {
+   "text": "The reference ln Z is from three Nautilus runs with 2000 live points that agree to 0.012 nat. Three Dynesty runs disagreed with each other by 5.6 nat and were left out, a limitation the reference records.",
+   "evidence": [
+    "reference"
+   ]
+  },
+  {
+   "text": "The runs used 50 MCMC steps. The library default is 5 (PyAutoFit nss/search.py line 191), so 800 live points alone was never tested.",
+   "evidence": [
+    "runs",
+    "plan"
+   ]
+  }
+ ],
+ "assumptions": [
+  "The other four data realisations behave like realisation 1 at 800 live points.",
+  "The Nautilus ln Z is right to well under 1 nat. The near-zero mean error of NSS at 800 supports it (inferred, not an independent proof).",
+  "The gain comes from the number of live points. num_delete stayed at 50, so the share replaced per iteration also fell from 25 % to 6.25 % (inferred: the two are not separated).",
+  "A user who reads the claim also raises num_mcmc_steps from 5 to 50."
+ ],
+ "checks": {
+  "convergence": "Not assessed on any row: the NSS termination state is not exposed. The scatter at 800, 0.51 nat, is about twice the 0.27 nat I estimate from counting noise (inferred), so part of the error is not explained by the number of live points.",
+  "sample": "One of the five realisations the claim covers, 20 seeds, 10 parameters, one posterior peak in the reference. No strong test of several peaks or of more parameters.",
+  "priors": "Runs start from the full prior, with ordered-centre assertions. The ln 3! offset for NSS was measured and validated.",
+  "tests": "The committed judge gaussian_x3@2 was fixed before the trial. No run at 800 live points exists outside this trial and its uncommitted six-seed pilot."
+ },
+ "conclusion": "On realisation 1, with 50 MCMC steps, 800 live points gave a clearly less noisy ln Z than 200 and were accepted more often. 'Reliable' is not shown: 19 of 20 allows a true rate as low as 78 % (one-sided 95 %), no required share was set, and the other four realisations in the scope were not run. The result does not support recommending 800 live points in general, or without also raising num_mcmc_steps.",
+ "cases": [],
+ "uncertainties": [
+  "Whether 800 live points remove the wrong-mode failure seen in 2 of 50 runs on realisation 2.",
+  "The true ln Z scatter at 800: the 95 % interval from 20 seeds is about 0.39 to 0.75 nat, which gives 82 to 99 % of runs within 1 nat.",
+  "Whether live points help where the error is a bias. With 200 live points and 50 steps on a 50-parameter Gaussian with an exact answer, ln Z is 14.3 to 17.9 nat too high on 10 of 10 seeds; on a curved 20-parameter Rosenbrock it is 4.1 to 26.6 nat too high. Neither was run at 800.",
+  "Whether 800 is better than spending the same cost otherwise. The write-up's average of four 200-point runs is within 1 nat about 90 % of the time, and the pilot of 200 steps passed 4 of 6."
+ ],
+ "experiment": {
+  "hypothesis": "With 800 live points and 50 steps, af.NSS is accepted in at least 0.9 of runs on the data realisations it has not been tried on, and never ends in a wrong mode.",
+  "change": "Run the same 800-point setting on realisations 2 to 5 with new search seeds: 60 on realisation 2, where 200 live points failed completely twice in 50, and 20 on each of the others.",
+  "measure": "The unchanged gaussian_x3@2 verdict of every run (ln Z within 1 nat, medians, widths, residuals, mode), the ln Z error, and the number of runs that miss the reference mode, per realisation.",
+  "hold_fixed": [
+   "software",
+   "settings"
+  ],
+  "overturns_if": "101 or fewer of the 120 are accepted, which shows the share is below 0.9, or 2 or more runs miss the reference mode.",
+  "supports_if": "114 or more of the 120 are accepted, which shows the share is at least 0.9, and no run misses the reference mode. Anything between is not settled.",
+  "stop": "Stop after 120 runs. A failed or killed run counts as rejected. Do not add runs after seeing the result.",
+  "targets": "sample",
+  "accuracy_limit": null,
+  "card": {
+   "compute": {
+    "packets": 1,
+    "partition": "ral",
+    "cpu-hours": 4,
+    "gpu-hours": 0
+   },
+   "proposer": "samplers-faculty",
+   "routes": [
+    "insight"
+   ],
+   "limits": {
+    "wall-minutes": 240,
+    "memory-gb": 8,
+    "threads": 1
+   },
+   "runs": {
+    "enough": 120,
+    "why": "At a true rate of 0.97 this shows 0.9 with 93 % chance, and at 0.8 it shows a shortfall with 90 % chance. If realisation 2 still fails completely 4 % of the time, 60 seeds see two or more with 70 % chance."
+   },
+   "dataset": "gaussian_x3_blend, data realisations 2 to 5, each against its own committed Nautilus reference."
+  }
+ }
+}

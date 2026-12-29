@@ -191,6 +191,10 @@ A reviewer may always be stricter than the controls. Start one with
 applied this to a recorded solver decision. The controls passed three cases and
 the reviewer accepted none, because the timed batch was unlike a real search.
 
+[A one-hour shift on 29 December](https://github.com/PyAutoLabs/PyAutoBrain/blob/main/docs/research/metacognition_shift_2026_12_29/README.md)
+reviewed several claims by hand, including the first of the two Adaptation verdicts that the
+recommendation below asks for.
+
 ## Recommendation
 
 **Keep this a pilot, run on request. Do not make it a recurring process yet.** This is a

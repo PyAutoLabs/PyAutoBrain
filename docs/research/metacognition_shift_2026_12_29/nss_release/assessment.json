@@ -1,0 +1,121 @@
+{
+  "reviewer": "independent-reviewer-nss-release",
+  "purpose": "software",
+  "purpose_reason": "It asks whether a PyAutoFit release changed how the sampler af.NSS behaves. The three-Gaussian data are simulated and serve only as a test case.",
+  "observations": [
+    {
+      "text": "The proposed verdict follows the frozen rule. The release check accepted 12 of 22 judged runs, Wilson 95% interval 0.347 to 0.731, which I recomputed. Wave 2 accepted 158 of 250 on five datasets and 29 of 50 on data seed 1.",
+      "evidence": [
+        "autofit_inference@8927a0f9 results/release_checks/pyautofit_2026.12.20.1/judged.md",
+        "PyAutoInsight pr58 proposals/gaussian-x3-release-drift-nss-blend-release-check.md"
+      ]
+    },
+    {
+      "text": "Seed by seed the answer is much stronger than the rate. Recomputed from the raw rows, all 21 pairs agree in ln Z, the largest difference is 2.9e-12 nat, and all 21 likelihood evaluation counts are identical. ln Z scatters by 1.23 nat between seeds, so chance cannot explain this.",
+      "evidence": [
+        "autofit_inference@8927a0f9 results/release_checks/pyautofit_2026.12.20.1/results/searches/gaussian_x3_blend/data_seed1/nss/n_live_200_mcmc_steps_50/local_jax_cpu_fp64_cache_warm",
+        "autofit_inference@8927a0f9 results/searches/gaussian_x3_blend/data_seed1/nss/n_live_200_mcmc_steps_50/ral_jax_cpu_fp64_cache_warm",
+        "autofit_inference@8927a0f9 results/local_checks/nss_release_paired_review/review.md"
+      ]
+    },
+    {
+      "text": "The two sets are separate runs, not copies. They record different hosts, PyAutoFit commits (df6d218f and 6bbd287f), JAX versions (0.10.2 and 0.12.0.1) and wall times, none is marked resumed, and the last digits of ln Z differ in 20 of 21 pairs.",
+      "evidence": [
+        "the same two row directories"
+      ]
+    },
+    {
+      "text": "The release check reused wave-2 search seeds, so its 22 runs are not new independent draws. The proposal's 55% chance of missing a fall to 40% applies to fresh seeds. For the 21 seeds that ran, no run changed its accept or reject result.",
+      "evidence": [
+        "PyAutoInsight pr58 proposals/gaussian-x3-release-drift-nss-blend-release-check.md",
+        "autofit_inference@8927a0f9 results/local_checks/nss_release_paired_review/review.md"
+      ]
+    },
+    {
+      "text": "The proposal predates the paired table, which merged on 2026-12-25. It mentions the comparison only as something not used, so the choice it puts to the human leaves out the strongest evidence.",
+      "evidence": [
+        "PyAutoInsight pr58 proposals/gaussian-x3-release-drift-nss-blend-release-check.md",
+        "PyAutoMind complete/2026/12/insight-nss-release-pairing-nss-release-paired-review-20261225-0929.md"
+      ]
+    },
+    {
+      "text": "Between the two commits the only NSS source change is the number_of_cores default and its warning. The shared fitness and prior code changed much more, and the paired runs did exercise the parts this model uses.",
+      "evidence": [
+        "PyAutoFit git diff df6d218f..6bbd287f autofit/non_linear/search/nest/nss autofit/non_linear/fitness.py autofit/mapper/prior"
+      ]
+    },
+    {
+      "text": "Uncited evidence on a later PyAutoFit (4a08ecce, after release 2026.12.25.1) with new seeds 100 to 119 gives 13 of 20 accepted at the same setting and dataset. That agrees with wave 2. Its ln Z scatter is 1.78 nat, driven partly by one run wrong by 6.5 nat, and no seed overlaps wave 2, so it cannot be paired.",
+      "evidence": [
+        "autofit_inference@8927a0f9 wiki/research/adaptation_nss_settings_blend.md",
+        "autofit_inference@8927a0f9 results/settings_trials/2026-12-27_nss"
+      ]
+    },
+    {
+      "text": "Consistent does not mean reliable. At this setting NSS misses the evidence limit of 1 nat in 92 of 250 wave-2 runs, because one run scatters by about 1.1 nat. Accept or reject is therefore a noisy measure of a release change.",
+      "evidence": [
+        "PyAutoInsight knowledge/nss-fast-but-misses-evidence.md",
+        "autofit_inference@8927a0f9 wiki/research/adaptation_nss_settings_blend.md"
+      ]
+    }
+  ],
+  "assumptions": [
+    "Inferred: seeds 21 to 29 would also have matched. Wave 2 accepted seed 21, and 16 of seeds 0 to 29, which the card's 30-run rule would also call consistent.",
+    "Inferred: data seeds 2 to 5 behave as data seed 1 did, although the 158 of 250 baseline includes them and the release check did not run them.",
+    "Inferred: blackjax did not differ in a way that matters. The rows do not record its version."
+  ],
+  "checks": {
+    "convergence": "NSS exposes no convergence test, so every row is not_assessed. This does not affect a same-seed comparison.",
+    "sample": "21 paired seeds, one simulated dataset, one setting (200 live points, 50 steps), CPU at 64-bit precision.",
+    "priors": "Uniform and log-uniform priors with an ordering assertion, the same in both sets. Other prior types were not run.",
+    "tests": "The paired table is a check on committed rows. I found no automated test that repeats it at each release."
+  },
+  "conclusion": "Supported, and more strongly than the proposal says. The rate alone is weak evidence, as it states. The merged paired rows show that PyAutoFit 2026.12.20.1 did not change NSS on the 21 seeds run on data seed 1: ln Z agrees to 3e-12 nat with identical evaluation counts. This meets the second card's frozen rule of 19 of 21 within 0.01 nat. It covers one dataset, one setting, CPU at 64-bit precision and that release, not later releases, speed, GPU, or whether NSS evidences are accurate.",
+  "cases": [],
+  "uncertainties": [
+    "The other four blend datasets behind the 158 of 250 were not run at the release, including data seed 2, where wave-2 search seeds 37 and 46 failed completely.",
+    "GPU, 32-bit precision, chunk_size, other priors, resumed runs and the default of 5 steps were not compared.",
+    "Newer releases exist, up to 2026.12.25.1, and shared prior and fitness code changed after 2026.12.20.1. No same-seed comparison covers them.",
+    "The reference ln Z is pooled long Nautilus runs, not an exact answer. Dynesty disagreed with it by up to 4.7 nat on data seed 1. This limits what accepted means, not the paired result."
+  ],
+  "experiment": {
+    "hypothesis": "At PyAutoFit 2026.12.20.1, af.NSS gives the same ln Z as wave 2 on the four blend datasets the release check left out.",
+    "change": "Only the PyAutoFit commit is meant to change: the 2026.12.20.1 tag against the committed wave-2 rows at df6d218f. Run search seeds 0 to 3 on data seeds 2, 3, 4 and 5, and the two failed seeds 37 and 46 on data seed 2. If a pair differs, rerun that seed at df6d218f on the same machine and JAX, to separate the release from the machine.",
+    "measure": "Difference in log_evidence and in likelihood_evals for each pair. Pairs agree within 0.01 nat, the tolerance of the paired card. The 1 nat acceptance limit is not changed.",
+    "hold_fixed": [
+      "sampler settings",
+      "search seeds",
+      "data and priors",
+      "reference",
+      "precision",
+      "device type"
+    ],
+    "overturns_if": "Any pair differs by more than 0.01 nat and the rerun at df6d218f on the same machine matches the wave-2 row.",
+    "supports_if": "All 18 pairs agree within 0.01 nat.",
+    "stop": "Stop after the 18 pairs and any reruns, or at 30 minutes. If fewer than 15 pairs finish, or a mismatch has no rerun, the result is unclear.",
+    "targets": null,
+    "accuracy_limit": 1.0,
+    "card": {
+      "compute": {
+        "packets": 0,
+        "partition": "none",
+        "cpu-hours": 0,
+        "gpu-hours": 0
+      },
+      "proposer": "protocol",
+      "routes": [
+        "insight"
+      ],
+      "limits": {
+        "wall-minutes": 30,
+        "memory-gb": 8,
+        "threads": 12
+      },
+      "runs": {
+        "enough": 18,
+        "why": "Same-seed pairs carry almost no noise (3e-12 nat on data seed 1), so four seeds per dataset show a change that affects ordinary runs. The two failed seeds test the hardest known cases. At about 83 s each on the laptop, 18 runs take about 25 minutes."
+      },
+      "dataset": "gaussian_x3_blend data seeds 2 to 5 (simulated)"
+    }
+  }
+}

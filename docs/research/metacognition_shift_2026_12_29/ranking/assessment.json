@@ -1,0 +1,100 @@
+{
+ "reviewer": "independent-session-ranking",
+ "purpose": "software",
+ "purpose_reason": "It asks which PyAutoFit search to recommend. The three Gaussians are a simulated test case, and another problem would serve as well.",
+ "observations": [
+  {
+   "text": "The ranking numbers are correct. Recomputed from the 250 committed rows, NSS took 32.8 s per accepted answer and Nautilus (100 live points, numpy) 246.7 s. The README intervals do not overlap: 30 to 36 s and 242 to 251 s (README.md lines 280-281).",
+   "evidence": [
+    "runs",
+    "ranking"
+   ]
+  },
+  {
+   "text": "One NSS run was right in 158 of 250 attempts (63 %, Wilson 57 to 69 %). Nautilus was right in 250 of 250. The realisations agree: NSS passed 29, 31, 34, 31 and 33 of 50.",
+   "evidence": [
+    "runs",
+    "ranking"
+   ]
+  },
+  {
+   "text": "Nothing in an NSS row says which runs are wrong. Convergence is not_assessed on all 250 rows and no ln Z error is recorded. The two runs that missed ln Z by about 2500 nat (realisation 2, seeds 37 and 46) have effective sample sizes of 1427 and 1437, like the good runs (median 1394). Wall per right answer charges for the wrong runs but assumes the user can tell which answer is right.",
+   "evidence": [
+    "runs"
+   ]
+  },
+  {
+   "text": "All 92 failures missed ln Z by more than 1 nat, and 90 failed on that alone. The mean error is near zero but the scatter is 1.11 nat, against 0.05 nat for Nautilus. For the posterior alone NSS passed 248 of 250, so the 63 % understates it there.",
+   "evidence": [
+    "runs"
+   ]
+  },
+  {
+   "text": "NSS wins on time although it makes far more likelihood calls: a median of 2.11 million per run against 19,150. Per right answer that is 3.34 million against 19,232, or 174 times more. One call here takes about 24 microseconds.",
+   "evidence": [
+    "runs"
+   ]
+  },
+  {
+   "text": "The ranking orders searches within the evidence task only. On the same problem MultiStartProdigy takes 18 s per right point estimate (README.md line 230), and the protocol never ranks across tasks (protocol line 33).",
+   "evidence": [
+    "ranking"
+   ]
+  }
+ ],
+ "assumptions": [
+  "Inferred, not measured: if each extra likelihood call costs the same for both searches, the order reverses once a call costs about 64 microseconds more than here. At 39 ms, the CPU time of an HST MGE lens likelihood, NSS would need about 36 hours per right answer and Nautilus about 17 minutes. Batched calls would change the size of this.",
+  "Inferred by resampling the committed rows: averaging the evidence of 4 NSS runs (82 s) is within 1 nat about 88 % of the time, 8 runs (164 s) about 97 % and 12 runs (246 s) about 99 %. So NSS may still win on this cheap problem at equal reliability, by much less than 33 s against 247 s suggests."
+ ],
+ "checks": {
+  "convergence": "Not assessed on any of the 250 NSS rows, because PyAutoFit does not expose its stopping condition. Nautilus reported convergence on all 250.",
+  "sample": "One cheap 10-parameter problem with one peak after relabelling, 5 noise realisations and 50 seeds each. The control problem agrees (NSS 210 of 250, 24 s). In the 10-run pilots with exact answers, NSS passed 10 of 10 on the 20-parameter Gaussian, 0 of 10 at 50 parameters, where Nautilus with 400 live points passed 19 of 20, and 0 of 10 on the Rosenbrock problem, where Nautilus also failed.",
+  "priors": "Runs start from the full prior. The answer is long Nautilus runs, not NSS. Importance sampling on realisation 1 gives 138.874 +/- 0.010 nat against 138.853, so that reference is sound. The 50 steps were chosen after trials on this problem; the af.NSS default is 5.",
+  "tests": "21 of 21 seeds gave the same ln Z at release 2026.12.20.1, so the 63 % is still current. A later trial with 800 live points passed 19 of 20 against 13 of 20, at 45 s against 20 s per accepted answer on a shared machine."
+ },
+ "conclusion": "The numbers are right: NSS has the lowest expected wall time per right evidence on this problem. That does not make it the best search. A single run is wrong 37 % of the time with no warning, while Nautilus was right every time. The two were never compared at equal reliability. The lead also rests on a likelihood that costs almost nothing, so it does not support recommending NSS over Nautilus for real fits.",
+ "cases": [],
+ "uncertainties": [
+  "Whether NSS is still faster than Nautilus when both must be right equally often.",
+  "How far batching lowers the cost of NSS calls on an expensive likelihood on a CPU.",
+  "800 live points were tried on realisation 1 only, with 20 seeds.",
+  "Nautilus was right every time at 100 to 400 live points. Nobody tried a cheaper Nautilus setting, which might be faster and still reliable."
+ ],
+ "experiment": {
+  "hypothesis": "On the blended three Gaussians, NSS set up to be as reliable as a human requires is still faster per run than Nautilus with 100 live points.",
+  "change": "Raise the NSS live points from 200 to 800 and keep 50 steps. Run 60 new seeds, 12 on each of the 5 realisations. Alternate them with 10 Nautilus runs at 100 live points, 2 on each realisation, on the same core type.",
+  "measure": "The share of single runs that pass the gaussian_x3@2 judge, the wall time of every run whether right or wrong, and the likelihood calls. From the calls, report the cost per call at which the order reverses.",
+  "hold_fixed": [
+   "software",
+   "hardware",
+   "reference and judge"
+  ],
+  "overturns_if": "The NSS share is shown to be below the share the human set, or its median wall time per run is not below that of Nautilus.",
+  "supports_if": "The NSS share is shown to reach the share the human set, and its median wall time per run is below that of Nautilus with separate spreads.",
+  "stop": "Stop after the 60 NSS and 10 Nautilus runs. Do not add runs or change the settings after seeing a result. Anything else is unclear.",
+  "targets": "tolerance",
+  "accuracy_limit": null,
+  "card": {
+   "compute": {
+    "packets": 0,
+    "partition": "none",
+    "cpu-hours": 0,
+    "gpu-hours": 0
+   },
+   "proposer": "samplers-faculty",
+   "routes": [
+    "insight"
+   ],
+   "limits": {
+    "wall-minutes": 60,
+    "memory-gb": 8,
+    "threads": 2
+   },
+   "runs": {
+    "enough": 60,
+    "why": "59 runs without a failure settle a share of 0.95. For 0.9, 60 allow two failures. Nautilus already has 250 of 250, so its 10 runs only give its time on this machine. The 20 earlier runs suggest a true share near 0.95, so a set share of 0.95 could well end unclear."
+   },
+   "dataset": "gaussian_x3_blend, realisations 1 to 5, with the committed references."
+  }
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "reviewer": "independent-session",
+ "purpose": "software",
+ "purpose_reason": "It decides which likelihood backend the library picks on a CPU node. The datasets are simulated instrument presets used as test cases, and the question stands if any of them is swapped.",
+ "observations": [
+  {"text": "Every node rate in the claim is a projection: workers x 1.0 / time of one call. All five records say Basis: projected and that the efficiency is unmeasured. No row ran a full node.", "evidence": ["interferometer-delaunay", "interferometer-rectangular", "datacube-delaunay", "imaging-rectangular", "imaging-delaunay"]},
+  {"text": "The projected lead is 2.2x to 35x. The smallest are interferometer jvla (2.17x Delaunay, 2.29x rectangular) and datacube alma_high (2.89x).", "evidence": ["interferometer-delaunay", "interferometer-rectangular", "datacube-delaunay", "imaging-rectangular"]},
+  {"text": "One numba likelihood per core does not fit in memory for the largest cases. The rows give 78 and 84 workers at jvla, 67 at datacube alma_high, and 40 and 32 at imaging ao, on 236 cores.", "evidence": ["interferometer-delaunay", "interferometer-rectangular", "datacube-delaunay", "imaging-delaunay", "imaging-rectangular"]},
+  {"text": "JAX is charged 8 cores per call, but ran with --xla_cpu_multi_thread_eigen=false. On the exclusive interferometer node the 1-minute load around the sparse JAX rows was 1.0 to 1.6, so it probably used far fewer than 8 cores (inferred from load, not measured).", "evidence": ["interferometer-delaunay", "interferometer-rectangular"]},
+  {"text": "Recomputed bound: if JAX kept its 8-thread speed on 1 core, limited by memory, numba would still lead in all 18 projected cases, by 1.5x to 6.3x. The lead is 1.53x at interferometer-delaunay jvla.", "evidence": ["interferometer-delaunay", "interferometer-rectangular", "datacube-delaunay", "imaging-rectangular", "imaging-delaunay"]},
+  {"text": "The imaging arms were not run alike. The numba rows were measured on 2026.10.23.1 with jax 0.10.2 on 2026-10-25 and carried forward. The JAX rows ran on 2026-10-30 on another node, at load 74 to 92, with jax 0.11.2 and the flag. The earlier JAX rows, on the same node and day as numba, were 1.3x to 1.6x faster.", "evidence": ["imaging-rectangular", "imaging-delaunay"]},
+  {"text": "The numba median at interferometer-delaunay jvla comes from one warm call.", "evidence": ["interferometer-delaunay"]}
+ ],
+ "assumptions": [
+  "Numba and JAX lose the same share of speed when the node is full. Nothing measured this for JAX.",
+  "Each numba worker needs its own full memory. Whether forked workers share the precomputed operator is recorded as unknown.",
+  "Load average is a fair guide to how many cores JAX used (inferred)."
+ ],
+ "checks": {
+  "convergence": "Does not apply to a speed comparison at a fixed mesh. Source pixels are fixed per case.",
+  "sample": "19 cases in scope, one simulated dataset each. One, euclid rectangular, has no numba node rate. Datasets for groups, several galaxies, several exposures and natural-neighbour Delaunay are outside the scope although the claim says pixelized sources in general.",
+  "priors": "Numba is timed on random draws from the middle of the priors. JAX batches repeat one draw. Later search stages are not covered by these rows.",
+  "tests": "The records list every row as a parity match. No test measures a full node. Whole fits measured later cover numba on 1 to 32 cores for one likelihood only."
+ },
+ "conclusion": "The direction is probably right for most cases, and measured hst fits on 8 cores agree. The claim as written is not shown: every node rate is a projection, and the largest datasets have too small a lead to survive the unmeasured losses with confidence.",
+ "cases": [],
+ "uncertainties": [
+  "Speed lost by each backend when a whole node is busy. The only measured curve, numba on imaging-rectangular hst, falls to 0.28 at 32 cores, but it includes the sampler's own serial work.",
+  "How many cores one JAX call really uses, and its speed on 1, 2 or 4 cores.",
+  "JAX speed on 0.12 without the flag, which the library has required since release 2026.11.12.1. The flag was recorded to cost 18 to 50 percent on pixelized cells.",
+  "Real memory per numba worker after a fork."
+ ],
+ "experiment": {
+  "hypothesis": "On a full node, numba gives more likelihoods per second than the best JAX packing on the largest interferometer dataset.",
+  "change": "Fill one exclusive node with independent processes that start together: numba on 1 core each up to the memory limit, and JAX on 1, 2, 4 and 8 pinned cores each up to the core or memory limit.",
+  "measure": "Total completed likelihoods per second over a fixed window with all processes busy, with CPU seconds and peak memory per process. Also one process alone per arm, to give the efficiency.",
+  "hold_fixed": ["hardware", "precision", "software", "problem_size", "timing"],
+  "overturns_if": "Any JAX packing matches or beats numba in total likelihoods per second at interferometer-delaunay jvla.",
+  "supports_if": "Numba beats the best JAX packing at jvla in all three rounds, with separate spreads.",
+  "stop": "Stop after three rounds of every arm, or at the wall limit.",
+  "targets": null,
+  "accuracy_limit": null,
+  "card": {
+   "compute": {"packets": 1, "partition": "ral", "cpu-hours": 950, "gpu-hours": 0},
+   "proposer": "profiling-conductor",
+   "routes": ["pulse"],
+   "limits": {"wall-minutes": 240, "memory-gb": 900, "threads": 236},
+   "runs": {"enough": 3, "why": "Three rounds in rotated order show whether the arms separate. Each round already averages over dozens of processes."},
+   "dataset": "The simulated interferometer jvla preset with the Delaunay source at the standard size, using the same draws in both arms."
+  }
+ }
+}

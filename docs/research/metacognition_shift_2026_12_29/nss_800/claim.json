@@ -1,0 +1,41 @@
+{
+ "kind": "recovery",
+ "id": "nss-800-live-points",
+ "claim": "800 live points make af.NSS reliable on the blended three-Gaussian problem, where 200 are accepted 63% of the time.",
+ "improves": "PyAutoFit",
+ "decision": "How many live points to recommend for af.NSS when ln Z matters. The library default is 200.",
+ "producer": "adaptation-session-2026-12-27",
+ "evidence": {
+  "runs": "https://github.com/PyAutoLabs/autofit_inference/tree/8927a0f92da1c9ce020c2c776c615a19c47b5f25/results/settings_trials/2026-12-27_nss",
+  "plan": "https://github.com/PyAutoLabs/autofit_inference/blob/8927a0f92da1c9ce020c2c776c615a19c47b5f25/wiki/research/adaptation_nss_settings_blend.md",
+  "reference": "https://github.com/PyAutoLabs/autofit_inference/blob/8927a0f92da1c9ce020c2c776c615a19c47b5f25/results/reference/gaussian_x3_blend/jax_cpu/reference.json"
+ },
+ "method": "NSS",
+ "scope": [
+  "gaussian_x3_blend, data realisation 1",
+  "the other four data realisations"
+ ],
+ "tolerance": null,
+ "runs": [
+  {
+   "case": "gaussian_x3_blend, data realisation 1",
+   "truth": {
+    "kind": "reference",
+    "from": "three long Nautilus runs, pooled"
+   },
+   "start": "prior",
+   "setup": {
+    "software": "PyAutoFit 4a08ecce, jax 0.12.2, fp64, CPU",
+    "settings": "800 live points, 50 MCMC steps, num_delete 50"
+   },
+   "trials": 20,
+   "recovered": 19,
+   "left_out": 1,
+   "width_ratio": [
+    0.961,
+    1.029
+   ],
+   "evidence": "runs"
+  }
+ ]
+}

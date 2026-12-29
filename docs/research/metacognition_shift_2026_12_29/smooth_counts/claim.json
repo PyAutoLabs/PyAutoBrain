@@ -1,0 +1,75 @@
+{
+ "kind": "recovery",
+ "id": "smooth-counts-default",
+ "claim": "Counting rays smoothly in Adapt regularization makes gradient searches find the best fit without harming the lens parameters, so it is on by default for every Adapt scheme and mesh.",
+ "improves": "PyAutoArray",
+ "decision": "smooth_counts=True as the default of Adapt, AdaptPower, AdaptSplit, AdaptSplitPower, both Zeroth variants, BrightnessZeroth and the two Matern adapt kernels.",
+ "producer": "session-2026-12-28",
+ "evidence": {
+  "tests": "https://github.com/PyAutoLabs/PyAutoArray/pull/799",
+  "default": "https://github.com/PyAutoLabs/PyAutoArray/pull/802",
+  "record": "PyAutoMind/complete/2026/12/smooth-ray-counts-default.md"
+ },
+ "method": "L-BFGS",
+ "scope": [
+  "RTU mesh with Adapt, one simulated lens",
+  "Delaunay mesh with AdaptSplit, one simulated lens",
+  "DelaunayNN mesh with AdaptSplit, one simulated lens",
+  "ranked rectangular meshes with Adapt",
+  "a real lens"
+ ],
+ "tolerance": null,
+ "runs": [
+  {
+   "case": "RTU mesh with Adapt, one simulated lens",
+   "truth": {
+    "kind": "reference",
+    "from": "the best log posterior that L-BFGS or Adam found with the same option"
+   },
+   "start": null,
+   "setup": {
+    "software": "PyAutoArray#799 branch, PyAutoLens likelihood",
+    "settings": "SciPy L-BFGS, 12 starts, smooth_counts=True"
+   },
+   "trials": 12,
+   "recovered": 11,
+   "left_out": null,
+   "width_ratio": null,
+   "evidence": "tests"
+  },
+  {
+   "case": "Delaunay mesh with AdaptSplit, one simulated lens",
+   "truth": {
+    "kind": "reference",
+    "from": "the best log posterior that L-BFGS or Adam found with the same option"
+   },
+   "start": null,
+   "setup": {
+    "software": "PyAutoArray#799 branch, PyAutoLens likelihood",
+    "settings": "SciPy L-BFGS, 12 starts, smooth_counts=True"
+   },
+   "trials": 12,
+   "recovered": 1,
+   "left_out": null,
+   "width_ratio": null,
+   "evidence": "default"
+  },
+  {
+   "case": "DelaunayNN mesh with AdaptSplit, one simulated lens",
+   "truth": {
+    "kind": "reference",
+    "from": "the best log posterior that L-BFGS or Adam found with the same option"
+   },
+   "start": null,
+   "setup": {
+    "software": "PyAutoArray#799 branch, PyAutoLens likelihood",
+    "settings": "SciPy L-BFGS, 12 starts, smooth_counts=True"
+   },
+   "trials": 12,
+   "recovered": 1,
+   "left_out": null,
+   "width_ratio": null,
+   "evidence": "default"
+  }
+ ]
+}

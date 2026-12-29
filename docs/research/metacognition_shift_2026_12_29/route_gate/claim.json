@@ -1,0 +1,305 @@
+{
+ "id": "interferometer-route-gate",
+ "claim": "The two-constant cost model picks the faster of the numba direct_conv and FFT routes for the curvature of an interferometer inversion.",
+ "improves": "PyAutoArray",
+ "decision": "The default route of a NumPy single-mapper interferometer inversion.",
+ "producer": "session-2026-10-15",
+ "evidence": {
+  "decision": "https://github.com/PyAutoLabs/PyAutoPulse/blob/main/decisions/interferometer-route-gate-cost-model.md",
+  "rows": "https://github.com/PyAutoLabs/autolens_profiling/tree/50339807e5993a5fd428aa3c6ffa8e527184930a/results/interferometer"
+ },
+ "scope": [
+  "sma delaunay, RAL",
+  "alma delaunay, RAL",
+  "alma_high delaunay, RAL",
+  "jvla delaunay, RAL",
+  "sma rectangular, RAL",
+  "alma rectangular, RAL",
+  "alma_high rectangular, RAL",
+  "jvla rectangular, RAL",
+  "a user mask with an extent outside 70 to 341 pixels"
+ ],
+ "baseline": "the other route",
+ "candidate": "the route the model picks",
+ "metric": {
+  "name": "whole likelihood call",
+  "unit": "s",
+  "better": "lower"
+ },
+ "accuracy": null,
+ "intended": {},
+ "runs": [
+  {
+   "arm": "the other route",
+   "case": "sma delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [70, 70]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.5899703910108656,
+   "median": 0.653506941976957,
+   "high": 0.6570354109862819,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "sma delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [70, 70]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.2078596040373668,
+   "median": 0.27172407746547833,
+   "high": 0.2818605019710958,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "alma delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [140, 140]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 2.33963496692013,
+   "median": 2.3443911130307242,
+   "high": 2.376529922010377,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "alma delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [140, 140]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.7524749590083957,
+   "median": 0.7524749590083957,
+   "high": 0.7926390069769695,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "alma_high delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [280, 280]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 7.874019147013314,
+   "median": 7.874019147013314,
+   "high": 7.916508817928843,
+   "repeats": 9,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "alma_high delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [280, 280]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 9.317789906985126,
+   "median": 9.324625948502216,
+   "high": 9.34701696189586,
+   "repeats": 9,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "jvla delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [700, 700]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 300.6906930390978,
+   "median": 301.8023790939478,
+   "high": 303.48453326907475,
+   "repeats": 4,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "jvla delaunay, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1280 source pixels, extent [700, 700]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 63.837274734978564,
+   "median": 63.837274734978564,
+   "high": 63.89393525896594,
+   "repeats": 4,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "sma rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [70, 70]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.5458659779978916,
+   "median": 0.5710644600330852,
+   "high": 3.243810427025892,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "sma rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [70, 70]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.18919242394622415,
+   "median": 0.22903918352676556,
+   "high": 0.2328071380034089,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "alma rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [140, 140]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 2.1562629300169647,
+   "median": 2.196245672996156,
+   "high": 2.69450240500737,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "alma rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [140, 140]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 0.8382049970095977,
+   "median": 0.875092359026894,
+   "high": 0.9016679259948432,
+   "repeats": 19,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "alma_high rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [280, 280]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 10.51299877394922,
+   "median": 10.564572300994769,
+   "high": 10.564572300994769,
+   "repeats": 9,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "alma_high rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [280, 280]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 8.916621259064414,
+   "median": 8.917345540015958,
+   "high": 8.932883315021172,
+   "repeats": 9,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the other route",
+   "case": "jvla rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [700, 700]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 409.8288613910554,
+   "median": 412.2558120880276,
+   "high": 412.2558120880276,
+   "repeats": 4,
+   "accuracy": null,
+   "evidence": "rows"
+  },
+  {
+   "arm": "the route the model picks",
+   "case": "jvla rectangular, RAL",
+   "setup": {
+    "hardware": "euclid-ral-compute-10-3",
+    "precision": "fp64",
+    "software": "PyAutoArray 0f12fac7",
+    "problem_size": "1225 source pixels, extent [700, 700]",
+    "timing": "whole call, one thread, first call dropped"
+   },
+   "low": 61.35697808302939,
+   "median": 61.35697808302939,
+   "high": 61.59374663501512,
+   "repeats": 4,
+   "accuracy": null,
+   "evidence": "rows"
+  }
+ ]
+}

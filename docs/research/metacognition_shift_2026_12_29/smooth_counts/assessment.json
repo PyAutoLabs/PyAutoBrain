@@ -1,0 +1,115 @@
+{
+ "reviewer": "independent-reviewer-smooth-counts",
+ "purpose": "software",
+ "purpose_reason": "It asks whether a library default makes our optimiser work and leaves recovered parameters alone. The simulated lens is only the test case: another lens would serve as well.",
+ "observations": [
+  {
+   "text": "RTU with Adapt, one simulated lens: L-BFGS starts within 1 of the best of their own arm rose from 3 to 11 of 12, against a rule of at least 4 more set before the runs. Runs stopped by an error or the call limit fell from 10 to 0. The claim file leaves out the 3 of 12.",
+   "evidence": [
+    "tests"
+   ]
+  },
+  {
+   "text": "In the same test Adam, the other gradient search, succeeded from 0 of 12 starts with either option. The claim says gradient searches; the gain is for SciPy L-BFGS only.",
+   "evidence": [
+    "tests"
+   ]
+  },
+  {
+   "text": "Leapfrog acceptance on RTU rose at every step size: 0.42 to 0.77, 0.73 to 0.97, 0.71 to 0.997. It stayed higher in a control with a shared centre and scaling. No full gradient sampler was compared off and on.",
+   "evidence": [
+    "tests"
+   ]
+  },
+  {
+   "text": "Delaunay with AdaptSplit: 1 of 12 starts off and 1 of 12 on. The pull request says that by the rule set beforehand it does not make either search work. The largest jumps did fall, from 61-69 to 1.5-2.2.",
+   "evidence": [
+    "default"
+   ]
+  },
+  {
+   "text": "DelaunayNN with AdaptSplit: 1 of 12 off and 1 of 12 on, and the record says the optimiser is not helped on either mesh. Each arm is scored against its own best start, so 1 of 12 is the lowest score possible: no other start agreed with the best one.",
+   "evidence": [
+    "record"
+   ]
+  },
+  {
+   "text": "Lens parameters: two Nautilus seeds per option on the one RTU lens. All moved by at most 0.4 sigma. The Einstein radius went from 1.2008-1.2009 to 1.2015 (true 1.2, error 0.0018), so slightly away from the truth but within one error. No limit for harm was set beforehand.",
+   "evidence": [
+    "tests"
+   ]
+  },
+  {
+   "text": "Both the pull request and the record say that a real lens was not tested, and the record asks for one before the release. The claim lists a real lens in its scope.",
+   "evidence": [
+    "default",
+    "record"
+   ]
+  },
+  {
+   "text": "The option changes the regularization and so the evidence: +3.3 in whole RTU fits, -6.4 at fixed settings in a PyAutoLens AdaptSplit test. A higher best score with it on is therefore not proof of a better search.",
+   "evidence": [
+    "record"
+   ]
+  }
+ ],
+ "assumptions": [
+  "Inferred: the RTU test used the priors and starts of the later Delaunay scripts, because the plan says the starts and settings were the same. The RTU scripts themselves are not committed.",
+  "Inferred: the fade added by PyAutoArray#805 leaves the RTU result as it was. #805 reports no change at six RTU models, and a rerun recorded in PyAutoMind/active/make_delaunay_smooth.md line 301 again gave 11 of 12 with it on. No rerun with it off was found.",
+  "Inferred: the best L-BFGS score on RTU is the true maximum. No independent search of the same target is recorded."
+ ],
+ "checks": {
+  "convergence": "RTU: 0 of 12 runs with the option on stopped on an error or the call limit. Delaunay, recomputed from rows on an unmerged branch: with it on, 7 of 12 Delaunay and 4 of 12 DelaunayNN runs ended ABNORMAL and 3 more DelaunayNN runs hit the call limit. A Nelder-Mead polish of DelaunayNN reached 1903.2, above the 1901.2 used as its best, so against that reference 0 of 12 starts succeed.",
+  "sample": "One simulated lens, one noise draw, 1528 pixels, no lens light. In the Delaunay scripts the mass centre is fixed at the truth and the adapt image is the noiseless true image. No search was run on the ranked rectangular meshes, on the Matern, Power or Zeroth schemes off against on, or on a real lens.",
+  "priors": "The 12 starts are random, but from the middle 70% of narrow priors around the truth (Einstein radius 1.1 to 1.3 for a true 1.2), read from the Delaunay scripts and inferred for RTU. They are not starts from a normal full prior.",
+  "tests": "The unit tests show that the signal does not jump on a small example, that NumPy, numba and JAX agree, and that all nine schemes use the option. None runs a search or checks lens parameters. The workspace scripts that pin likelihoods use equal inner and outer coefficients, where the option has no effect."
+ },
+ "conclusion": "Not supported as worded. Smooth counts clearly remove one cause of jumps, and on one simulated RTU lens they take L-BFGS from 3 to 11 of 12 starts with no visible harm to the lens. On Delaunay and DelaunayNN the same test found no gain (1 of 12 before and after), Adam never succeeded, and no search was run on the ranked meshes. No harm to the lens rests on two seeds of one lens. The default may still be reasonable as the removal of a known jump, which is a different argument from the one claimed: later step scans that the decision does not cite mostly favour it.",
+ "cases": [],
+ "uncertainties": [
+  "The raw rows and scripts of the RTU searches, the trajectories and the four Nautilus fits are not committed anywhere I found, so 3 of 12, 11 of 12 and 0.4 sigma cannot be recomputed.",
+  "Ranked rectangular meshes keep their own jumps: 3.54 with the counts held fixed (adaptation_gradient_rectangular.md line 210), and the gradient check still fails for a group and for several galaxies after #802 (adaptation_gradient_rectangular_several_galaxies.md line 31).",
+  "Evidence for the default that it does not cite: the largest irregularity fell from 125 to 2.9 for group Delaunay and from 2.7 to 1.1 for group rectangular (adaptation_group_pixelized_properties.md line 217), and interferometer rectangular steps are at most 0.035 against 0.9 with whole counts (adaptation_interferometer_properties.md line 230). No fit was run in either.",
+  "The default as merged in #802 added a jump of its own, up to 0.58, when the last ray leaves a pixel. #805 repaired it the same day, so the code in use is not exactly the code tested.",
+  "Whether the small move of the Einstein radius is noise or a bias cannot be told from one noise draw."
+ ],
+ "experiment": {
+  "hypothesis": "On new simulated lenses, smooth counts let more L-BFGS starts reach the best fit on RTU with Adapt, and leave the lens parameters as close to the simulated truth.",
+  "change": "Run smooth_counts off and on, on four new simulated lenses that differ in source, lens and noise draw, one at HST resolution. Free the mass centre, draw the 12 starts from the usual wide priors, and take the adapt image from an earlier fit and not from the truth.",
+  "measure": "For each lens and option: the starts of 12 that end within 1 of the best log posterior, where the best comes from a Nautilus fit polished by Nelder-Mead and not from L-BFGS; and each lens parameter of the Nautilus fit against its simulated value, in units of its error.",
+  "hold_fixed": [
+   "software",
+   "settings",
+   "starts",
+   "RTU mesh and Adapt priors",
+   "data of each lens"
+  ],
+  "overturns_if": "The option gains at least 4 of 12 starts on fewer than three of the four lenses, or it moves any lens parameter by more than 1 sigma and further from the truth.",
+  "supports_if": "The option gains at least 4 of 12 starts on three or more lenses, and no lens parameter moves by more than 1 sigma away from the truth.",
+  "stop": "Stop after four lenses, two options and 12 starts each, with one Nautilus fit per lens and option. Do not add lenses or starts after seeing a result.",
+  "targets": "truth",
+  "accuracy_limit": null,
+  "card": {
+   "compute": {
+    "packets": 8,
+    "partition": "ral",
+    "cpu-hours": 120,
+    "gpu-hours": 0
+   },
+   "proposer": "samplers-faculty",
+   "routes": [
+    "insight"
+   ],
+   "limits": {
+    "wall-minutes": 720,
+    "memory-gb": 8,
+    "threads": 2
+   },
+   "runs": {
+    "enough": 96,
+    "why": "12 paired starts for each of 4 lenses and 2 options, with the gain of 4 starts used before. The cost is a guess from the 100 to 900 s per start of the Delaunay rows, not a measurement."
+   },
+   "dataset": "Four new simulated Euclid-like and HST-like lenses with known parameters. No real data."
+  }
+ }
+}

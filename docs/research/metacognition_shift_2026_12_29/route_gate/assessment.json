@@ -1,0 +1,114 @@
+{
+  "reviewer": "independent-route-gate-reviewer",
+  "purpose": "software",
+  "purpose_reason": "The question is which of two numerically equal code paths runs faster, and it sets a PyAutoArray default. The simulated sources are test cases: another source leaves the question unchanged.",
+  "observations": [
+    {
+      "text": "The model picks the slower route at delaunay alma_high on the quiet node: FFT 9.325 s against direct_conv 7.874 s, 1.18x slower, ranges separate (runtime.json lines 373 and 329).",
+      "evidence": [
+        "rows"
+      ]
+    },
+    {
+      "text": "The same miss appears on a second host under load, euclid-ral-compute-1: default 11.301 s and forced FFT 11.267 s against direct_conv 8.777 s, about 1.29x (history/2026.10.25.1_2026-10-28/runtime.json lines 287, 373, 329).",
+      "evidence": [
+        "rows"
+      ]
+    },
+    {
+      "text": "At the other seven measured cells the model picks the faster route on the quiet node, by 1.18x (rectangular alma_high) to 6.7x (rectangular jvla).",
+      "evidence": [
+        "rows"
+      ]
+    },
+    {
+      "text": "The two routes agree to 1.2e-7 nats or better in every runtime row, so a wrong pick costs time and not accuracy.",
+      "evidence": [
+        "rows"
+      ]
+    },
+    {
+      "text": "The decision reports 9 of 9 correct picks, but those nine points are the ones the two constants were fitted to. Its three other cells had no NumPy FFT timing and used the JAX route as a proxy.",
+      "evidence": [
+        "decision"
+      ]
+    },
+    {
+      "text": "Recomputed from 30 earlier RAL breakdown rows that the decision does not cite (September 2026, full kernel): the two-constant model picks the slower route in 3 (delaunay alma r5.0, 1.13x; rectangular alma n1024, 1.27x; rectangular alma_high r2.0, 1.20x on a loaded node). The old gate of 60 picks wrongly in 1 of the same 30.",
+      "evidence": [
+        "rows"
+      ]
+    },
+    {
+      "text": "The decision names a paired timing that contradicts the chosen route as a reason to revisit it. The alma_high delaunay rows are such a timing.",
+      "evidence": [
+        "decision",
+        "rows"
+      ]
+    }
+  ],
+  "assumptions": [
+    "The work fraction f of the symmetric kernel at alma_high delaunay is inferred, not recorded: the pick of FFT requires f above 0.30 with the shipped constants.",
+    "The three earlier misses are for the full kernel. The shipped model now scales direct_conv by min(1, 1.32 f), so it may route them correctly today. This was not checked.",
+    "The extra solve time on the sma dataset with its new noise is common to both routes, so the sma picks should hold."
+  ],
+  "checks": {
+    "convergence": "Does not apply: both routes compute the same matrix, and the rows record agreement to 1.2e-7 nats.",
+    "sample": "Eight cells, one simulated dataset each, at two source sizes (1280 and 1225) and four extents. Most lie far from the crossover, where any sensible rule is right. Both alma_high cells lie near it, and one is wrong. No run in the claim covers the last scope entry, although rows at extents 40, 400 and 700 exist.",
+    "priors": "Does not apply to the timing. The instances are drawn from the central 0.4 to 0.6 of each prior.",
+    "tests": "test_factory.py pins 12 points, 9 of them the calibration points. It passes no mask, so it tests the full-kernel model and not the shipped one with the symmetric factor. It holds none of the RAL rows."
+  },
+  "conclusion": "As a general statement the claim is false: at delaunay alma_high, inside the calibrated extents, the model picks the slower route by 1.18x on a quiet node and about 1.29x on a loaded one. It picks the faster route in the other seven measured cells. It is a useful heuristic away from the crossover and unproven near it.",
+  "cases": [
+    "sma delaunay, RAL",
+    "alma delaunay, RAL",
+    "jvla delaunay, RAL",
+    "sma rectangular, RAL",
+    "alma rectangular, RAL",
+    "alma_high rectangular, RAL",
+    "jvla rectangular, RAL"
+  ],
+  "uncertainties": [
+    "How wide the band of source sizes with a wrong pick is, at 280 pixels and at other extents.",
+    "Whether the error comes from the laptop constants, from the FFT work estimate or from the symmetric kernel factor.",
+    "Which route is faster on a laptop today: the calibration timings predate the symmetric kernel."
+  ],
+  "experiment": {
+    "hypothesis": "At an extent of 400 pixels, outside the calibrated range, the shipped model picks the faster route at every source size across the crossover.",
+    "change": "Vary only the Delaunay source pixels: 1500, 2250, 3000 and 3750, on alma_high with a 5.0 arcsec mask.",
+    "measure": "Whole likelihood call for the default, forced direct_conv and forced FFT routes, each repeat recorded, with the route picked, nnz, work fraction, both predicted times and the log likelihood difference.",
+    "hold_fixed": [
+      "hardware",
+      "precision",
+      "software",
+      "timing"
+    ],
+    "overturns_if": "At any of the four sizes the picked route is slower and the two ranges are separate.",
+    "supports_if": "The picked route is faster with separate ranges at all four sizes, and each route is picked at least once.",
+    "stop": "Stop after the four sizes, or after 180 minutes.",
+    "targets": "sample",
+    "accuracy_limit": null,
+    "card": {
+      "compute": {
+        "packets": 1,
+        "partition": "ral",
+        "cpu-hours": 708,
+        "gpu-hours": 0
+      },
+      "proposer": "profiling-conductor",
+      "routes": [
+        "pulse"
+      ],
+      "limits": {
+        "wall-minutes": 180,
+        "memory-gb": 32,
+        "threads": 1
+      },
+      "runs": {
+        "enough": 9,
+        "why": "Matches the repeats of the alma_high rows, whose ranges were separate."
+      },
+      "dataset": "The simulated alma_high dataset with a 5.0 arcsec mask (extent 400 pixels)."
+    }
+  }
+}
