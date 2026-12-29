@@ -27,8 +27,8 @@ no experiment was filed.
 
 ## 1. NSS release check (waiting for a ruling)
 
-[PyAutoInsight#58](https://github.com/PyAutoLabs/PyAutoInsight/pull/58) proposes that
-`af.NSS` at PyAutoFit 2026.12.20.1 is accepted at a rate consistent with wave 2.
+[PyAutoInsight#58](https://github.com/PyAutoLabs/PyAutoInsight/pull/58) (merged, not yet ruled on)
+proposes that `af.NSS` at PyAutoFit 2026.12.20.1 is accepted at a rate consistent with wave 2.
 
 **Supported, by better evidence than the proposal uses.** It rests on 12 of 22 runs
 accepted, a 95% interval of 35 to 73%, which is weak. The same seeds were also run in wave
@@ -114,7 +114,8 @@ from 1.78 to 0.51 nat.
 - The runs used 50 steps. The library default is 5, so raising live points alone is not
   what was tested.
 - With 200 live points, ln Z on a 50-parameter Gaussian is 14 to 18 nat too high on all 10
-  seeds. Whether 800 helps with that error is unknown.
+  seeds. Whether 800 helps with that error is unknown. PyAutoInsight's ready card
+  `tasks/nss_evidence_bias_d20.md` asks whether that error exists at 20 parameters.
 
 This bears on PyAutoMind's `draft/feature/autofit_inference/nss_800_live_points_next_wave.md`,
 which plans 800 for the next wave. That wave would supply the missing evidence, so this is
