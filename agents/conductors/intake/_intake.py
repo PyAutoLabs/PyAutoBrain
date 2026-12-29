@@ -1741,10 +1741,10 @@ def census(mind: Path) -> dict:
                 "witness": header.get("witness", ""),
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
-                # The gate it declares (`Blocked-by:` / `Status: blocked`),
-                # else "". Never looked up: a closed gate is cleared in the
-                # prompt, so every checkout renders the same page.
-                "blocked": declared_blocked(declared_header(text)) or "",
+                # The gate it declares (`Blocked-by:`, `Gate:` or `Status:
+                # blocked`), else "". Never looked up: a closed gate is cleared
+                # in the prompt, so every checkout renders the same page.
+                "blocked": _declared_gate(text),
                 # Where it can run. Absent reads as `any` here (the attended
                 # reading); an unattended pick excludes it.
                 "lane": _lane_of(header),
@@ -2315,6 +2315,20 @@ def _registry_payload(e: dict, key: str, verb: str) -> str:
             f"{e['slug']} — its record is in {key}.md")
 
 
+def _declared_gate(text: str) -> str:
+    """What the prompt says it waits for, as `<header key>: <value>`, else ""."""
+    header = declared_header(text)
+    return declared_blocked(header) or (f"Gate: {header['gate']}" if header["gate"] else "")
+
+
+def _gate_label(r: dict) -> str:
+    """`⏸ waits for: <gate>` for a prompt which declares a gate, else ""."""
+    key, _, gate = (r.get("blocked") or "").partition(": ")
+    if key in ("Blocked-by", "Gate"):
+        return f"⏸ waits for: {_clip(gate)}"
+    return "⏸ blocked" if key else ""
+
+
 def _bullet(r: dict) -> str:
     """One backlog prompt as a row — the phone-readable unit of this page.
 
@@ -2330,6 +2344,8 @@ def _bullet(r: dict) -> str:
     head = f"<a href=\"{r['path']}\">{_summary_label(r['title'])}</a>"
     if facets:
         head += f" — {facets}"
+    if r.get("blocked"):
+        head += f" — {_summary_label(_gate_label(r))}"
     return _task_row(head, f"Use the start-dev skill. {r['path']}")
 
 
@@ -2409,6 +2425,12 @@ def _recent_link(e: dict) -> str:
 
 EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
                       "— continue the epic rather than starting one standalone.")
+
+
+def _highest_priority(records: list) -> list:
+    """The prompts filed as `high` which can start: one that declares a gate
+    is left out, as in `_fits_a_slot`. The Backlog lists it, marked."""
+    return [r for r in records if r["priority"] == "high" and not r.get("blocked")]
 
 
 def _fits_a_slot(records: list) -> list:
@@ -2603,7 +2625,7 @@ def render_dashboard(c: dict) -> str:
     members = _epic_members(c)
     standalone = [r for r in records if not r.get("epic")]
     pickable = _unflagged(c, standalone)
-    high = [r for r in pickable if r["priority"] == "high"]
+    high = _highest_priority(pickable)
     quick = _fits_a_slot(pickable)
     for title, note, rows in (
         ("Highest priority", "filed as `high`", high),
@@ -3129,6 +3151,8 @@ def render_dashboard_html(c: dict) -> str:
             *(_summary_label(x) for x in (r["target"], r["difficulty"],
                                           r["autonomy"], r["priority"])),
             work_type=r["work_type"])
+        if r.get("blocked"):
+            text += f'<span class="facets">{_summary_label(_gate_label(r))}</span>'
         return _html_task(text, _prompt_payload(r["path"]),
                           star(r["path"], r["title"]))
 
@@ -3225,7 +3249,7 @@ def render_dashboard_html(c: dict) -> str:
     members = _epic_members(c)
     standalone = [r for r in records if not r.get("epic")]
     pickable = _unflagged(c, standalone)
-    high = [r for r in pickable if r["priority"] == "high"]
+    high = _highest_priority(pickable)
     quick = _fits_a_slot(pickable)
     for title, note, rows in (
         ("Highest priority", "filed as high", high),
@@ -3452,7 +3476,7 @@ def _start_here_picks(c: dict) -> list:
     PICK_LIST_MAX exactly as rendered."""
     records = sorted(_ordinary(c["records"]), key=_pick_key)
     standalone = _unflagged(c, [r for r in records if not r.get("epic")])
-    high = [r for r in standalone if r["priority"] == "high"][:PICK_LIST_MAX]
+    high = _highest_priority(standalone)[:PICK_LIST_MAX]
     quick = _fits_a_slot(standalone)[:PICK_LIST_MAX]
     out, seen = [], set()
     for r in high + quick:

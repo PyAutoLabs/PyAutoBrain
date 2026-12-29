@@ -165,6 +165,14 @@ def test_keys_inside_a_fence_are_not_read_as_declarations():
     assert declared_blocked(h) is None
 
 
+def test_a_gate_which_says_none_does_not_block():
+    """A resolved gate is often kept as `none — RESOLVED …` for its history."""
+    for value in ("none", "None", "none — RESOLVED 2026-01-02: Widget#1 shipped", "none (was Widget#1)"):
+        assert declared_blocked(declared_header(f"# T\n\nBlocked-by: {value}\n")) is None, value
+    for value in ("none for the first half; Widget#1", "none, except Widget#1", "nonesuch#4"):
+        assert declared_header(f"# T\n\nBlocked-by: {value}\n")["blocked_by"] == [value]
+
+
 def test_trailing_comment_is_stripped_but_a_ref_hash_survives():
     h = declared_header(
         "Difficulty: medium        # small | medium | large\n"

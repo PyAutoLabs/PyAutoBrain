@@ -128,6 +128,40 @@ def test_fits_a_slot_leaves_out_a_prompt_which_declares_a_gate(tmp_path):
     assert "Free to start" in html and "Waits for a release" not in html
 
 
+def test_a_prompt_which_declares_a_gate_is_marked_with_it_and_is_no_pick(tmp_path):
+    """Without the mark, a task which waits for a release or a decision reads
+    as one to start: its copy button hands out the same start line."""
+    def gated(title, value):
+        return _prompt(title, priority="high").replace(
+            "\nBody prose.", f"Blocked-by: {value}\n\nBody prose.")
+    mind = _mind(tmp_path, drafts={
+        "feature/widgets/a.md": gated("Waits for a release", "widgets#956"),
+        "feature/widgets/b.md": _prompt("Marked blocked", priority="high", status="blocked"),
+        "feature/widgets/c.md": gated("Free again", "none — RESOLVED: widgets#1 shipped"),
+        "feature/widgets/d.md": gated("Partly free", "none for the first half; widgets#2"),
+        "feature/widgets/e.md": _prompt("Needs a go", priority="high", unattended="ready").replace(
+            "\nBody prose.", "Gate: a human go for the big job\n\nBody prose."),
+    })
+    md, html = _page(mind), _html(mind)
+    for page, epics, backlog in ((md, "## Epics", "## Backlog"),
+                                 (html, "<h2>Epics", "<h2>Backlog")):
+        picks = page.split("Highest priority")[1].split(epics)[0]
+        assert "Free again" in picks
+        assert not any(t in picks for t in ("Waits for a release", "Marked blocked", "Partly free",
+                                              "Needs a go"))
+        rows = [ln for ln in page.split(backlog)[1].splitlines() if "Copy the AI" in ln
+                or ln.startswith("<details><summary>📋")]
+        row = {t: next(ln for ln in rows if t in ln) for t in (
+            "Waits for a release", "Marked blocked", "Free again", "Partly free", "Needs a go")}
+        assert "⏸ waits for: widgets#956<" in row["Waits for a release"]
+        assert "⏸ blocked<" in row["Marked blocked"]
+        assert "⏸ waits for: none for the first half" in row["Partly free"]
+        assert "⏸ waits for: a human go for the big job<" in row["Needs a go"]
+        assert "⏸" not in row["Free again"]
+    picks = [i["text"] for i in _feed(mind)["items"]]
+    assert picks == ["pick: Free again"]
+
+
 def test_fits_a_slot_is_ordered_by_what_review_costs(tmp_path):
     """Ordered by review-minutes ascending, not by priority. This list is read
     when the human has a slot to fill and wants to know what fits in it;

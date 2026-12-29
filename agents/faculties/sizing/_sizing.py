@@ -569,7 +569,10 @@ def declared_header(text: str) -> dict:
         elif key == "priority" and out["priority"] is None:
             out["priority"] = value.lower()
         elif key == "blocked-by":
-            out["blocked_by"].append(value)
+            # `none — RESOLVED 2026-09-27: …` keeps the history of a gate which
+            # is gone. `none for …` names a part which still waits.
+            if not re.match(r"none\s*(?:$|[—–:;.(-])", value, re.I):
+                out["blocked_by"].append(value)
         elif key == "closes-when":
             out["closes_when"].append(value)
         elif key == "consequence":
