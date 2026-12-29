@@ -11,6 +11,8 @@ removes this variable explicitly to exercise it against a stub.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 
@@ -103,11 +105,6 @@ def _no_real_github(monkeypatch):
                             {"edited": False, "error": "offline (tests)"})
         monkeypatch.setattr(orch, "gh_issue_comments", lambda issue, since, run=None:
                             real_read(issue, since, run=run) if run else None)
-        monkeypatch.delenv(orch.MENTION_ENV, raising=False)
-        monkeypatch.delenv(orch.GH_TOKEN_ENV, raising=False)
-        for key in ("PYAUTO_SHIFT_APP_ID", "PYAUTO_SHIFT_APP_INSTALLATION_ID",
-                    "PYAUTO_SHIFT_APP_KEY"):     # PyAutoBrain#630
-            monkeypatch.delenv(key, raising=False)
     sweep = sys.modules.get("_sweep")
     if sweep is not None:
         # M3.7e: the sweep's `gh workflow run`, `gh run list`, `gh run
@@ -141,12 +138,17 @@ def shift_held_open(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_shift_brief(monkeypatch):
-    """A shift worker running this suite carries its own `PYAUTO_SHIFT_BRIEF`
-    (PyAutoBrain#724); a test that points `PYAUTO_SHIFT_LEDGER_DIR` at a tmp
-    slot would then trip the ledger/brief slot guard. A test that wants the
-    brief sets it itself."""
-    monkeypatch.delenv("PYAUTO_SHIFT_BRIEF", raising=False)
+def _no_shift_environment():
+    """A shift worker running this suite carries its own `PYAUTO_SHIFT_*`
+    (PyAutoBrain#724): its brief trips the ledger/brief slot guard of a test
+    that points `PYAUTO_SHIFT_LEDGER_DIR` at a tmp slot, and its task name is
+    taken for the test's. Its GitHub App key and token (PyAutoBrain#630) would
+    let a test act on GitHub. A test that wants one sets it itself. Not through
+    the test's own `monkeypatch`, whose `undo()` would bring them back."""
+    with pytest.MonkeyPatch.context() as mp:
+        for name in [n for n in os.environ if n.startswith("PYAUTO_SHIFT_")]:
+            mp.delenv(name)
+        yield
 
 
 @pytest.fixture(autouse=True)
