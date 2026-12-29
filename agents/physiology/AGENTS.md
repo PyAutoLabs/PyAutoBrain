@@ -69,6 +69,16 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `recheck`, limits what it reads. Such a review never counts as covering its range. Its executor, `review`, only
   reads, and the registry refuses it a merge tier. The batch conductor's
   `_reviews.py` runs them.
+- `process_reflection.py` — Reflection (knowledge review orchestrator), **knowledge
+  only** (human, 2026-12-29): how sound what PyAutoMemory says about a topic is. One
+  session writes a review, a second judges it, and a human rules. It never writes to
+  PyAutoMemory, opens a paper or reads a Cortex ledger. `_reflection_memory.py` makes
+  the bounded pack and grades each source entry, `_reflection_check.py` holds a review
+  to that pack, `_reflection_ledger.py` remembers findings, rulings and cycles in the
+  Mind's `batches/reflection/`, `_reflection_report.py` writes the page a human reads,
+  and `reflection_brief_template.md` is both sessions' instructions. The batch
+  conductor's `_reviews.py` runs it for the topics a brief's `reflection:` block names.
+  How to use it: `docs/concepts/reflection.md`.
 - `_metacognition.py` — the Metacognition pilot, **software only** (human,
   2026-12-24): challenges the evidence behind our software and methods. It checks a
   comparison's controls (accuracy, sample, setup, repeats), then an independent

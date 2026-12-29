@@ -53,7 +53,7 @@ import _codex  # noqa: E402
 import _digest  # noqa: E402
 import _events  # noqa: E402
 import _attention  # noqa: E402 — Autonomic's attention (physiology-life p5b); _events put agents/physiology on the path
-import _reviews  # noqa: E402 — a shift's read-only Remodelling reviews
+import _reviews  # noqa: E402 — a shift's read-only reviews
 import _allocate  # noqa: E402 — per-process ceilings and the allocator (physiology-life p6b)
 import _login  # noqa: E402 — the CLI login probe
 import _merge_slots  # noqa: E402 — one merge-cap count per shift
@@ -323,7 +323,7 @@ class FakeSpawner:
         return {"pid": 0, "agent_id": None}
 
     def spawn_review(self, rec: dict, slot: Path, lease_dir: Path) -> dict:
-        """A dry Remodelling review: no session, so no assessment."""
+        """A dry review: no session, so no result."""
         return {"agent_id": None}
 
     def spawn_packet(self, packet_id: str, slot: Path) -> dict:
@@ -604,7 +604,7 @@ def attention_env(lease_dir: Path, brief_path: Path, base: dict | None = None) -
     return env
 
 
-#: What a Remodelling review may never run: all of `ATTENTION_DENY`, and every
+#: What a read-only review may never run: all of `ATTENTION_DENY`, and every
 #: edit, Git write or further session.
 REVIEW_DENY = (*ATTENTION_DENY, "Edit", "NotebookEdit", "Agent", "Task", "Workflow",
                *(f"Bash(git {verb}:*)" for verb in (
@@ -680,7 +680,10 @@ def _reading_command(rec: dict, brain: Path, folder: Path) -> str:
 
 
 def review_prompt(rec: dict, brief_path: Path, slot: Path) -> str:
-    """The review session template filled in for one named review."""
+    """What one review session is told: Remodelling's template filled in, or
+    the brief the watcher wrote for Reflection's."""
+    if _reviews.process_name(rec) == _brief.REFLECTION:
+        return _reviews.reflection.prompt(rec, _reviews.session_dir(slot, rec["n"]), brief_path)
     import process_remodelling as pr  # noqa: E402 — `_brief` put its directory on the path
     brain = Path(__file__).resolve().parents[3]
     return REVIEW_TEMPLATE.read_text(encoding="utf-8").format(
@@ -694,6 +697,12 @@ def review_prompt(rec: dict, brief_path: Path, slot: Path) -> str:
         **{k: rec[k] for k in ("library", "repo", "base", "tip")})
 
 
+def _review_name(rec: dict) -> str:
+    """What the CLI's list calls a review session."""
+    process = _reviews.process_name(rec)
+    return f"{process}:{rec['name'] if process == _brief.REFLECTION else rec['library']}"[:120]
+
+
 def review_command(rec: dict, brief_path: Path, lease_dir: Path, slot: Path,
                    mode: str) -> list[str]:
     """The argv that starts one review: an attention session's, with
@@ -701,7 +710,7 @@ def review_command(rec: dict, brief_path: Path, lease_dir: Path, slot: Path,
     if mode not in _brief.WORKER_MODES:
         raise OrchestratorError(f"worker mode {mode!r} is not one of "
                                 + ", ".join(_brief.WORKER_MODES))
-    return ["claude", "--bg", "--name", f"remodelling:{rec['library']}", "--model",
+    return ["claude", "--bg", "--name", _review_name(rec), "--model",
             WORKER_MODEL, "--effort", WORKER_EFFORT, "--permission-mode", mode, "--settings",
             attention_settings(lease_dir, brief_path, deny=REVIEW_DENY),
             review_prompt(rec, brief_path, slot)]
@@ -1052,13 +1061,13 @@ class RealSpawner:
         return {"pid": 0, "agent_id": m.group(1)}
 
     def spawn_review(self, rec: dict, slot: Path, lease_dir: Path) -> dict:
-        """One read-only Remodelling review, by an attention session's route."""
+        """One read-only review, by an attention session's route."""
         _reviews.session_dir(slot, rec["n"]).mkdir(parents=True, exist_ok=True)
         env = attention_env(lease_dir, self.brief_path)
         _ensure_kick_dir(env)
         res = run_scoped(self.run,
                          review_command(rec, self.brief_path, lease_dir, slot, self.mode),
-                         f"remodelling-{rec['n']}", cwd=self.cwd, capture_output=True,
+                         f"{_reviews.process_name(rec)}-{rec['n']}", cwd=self.cwd, capture_output=True,
                          text=True, timeout=120, env=env)
         m = _BG_ID_RE.search(res.stdout) if res.returncode == 0 else None
         if not m:
@@ -1131,7 +1140,7 @@ class CodexSpawner(RealSpawner):
         directory = _reviews.session_dir(slot, rec["n"])
         directory.mkdir(parents=True, exist_ok=True)
         return self._launch(review_prompt(rec, self.brief_path, slot),
-                            f"remodelling-{rec['n']}", lease_dir,
+                            f"{_reviews.process_name(rec)}-{rec['n']}", lease_dir,
                             attention_env(lease_dir, self.brief_path), restricted=directory)
 
     def _launch(self, prompt, task, lease_dir, env, *, lease_path=None, restricted=None):
@@ -2735,8 +2744,8 @@ def process_used(brief: dict, counters: dict, known: dict | None = None) -> dict
         p = of((h or {}).get("task"))
         if p in out:
             out[p]["merges"] += 1
-    if _brief.REMODELLING in out:
-        out[_brief.REMODELLING]["sessions"] += _reviews.launched(counters)
+    for p in set(_brief.REVIEW_PROCESSES) & set(out):
+        out[p]["sessions"] += _reviews.launched(counters, p)
     return out
 
 
@@ -3845,13 +3854,13 @@ def _tick_body(slot, brief, mind, now, spawner, grace_s, records, agents,
     if checkout:
         out["mind_checkout"] = checkout
         _write_counters(slot, counters)
-    # Remodelling (architecture orchestrator) takes only room nothing else wants.
+    # Read-only reviews take only room nothing else wants.
     # A running review gives up its worker slot to a task that needs one.
     if crowded:
         reviews["ended"] = (reviews.get("ended") or []) + _end_reviews(
             slot, counters, mind, now, "a task needed its worker slot", agents, tokens,
             getattr(spawner, "run", None))
-    if _brief.REMODELLING in _brief.processes_of(brief):
+    if set(_brief.REVIEW_PROCESSES) & set(_brief.processes_of(brief)):
         # A task that waits only on the human's /prm does not want the room.
         full = {r["task"] for r in refused if str(r.get("why", "")).startswith("max-workers")}
         name = _reviews.start(
@@ -4510,7 +4519,7 @@ def _add_process(brief: dict, name: str) -> tuple[str, str]:
     takes campaigns, never a Mind task: `/add … adaptation` is refused."""
     p = name.lower()
     if p in _brief.PROCESSES and not _brief.takes_mind_tasks(p):
-        takes = "campaigns" if p == _brief.ADAPTATION else "reviews"
+        takes = _brief.REVIEW_PROCESSES.get(p, ("campaigns",))[0]
         return "", (f"refused: /add: {_brief.PROCESSES[p]['label']} takes {takes}, "
                     "not Mind tasks")
     blocks = list(_brief.processes_of(brief))

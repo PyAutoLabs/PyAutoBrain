@@ -1,0 +1,615 @@
+{
+ "author": "reflection pilot session",
+ "topic": "lensing/mass-sheet-degeneracy",
+ "fingerprint": "0e91e10f04f02d3c",
+ "opened": [
+  "wiki/lensing/concepts/external-convergence-shear.md",
+  "wiki/lensing/concepts/einstein-radius.md"
+ ],
+ "claims": [
+  {
+   "id": "c1",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "rescales the source size by (1 − λ) leaves all image positions and image shapes invariant but rescales **time delays** by (1 − λ)."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "β → (1 − λ) β"
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "opposed",
+   "evidence": [],
+   "derivation": "Take the page's κ' = λκ + (1 − λ). A uniform convergence (1 − λ) deflects by (1 − λ)θ, so α' = λα + (1 − λ)θ. Then β' = θ − α' = λ(θ − α) = λβ, not (1 − λ)β. For the delays, ψ' = λψ + (1 − λ)θ²/2, and φ' = (θ − λβ)²/2 − ψ' = λφ + a term that does not depend on θ. So every delay scales by λ, not (1 − λ). Limit check: at λ = 1 the convergence is unchanged, so β and the delays must be unchanged, but the page's rule sends both to zero. The factor (1 − λ) would be right only if λ meant the convergence of the added sheet, in which case the first formula would read κ → (1 − λ)κ + λ.",
+   "assumptions": [
+    "A single lens plane.",
+    "λ is the factor that multiplies κ, as in the page's own formula."
+   ],
+   "infers": "The invariance of images is right. The factors given for the source and the time delays are wrong for the λ the page defines.",
+   "unknown": []
+  },
+  {
+   "id": "c2",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "it is the dominant systematic in [[time-delay-cosmography|H0 from strong lensing]]."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/degeneracies-systematics.md",
+     "entry": "Williams 2026 — shape degeneracies in cluster mass models",
+     "quote": "generalized shape degeneracies, not the mass-sheet or source-position transformation, drive <30 kpc differences between cluster mass maps",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": null,
+   "assumptions": [
+    "The systematic is judged for galaxy-scale lenses."
+   ],
+   "infers": "No entry ranks the systematics on H0. For clusters, one entry gives a different degeneracy as the cause of differences between mass maps, which is a related but separate question.",
+   "unknown": [
+    "How large the mass-sheet error is next to the other errors on H0."
+   ]
+  },
+  {
+   "id": "c3",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "Imaging data cannot break the degeneracy on its own because they measure only relative deflections and magnifications."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "partly",
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/degeneracies-systematics.md",
+     "entry": "Johnson 2026 — double-plane lenses constrain the mass sheet",
+     "quote": "Double-plane lenses are still subject to the mass-sheet degeneracy, but with a prior on the relative expansion history (the cosmological scaling factor) the imaging alone constrains it, with no time delays, velocity dispersions or H0 prior needed.",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": "For one lens and one source plane, the working in c1 shows that image positions fix nothing about λ.",
+   "assumptions": [
+    "One source plane.",
+    "No prior on cosmology or on the form of the mass profile."
+   ],
+   "infers": "True for one source plane. With two source planes the degeneracy remains, but a prior on the expansion history lets the images constrain it.",
+   "unknown": [
+    "How tightly real double-plane lenses constrain the sheet: the entry gives no number."
+   ]
+  },
+  {
+   "id": "c4",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "the velocity dispersion of the deflector depends on the absolute mass, not its scaled image-plane effect."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "Multiple authors argue that combining [[kinematics-and-lensing|spatially-resolved kinematics]] with imaging closes the MSD"
+    },
+    {
+     "page": "wiki/lensing/concepts/kinematics-and-lensing.md",
+     "quote": "giving the absolute radial mass profile."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "partly",
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/gr-cosmology.md",
+     "entry": "Ballard 2026 — kinematics-informed dark energy from SDSS J0946+1006",
+     "quote": "the kinematic constraint is essential to move the preferred cosmology out of tension with other dark-energy probes (lifting the multi-plane mass-sheet degeneracy).",
+     "bears": "supports"
+    }
+   ],
+   "derivation": "If the lens's own mass is rescaled by λ and the orbits are held fixed, then σ² ∝ λ, so a fractional error in λ is about twice that in σ. This shows why σ carries information on λ. It also shows that the constraint has a finite width, and that any error in the assumed orbits enters λ directly.",
+   "assumptions": [
+    "The shape of the stellar orbits (anisotropy) is known or modelled.",
+    "The deprojected shape of the lens is known."
+   ],
+   "infers": "Kinematics does carry the missing information. No entry shows that it closes the degeneracy for time-delay lenses.",
+   "unknown": [
+    "How well λ is known after resolved kinematics are included, once orbits are left free."
+   ]
+  },
+  {
+   "id": "c5",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "The internal MSD (a rescaling of the lens's own density slope) is separately distinct from the line-of-sight MSD (an actual sheet of mass along the LOS)."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "**Independent line-of-sight measurements**"
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [],
+   "derivation": "Start from a power law κ = Aθ^−(γ−1). After the transformation κ' = λAθ^−(γ−1) + (1 − λ). Its logarithmic slope is −(γ − 1)·λκ/(λκ + 1 − λ), which varies with radius. So the result is not a power law with a rescaled slope: the normalisation changes too, and a constant term appears.",
+   "assumptions": [
+    "Before the transformation the lens is a power law, for the working only."
+   ],
+   "infers": "The two kinds use the same mathematics but differ in where the mass is and in which data can measure them. The page's definition of the internal kind is not right.",
+   "unknown": []
+  },
+  {
+   "id": "c6",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "any radial reparameterisation of the source plane that leaves multiple images consistent acts as an approximate degeneracy."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [],
+   "derivation": null,
+   "assumptions": [
+    "The reparameterisation is small enough for the images to stay consistent."
+   ],
+   "infers": "The only entry held for this is Wertz 2018, which is marked unverified and records no finding.",
+   "unknown": [
+    "How large the leftover image residuals are, and for which transformations."
+   ]
+  },
+  {
+   "id": "c7",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "relaxed the power-law assumption and allowed an internal MSD, yielding a larger H0 uncertainty (~8%) that converges towards Planck."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [],
+   "derivation": null,
+   "assumptions": [],
+   "infers": "Memory holds only the title of Birrer 2020. The ~8% and the move towards Planck may be right, but nothing recorded here shows either.",
+   "unknown": [
+    "The H0 value and error for each combination of data in the paper."
+   ]
+  },
+  {
+   "id": "c8",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/einstein-radius.md",
+     "quote": "The recovered θ_E is subject to the [[mass-sheet-degeneracy]] — a uniform sheet rescales it."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "For science cases that quote **absolute** masses or H0, MSD must be broken by external data or strong priors."
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "opposed",
+   "evidence": [],
+   "derivation": "θ_E is the radius inside which the mean total convergence is 1. Under κ' = λκ + (1 − λ), the mean inside θ_E becomes λ·1 + (1 − λ) = 1, so θ_E is unchanged for every λ. What changes is how that mass is shared: the rescaled lens has mean λ and the sheet has (1 − λ). If the sheet is line-of-sight mass κ_ext, the lens galaxy holds a fraction (1 − κ_ext) of the enclosed mass.",
+   "assumptions": [
+    "θ_E is defined by total convergence, as on the Einstein radius page."
+   ],
+   "infers": "The recovered θ_E and the total mass inside it are what the degeneracy leaves alone. The share belonging to the lens galaxy is not.",
+   "unknown": []
+  },
+  {
+   "id": "c9",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+     "quote": "must use a flexible mass model (composite or power-law with [[multipoles]])"
+    }
+   ],
+   "about": "knowledge",
+   "presented": "fact",
+   "support": "not shown",
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/time-delay-cosmography.md",
+     "entry": "Li 2026 — WFI2033 composite time-delay modelling",
+     "quote": "finds that the H0–halo-scale-radius degeneracy prevents a robust standalone H0 constraint.",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": "A multipole term varies as cos(mφ) or sin(mφ) with m ≥ 1, so its average around a circle is zero. The mass-sheet term (1 − λ) is constant around every circle, so it lies wholly in the m = 0 part. Adding multipoles to a power law therefore leaves the circular average a power law and adds none of the freedom that the transformation needs.",
+   "assumptions": [
+    "\"Flexible\" is meant to cover the mass-model systematic that the page discusses."
+   ],
+   "infers": "A power law with multipoles is flexible in angle only. A composite model has radial freedom, but one entry shows that it brings a degeneracy with H0 of its own.",
+   "unknown": []
+  },
+  {
+   "id": "c10",
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "For science cases that quote **relative** quantities (image positions, flux ratios, substructure inference), MSD is mostly benign"
+    }
+   ],
+   "about": "knowledge",
+   "presented": "qualified",
+   "support": "not shown",
+   "evidence": [],
+   "derivation": "Split κ = κ_macro + κ_sub. The transformation gives κ' = λκ_macro + (1 − λ) + λκ_sub. The images are unchanged, but the subhalo's convergence, and so its mass at fixed critical density, is multiplied by λ. Detecting a subhalo and fitting flux ratios are unaffected; its mass is not.",
+   "assumptions": [
+    "The subhalo is transformed together with the main lens."
+   ],
+   "infers": "Image positions and flux ratios are safe. Subhalo masses are absolute, and scale with λ.",
+   "unknown": [
+    "Whether this matters next to the other errors on subhalo masses."
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "f1",
+   "kind": "incorrect",
+   "claims": [
+    "c1"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "β → (1 − λ) β"
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "rescales the source size by (1 − λ) leaves all image positions and image shapes invariant but rescales **time delays** by (1 − λ)."
+    }
+   ],
+   "evidence": [],
+   "derivation": "Take the page's κ' = λκ + (1 − λ). A uniform convergence (1 − λ) deflects by (1 − λ)θ, so α' = λα + (1 − λ)θ. Then β' = θ − α' = λ(θ − α) = λβ, not (1 − λ)β. For the delays, ψ' = λψ + (1 − λ)θ²/2, and φ' = (θ − λβ)²/2 − ψ' = λφ + a term that does not depend on θ. So every delay scales by λ, not (1 − λ). Limit check: at λ = 1 the convergence is unchanged, so β and the delays must be unchanged, but the page's rule sends both to zero. The factor (1 − λ) would be right only if λ meant the convergence of the added sheet, in which case the first formula would read κ → (1 − λ)κ + λ.",
+   "comparison": null,
+   "looked_for": [
+    "A second definition of λ on the page that would make (1 − λ) right: the summary speaks of a sheet κ_λ, but the formula defines λ as the factor on κ.",
+    "How other pages scale it: the external convergence page scales H0 with (1 − κ_ext), which agrees with λ = 1 − κ_ext and so with delays scaling by λ."
+   ],
+   "infers": "The page mixes two conventions: λ as the factor on κ, and λ as the convergence of the sheet.",
+   "unknown": [],
+   "consequence": "high",
+   "confidence": "high",
+   "recommendation": {
+    "action": "correct",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Write κ → λκ + (1 − λ), β → λβ, Δt → λΔt, and say that λ = 1 means no change. In the summary, say that the lens convergence is multiplied by λ as well as a sheet (1 − λ) being added. Add that for a line-of-sight sheet λ = 1 − κ_ext.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f2",
+   "kind": "unsupported",
+   "claims": [
+    "c7"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "relaxed the power-law assumption and allowed an internal MSD, yielding a larger H0 uncertainty (~8%) that converges towards Planck."
+    },
+    {
+     "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+     "quote": "TDCOSMO 2020, releasing the power-law assumption, broadened the uncertainty to overlap Planck."
+    },
+    {
+     "page": "wiki/lensing/entities/tdcosmo.md",
+     "quote": "Combining with external velocity-dispersion data from SLACS partially closed the [[mass-sheet-degeneracy]] and tightened the posterior."
+    }
+   ],
+   "evidence": [],
+   "derivation": null,
+   "comparison": null,
+   "looked_for": [
+    "Any entry that records an H0 value or error from this paper: the Birrer 2020 entry holds only the title and warns against quoting numbers from it.",
+    "Whether the pages tell one story: they give three, namely a value moving towards Planck, an error growing until it overlaps Planck, and extra SLACS data tightening the result."
+   ],
+   "infers": "A wider error that overlaps Planck and a central value that moves to Planck mean different things for the Hubble tension. The pages do not say which data give which.",
+   "unknown": [
+    "Which data set each of ~8% and \"towards Planck\" belongs to."
+   ],
+   "consequence": "high",
+   "confidence": "high",
+   "recommendation": {
+    "action": "read-paper",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Until the paper is read, mark the ~8% and the move towards Planck as unverified. Then give the value and error separately for the time-delay lenses alone and for those lenses with SLACS added.",
+    "paper": "Birrer2020",
+    "question": "Does the ~8% error belong to the time-delay lenses alone, with the shift towards Planck appearing only once the SLACS lenses are added? That is my unconfirmed recollection."
+   }
+  },
+  {
+   "id": "f3",
+   "kind": "incorrect",
+   "claims": [
+    "c8"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/einstein-radius.md",
+     "quote": "The recovered θ_E is subject to the [[mass-sheet-degeneracy]] — a uniform sheet rescales it."
+    },
+    {
+     "page": "wiki/lensing/concepts/einstein-radius.md",
+     "quote": "It is also the radius inside which the mean convergence equals one"
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "For science cases that quote **absolute** masses or H0, MSD must be broken by external data or strong priors."
+    }
+   ],
+   "evidence": [],
+   "derivation": "θ_E is the radius inside which the mean total convergence is 1. Under κ' = λκ + (1 − λ), the mean inside θ_E becomes λ·1 + (1 − λ) = 1, so θ_E is unchanged for every λ. What changes is how that mass is shared: the rescaled lens has mean λ and the sheet has (1 − λ). If the sheet is line-of-sight mass κ_ext, the lens galaxy holds a fraction (1 − κ_ext) of the enclosed mass.",
+   "comparison": null,
+   "looked_for": [
+    "A reading that saves the sentence: adding a real sheet to a fixed lens does enlarge θ_E, but that is a change in the lens, not the degeneracy, and it moves the images.",
+    "A statement on the Einstein radius page that the lens galaxy's share of the mass is meant: there is none."
+   ],
+   "infers": "The Einstein radius page contradicts its own definition and the topic page, which says image positions do not change. The topic page goes too far the other way, because it does not exempt the total mass inside θ_E from the absolute masses at risk.",
+   "unknown": [],
+   "consequence": "medium",
+   "confidence": "high",
+   "recommendation": {
+    "action": "correct",
+    "page": "wiki/lensing/concepts/einstein-radius.md",
+    "proposal": "Say that the transformation leaves θ_E and the total projected mass inside it unchanged, and that what is uncertain is how that mass divides between the lens galaxy and a sheet. On the mass-sheet page, make the same exception where it speaks of absolute masses.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f4",
+   "kind": "poorly-explained",
+   "claims": [
+    "c5"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "The internal MSD (a rescaling of the lens's own density slope) is separately distinct from the line-of-sight MSD (an actual sheet of mass along the LOS)."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "**Independent line-of-sight measurements**"
+    },
+    {
+     "page": "wiki/lensing/concepts/external-convergence-shear.md",
+     "quote": "κ_ext is estimated by counting galaxies along the LOS to the lens"
+    }
+   ],
+   "evidence": [],
+   "derivation": "Start from a power law κ = Aθ^−(γ−1). After the transformation κ' = λAθ^−(γ−1) + (1 − λ). Its logarithmic slope is −(γ − 1)·λκ/(λκ + 1 − λ), which varies with radius. So the result is not a power law with a rescaled slope: the normalisation changes too, and a constant term appears.",
+   "comparison": null,
+   "looked_for": [
+    "A statement of which measurement limits which kind: the topic page lists three ways to break the degeneracy without saying.",
+    "A better definition of the internal kind on the other pages given: the TDCOSMO passage mentions a free λ_int but does not define it."
+   ],
+   "infers": "Galaxy counts measure mass outside the lens, so they cannot limit an internal transformation. The list reads as though any one item were enough.",
+   "unknown": [
+    "How large an internal transformation real galaxies allow: the entry filed on this, Xu 2016, is unverified."
+   ],
+   "consequence": "high",
+   "confidence": "high",
+   "recommendation": {
+    "action": "clarify",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Define the internal kind as the same transformation applied to the lens's own profile, which changes its normalisation and gives a slope that varies with radius. For each item in the list, say whether it limits the internal part, the line-of-sight part or their product, and say that galaxy counts and weak lensing reach only the line-of-sight part.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f5",
+   "kind": "overgeneralised",
+   "claims": [
+    "c9"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+     "quote": "must use a flexible mass model (composite or power-law with [[multipoles]])"
+    },
+    {
+     "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+     "quote": "relaxed power-law assumption in 2020"
+    }
+   ],
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/time-delay-cosmography.md",
+     "entry": "Li 2026 — WFI2033 composite time-delay modelling",
+     "quote": "finds that the H0–halo-scale-radius degeneracy prevents a robust standalone H0 constraint.",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": "A multipole term varies as cos(mφ) or sin(mφ) with m ≥ 1, so its average around a circle is zero. The mass-sheet term (1 − λ) is constant around every circle, so it lies wholly in the m = 0 part. Adding multipoles to a power law therefore leaves the circular average a power law and adds none of the freedom that the transformation needs.",
+   "comparison": null,
+   "looked_for": [
+    "Any passage showing that multipoles loosen the radial profile: none does.",
+    "Whether \"flexible\" was meant only for angular structure: the same page names the power-law assumption as the possible source of the H0 tension, so radial freedom is what matters there."
+   ],
+   "infers": "Someone following this advice could keep the radial assumption that the page itself warns about, and report an H0 error that is too small. A composite model does add radial freedom, but choosing one does not by itself secure H0.",
+   "unknown": [
+    "How much radial freedom is enough for a given lens."
+   ],
+   "consequence": "high",
+   "confidence": "high",
+   "recommendation": {
+    "action": "correct",
+    "page": "wiki/lensing/concepts/time-delay-cosmography.md",
+    "proposal": "Drop \"power-law with multipoles\" as an example of enough flexibility. Say that the model needs radial freedom, such as an internal mass-sheet parameter or a composite profile, limited by kinematics, and that multipoles deal with angular structure, which is a separate matter.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f6",
+   "kind": "overgeneralised",
+   "claims": [
+    "c4"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "Multiple authors argue that combining [[kinematics-and-lensing|spatially-resolved kinematics]] with imaging closes the MSD"
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "the velocity dispersion of the deflector depends on the absolute mass, not its scaled image-plane effect."
+    },
+    {
+     "page": "wiki/lensing/concepts/kinematics-and-lensing.md",
+     "quote": "giving the absolute radial mass profile."
+    }
+   ],
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/gr-cosmology.md",
+     "entry": "Ballard 2026 — kinematics-informed dark energy from SDSS J0946+1006",
+     "quote": "the kinematic constraint is essential to move the preferred cosmology out of tension with other dark-energy probes (lifting the multi-plane mass-sheet degeneracy).",
+     "bears": "supports"
+    },
+    {
+     "page": "wiki/lensing/sources/kinematics.md",
+     "entry": "Knabel 2026 — TDCOSMO XXIX: JWST resolved kinematics of three time-delay lenses",
+     "quote": "average uncertainty drops from 3.7% to 2.4%",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": "If the lens's own mass is rescaled by λ and the orbits are held fixed, then σ² ∝ λ, so a fractional error in λ is about twice that in σ. This shows why σ carries information on λ. It also shows that the constraint has a finite width, and that any error in the assumed orbits enters λ directly.",
+   "comparison": null,
+   "looked_for": [
+    "An entry showing resolved kinematics closing the degeneracy for a time-delay lens: Knabel 2026 supplies better velocity data for three lenses but no H0.",
+    "A caveat about orbits: the kinematics page mentions choosing an anisotropy form but draws no limit from it.",
+    "How other pages put it: the TDCOSMO page says \"partially closed\", and the H0LiCOW page adds \"under the power-law assumption\"."
+   ],
+   "infers": "Kinematics limits the degeneracy as far as the data and the assumed orbits allow. \"Closes\" and \"the absolute radial mass profile\" are stronger than anything recorded. \"Multiple authors\" are not named.",
+   "unknown": [
+    "How much of the λ error is left after resolved kinematics, with the orbits free."
+   ],
+   "consequence": "medium",
+   "confidence": "high",
+   "recommendation": {
+    "action": "narrow",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Say that kinematics limits the degeneracy, to a precision set by the velocity errors and by what is assumed about stellar orbits and the lens's shape in depth. Cite Ballard 2026 for a double-source-plane case and Knabel 2026 for the data on three time-delay lenses, and name the authors or drop \"multiple authors argue\". Make the same change on the kinematics page.",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f7",
+   "kind": "missing-connection",
+   "claims": [
+    "c3"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "Imaging data cannot break the degeneracy on its own because they measure only relative deflections and magnifications."
+    },
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "What can break it:"
+    }
+   ],
+   "evidence": [
+    {
+     "page": "wiki/lensing/sources/degeneracies-systematics.md",
+     "entry": "Johnson 2026 — double-plane lenses constrain the mass sheet",
+     "quote": "Double-plane lenses are still subject to the mass-sheet degeneracy, but with a prior on the relative expansion history (the cosmological scaling factor) the imaging alone constrains it, with no time delays, velocity dispersions or H0 prior needed.",
+     "bears": "narrows"
+    },
+    {
+     "page": "wiki/lensing/sources/time-delay-cosmography.md",
+     "entry": "Li 2026 — WFI2033 composite time-delay modelling",
+     "quote": "within each, time delays restrict mass-sheet freedom and allow the stellar and dark components to be separated.",
+     "bears": "narrows"
+    },
+    {
+     "page": "wiki/lensing/sources/degeneracies-systematics.md",
+     "entry": "Bowden 2026 — compound-lens mass-sheet biases in double-source-plane cosmology",
+     "quote": "In double-source-plane lenses, compound lensing by the first source introduces extra mass-sheet transformations that bias the recovered distance ratio β.",
+     "bears": "narrows"
+    }
+   ],
+   "derivation": null,
+   "comparison": null,
+   "looked_for": [
+    "Whether the new entries overturn the sentence: they do not. The degeneracy remains with two source planes, and both routes need outside knowledge of cosmology.",
+    "Any mention of second source planes or of time delays as a constraint on the topic page: there is none."
+   ],
+   "infers": "Two routes are missing: a second source plane, and time delays with cosmology held fixed. Both take cosmology as an input, so using either to measure cosmology risks arguing in a circle. The first source's own mass also adds a further mass sheet.",
+   "unknown": [
+    "How strongly each route constrains the sheet in practice."
+   ],
+   "consequence": "medium",
+   "confidence": "high",
+   "recommendation": {
+    "action": "connect",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Limit the sentence to one source plane. Add both routes to the list, with the cosmological prior each needs (Johnson 2026, Li 2026 on WFI2033), and warn that the first source's mass can bias double-plane results (Bowden 2026, from simulations).",
+    "paper": null,
+    "question": null
+   }
+  },
+  {
+   "id": "f8",
+   "kind": "overgeneralised",
+   "claims": [
+    "c10"
+   ],
+   "says": [
+    {
+     "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+     "quote": "For science cases that quote **relative** quantities (image positions, flux ratios, substructure inference), MSD is mostly benign"
+    }
+   ],
+   "evidence": [],
+   "derivation": "Split κ = κ_macro + κ_sub. The transformation gives κ' = λκ_macro + (1 − λ) + λκ_sub. The images are unchanged, but the subhalo's convergence, and so its mass at fixed critical density, is multiplied by λ. Detecting a subhalo and fitting flux ratios are unaffected; its mass is not.",
+   "comparison": null,
+   "looked_for": [
+    "An entry that tests the effect on substructure: Adam 2026 is filed here, but its entry says the paper does not settle the question.",
+    "Whether \"mostly benign\" already covers it: its one exception is the radial slope, not subhalo mass."
+   ],
+   "infers": "Substructure inference mixes relative quantities with an absolute one. Detections and flux ratios are safe, but the masses share the scaling of the main lens.",
+   "unknown": [
+    "Whether the effect is ever larger than the other errors on subhalo masses."
+   ],
+   "consequence": "low",
+   "confidence": "medium",
+   "recommendation": {
+    "action": "narrow",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Move substructure out of the list of relative quantities. Say that flux ratios and detections are unaffected, but that a subhalo mass is multiplied by λ along with the rest of the lens.",
+    "paper": null,
+    "question": null
+   }
+  }
+ ],
+ "unchecked": [
+  "No paper was opened, so no statement about what a paper found was checked against the paper.",
+  "The Source Position Transformation page was seen only through the passages in the pack. The formal claims about that transformation rest on Wertz 2018, whose entry is unverified.",
+  "The TDCOSMO and H0LiCOW pages were seen only through the passages in the pack, so a fuller account of the 2020 result may be there.",
+  "That the mass sheet is the dominant systematic for H0 could not be tested: no entry ranks the systematics.",
+  "The page's statements about what PyAutoLens supports were not reviewed."
+ ]
+}

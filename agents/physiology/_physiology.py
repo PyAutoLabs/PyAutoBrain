@@ -80,6 +80,19 @@ PROCESSES = {
         'goals_prefix': '',
         'code': 'agents/physiology/process_remodelling.py',
     },
+    'reflection': {
+        'label': 'Reflection (knowledge review orchestrator)',
+        'display': 'Reflection',
+        'descriptive': 'knowledge review orchestrator',
+        'kind': 'process',
+        'status': 'live',
+        'executor': 'review',
+        'merge_tiers': (),
+        'sources': ('topics',),
+        'board': '',
+        'goals_prefix': '',
+        'code': 'agents/physiology/process_reflection.py',
+    },
     'autonomic': {
         'label': 'Autonomic (master orchestrator)',
         'display': 'Autonomic',
@@ -95,7 +108,7 @@ PROCESSES = {
     },
 }
 #: The live processes: the values a brief's `process:` line may take.
-LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation', 'remodelling')
+LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation', 'remodelling', 'reflection')
 # physiology_sync:end
 
 

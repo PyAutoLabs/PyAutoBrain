@@ -1,0 +1,67 @@
+{
+ "reviewer": "example second reader",
+ "topic": "fluids/settling-speed",
+ "fingerprint": "00a71f408924d989",
+ "verdicts": [
+  {
+   "id": "c1",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "c2",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": "(2r)^2 = 4 r^2, so the speed is four times larger."
+  },
+  {
+   "id": "c3",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "c4",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "f1",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": "With v = k r^2, v(2r) = 4 k r^2 = 4 v(r)."
+  },
+  {
+   "id": "f2",
+   "verdict": "narrow",
+   "reason": "The evidence covers flakes only.",
+   "should_say": "Limit the law to smooth spheres. Flakes are slower; other shapes are not covered here.",
+   "reworked": null
+  },
+  {
+   "id": "f3",
+   "verdict": "keep",
+   "reason": "The two laws are for different flows.",
+   "should_say": null,
+   "reworked": null
+  },
+  {
+   "id": "f4",
+   "verdict": "keep",
+   "reason": "Right as written.",
+   "should_say": null,
+   "reworked": null
+  }
+ ],
+ "missed": [
+  "The page does not say what happens between the two regimes."
+ ],
+ "unchecked": []
+}

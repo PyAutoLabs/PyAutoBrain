@@ -1956,6 +1956,13 @@ refused by `max-workers`. It runs with `ATTENTION_BLANK_ENV` blanked and
 sweep and an early close end it. `_cloud_review.py` writes the same record for reviews
 that ran in a session of their own. `docs/concepts/remodelling.md` has the rules.
 
+**Reflection (knowledge review orchestrator) reviews.** The same driver and limits, for
+the topics a brief's `reflection:` block names. `_reflection_reviews.py` holds what is its
+own: each topic is two records, `<topic>` and `<topic> second reading`, and the second
+waits until the first left a review that checks out. The watcher writes the pack and each
+session's instructions into `reviews/<n>/`. `done.json` ends a session. Only a second
+reading queues ledger rows. `docs/concepts/reflection.md` has the rules.
+
 **Autonomic (master orchestrator)'s attention (physiology-life phases 5a and
 5b).** `agents/physiology/_attention.py` holds attention's rules and record;
 the tick calls it. After `_record_events` (which now returns the new events),
