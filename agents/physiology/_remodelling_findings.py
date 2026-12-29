@@ -411,12 +411,10 @@ def updates(repo, library, report, assessment, rows, main="origin/main", focus="
 # --- recording a ruling --------------------------------------------------------
 
 
-def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None):
-    """The upsert row that adds the human's ruling, in their own words."""
+def said(words, source, day=None, gh=None):
+    """{words, source, day} of what the human said, once checked against its source."""
     if pa.shift_session():
         raise Refused("a ruling is recorded only from the human's own session")
-    if ruling not in STATES:
-        raise Refused(f"the ruling must be one of {', '.join(STATES)}")
     if not (words or "").strip():
         raise Refused("the ruling is empty: record the human's own words")
     match = pa._SOURCE.fullmatch((source or "").strip())
@@ -440,14 +438,32 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
         apart = date.fromisoformat(day) - date.fromisoformat(comment["day"])
         if abs(apart.days) > 1:
             raise Refused(f"the comment was posted on {comment['day']}, not {day}")
+    return {"words": words.strip(), "source": source.strip(), "day": day}
+
+
+def said_before(row, new):
+    """Whether this statement already ruled on the row. One statement rules once:
+    replayed after new evidence or another ruling, it would answer something the human
+    had not seen when they made it."""
+    chat = new["source"].startswith("chat ")
+    return any(
+        old["source"] == new["source"]
+        and (not chat or pa._norm(old["words"]) == pa._norm(new["words"]))
+        for old in row["rulings"]
+    )
+
+
+def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None):
+    """The upsert row that adds the human's ruling, in their own words."""
+    if ruling not in STATES:
+        raise Refused(f"the ruling must be one of {', '.join(STATES)}")
+    stated = said(words, source, day, gh)
     latest = row["reviews"][-1]
     if ruling == "approve" and latest["decision"] != "propose":
         raise Refused("the latest review does not propose a change to approve")
     new = {
         "ruling": ruling,
-        "words": words.strip(),
-        "source": source.strip(),
-        "day": day,
+        **stated,
         "tip": latest["tip"],
         "seen": cited(row),
         "reopen_on": reopen_on or REOPEN[ruling],
@@ -457,13 +473,8 @@ def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None)
         raise Refused(f"reopen on one of {', '.join(REOPEN_KINDS)}")
     if new in row["rulings"][-1:]:
         return None
-    # One statement rules once. Replayed after new evidence or another ruling, it
-    # would answer something the human had not seen when they made it.
-    for old in row["rulings"]:
-        if old["source"] == new["source"] and (
-            not match["chat"] or pa._norm(old["words"]) == pa._norm(new["words"])
-        ):
-            raise Refused("that statement is already recorded: a new ruling needs new words")
+    if said_before(row, new):
+        raise Refused("that statement is already recorded: a new ruling needs new words")
     return {KEY: row[KEY], "rulings": [new]}
 
 

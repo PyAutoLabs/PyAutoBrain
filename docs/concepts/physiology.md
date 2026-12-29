@@ -37,6 +37,7 @@ into lessons.
 | **Metabolism (science orchestrator)** | Will run science work. | planned |
 | **Adaptation (experiment orchestrator)** | Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. | live |
 | **Remodelling (architecture orchestrator)** | Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. | live |
+| **Digestion (software waste orchestrator)** | Inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. | building |
 <!-- physiology_sync:end -->
 
 A **shift** is one unattended working session: you write a short plan for it
@@ -51,6 +52,10 @@ Testing is part of Homeostasis, not a process of its own.
 
 Remodelling (architecture orchestrator) runs only the reviews a brief names, in room
 nothing else wants. [Remodelling reviews](remodelling.md) explains it.
+
+Digestion (software waste orchestrator) is still being built, so no shift can run it. You
+can run it by hand. [Digestion inspections](digestion.md) explains how, and how it differs
+from the other processes.
 
 ## Autonomic (master orchestrator)
 
