@@ -11,6 +11,8 @@ removes this variable explicitly to exercise it against a stub.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 
@@ -141,12 +143,13 @@ def shift_held_open(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_shift_brief(monkeypatch):
-    """A shift worker running this suite carries its own `PYAUTO_SHIFT_BRIEF`
-    (PyAutoBrain#724); a test that points `PYAUTO_SHIFT_LEDGER_DIR` at a tmp
-    slot would then trip the ledger/brief slot guard. A test that wants the
-    brief sets it itself."""
-    monkeypatch.delenv("PYAUTO_SHIFT_BRIEF", raising=False)
+def _no_shift_environment(monkeypatch):
+    """A shift worker running this suite carries its own `PYAUTO_SHIFT_*`
+    (PyAutoBrain#724): its brief trips the ledger/brief slot guard of a test
+    that points `PYAUTO_SHIFT_LEDGER_DIR` at a tmp slot, and its task name is
+    taken for the test's. A test that wants one sets it itself."""
+    for name in [n for n in os.environ if n.startswith("PYAUTO_SHIFT_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
