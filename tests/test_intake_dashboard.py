@@ -1540,7 +1540,20 @@ def test_an_awaiting_input_row_turns_the_feed_red(tmp_path):
     ("awaiting-review", "yellow"),
     ("PR open, CI red on a known test, awaiting the human", "yellow"),
     ("research (offline grid done, awaiting human judgement)", "yellow"),
+    ("research — plan approved by the human; awaiting human close", "yellow"),
+    ("awaiting review", "yellow"),
+    ("awaiting a human", "yellow"),
+    ("awaiting-human", "yellow"),
+    ("awaiting ruling", "red"),
+    ("awaiting the human's ruling", "red"),
+    ("blocked on Sprockets#4", "red"),
+    ("was approved, PR open", "yellow"),
     ("library-dev", None),
+    ("library-dev (no PR open yet)", None),
+    ("library-dev, no longer awaiting human", None),
+    ("was awaiting-ruling, ruled 12-20", None),
+    ("unblocked 2026-12-20", None),
+    ("not blocked", None),
     ("research (offline, no claim)", None),
 ])
 def test_every_status_which_waits_on_a_person_is_in_the_feed(tmp_path, status, severity):
@@ -1550,6 +1563,18 @@ def test_every_status_which_waits_on_a_person_is_in_the_feed(tmp_path, status, s
                      "library-shipped, awaiting-merge", status)})
     rows = [i for i in _feed(mind)["items"] if i["text"].startswith("Widget rework")]
     assert [i["severity"] for i in rows] == ([severity] if severity else [])
+
+
+def test_the_feed_lists_a_pull_request_once_and_names_its_library_once(tmp_path):
+    record = ("## {slug}\n- pending-release: Sprockets@https://github.com/ExampleOrg/"
+              "Sprockets/pull/3\n- completed: 2026-01-02\n")
+    mind = _mind(tmp_path)
+    for slug in ("one", "two", "three"):
+        path = mind / "complete" / "2026" / "01" / f"{slug}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(record.format(slug=slug), encoding="utf-8")
+    rows = [i["text"] for i in _intake._state_items(_intake.census(mind), [])]
+    assert rows == ["pending release: Sprockets#3 — one and 2 more"]
 
 
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
@@ -1744,6 +1769,15 @@ def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
      "Widget pipeline formalised around PyWidget"),
     # Neither: it is cut at a word.
     ("widget " * 30, " ".join(["widget"] * 12) + "…"),
+    # A colon or a space in a code span or a link is not a place to cut.
+    ("Use `a: b` spans in every widget: " + "words and " * 12,
+     "Use `a: b` spans in every widget"),
+    ("Rework of [the widget: a guide](https://example.org/guide) for each "
+     + "kind of widget " * 8,
+     "Rework of [the widget: a guide](https://example.org/guide) for each kind of widget kind…"),
+    ("Rework `" + "one two " * 14 + "`", "Rework " + ("one two " * 10).strip() + "…"),
+    # A colon near the start would leave a stub.
+    ("A: " + "word " * 30, "A: " + ("word " * 17).strip() + "…"),
     # Short enough to stand as it is.
     ("Widget meshes: repeat the experiment", "Widget meshes: repeat the experiment"),
 ])
