@@ -40,6 +40,7 @@ into lessons.
 | **Metabolism (science orchestrator)** | Will run science work. | planned |
 | **Adaptation (experiment orchestrator)** | Runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. | live |
 | **Remodelling (architecture orchestrator)** | Reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. | live |
+| **Digestion (software waste orchestrator)** | Inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. | building |
 | **Reflection (knowledge review orchestrator)** | Reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research. | live |
 <!-- physiology_sync:end -->
 
@@ -57,6 +58,10 @@ Remodelling (architecture orchestrator) runs only the reviews a brief names, in 
 nothing else wants. [Remodelling reviews](remodelling.md) explains it. Reflection
 (knowledge review orchestrator) does the same for the topics a brief names, and you can
 also run it by hand. [Reflection](reflection.md) explains it.
+
+Digestion (software waste orchestrator) is still being built, so no shift can run it. You
+can run it by hand. [Digestion inspections](digestion.md) explains how, and how it differs
+from the other processes.
 
 ## Autonomic (master orchestrator)
 

@@ -59,6 +59,12 @@ Executable tooling for the PyAuto organism.
   proposal or verdict PR unmerged). `rule` and `withdraw` print the Mind op the
   human's session applies. `suggest` ranks what to try next, with reasons, and
   runs nothing (`--minutes N`, `--all`, `--show <id>`). Exit 0 done · 1 refused.
+- **`digestion.py`** — `pyauto-brain digestion areas|inspect|check|record|list|rule|
+  handoff|result|measures`: Digestion (software waste orchestrator) by hand. Looks for
+  software waste in one area of one repository, checks a reviewer's assessment of it and
+  remembers what was decided. Deletes, condemns and files nothing; `--write` changes only
+  `batches/digestion/` in the Mind checkout. Exit 0 done · 1 refused. How to use it:
+  `docs/concepts/digestion.md`.
 - **`lane_backfill.py`** — proposes a `Lane:` for every lane-less draft in
   the planner pool, from intake's own lane signals, as a table for a human to
   skim; `--apply [--from <table>]` writes the headers (commits nothing).

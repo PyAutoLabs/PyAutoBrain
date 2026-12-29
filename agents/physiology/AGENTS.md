@@ -69,6 +69,18 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `recheck`, limits what it reads. Such a review never counts as covering its range. Its executor, `review`, only
   reads, and the registry refuses it a merge tier. The batch conductor's
   `_reviews.py` runs them.
+- `process_digestion.py` — Digestion (software waste orchestrator): the inspections a
+  brief's `digestion:` block would name (`<repo> <area> <tip>`), why each cannot run, and
+  `areas`, which lists where to look. Its status is `building`: `brief --check` refuses the
+  block, `admits` admits nothing, and a person runs it (`bin/digestion.py`). Software only.
+- `_digestion_evidence.py`, `_digestion_assessment.py`, `_digestion_findings.py`,
+  `_digestion_report.py` — one Digestion cycle. The first gathers evidence and judges
+  nothing. The second checks a reviewer's assessment and may only hold a recommendation
+  back. The third keeps `findings.jsonl` and `cycles.jsonl` in Mind's `batches/digestion/`
+  with Remodelling's ledger functions. The last writes the report and the handoff prompt.
+  Never add a rule that says code is safe to remove, a count of lines deleted, a scan
+  Hygiene already has, or a way to delete. `digestion_reviewer_template.md` is the
+  reviewer's brief. How to use it: `docs/concepts/digestion.md`.
 - `process_reflection.py` — Reflection (knowledge review orchestrator), **knowledge
   only** (human, 2026-12-29): how sound what PyAutoMemory says about a topic is. One
   session writes a review, a second judges it, and a human rules. It never writes to
@@ -102,7 +114,8 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   Read-only, run by hand and not a process. Do not add scientific lessons to it:
   a separate science process may do that one day. How to use it:
   `docs/concepts/consolidation.md`.
-- `_checks.py` — small checks on JSON fields, for the two software-only pilots above.
+- `_checks.py` — small checks on JSON fields, for the two software-only pilots and
+  Digestion above.
 - `_science_projects.py` — recognises a science project by name from `repos.yaml` and
   the Cortex's `projects.yaml`, for the two software-only pilots above.
 - `_reflexes.py` — Autonomic (master orchestrator)'s reflexes (phase 4, report
@@ -136,7 +149,8 @@ Epic physiology-life phase 3: each answer delegates to the batch conductor's exi
 code, and the watcher's tick does not call these modules for decisions yet. A brief's
 `process:` line (`_brief.process_of`) and the event, counter and digest tags say which
 process a shift runs as. Adaptation (experiment orchestrator) is live only as a block
-under `processes:`. Metabolism (science orchestrator) is planned and has no module. Autonomic (master orchestrator) is not a
+under `processes:`. Metabolism (science orchestrator) is planned and has no module.
+Digestion (software waste orchestrator) is building and no brief can run it. Autonomic (master orchestrator) is not a
 process. Life names the processes running together, one cycle per shift (renamed
 2026-12-08; it was the master's name). Never write a bare `life` identifier: it
 matches `lifecycle`.

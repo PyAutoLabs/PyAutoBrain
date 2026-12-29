@@ -8,6 +8,9 @@
 > `HygieneDecision` the human/session executes — delegating the actual fixes to
 > the dev-flow conductors. It never issues health verdicts and never releases.
 
+Hygiene never looks for unused code. That is Digestion (software waste orchestrator),
+which reads `tidy` and `artifacts` and deletes nothing (`docs/concepts/digestion.md`).
+
 Grown from demonstrated need: the hygiene reasoning already exists, scattered —
 the `repo_cleanup` skill (whose SKILL.md explicitly foreshadowed this "Cleanup
 Agent"), `cli_noise_clean`, `dep_audit` and `audit_docs` — plus recurring manual
