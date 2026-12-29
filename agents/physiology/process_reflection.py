@@ -3,8 +3,9 @@
 A cycle takes one topic of PyAutoMemory, reads a bounded pack of it, and asks how good
 our understanding is: what we claim, what the recorded evidence bears, and what is
 missing. One session writes the review and another, which did not, judges it. The result
-is a list of proposals. It changes no Memory page, adds nothing to a reading list and
-opens no paper: its executor is `review`, which the registry never lets hold a merge tier.
+is a list of proposals. It changes no Memory page and adds nothing to a reading list. A
+review opens no paper. The optional `lookup` does, by hand only, for what a review could
+not settle. Its executor is `review`, which the registry never lets hold a merge tier.
 
 It belongs to knowledge. It judges no software (Metacognition), draws no lesson from
 finished work (Consolidation), and never opens a Cortex ledger.
@@ -16,6 +17,8 @@ One folder holds a cycle: `pack.json`, the author's `review.json`, the second re
     plan                        rank the topics worth a review, and say why
     collect <topic> <folder>    make the pack and the author's brief
     check <folder>              hold the review to its evidence; write the report
+    lookup <folder>             optional: ask published papers what it could not settle
+    search, fetch <folder> ...  how the lookup's session finds and reads a paper
     record <folder> --write     remember it in the Mind
     list                        every finding and its state
     rule <id> accept|defer|decline --words ... --source ... --write
@@ -38,7 +41,9 @@ if str(_HERE) not in sys.path:
 from _contract import Process, brief_module  # noqa: E402
 import _reflection_check as checker  # noqa: E402
 import _reflection_ledger as ledger  # noqa: E402
+import _reflection_lookup as lookups  # noqa: E402
 import _reflection_memory as memory_reader  # noqa: E402
+import _reflection_papers as papers  # noqa: E402
 import _reflection_report as report  # noqa: E402
 
 BRAIN = _HERE.parents[1]
@@ -50,7 +55,12 @@ STALE_DAYS = 365
 BACKLOG = 12
 PACK, REVIEW, SECOND, OUTCOME, REPORT = (
     "pack.json", "review.json", "second.json", "outcome.json", "report.md")
-BRIEFS = {"author": "author_brief.md", "reviewer": "reviewer_brief.md"}
+ASKED, LOOKUP, LOOKUP_SECOND = "asked.json", "lookup.json", "lookup_second.json"
+BRIEFS = {"author": "author_brief.md", "reviewer": "reviewer_brief.md",
+          "lookup": "lookup_brief.md", "lookup reviewer": "lookup_reviewer_brief.md"}
+#: Each brief's heading in the template.
+PARTS = {"author": "Author", "reviewer": "Second reader",
+         "lookup": "Lookup", "lookup reviewer": "Second reader of a lookup"}
 
 
 def named(brief: dict) -> list[str]:
@@ -203,7 +213,7 @@ def brief_for(role: str, folder: Path, topic: str, question: str = "", budget=No
     """The brief one session gets. `own` is where the second reader writes, when that is
     not the cycle's folder."""
     text = (_HERE / "reflection_brief_template.md").read_text(encoding="utf-8")
-    part = text.split("## Author\n", 1)[1].split("## Second reader\n", 1)[role == "reviewer"]
+    part = text.split(f"\n## {PARTS[role]}\n", 1)[1].split("\n## ", 1)[0]
     budget = {**memory_reader.BUDGET, **(budget or {})}
     return Template(part.strip()).substitute(
         topic=topic, folder=folder, own=own or folder, memory=memory_root or "PyAutoMemory",
@@ -212,6 +222,9 @@ def brief_for(role: str, folder: Path, topic: str, question: str = "", budget=No
         example=BRAIN / "tests/fixtures/reflection",
         kinds="\n".join(f"  - `{k}`: {v}" for k, v in checker.KINDS.items()),
         actions=", ".join(f"`{a}`" for a in checker.ACTIONS),
+        lookup_actions=", ".join(f"`{a}`" for a, kind in checker.ACTIONS.items()
+                                 if kind != checker.READ),
+        **{f"max_{k}": v for k, v in papers.BUDGET.items()},
         **{f"max_{k}": v for k, v in budget.items()}) + "\n"
 
 
@@ -243,8 +256,14 @@ def judge(memory, folder: Path, rows: dict, projects=(), second: Path | None = N
     if names:
         review = {**review, "author": names[0]}
         other = other and {**other, "reviewer": names[1]}
-    return ledger.compare(
+    outcome = ledger.compare(
         checker.check(memory, pack, review, other, projects), rows, memory)
+    answers = lookups.read(folder, LOOKUP)
+    if answers is not None:
+        outcome["lookup"] = lookups.check(
+            memory, folder, outcome, _read(folder, ASKED), answers,
+            lookups.read(folder, LOOKUP_SECOND))
+    return outcome
 
 
 def project_names(root: Path) -> list[str]:
@@ -281,6 +300,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("folder", type=Path)
     p.add_argument("--second", type=Path, help="the second reader's file, when it is in "
                    "another folder. The outcome and report are then written beside it")
+    p = verbs.add_parser("lookup", help="ask published papers what a review could not settle")
+    p.add_argument("folder", type=Path)
+    p.add_argument("--finding", action="append", default=[], metavar="ID",
+                   help="such as f2. Without it, the open ones")
+    p = verbs.add_parser("search", help="find papers on arXiv, for a lookup")
+    p.add_argument("folder", type=Path)
+    p.add_argument("terms", help="scientific words, all of which must match")
+    p = verbs.add_parser("fetch", help="fetch one paper into the folder, for a lookup")
+    p.add_argument("folder", type=Path)
+    p.add_argument("paper", help="an arXiv id (full text) or a DOI (its abstract)")
     p = verbs.add_parser("record", help="remember a checked review in the Mind")
     p.add_argument("folder", type=Path)
     p.add_argument("--tokens", type=int, help="what both sessions used, if known")
@@ -328,6 +357,36 @@ def _check(args, memory, rows) -> tuple[dict, Path]:
     return outcome, folder
 
 
+def _ask(args, memory, rows) -> None:
+    """Start a lookup in a cycle's folder, once two sessions have reviewed it."""
+    if (args.folder / LOOKUP).exists():
+        raise ledger.Refused(f"{args.folder} already holds a lookup: use a copy of the folder")
+    outcome = judge(memory, args.folder, rows, project_names(args.root))
+    if not outcome["reviewer"]:
+        raise ledger.Refused("have the review read a second time first")
+    question = lookups.asked(memory, outcome, args.finding)
+    _write(args.folder, ASKED, question)
+    _write(args.folder, BRIEFS["lookup"], brief_for(
+        "lookup", args.folder, outcome["topic"], memory_root=memory.root))
+    print("Asking about " + ", ".join(f["id"] for f in question["findings"]) + "\n"
+          f"Next: give {args.folder / BRIEFS['lookup']} to a fresh session that can use the web")
+
+
+def _say_lookup(folder: Path, outcome: dict, memory) -> None:
+    """The state of a lookup, and the brief for whoever judges it."""
+    found = outcome.get("lookup")
+    if not found:
+        return
+    for one in found["answers"]:
+        print(f"{one['decision']:12} lookup {one['finding']}: {one['answer']}")
+        for why in one["held"]:
+            print(f"  {why}")
+    if found["reviewer"] is None:
+        _write(folder, BRIEFS["lookup reviewer"], brief_for(
+            "lookup reviewer", folder, outcome["topic"], memory_root=memory.root))
+        print(f"Next: give {folder / BRIEFS['lookup reviewer']} to another fresh session")
+
+
 def main(argv=None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -360,6 +419,22 @@ def main(argv=None) -> int:
                     "reviewer", args.folder, outcome["topic"], outcome["question"],
                     memory_root=memory.root))
                 print(f"Next: give {args.folder / BRIEFS['reviewer']} to another fresh session")
+            _say_lookup(args.folder, outcome, memory)
+        elif args.verb == "lookup":
+            _ask(args, memory, rows)
+        elif args.verb == "search":
+            _read(args.folder, ASKED)
+            found = papers.search(args.folder, args.terms, project_names(args.root))
+            if not found:
+                print("nothing matched every word: try fewer")
+            for one in found:
+                print(f"{one['id']}  {one['year']}  {papers.citation(one)}\n"
+                      f"  {one['abstract'][:300]}")
+        elif args.verb == "fetch":
+            _read(args.folder, ASKED)
+            got = papers.obtain(args.folder, args.paper)
+            print(f"{papers.citation(got)}: {got['read']}\n"
+                  f"{papers.shelf(args.folder) / (papers._name(got['id']) + '.txt')}")
         elif args.verb == "record":
             outcome, _ = _check(args, memory, rows)
             cost = {"tokens": args.tokens, "minutes": args.minutes} \

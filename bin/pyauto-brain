@@ -79,10 +79,12 @@
 #                                 session outside a shift tried, so it is not repeated — 0 done,
 #                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
 #   pyauto-brain reflection plan | collect <topic> <folder> | check <folder> | record <folder>
+#                                 | lookup <folder> | search <folder> <words> | fetch <folder> <id>
 #                                 | list | rule <id> accept|defer|decline --words ... --source ...
 #                                 (tool)      Reflection's review of one PyAutoMemory topic, by
 #                                 hand: rank topics, make the pack and briefs for two fresh
-#                                 sessions, check what they wrote, remember it in the Mind. It
+#                                 sessions, check what they wrote, remember it in the Mind.
+#                                 lookup asks published papers what a review could not settle. It
 #                                 writes nothing to PyAutoMemory
 #                                 (agents/physiology/process_reflection.py)
 #   pyauto-brain ral-packet park|submit|finish|status [<packet>]

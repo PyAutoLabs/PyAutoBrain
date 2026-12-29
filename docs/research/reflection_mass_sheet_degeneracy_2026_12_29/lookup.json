@@ -1,0 +1,74 @@
+{
+ "reader": "lookup pilot reader",
+ "topic": "lensing/mass-sheet-degeneracy",
+ "fingerprint": "0e91e10f04f02d3c",
+ "answers": [
+  {
+   "finding": "f2",
+   "answer": "answered",
+   "sources": [
+    {
+     "paper": "arXiv:2007.02941",
+     "quote": "We apply the method to the TDCOSMO sample of 7 lenses (6 from H0LiCOW) and measure $H_0=74.5^{+5.6}_{-6.1}$ km s$^{-1}{\\rm Mpc}^{-1}$.",
+     "bears": "narrows"
+    },
+    {
+     "paper": "arXiv:2007.02941",
+     "quote": "From the joint analysis of the TDCOSMO+SLACS sample, we measure $H_0=67.4^{+4.1}_{-3.2}$ km s$^{-1}{\\rm Mpc}^{-1}$, assuming that the TDCOSMO and SLACS galaxies are drawn from the same parent population.",
+     "bears": "narrows"
+    },
+    {
+     "paper": "arXiv:2007.02941",
+     "quote": "Adding the SLACS dataset shrinks the uncertainty to 5% and\nshifts the mean inferred H0 to a value about 6 km s−1 Mpc−1 lower\nthan the TDCOSMO-only analysis.",
+     "bears": "narrows"
+    },
+    {
+     "paper": "arXiv:2409.10631",
+     "quote": "We therefore conclude that the inference in TDCOSMO-IV\nbased on the SLACS SDSS velocity dispersions underestimated the overall uncertainty because while it boosted the\nindividual errors it did not include the covariance.",
+     "bears": "opposes"
+    },
+    {
+     "paper": "arXiv:2506.03023",
+     "quote": "Therefore, the TDCOSMO+SLACS measurement in TDCOSMO-4 should be discarded and replaced with one based on better data.",
+     "bears": "opposes"
+    },
+    {
+     "paper": "arXiv:2506.03023",
+     "quote": "Our primary result is based on the TDCOSMO-2025 sample, in combination with $Ω_{\\rm m}$ constraints from the Pantheon+ Type Ia supernovae (SN) dataset. In the flat $Λ$ cold dark matter (CDM), we find $H_0=71.6^{+3.9}_{-3.3}$ km s$^{-1}$ Mpc$^{-1}$.",
+     "bears": "narrows"
+    },
+    {
+     "paper": "arXiv:2610.14781",
+     "quote": "the uncertainty increased from 2% to 8% as a result,",
+     "bears": "supports"
+    },
+    {
+     "paper": "arXiv:2610.14781",
+     "quote": "Our baseline H0 lies 1.6σ above the Planck value. Combining the time-delay lenses with the SLACS and SL2S\nsamples raises this to 1.9σ with DES-Dovekie and 2.2σ",
+     "bears": "opposes"
+    }
+   ],
+   "sides": null,
+   "looked_for": [
+    "Fetched arXiv:2007.02941 (full text), the paper our pages rely on: it gives H0 separately for the time-delay lenses alone and for three combinations with SLACS data.",
+    "Two command searches for later TDCOSMO H0 papers: found arXiv:2506.03023 and arXiv:2610.14781, and fetched both (full text). Both describe the 2020 result and revise its SLACS part.",
+    "Two command searches, on SLACS velocity-dispersion systematics and on selection differences between lens samples: they printed nothing.",
+    "One command search for the SLACS resolved-kinematics paper: found arXiv:2409.10631 and fetched it (full text, v2). It tests the SDSS velocity dispersions used in 2020.",
+    "Two web searches, on criticism of the 2020 SLACS step and on the SLACS kinematics paper. They led to no other paper that was read."
+   ],
+   "infers": "The ~8% error belongs to the seven time-delay lenses alone, whose central value (74.5) did not move from the earlier power-law result. The move to 67.4, the same central value as Planck, appears only when the 33 SLACS lenses with SDSS spectroscopy are added, and the error is then ~5%, not ~8%. Adding only the nine SLACS lenses with resolved kinematics gave 73.3 +/- 5.8. So the mass-sheet page joins the error of one data set to the central value of another. By simple arithmetic, the 1-sigma range of the time-delay-only result reaches down to 68.4, just above Planck's 67.4 +/- 0.5, so 'overlap Planck' is loose wording for a difference of a little over 1 sigma. Later papers from largely the same collaboration withdraw the 2020 TDCOSMO+SLACS value, because the SDSS velocity dispersions had underestimated errors and neglected covariance. With better kinematics, neither the 2025 nor the 2026 analysis repeats the shift to 67.4.",
+   "unknown": [
+    "How much of the 2020 downward shift came from the SDSS velocity dispersions, from the anisotropy prior, from real differences between the two lens samples, or from chance. The 2020 paper offers several explanations. arXiv:2409.10631 finds no measurable mean bias in the SDSS dispersions of the lenses it re-observed, but does say the 2020 H0 has underestimated uncertainties and a potential bias."
+   ],
+   "recommendation": {
+    "action": "correct",
+    "page": "wiki/lensing/concepts/mass-sheet-degeneracy.md",
+    "proposal": "Replace the sentence ending 'yielding a larger H0 uncertainty (~8%) that converges towards Planck' with: 'Birrer et al. 2020 (TDCOSMO IV, arXiv:2007.02941) relaxed the power-law assumption and allowed an internal MSD constrained only by stellar kinematics. The seven time-delay lenses alone gave H0 = 74.5 +5.6/-6.1 km/s/Mpc (~8%): a wider error with the central value unchanged. Adding 33 SLACS lenses, assumed to come from the same parent population, gave 67.4 +4.1/-3.2 (~5%), at the Planck central value. The collaboration has since said that this TDCOSMO+SLACS value should be discarded (arXiv:2506.03023), because the SDSS velocity dispersions behind it had underestimated errors and neglected covariance (arXiv:2409.10631). With new kinematics the time-delay lenses give 71.6 +3.9/-3.3 (2025, 8 lenses, with Pantheon+) and 71.1 +2.4/-2.3 (2026, 11 lenses, with DES-Dovekie, arXiv:2610.14781); adding SLACS and SL2S in 2026 gives 71.3 +2.2/-2.1.' On wiki/lensing/concepts/time-delay-cosmography.md, replace 'broadened the uncertainty to overlap Planck' with 'broadened the uncertainty to ~8% (74.5 +5.6/-6.1, time-delay lenses alone), a little over 1 sigma above Planck'. On wiki/lensing/entities/tdcosmo.md, keep the sentence on SLACS but add the value (67.4 +4.1/-3.2, ~5%), the shared-population assumption, and that the collaboration no longer uses this result."
+   }
+  }
+ ],
+ "unchecked": [
+  "The four fetches are used, so no paper independent of the TDCOSMO collaboration was read. The three later papers share authors with the 2020 paper.",
+  "A web search result pointed to work on selection differences between SLACS and time-delay lenses (arXiv:2410.16171). It was not read, so nothing here rests on it."
+ ]
+}

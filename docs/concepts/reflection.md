@@ -4,8 +4,10 @@ Reflection (knowledge review orchestrator) asks how sound our recorded knowledge
 takes one topic from PyAutoMemory and looks for what we have wrong, what we believe
 without enough evidence, and what we have not noticed.
 
-It only makes proposals. It never edits PyAutoMemory, adds a paper to a reading list or
-opens a paper. You decide what happens to each proposal.
+It only makes proposals. It never edits PyAutoMemory or adds a paper to a reading list.
+You decide what happens to each proposal. A review reads only our own notes. If you ask, a
+[lookup](#look-up-the-papers) then reads published papers on what the review could not
+settle.
 
 ## Run a review
 
@@ -38,6 +40,39 @@ pull request.
 
 To ask something specific, add `--question "Is this safe for quadruply imaged quasars?"`
 to `collect`.
+
+### Look up the papers
+
+After the second reading, open questions can go to the published papers: a contradiction
+nobody could settle, a claim resting on a paper's title, or a question for a specialist.
+
+```bash
+bin/pyauto-brain reflection lookup ~/msd                 # the open findings, at most 4
+bin/pyauto-brain reflection lookup ~/msd --finding f4    # or the ones you choose
+```
+
+1. Give `lookup_brief.md` to a fresh session that can use the web. It writes `lookup.json`.
+2. Run `check`, and give `lookup_reviewer_brief.md` to another fresh session.
+3. Run `check` again. The report gains a section, "What published papers say".
+4. Run `record` again. The answers join their findings. A finding you had declined comes
+   back to you if a paper now bears on it.
+
+The session may search the web to find papers, but **only a paper counts as evidence**. A
+script fetches each one from arXiv, or its abstract by DOI, so every quotation is checked
+against the paper's own words. The report says whether the full text or only the abstract
+was read. One lookup may fetch 4 papers and make 6 arXiv searches.
+
+For a contradiction, the session looks for the definition, data and range behind each
+passage. The code then decides again whether they are compatible.
+
+- **Nothing is filed.** The report names any paper PyAutoMemory lacks. Adding it is yours.
+- **Nothing about us is sent.** The arXiv search refuses words that name our science
+  projects with an underscore in their name. The brief forbids project names and
+  unpublished results in any search. No code can check what a session types into a web search.
+- **It needs** `pdftotext`, and access to `arxiv.org` and `export.arxiv.org`. DOIs also
+  need `api.crossref.org`, and `api.openalex.org` or `api.semanticscholar.org` for
+  abstracts Crossref lacks.
+- **A shift never does this.** Its sessions have no web access.
 
 ### In a shift
 
@@ -162,8 +197,10 @@ underscore, such as `silt_cores`. It cannot recognise the others, because a name
 
 ## Limits
 
-- It sees our records and nothing else. A result we never filed is invisible, so
+- A review sees our records and nothing else. A result we never filed is invisible, so
   "outdated" means only that something we already hold is newer.
+- A lookup reads a few papers, not the literature. It can miss one that disagrees, and it
+  cannot open a paper that is only behind a paywall.
 - Both readers are AI sessions and may share a blind spot. Agreement between them is not
   proof.
 - The order `plan` gives comes from counts. It does not know where the science is wrong.

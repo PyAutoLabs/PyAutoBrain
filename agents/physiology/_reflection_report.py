@@ -107,6 +107,56 @@ def _finding(number, one):
     return [*out, ""]
 
 
+def _answer(one):
+    """What the papers say about one finding."""
+    advice, second = one["recommendation"], one["second"]
+    said = {"recommend": "Waiting for your ruling"}.get(one["decision"], _SAID[one["decision"]])
+    out = [f"### `{one['finding']}`: {one['answer']}", "",
+           f"- **{said}.** This replaces the recommendation above." if one["decision"] ==
+           "recommend" and one["sources"] else f"- **{said}.** The finding above stands as it was."]
+    if one["sources"]:
+        out.append("- **The papers say**")
+        out += [f"  - {s['bears']}, [{plain(s['cite'])}]({s['url']}), {s['read']}: "
+                f"“{plain(s['quote'])}”" for s in one["sources"]]
+    if one["reading"]:
+        found = one["reading"]
+        out.append(f"- **Side by side: {found['reading']}**" + (
+            f", as they differ in {', '.join(found['separated_by'])}"
+            if found["separated_by"] else ""))
+        for side in one["sides"]:
+            given = "; ".join(f"{plain(k)}: {plain(_limit(v))}"
+                              for k, v in side["conditions"].items()) or "no condition found"
+            shown = f" ({side['paper']}: “{plain(side['quote'])}”)" if side["paper"] \
+                else " (not from a paper)"
+            out.append(f"  - {given}{shown}")
+    out.append(f"- **The reader infers** {plain(one['infers'])}")
+    out += _list("Unknown", one["unknown"]) + _list("Looked for", one["looked_for"])
+    where = f" in `{advice['page']}`" if advice["page"] else ""
+    out.append(f"- **Recommendation: {advice['action']}**{where}. {plain(advice['proposal'])}")
+    if second:
+        out.append(f"  - Second reader: {second['verdict']}. {plain(second['reason'])}")
+        if second["should_say"]:
+            out.append(f"  - Their wording, which replaces the first: {plain(second['should_say'])}")
+    if one["decision"] == "recommend":
+        out.append(f"  - Next: {one['route']}")
+    if one["to_file"]:
+        out.append("  - Not in PyAutoMemory yet. Filing it is your choice: "
+                   + "; ".join(map(plain, one["to_file"])) + ".")
+    return [*out, *_list("Why it is held", one["held"]), ""]
+
+
+def _lookup(found):
+    out = ["", "## What published papers say", "",
+           f"Looked up by {plain(found['reader'])}. Judged by "
+           f"{plain(found['reviewer'] or 'nobody yet')}. {len(found['searches'])} searches, "
+           f"{len(found['fetched'])} papers fetched:", "",
+           *(f"- [{plain(p['cite'])}]({p['url']}), {p['read']}" for p in found["fetched"]), ""]
+    for one in found["answers"]:
+        out += _answer(one)
+    return out + _list("Found by the searches and not read", found["not_read"]) \
+        + _list("Not checked", found["unchecked"])
+
+
 def markdown(outcome):
     """The whole report."""
     findings = outcome["findings"]
@@ -119,7 +169,8 @@ def markdown(outcome):
         f"from {len(findings)} findings on {len(outcome['claims'])} claims.",
         f"- Read whole: {', '.join(f'`{p}`' for p in outcome['read'])}.",
         f"- Source entries: {sum(known.values())}, of which {known[CLAIMS]} say what the paper "
-        "found. No paper was opened.",
+        "found. " + ("Papers were opened only for the lookup below." if outcome.get("lookup")
+                     else "No paper was opened."),
         f"- Memory at commit `{(outcome['commit'] or 'unknown')[:12]}`. Author: "
         f"{plain(outcome['author'])}. Second reader: {plain(outcome['reviewer'] or 'none yet')}.",
     ]
@@ -140,6 +191,8 @@ def markdown(outcome):
         for one in group:
             number += 1
             out += _finding(number, one)
+    if outcome.get("lookup"):
+        out += [*_lookup(outcome["lookup"]), ""]
     out += ["## What Memory claims, and how far its evidence goes", "",
             "“Not shown” is about our records. It does not mean the claim is false.", "",
             "| Claim | Written as | Evidence here | Second reader | Raised |",

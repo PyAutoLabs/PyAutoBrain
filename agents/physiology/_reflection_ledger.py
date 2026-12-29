@@ -225,13 +225,56 @@ def _review(outcome, finding, cycle, day):
     }
 
 
+def answered(outcome, row_of, cycle, day):
+    """The ops for a lookup's answers: each is one more review of its finding, so a
+    paper read for it reopens a finding the human had declined. An answer that was
+    rejected or held leaves the finding as it was."""
+    found, ops = outcome.get("lookup"), []
+    findings = {f["id"]: f for f in outcome["findings"]}
+    for one in found["answers"] if found and found["reviewer"] else ():
+        if one["decision"] != "recommend":
+            continue
+        finding, advice, second = findings[one["finding"]], one["recommendation"], one["second"]
+        ops.append(shared.op({KEY: row_of[one["finding"]], "reviews": [{
+            "cycle": f"{cycle}+lookup", "day": day,
+            "author": found["reader"], "reviewer": found["reviewer"],
+            "decision": "retain" if advice["action"] == "retain" else "recommend",
+            "why": f"looked up, {one['answer']}: {second['reason']}",
+            "infers": one["infers"], "basis": one["basis"],
+            "evidence": sorted({f"{s['cite']}, {s['read']}" for s in one["sources"]}),
+            "consequence": finding["consequence"], "confidence": finding["confidence"],
+            "action": advice["action"], "page": advice["page"],
+            "proposal": second["should_say"] or advice["proposal"],
+        }]}, FINDINGS_JSONL, UNION))
+    return ops
+
+
+def recorded(outcome, rows):
+    """({finding: its row's id}, the cycle's id) when every finding of this very review is
+    already in the ledger, else (None, "")."""
+    row_of, cycle = {}, ""
+    for finding in outcome["findings"]:
+        row, _ = matching(rows, finding)
+        want = _review(outcome, finding, "", "")
+        same = [r["cycle"] for r in row["reviews"] if {**r, "cycle": "", "day": ""} == want] \
+            if row else []
+        if not same:
+            return None, ""
+        row_of[finding["id"]], cycle = row[KEY], same[-1]
+    return (row_of, cycle) if row_of else (None, "")
+
+
 def updates(memory, outcome, rows, day, cost=None):
     """(the ledger ops for one reviewed outcome, its cycle's id). Only a review a
-    second reader has judged is remembered."""
+    second reader has judged is remembered. One already recorded gains only its
+    lookup's answers."""
     if not outcome["reviewer"]:
         raise Refused("only a review with a second reading is recorded")
     cycle = f"{outcome['topic']}@{day}-{outcome['fingerprint'][:6]}"
-    ops, named = [], {}
+    row_of, known = recorded(outcome, rows)
+    if known:
+        return answered(outcome, row_of, known, day), known
+    ops, named, row_of = [], {}, {}
     for finding in outcome["findings"]:
         row, _ = matching(rows, finding)
         review = _review(outcome, finding, cycle, day)
@@ -243,6 +286,7 @@ def updates(memory, outcome, rows, day, cost=None):
         if new[KEY] in named:
             raise Refused(f"{finding['id']}: two findings are about the same words: join them")
         named[new[KEY]] = finding["decision"]
+        row_of[finding["id"]] = new[KEY]
         ops.append(shared.op(new, FINDINGS_JSONL, UNION))
     ops.append(shared.op({
         KEY: cycle, "version": VERSION, "topic": outcome["topic"],
@@ -255,7 +299,7 @@ def updates(memory, outcome, rows, day, cost=None):
         "findings": named, "missed": outcome["missed"], "unchecked": outcome["unchecked"],
         "left_out": outcome["left_out"], "cost": cost,
     }, CYCLES_JSONL, ()))
-    return ops, cycle
+    return ops + answered(outcome, row_of, cycle, day), cycle
 
 
 def write(mind, ops, save=True):
