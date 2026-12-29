@@ -143,13 +143,16 @@ def shift_held_open(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_shift_environment(monkeypatch):
+def _no_shift_environment():
     """A shift worker running this suite carries its own `PYAUTO_SHIFT_*`
     (PyAutoBrain#724): its brief trips the ledger/brief slot guard of a test
     that points `PYAUTO_SHIFT_LEDGER_DIR` at a tmp slot, and its task name is
-    taken for the test's. A test that wants one sets it itself."""
-    for name in [n for n in os.environ if n.startswith("PYAUTO_SHIFT_")]:
-        monkeypatch.delenv(name)
+    taken for the test's. A test that wants one sets it itself. Not through
+    the test's own `monkeypatch`, whose `undo()` would bring them back."""
+    with pytest.MonkeyPatch.context() as mp:
+        for name in [n for n in os.environ if n.startswith("PYAUTO_SHIFT_")]:
+            mp.delenv(name)
+        yield
 
 
 @pytest.fixture(autouse=True)

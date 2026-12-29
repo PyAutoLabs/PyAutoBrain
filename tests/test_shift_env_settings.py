@@ -247,11 +247,13 @@ def test_worktree_release_guard_reads_its_own_shifts_ledger(tmp_path):
 
 def test_the_suite_ignores_the_environment_of_the_worker_that_runs_it():
     """`conftest.py` drops every `PYAUTO_SHIFT_*`: a worker's own task name was
-    taken for the task of a test that must be refused for naming none."""
+    taken for the task of a test that must be refused for naming none. The second
+    test calls `monkeypatch.undo()`, which must not bring them back."""
     env = {**os.environ, "PYAUTO_SHIFT_TASK": "t", "PYAUTO_SHIFT_WORKER": "1",
            "PYAUTO_SHIFT_SLOT": "x", "PYAUTO_SHIFT_LEDGER_DIR": "/nonexistent/x"}
     r = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-         "tests/test_closeout_merge_slots.py::test_a_worker_take_names_its_task"],
+         "tests/test_closeout_merge_slots.py::test_a_worker_take_names_its_task",
+         "tests/test_remodelling_handoff.py::test_a_library_intake_does_not_know_is_refused"],
         cwd=BRAIN, env=env, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout[-2000:]
