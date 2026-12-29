@@ -374,7 +374,7 @@ def test_only_the_lookup_may_search_and_each_search_is_passed_first(tmp_path, qu
             {"tool_name": "WebSearch", "tool_input": {"query": query}}).encode()
         return subprocess.run(command, shell=True, input=call, capture_output=True, timeout=60)
     assert search("settling speed of beads, 5 km/s/Mpc").returncode == 0
-    for bad in ("silt_cores settling", "settling PyAutoLens", "beads in /home/me/x",
+    for bad in ("silt_cores settling", "settling PyAutoThing", "beads in /home/me/x",
                 "a@b.org beads", "", b"not json", b"{}"):
         done = search(bad)
         assert done.returncode == 2 and b"not sent" in done.stderr
