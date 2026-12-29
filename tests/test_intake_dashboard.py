@@ -251,6 +251,32 @@ def test_in_flight_links_the_registry_issue_and_its_live_status(tmp_path):
         "a prompt's conception-time Status: is stale once issued — never show it"
 
 
+def test_in_flight_says_how_many_tasks_wait_for_the_reader_and_lists_them_first(tmp_path):
+    """The sections open folded and the rows were in file-name order, so a task
+    could wait on an answer for weeks with nothing on the page to say so."""
+    def mind(root, *statuses):
+        names = [f"t{i}" for i in range(len(statuses))]
+        return _mind(root, active={f"{n}.md": _prompt(f"Task {n}") for n in names},
+                     registries={"active.md": "# Active\n\n" + "".join(
+                         f"## {n}\n- status: {s}\n- prompt: active/{n}.md\n\n"
+                         for n, s in zip(names, statuses))})
+    waits = mind(tmp_path / "a", "library-dev", "awaiting human close", "awaiting-input")
+    md, html = _page(waits), _html(waits)
+    for page in (md, html):
+        flight = page.split("In flight</h2>" if page is html else "## In flight")[1]
+        assert flight.index("Task t2") < flight.index("Task t1") < flight.index("Task t0")
+        assert "✋ awaiting-input" in flight and "✋ awaiting human close" in flight
+        assert "✋ library-dev" not in flight
+    assert "\n_2 wait for you (✋)_\n" in md
+    badge = '<span class="section-badge section-status-{}">{}</span>'
+    assert badge.format("red", "2 wait for you") in html
+    one = _html(mind(tmp_path / "b", "library-dev", "awaiting human close"))
+    assert badge.format("yellow", "1 waits for you") in one
+    none = mind(tmp_path / "c", "library-dev")
+    for page in (_page(none), _html(none)):
+        assert "for you" not in page.split("In flight")[-1] and "✋" not in page
+
+
 def test_parked_prompt_still_in_active_is_not_listed_in_flight(tmp_path):
     """A parked task's prompt file legitimately stays in active/ (parked.md
     holds started-then-parked work), so the in-flight list must exclude it —

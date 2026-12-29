@@ -2452,6 +2452,25 @@ def _fits_a_slot(records: list) -> list:
     return sorted(ready, key=lambda r: (cost(r), _pick_key(r)))
 
 
+_MOVE_ORDER = {"red": 0, "yellow": 1, "": 2}
+
+
+def _flight_rows(c: dict) -> list:
+    """The In flight rows, those which wait on a person first (`_human_move`,
+    the reading the cockpit feed uses)."""
+    return sorted(c["in_flight"],
+                  key=lambda r: _MOVE_ORDER[_human_move(r.get("status") or "")])
+
+
+def _flight_waiting(c: dict) -> tuple:
+    """(severity, `N wait for you`) for In flight; ("", "") when none waits."""
+    moves = [m for m in (_human_move(r.get("status") or "") for r in c["in_flight"]) if m]
+    if not moves:
+        return "", ""
+    return ("red" if "red" in moves else "yellow",
+            f"{len(moves)} wait{'s' if len(moves) == 1 else ''} for you")
+
+
 def _backlog_line(c: dict) -> str:
     """The line under the Backlog heading: what its badge counts, and where
     those prompts can run. The badge includes the phases of epics, which are
@@ -2675,14 +2694,17 @@ def render_dashboard(c: dict) -> str:
             L += ["", "</details>", ""]
 
     L += ["## In flight", ""]
+    if _flight_waiting(c)[1]:
+        L += [f"_{_flight_waiting(c)[1]} (✋)_", ""]
     flight = []
-    for r in c["in_flight"]:
+    for r in _flight_rows(c):
         head = f"<a href=\"{r['path']}\">{_summary_label(r['title'])}</a>"
         if r["issue_no"]:
             head += f" — <a href=\"{r['issue']}\">issue #{r['issue_no']}</a>"
         head += _dated(r)
         if r["status"]:
-            head += f" — {_summary_label(_clip(r['status']))}"
+            hand = "✋ " if _human_move(r["status"]) else ""
+            head += f" — {hand}{_summary_label(_clip(r['status']))}"
         head += _pr_column(r)
         flight.append(_task_row(head, f"Use the start-dev skill. {r['path']}"))
     L += _items(flight) or ["- _(nothing in flight)_"]
@@ -3302,14 +3324,15 @@ def render_dashboard_html(c: dict) -> str:
             H += ["</details>"]
 
     H += [h2("In flight", "active.md")]
-    for r in c["in_flight"]:
+    for r in _flight_rows(c):
         text = link(r["path"], _summary_label(r["title"]))
         if r["issue_no"]:
             text += f' — <a href="{_attr(r["issue"])}">issue #{r["issue_no"]}</a>'
         if r.get("date"):
             text += f'<span class="facets">{_dated(r)}</span>'
         if r["status"]:
-            text += (f' — <span class="facets">'
+            hand = "✋ " if _human_move(r["status"]) else ""
+            text += (f' — <span class="facets">{hand}'
                      f'{_summary_label(_clip(r["status"]))}</span>')
         text += _pr_column(r)
         H.append(_html_task(text, _prompt_payload(r["path"]),
@@ -3413,6 +3436,10 @@ def render_dashboard_html(c: dict) -> str:
     # goes in through the shared layout's `summaries` — the one mechanism
     # every owner uses for that.
     badges = {AUTOPILOT_ANCHOR: {"count": _autopilot_reading(c)[1]}}
+    severity, waiting = _flight_waiting(c)
+    if waiting:
+        badges["in-flight"] = {"count": c["issued_count"], "status": severity,
+                               "label": waiting}
     return _with_csp(section_layout("\n".join(H) + "\n", badges))
 
 
