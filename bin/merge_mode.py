@@ -27,7 +27,13 @@ from pathlib import Path
 
 SIZING = Path(__file__).resolve().parents[1] / "agents" / "faculties" / "sizing"
 sys.path.insert(0, str(SIZING))
-import _sizing  # noqa: E402
+try:
+    import _sizing  # noqa: E402
+except (OSError, ValueError) as exc:   # no Mind, or two under the root
+    if __name__ != "__main__":
+        raise
+    print(f"merge-mode: {exc}", file=sys.stderr)
+    sys.exit(4)
 
 
 def _mind_of(prompt: Path) -> Path:

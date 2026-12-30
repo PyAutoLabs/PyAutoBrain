@@ -197,12 +197,23 @@ def _pyauto_brain(root: Path, *args):
                           capture_output=True, text=True, timeout=120)
 
 
-@pytest.mark.parametrize("command", ["feature", "bug", "refactor", "intake", "batch"])
+NO_MIND = ["feature", "bug", "refactor", "intake", "batch", "sizing a.md", "merge-mode a.md"]
+
+
+@pytest.mark.parametrize("command", NO_MIND)
 def test_the_command_line_without_a_mind_gives_one_line(empty_root, command):
-    res = _pyauto_brain(empty_root, command)
+    res = _pyauto_brain(empty_root, *command.split())
     assert res.returncode != 0 and res.stdout == ""
     (line,) = res.stderr.splitlines()
     assert "PyAutoMind" in line and "PYAUTO_MIND" in line
+
+
+@pytest.mark.parametrize("command", NO_MIND)
+def test_the_command_line_with_two_minds_gives_one_line(two_minds, command):
+    res = _pyauto_brain(two_minds, *command.split())
+    assert res.returncode != 0 and res.stdout == ""
+    (line,) = res.stderr.splitlines()
+    assert "ambiguous checkouts" in line and "task-a" in line and "task-b" in line
 
 
 @pytest.mark.parametrize("spelling", ["--mind {}", "--mind={}"])

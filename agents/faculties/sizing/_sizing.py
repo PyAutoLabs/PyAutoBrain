@@ -115,7 +115,19 @@ def _body_map_path() -> Path:
     return repo_path(pyauto_root(), "PyAutoMind") / "repos.yaml"
 
 
-BODY_MAP_PATH = _body_map_path()
+def _or_exit(read):
+    """`read()`; when this file is the command, one line and exit 4 if there is
+    no Mind, or two. An importing command prints its own."""
+    try:
+        return read()
+    except (OSError, ValueError) as exc:
+        if __name__ != "__main__":
+            raise
+        print(f"sizing: {exc}", file=sys.stderr)
+        sys.exit(4)
+
+
+BODY_MAP_PATH = _or_exit(_body_map_path)
 
 _POLICY_CACHE: dict = {}
 
@@ -145,6 +157,9 @@ def _body_map_specs() -> dict:
                                     "(set PYAUTO_MIND to a PyAutoMind checkout)")
         _BODY_MAP_CACHE.update(yaml.safe_load(BODY_MAP_PATH.read_text())["repos"])
     return _BODY_MAP_CACHE
+
+
+_or_exit(_body_map_specs)   # the tables below read it at import
 
 
 def _body_map_categories() -> dict:
