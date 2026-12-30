@@ -118,3 +118,16 @@ def test_hygiene_is_quoted_and_unread_is_null(space):
     assert set(said) == {"branches_and_stashes", "artifacts"}
     # The workspace has no Hygiene configuration to read, or no finding: never a guess.
     assert all(found is None or found == [] for found in said.values())
+
+
+def test_a_test_helper_is_used_by_tests(tmp_path):
+    space = ws.build(tmp_path, absent=False)
+    code = "class UsedMock:\n    pass\n\nclass SpareMock:\n    pass\n"
+    ws.commit(space["library"], {
+        "library/mock/shapes.py": code,
+        "library/mockery.py": code.replace("Mock", "Case"),
+        "test_library/test_shapes.py": "from library.mock.shapes import UsedMock\n"
+                                       "from library.mockery import UsedCase\n\nUsedMock(), UsedCase()\n"})
+    found = {one["name"]: one["signal"] for one in inspect(space)["leads"]}
+    assert "UsedMock" not in found and found["SpareMock"] == "no-mention"
+    assert found["UsedCase"] == "tests-only"  # not a helper by its place

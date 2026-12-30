@@ -19,6 +19,9 @@ For each lead you take on:
    only where to start: a rename hides what came before it.
 3. Look for users the search cannot see: names built at run time, registries,
    configuration, saved results, published notebooks, and people who installed a release.
+   For a public name, also search public GitHub for the bare name (`gh api -X GET
+   search/code -f q=<name>`) if you can. Send nothing else about the project. It is never
+   complete, so finding nothing there proves nothing.
 4. Answer every caution in `cautions` with what you checked and what you found. "Not
    applicable" is not an answer.
 5. Write the best case for keeping it before you decide.
@@ -58,6 +61,11 @@ The file is `{"reviewer": "...", "findings": [...]}`. Each finding has all of th
 | `confidence`, `risk`, `benefit` | `low`, `medium` or `high`. |
 | `effects` | `[{"kind", "claim"}]`: `complexity`, `maintenance`, `dependency` or `test-runtime`, and what should be measurably better. |
 | `checks` | What must still pass after the change. |
-| `unknowns` | What you could not find out. |
+| `unknowns` | What you could not find out. Leave out the repositories in `not_searched`: the check already counts them. |
+
+Say what you believe, even when the check will hold it. It turns every removal into a
+question while a repository is unsearched or a public name has not warned first. If a
+warning would help nobody, because the name always fails or only tests could use it, say
+so in the answer to `public-name`. A person can then choose the removal.
 
 You need not assess every lead. The report lists the ones you left.

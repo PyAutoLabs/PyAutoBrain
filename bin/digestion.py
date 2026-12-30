@@ -5,7 +5,8 @@ pyauto-brain digestion check <evidence.json> <assessment.json> [--json]
 pyauto-brain digestion record <evidence.json> <assessment.json> [--write]
 pyauto-brain digestion list [<repo>]
 pyauto-brain digestion rule <id> approve|defer|decline --words "<the human's words>"
-    --source <comment url | "chat YYYY-MM-DD"> [--day YYYY-MM-DD] [--write]
+    --source <comment url | "chat YYYY-MM-DD"> [--day YYYY-MM-DD]
+    [--outcome simplify|deprecate|condemn|remove] [--write]
 pyauto-brain digestion handoff <id>
 pyauto-brain digestion result <id> shipped|abandoned|reversed <pull request url>
     [--measured "test-runtime: 95 -> 61 s (how it was measured)"] [--write]
@@ -21,7 +22,8 @@ nothing: a reviewer reads the code and its history and writes the assessment
 recommendation whose evidence is incomplete and prints the report. `record` remembers
 it, so that the same subject is not raised again until its evidence changes.
 
-`rule` records what the human said, in their own words, and refuses in a shift. `handoff`
+`rule` records what the human said, in their own words, and refuses in a shift. With
+`--outcome` it records a change the human chose over an open question. `handoff`
 prints the Mind prompt for an approval that still stands: give it to `/intake`. `result`
 records what became of the work, and `measures` says whether Digestion is helping.
 
@@ -44,7 +46,7 @@ import process_digestion as pd  # noqa: E402 — it puts the other directories o
 import _digestion_evidence as evidence  # noqa: E402
 import _digestion_findings as findings  # noqa: E402
 import _digestion_report as report  # noqa: E402
-from _digestion_assessment import judge  # noqa: E402
+from _digestion_assessment import ACT, judge  # noqa: E402
 from _remodelling_findings import STATES, write  # noqa: E402
 
 
@@ -120,8 +122,11 @@ def _update(args, update):
 
 
 def _rule(args):
-    return _update(args, findings.ruling_update(
-        _row(args.mind, args.id), args.ruling, args.words, args.source, args.day))
+    row = _row(args.mind, args.id)
+    new, text = _update(args, findings.ruling_update(
+        row, args.ruling, args.words, args.source, args.day, outcome=args.outcome))
+    left = findings.unsettled(row["reviews"][-1]) if new and "outcome" in new[0]["rulings"][0] else []
+    return new, "\n".join([text, *(f"goes ahead without settling: {one}" for one in left)])
 
 
 def _result(args):
@@ -172,6 +177,8 @@ def main(argv=None):
     rule.add_argument("--words", required=True)
     rule.add_argument("--source", required=True)
     rule.add_argument("--day")
+    rule.add_argument("--outcome", choices=ACT, help="the change the human chose, when the "
+                      "review asked a question or recommended something else")
     verb("handoff", _handoff, "id")
     result = verb("result", _result, "id")
     result.add_argument("result", choices=findings.RESULTS)
