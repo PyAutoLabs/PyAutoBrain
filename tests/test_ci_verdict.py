@@ -43,8 +43,9 @@ class FakeGh:
     """`gh api` by path. `prs` is one PR object or a list of successive reads."""
 
     def __init__(self, runs=(), *, pr=None, prs=None, extra_checks=(), statuses=(),
-                 fail_on=None, committed="2026-11-14T09:00:00Z", suites=()):
-        base = {"sha": SHA, "state": "open", "merged": False, "mergeable": True,
+                 fail_on=None, committed="2026-11-14T09:00:00Z", suites=(),
+                 activity=()):
+        base = {"sha": SHA, "ref": "feature/x", "head_repo": "ForkOrg/WidgetLib", "state": "open", "merged": False, "mergeable": True,
                 "mergeable_state": "clean", "draft": False, "url": "https://x/pull/7"}
         self.prs = [dict(base, **p) for p in (prs or [pr or {}])]
         self.runs = [r for r, _ in runs]
@@ -56,6 +57,7 @@ class FakeGh:
         self.fail_on = fail_on
         self.committed = committed
         self.suites = [{"created_at": at} for at in suites]
+        self.activity = [{"after": sha, "timestamp": at} for sha, at in activity]
         self.calls: list[list[str]] = []
 
     def __call__(self, argv, **kw):
@@ -72,6 +74,9 @@ class FakeGh:
             out = self.statuses
         elif "/check-suites" in path:
             out = self.suites
+        elif "/activity?" in path:   # the head's own repository, a fork's too
+            assert path.startswith("repos/ForkOrg/WidgetLib/activity?ref=refs/heads/feature/x&")
+            out = self.activity
         elif path.endswith(f"/commits/{SHA}"):
             out = [{"date": self.committed}]
         elif "/jobs" in path:
@@ -411,6 +416,41 @@ def test_the_wait_counts_from_the_push_of_an_older_commit(pushed, suites, outsid
     # An unreadable push time never passes outside checks, or softens a RED.
     assert read(statuses=OK_STATUS, fail_on="/check-suites") == cv.PENDING
     assert read(fail_on="/check-suites") == cv.RED
+
+
+@pytest.mark.parametrize("suites", [(), (3500,)])
+@pytest.mark.parametrize("pushed,outside_only,nothing", [
+    (5, "PENDING", "PENDING"), (119, "PENDING", "PENDING"), (120, "GREEN", "RED")])
+def test_the_wait_counts_from_the_time_the_branch_got_the_commit(
+        pushed, outside_only, nothing, suites):
+    """A head with a commit status alone has no check suite before Actions makes its
+    own, and a commit which was on another branch first has an old one."""
+    when, now = _committed(3600)
+
+    def ago(s):
+        return (now() - _dt.timedelta(seconds=s)).isoformat()
+    # Newest first. The branch's push of an earlier commit says nothing.
+    activity = [(SHA, ago(pushed)), ("f" * 40, ago(1)), (SHA, ago(3000))]
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, suites=[ago(s) for s in suites],
+                                              pr={"opened": ago(3590)}, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    assert read(statuses=OK_STATUS, activity=activity) == getattr(cv, outside_only)
+    assert read(activity=activity) == getattr(cv, nothing)
+    # No push time to read (no such API, a deleted fork, nothing listed): the
+    # other times decide, and a repository without Actions still gets to GREEN.
+    for unread in (dict(fail_on="/activity"), dict(), dict(activity=[("f" * 40, ago(1))])):
+        assert read(statuses=OK_STATUS, **unread) == cv.GREEN
+        assert read(**unread) == cv.RED
+
+
+def test_the_push_is_not_read_when_the_head_has_no_branch_to_read():
+    when, now = _committed(3600)
+    for pr in ({"head_repo": None}, {"ref": None}):      # a deleted fork
+        gh = FakeGh(committed=when, statuses=OK_STATUS, pr=pr)
+        assert cv.verdict_for(REF, run=gh, sleep=lambda s: None, now=now)["verdict"] == cv.GREEN
+        assert not [a for a in gh.calls if any("/activity" in x for x in a)]
 
 
 @pytest.mark.parametrize("opened,outside_only,nothing", [

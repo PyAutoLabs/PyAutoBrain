@@ -67,6 +67,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 GREEN, PENDING, RED, MERGED = "GREEN", "PENDING", "RED", "MERGED"
 EXIT = {GREEN: 0, RED: 1, PENDING: 2, MERGED: 3}
@@ -280,7 +281,8 @@ def _gh(run, *args) -> list:
 PR_JQ = ("{sha: .head.sha, state: .state, merged: .merged, mergeable: .mergeable, "
          "mergeable_state: .mergeable_state, draft: .draft, url: .html_url, "
          "merged_at: .merged_at, merged_by: .merged_by.login, "
-         "merge_sha: .merge_commit_sha, opened: .created_at}")
+         "merge_sha: .merge_commit_sha, opened: .created_at, "
+         "ref: .head.ref, head_repo: .head.repo.full_name}")
 
 
 def read_pr(repo: str, number: int, run, sleep=time.sleep) -> dict:
@@ -345,16 +347,33 @@ def collect(repo: str, sha: str, run) -> list:
     return rows
 
 
-def head_age(repo: str, sha: str, run, now: _dt.datetime,
-             opened: str | None = None) -> float | None:
-    """Seconds since the head commit was made, was pushed, or got its PR
-    (`opened`), whichever is latest, or None when one of them cannot be read:
-    an unknown age never softens a RED or passes outside checks alone.
+def pushed_at(head_repo: str | None, ref: str | None, sha: str, run) -> list:
+    """When the PR's branch last got `sha`, as a list of one time, from the
+    repository's activity log; empty when that cannot be read or does not say
+    (a deleted fork, a server without this API, an old push)."""
+    if not (head_repo and ref):
+        return []
+    branch = urllib.parse.quote(ref, safe="/")
+    try:
+        times = [parse_until(a["timestamp"]) for a in _gh(
+            run, f"repos/{head_repo}/activity?ref=refs/heads/{branch}&per_page=30",
+            "--jq", ".[] | {after, timestamp}") if a["after"] == sha]
+    except (GhError, UsageError, KeyError, TypeError):
+        return []
+    return [max(times)] if times else []
 
-    GitHub opens a check suite for every installed app when a commit is pushed,
-    so the oldest suite dates the push; a commit can be pushed long after it was
-    made. Workflows that run on `pull_request` start only when the PR opens. A
-    commit with no suite at all is dated by the other two."""
+
+def head_age(repo: str, sha: str, run, now: _dt.datetime, opened: str | None = None,
+             head_repo: str | None = None, ref: str | None = None) -> float | None:
+    """Seconds since the head commit was made, was pushed, or got its PR
+    (`opened`), whichever is latest, or None when the commit or its suites cannot
+    be read: an unknown age never softens a RED or passes outside checks alone.
+
+    A commit can be pushed long after it was made. `pushed_at` says when the PR's
+    branch got it. Where it cannot, the oldest check suite dates the push, because
+    GitHub opens one for every installed app then; a commit can have none (Actions
+    opens its own only with its runs) or an old one (it was on another branch
+    first). Workflows that run on `pull_request` start only when the PR opens."""
     base = f"repos/{repo}/commits/{sha}"
     try:
         got = _gh(run, base, "--jq", "{date: .commit.committer.date}")
@@ -363,6 +382,7 @@ def head_age(repo: str, sha: str, run, now: _dt.datetime,
             run, "--paginate", f"{base}/check-suites?per_page=100", "--jq", ".check_suites[]")]
         if suites:
             times.append(min(suites))
+        times += pushed_at(head_repo, ref, sha, run)
         if opened:
             times.append(parse_until(opened))
         return (now - max(times)).total_seconds()
@@ -386,7 +406,8 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
-        age = head_age(repo, sha, run, (now or _utcnow)(), pr.get("opened")) \
+        age = head_age(repo, sha, run, (now or _utcnow)(), pr.get("opened"),
+                       pr.get("head_repo"), pr.get("ref")) \
             if all(r["kind"] in OUTSIDE for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
