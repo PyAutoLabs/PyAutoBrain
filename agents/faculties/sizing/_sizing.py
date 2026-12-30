@@ -515,6 +515,35 @@ def _strip_trailing_comment(value: str) -> str:
     return value.split(" #", 1)[0].strip()
 
 
+# The forms of `Blocked-by:` which say that nothing blocks (`_says_no_gate`).
+_NO_GATE = re.compile(
+    r"none\s*(?:[—–-]+|,)\s*resolved(?:\s+\d{4}-\d{2}-\d{2})?(?P<resolved>|\s*[:.(—–-].*)"
+    r"|none\s*\((?P<aside>(?:[^()]|\([^()]*\))*)\)\.?"
+    r"|(?:none|n/?a)\.?(?P<comment>|\s+#(?!\s*\d).*)", re.I)
+# Words of a condition which is still open.
+_STILL_WAITS = re.compile(
+    r"\b(?:but|except|until|unless|before|after|once|when|if|then|now|next|first|only"
+    r"|not|still|pending|open|a?wait\w*|needs?|must|requires?|remain\w*|part(?:ly|ial\w*)?|go)\b", re.I)
+# In an aside, a reference or a human's step is one too, unless it opens with "was".
+_NAMES_A_GATE = re.compile(r"#\d|/|\.md\b|\b(?:releases?|human|decision|approval|ruling)\b", re.I)
+
+
+def _says_no_gate(value: str) -> bool:
+    """Whether a raw `Blocked-by:` value says that nothing blocks: a bare `none`
+    or `n/a`, `none — RESOLVED …`, or `none (…)` with nothing after it.
+
+    The batch planner starts work on this answer, so any doubt is a gate: text
+    after `none` in another form, or a word of a condition which is still open."""
+    m = _NO_GATE.fullmatch(value.strip())
+    if not m:
+        return False
+    aside = m.group("aside") or ""
+    rest = m.group("resolved") or aside or m.group("comment") or ""
+    # A `;` adds a second statement, unless the history in `(was: …` holds it.
+    return not (_STILL_WAITS.search(rest) or ";" in rest.split("(was")[0] or (
+        _NAMES_A_GATE.search(aside) and not re.match(r"\s*was\b", aside, re.I)))
+
+
 def declared_header(text: str) -> dict:
     """The header keys a prompt *declares*, as opposed to what we infer.
 
@@ -569,7 +598,10 @@ def declared_header(text: str) -> dict:
         elif key == "priority" and out["priority"] is None:
             out["priority"] = value.lower()
         elif key == "blocked-by":
-            out["blocked_by"].append(value)
+            raw = m.group(2)
+            if not _says_no_gate(raw):
+                # `none #644` is a reference, not `none` with a comment.
+                out["blocked_by"].append(raw if value.lower().startswith("none") else value)
         elif key == "closes-when":
             out["closes_when"].append(value)
         elif key == "consequence":
@@ -709,6 +741,10 @@ def declared_blocked(p: dict):
     unresolved gate therefore reads as blocked. Being wrongly held back is cheap
     and visible (the prompt is still listed, in its own band); being wrongly
     recommended is the failure this exists to stop.
+
+    Only three forms say that nothing blocks (`_says_no_gate`): a bare `none`
+    or `n/a`, `none — RESOLVED …`, and `none (…)` whose aside names nothing
+    still to wait for. `none` with any other text after it is a gate.
     """
     if (p.get("status") or "") == "blocked":
         return "Status: blocked"

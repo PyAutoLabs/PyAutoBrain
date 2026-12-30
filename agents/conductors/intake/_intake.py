@@ -1399,15 +1399,27 @@ def _epic_slug(header: dict, rel: str, ledgers: dict) -> str:
     return declared[0] if declared else ledgers.get(rel, "")
 
 
+def _ledger_href(e: dict) -> str:
+    """The link target of an epic's ledger: a web address, or the path of a
+    file of this Mind. "" for a file of another repository."""
+    ledger = (e.get("ledger", "").split() or [""])[0].strip("`")
+    return ledger if ledger.startswith(("https://", "draft/", "active/")) else ""
+
+
 def _epic_prompt(e: dict) -> str:
     """The one-tap resume prompt: work out where the epic is, then continue.
 
     Deliberately a procedure, not a snapshot — any phase/issue state baked in
     here would go stale the moment the epic advances, which is exactly the
-    problem the button exists to solve."""
+    problem the button exists to solve.
+
+    The first line is the ledger's path when this Mind holds it: a `/queue`
+    chat reads that line alone and queues the whole epic."""
     name = e.get("title") or e.get("slug", "this")
     ledger = e.get("ledger", "")
-    parts = [f"Continue the '{name}' epic."]
+    href = _ledger_href(e)
+    first = f"{href}\n" if href.endswith(".md") and not href.startswith("https://") else ""
+    parts = [f"{first}Continue the '{name}' epic."]
     if ledger:
         parts.append(
             f"Its canonical state lives in {ledger} — read that ledger (and "
@@ -1661,6 +1673,11 @@ def _ordinary(records: list) -> list:
     return [r for r in records if not r.get("generated")]
 
 
+def _tasks(c: dict) -> list:
+    """`_ordinary` without the ledgers of epics, which map work and are none."""
+    return [r for r in _ordinary(c["records"]) if not r.get("ledger")]
+
+
 def _promoted(c: dict) -> list:
     """Generated judge prompts, pick-ordered, without the ones held out under
     `Looks shipped`: like the pick lists above it, the group offers work to
@@ -1741,16 +1758,19 @@ def census(mind: Path) -> dict:
                 "witness": header.get("witness", ""),
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
-                # The gate it declares (`Blocked-by:` / `Status: blocked`),
-                # else "". Never looked up: a closed gate is cleared in the
-                # prompt, so every checkout renders the same page.
-                "blocked": declared_blocked(declared_header(text)) or "",
+                # The gate it declares (`Blocked-by:`, `Gate:` or `Status:
+                # blocked`), else "". Never looked up: a closed gate is cleared
+                # in the prompt, so every checkout renders the same page.
+                "blocked": _declared_gate(text),
                 # Where it can run. Absent reads as `any` here (the attended
                 # reading); an unattended pick excludes it.
                 "lane": _lane_of(header),
                 "priority": header.get("priority", "-"),
                 "status": header.get("status", "-"),
                 "epic": _epic_slug(header, rel.as_posix(), ledgers),
+                # The epic's own ledger: its map, not one of its tasks.
+                "ledger": _epic_slug(header, rel.as_posix(), ledgers)
+                == ledgers.get(rel.as_posix(), "-"),
                 "phase": phase,
                 # What the work is ABOUT (`themes.md` vocabulary).
                 "themes": themes,
@@ -2315,6 +2335,20 @@ def _registry_payload(e: dict, key: str, verb: str) -> str:
             f"{e['slug']} — its record is in {key}.md")
 
 
+def _declared_gate(text: str) -> str:
+    """What the prompt says it waits for, as `<header key>: <value>`, else ""."""
+    header = declared_header(text)
+    return declared_blocked(header) or (f"Gate: {header['gate']}" if header["gate"] else "")
+
+
+def _gate_label(r: dict) -> str:
+    """`⏸ waits for: <gate>` for a prompt which declares a gate, else ""."""
+    key, _, gate = (r.get("blocked") or "").partition(": ")
+    if key in ("Blocked-by", "Gate"):
+        return f"⏸ waits for: {_clip(gate)}"
+    return "⏸ blocked" if key else ""
+
+
 def _bullet(r: dict) -> str:
     """One backlog prompt as a row — the phone-readable unit of this page.
 
@@ -2330,6 +2364,8 @@ def _bullet(r: dict) -> str:
     head = f"<a href=\"{r['path']}\">{_summary_label(r['title'])}</a>"
     if facets:
         head += f" — {facets}"
+    if r.get("blocked"):
+        head += f" — {_summary_label(_gate_label(r))}"
     return _task_row(head, f"Use the start-dev skill. {r['path']}")
 
 
@@ -2342,9 +2378,10 @@ def _epic_members(c: dict) -> dict:
     (`4`, `4b`, `4c`, `5`); members with no phase number sort last, by
     filename. A member naming a slug that is not in `epics.md` still groups —
     a typo shows up on the page instead of silently rendering standalone.
+    The epic's own ledger is not a member: its row is the resume row.
     """
     groups: dict = {}
-    for r in _ordinary(c["records"]):
+    for r in _tasks(c):
         if r.get("epic"):
             groups.setdefault(r["epic"], []).append(r)
     for rows in groups.values():
@@ -2411,6 +2448,12 @@ EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
                       "— continue the epic rather than starting one standalone.")
 
 
+def _highest_priority(records: list) -> list:
+    """The prompts filed as `high` which can start: one that declares a gate
+    is left out, as in `_fits_a_slot`. The Backlog lists it, marked."""
+    return [r for r in records if r["priority"] == "high" and not r.get("blocked")]
+
+
 def _fits_a_slot(records: list) -> list:
     """The pick list for a human working in a bounded review slot: prompts
     that can finish unattended, cheapest to review first. A prompt which
@@ -2430,11 +2473,30 @@ def _fits_a_slot(records: list) -> list:
     return sorted(ready, key=lambda r: (cost(r), _pick_key(r)))
 
 
+_MOVE_ORDER = {"red": 0, "yellow": 1, "": 2}
+
+
+def _flight_rows(c: dict) -> list:
+    """The In flight rows, those which wait on a person first (`_human_move`,
+    the reading the cockpit feed uses)."""
+    return sorted(c["in_flight"],
+                  key=lambda r: _MOVE_ORDER[_human_move(r.get("status") or "")])
+
+
+def _flight_waiting(c: dict) -> tuple:
+    """(severity, `N wait for you`) for In flight; ("", "") when none waits."""
+    moves = [m for m in (_human_move(r.get("status") or "") for r in c["in_flight"]) if m]
+    if not moves:
+        return "", ""
+    return ("red" if "red" in moves else "yellow",
+            f"{len(moves)} wait{'s' if len(moves) == 1 else ''} for you")
+
+
 def _backlog_line(c: dict) -> str:
     """The line under the Backlog heading: what its badge counts, and where
     those prompts can run. The badge includes the phases of epics, which are
     listed under Epics, so without this the sections do not add up to it."""
-    rows = _ordinary(c["records"])
+    rows = _tasks(c)
     if not rows:
         return ""
     phases = sum(1 for r in rows if r.get("epic"))
@@ -2496,7 +2558,7 @@ def _dashboard_navigation(c: dict) -> list:
         {"label": "In flight", "href": "#in-flight", "count": c["issued_count"]},
         {"label": "Planned", "href": "#planned", "count": len(c["planned"])},
         {"label": "Backlog", "href": "#backlog",
-         "count": len(_ordinary(c["records"])) + len(c.get("human_review") or [])},
+         "count": len(_tasks(c)) + len(c.get("human_review") or [])},
         {"label": "Recent", "href": "#recent", "count": len(c.get("recent") or [])},
         {"label": "Pending release", "href": "#pending-release",
          "count": pending_count(c.get("pending_release") or [])},
@@ -2603,7 +2665,7 @@ def render_dashboard(c: dict) -> str:
     members = _epic_members(c)
     standalone = [r for r in records if not r.get("epic")]
     pickable = _unflagged(c, standalone)
-    high = [r for r in pickable if r["priority"] == "high"]
+    high = _highest_priority(pickable)
     quick = _fits_a_slot(pickable)
     for title, note, rows in (
         ("Highest priority", "filed as `high`", high),
@@ -2632,7 +2694,9 @@ def render_dashboard(c: dict) -> str:
             rows = members.get(e["slug"], [])
             head = f"<b>{_summary_label(e.get('title') or e['slug'])}</b>"
             if e.get("ledger"):
-                head += f" — ledger: {_summary_label('`' + e['ledger'] + '`')}"
+                ledger, href = _summary_label(f"`{e['ledger']}`"), _ledger_href(e)
+                head += " — ledger: " + (f'<a href="{_attr(href)}">{ledger}</a>'
+                                         if href else ledger)
             if e.get("status"):
                 head += f" — {_summary_label(_clip(e['status']))}"
             resume = _task_row(head, _epic_prompt(e))
@@ -2653,14 +2717,17 @@ def render_dashboard(c: dict) -> str:
             L += ["", "</details>", ""]
 
     L += ["## In flight", ""]
+    if _flight_waiting(c)[1]:
+        L += [f"_{_flight_waiting(c)[1]} (✋)_", ""]
     flight = []
-    for r in c["in_flight"]:
+    for r in _flight_rows(c):
         head = f"<a href=\"{r['path']}\">{_summary_label(r['title'])}</a>"
         if r["issue_no"]:
             head += f" — <a href=\"{r['issue']}\">issue #{r['issue_no']}</a>"
         head += _dated(r)
         if r["status"]:
-            head += f" — {_summary_label(_clip(r['status']))}"
+            hand = "✋ " if _human_move(r["status"]) else ""
+            head += f" — {hand}{_summary_label(_clip(r['status']))}"
         head += _pr_column(r)
         flight.append(_task_row(head, f"Use the start-dev skill. {r['path']}"))
     L += _items(flight) or ["- _(nothing in flight)_"]
@@ -3129,6 +3196,8 @@ def render_dashboard_html(c: dict) -> str:
             *(_summary_label(x) for x in (r["target"], r["difficulty"],
                                           r["autonomy"], r["priority"])),
             work_type=r["work_type"])
+        if r.get("blocked"):
+            text += f'<span class="facets">{_summary_label(_gate_label(r))}</span>'
         return _html_task(text, _prompt_payload(r["path"]),
                           star(r["path"], r["title"]))
 
@@ -3225,7 +3294,7 @@ def render_dashboard_html(c: dict) -> str:
     members = _epic_members(c)
     standalone = [r for r in records if not r.get("epic")]
     pickable = _unflagged(c, standalone)
-    high = [r for r in pickable if r["priority"] == "high"]
+    high = _highest_priority(pickable)
     quick = _fits_a_slot(pickable)
     for title, note, rows in (
         ("Highest priority", "filed as high", high),
@@ -3253,13 +3322,18 @@ def render_dashboard_html(c: dict) -> str:
         for e in c.get("epics") or []:
             rows = members.get(e["slug"], [])
             text = f"<b>{_summary_label(e.get('title') or e['slug'])}</b>"
+            href = _ledger_href(e)
             if e.get("ledger"):
-                text += (f' — <span class="facets">ledger: '
-                         f"<code>{_attr(e['ledger'])}</code></span>")
+                ledger = f"<code>{_attr(e['ledger'])}</code>"
+                if href:
+                    url = href if href.startswith("https://") else blob + href
+                    ledger = f'<a href="{_attr(url)}">{ledger}</a>'
+                text += f' — <span class="facets">ledger: {ledger}</span>'
             if e.get("status"):
                 text += (f' — <span class="facets">'
                          f'{_summary_label(_clip(e["status"]))}</span>')
-            resume = _html_task(text, _epic_prompt(e))
+            resume = _html_task(text, _epic_prompt(e),
+                                "" if href.startswith("https://") else star(href, ""))
             if not rows:
                 H.append(resume)
                 continue
@@ -3278,14 +3352,15 @@ def render_dashboard_html(c: dict) -> str:
             H += ["</details>"]
 
     H += [h2("In flight", "active.md")]
-    for r in c["in_flight"]:
+    for r in _flight_rows(c):
         text = link(r["path"], _summary_label(r["title"]))
         if r["issue_no"]:
             text += f' — <a href="{_attr(r["issue"])}">issue #{r["issue_no"]}</a>'
         if r.get("date"):
             text += f'<span class="facets">{_dated(r)}</span>'
         if r["status"]:
-            text += (f' — <span class="facets">'
+            hand = "✋ " if _human_move(r["status"]) else ""
+            text += (f' — <span class="facets">{hand}'
                      f'{_summary_label(_clip(r["status"]))}</span>')
         text += _pr_column(r)
         H.append(_html_task(text, _prompt_payload(r["path"]),
@@ -3389,6 +3464,10 @@ def render_dashboard_html(c: dict) -> str:
     # goes in through the shared layout's `summaries` — the one mechanism
     # every owner uses for that.
     badges = {AUTOPILOT_ANCHOR: {"count": _autopilot_reading(c)[1]}}
+    severity, waiting = _flight_waiting(c)
+    if waiting:
+        badges["in-flight"] = {"count": c["issued_count"], "status": severity,
+                               "label": waiting}
     return _with_csp(section_layout("\n".join(H) + "\n", badges))
 
 
@@ -3452,7 +3531,7 @@ def _start_here_picks(c: dict) -> list:
     PICK_LIST_MAX exactly as rendered."""
     records = sorted(_ordinary(c["records"]), key=_pick_key)
     standalone = _unflagged(c, [r for r in records if not r.get("epic")])
-    high = [r for r in standalone if r["priority"] == "high"][:PICK_LIST_MAX]
+    high = _highest_priority(standalone)[:PICK_LIST_MAX]
     quick = _fits_a_slot(standalone)[:PICK_LIST_MAX]
     out, seen = [], set()
     for r in high + quick:
@@ -3479,6 +3558,7 @@ def _state_status(c: dict, picks: list) -> str:
 def _state_items(c: dict, picks: list) -> list:
     home = c.get("home", "")
     blob = f"{home}/blob/main/" if home else ""
+    pages = _pages_url(home)
 
     def link(path):
         return blob + path if blob else None
@@ -3493,7 +3573,6 @@ def _state_items(c: dict, picks: list) -> list:
     # item cap that may cut the per-prompt info rows below.
     promoted = _promoted(c)
     if promoted:
-        pages = _pages_url(home)
         items.append({"severity": "yellow",
                       "text": f"{PROMOTED_TITLE}: {len(promoted)} prompt(s) need you "
                               "— see the dashboard",
@@ -3524,7 +3603,16 @@ def _state_items(c: dict, picks: list) -> list:
                       "text": _one(f"human review: {title}"),
                       "url": link(r["path"]), "prompt": _review_payload(r)})
     for g in c.get("pending_release") or []:
-        for pr in _pending_rows(g):
+        rows = _pending_rows(g)
+        if len(rows) > 1:
+            # One release clears them all, and a row for each would fill the
+            # item cap: the page lists them.
+            items.append({"severity": "yellow",
+                          "text": f"pending release: {g['lib']} — {len(rows)} pull requests",
+                          "url": f"{pages}#pending-release" if pages else None,
+                          "prompt": None})
+            rows = []
+        for pr in rows:
             # The label names the repository, which is nearly always the library.
             lib = "" if pr["label"].startswith(f"{g['lib']}#") else f"{g['lib']} "
             more = len(pr["sources"]) - 1
