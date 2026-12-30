@@ -1691,6 +1691,30 @@ def test_pending_releases_leave_room_for_the_tasks_in_the_feed(tmp_path):
     assert row["url"] == "https://exampleorg.github.io/PyAutoMind/#pending-release"
 
 
+def test_the_feed_never_drops_a_row_which_waits_on_the_human(tmp_path):
+    """The item cap cut the end of the list, whatever the row said: past 20 waiting
+    tasks it dropped the others, the pending releases and every suggested task."""
+    mind = _mind(
+        tmp_path,
+        drafts={f"feature/widgets/pick{i}.md": _prompt(f"Pick {i}", priority="high")
+                for i in range(5)},
+        active={f"t{i}.md": _prompt(f"Waits {i}") for i in range(24)},
+        registries={"active.md": "# Active\n\n" + "".join(
+            f"## t{i}\n- status: {'awaiting-input' if i % 2 else 'PR open'}\n"
+            f"- prompt: active/t{i}.md\n\n" for i in range(24))},
+        complete={f"2026/01/w{n}.md":
+                  f"## w{n}\n- pending-release: Widgets@https://github.com/ExampleOrg/"
+                  f"Widgets/pull/{n}\n- completed: 2026-01-02\n" for n in range(1, 48)})
+    state = _feed(mind)
+    assert _state.validate_state(state) == []
+    texts = [i["text"] for i in state["items"]]
+    assert {t.split(" — ")[0] for t in texts if t.startswith("Waits ")} == {
+        f"Waits {i}" for i in range(24)}
+    assert "pending release: Widgets — 47 pull requests" in texts
+    assert texts[-_intake.STATE_PICK_FLOOR:] == [
+        f"pick: Pick {i}" for i in range(_intake.STATE_PICK_FLOOR)]
+
+
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
     state = _feed(_mind(tmp_path))
     assert _state.validate_state(state) == []
