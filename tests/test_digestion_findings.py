@@ -44,8 +44,8 @@ def record(space, *made, save=True):
     return findings.load(space["mind"])
 
 
-def save_ruling(space, row, ruling, words="Yes, take it out."):
-    update = findings.ruling_update(row, ruling, words, SOURCE)
+def save_ruling(space, row, ruling, words="Yes, take it out.", outcome=None):
+    update = findings.ruling_update(row, ruling, words, SOURCE, outcome=outcome)
     write(space["mind"], findings.FINDINGS_JSONL, [update], findings.validate, findings.LINKS)
     return findings.load(space["mind"])[row["id"]]
 
@@ -83,6 +83,16 @@ def test_a_cycle_that_finds_nothing_is_remembered(space):
     out = findings.measures({}, findings.cycles(space["mind"]))
     assert out["cycles_recommending_nothing"] == 1
     assert out["false_positive_rate"] is None and out["reversal_rate"] is None
+
+
+def test_an_area_judged_in_parts_is_one_cycle_with_all_its_counts(space):
+    record(space, ("::nobody", "deprecate"), ("::quiet", "retain"))
+    record(space, ("::exported_only", "retain"))
+    record(space, ("::quiet", "deprecate"))  # changed on a second look, so not counted twice
+    (cycle,) = findings.cycles(space["mind"]).values()
+    assert (cycle["judged"], cycle["recommended"]) == (3, 2)
+    assert cycle["leads"] == len(inspect(space)["leads"])
+    assert cycle["unassessed"] == cycle["leads"] - 3
 
 
 def test_a_decided_subject_is_not_raised_until_its_evidence_changes(space):
@@ -226,6 +236,53 @@ def test_a_removal_needs_every_repository_again_at_handoff(space):
     commit(space["mind"], {"repos.yaml": manifest + "  absent:\n    github: example-org/absent\n"})
     with pytest.raises(Refused, match="not every repository could be searched again: absent"):
         report.handoff(space["mind"], space["library"], row)
+
+
+@pytest.mark.parametrize("name, said", [
+    ("dependencies.Spare-Dep", "remove"),  # held, as a repository has no checkout
+    ("::nobody", "investigate"),
+])
+def test_a_human_may_answer_an_open_question_with_a_change(tmp_path, name, said):
+    space = ws.build(tmp_path)
+    row = next(iter(record(space, (name, said)).values()))
+    assert findings.state(row) == "open-question"
+    with pytest.raises(Refused, match="give it as the outcome"):
+        save_ruling(space, row, "approve")
+    row = save_ruling(space, row, "approve", outcome="remove")
+    assert findings.state(row) == "approved" and row["rulings"][-1]["outcome"] == "remove"
+    text = report.handoff(space["mind"], space["library"], row)
+    assert text.startswith("# Remove ") and "said `investigate` and the human chose `remove`" in text
+    held = "1 repositories were not searched"
+    assert (held in text) == ("## Not settled by the review" in text) == (said == "remove")
+    assert ("The reviewer proposed none" in text) == (said == "investigate")
+    counts = findings.measures(findings.load(space["mind"]), findings.cycles(space["mind"]))
+    assert counts["human_chose_otherwise"] == 1
+    assert counts["false_positive_rate"] is None  # no recommendation was ruled on
+
+
+def test_a_chosen_outcome_must_be_a_change_and_needs_an_approval(space):
+    row = next(iter(record(space, ("::nobody", "deprecate")).values()))
+    for ruling, outcome in (("decline", "remove"), ("approve", "retain")):
+        with pytest.raises(Refused, match="only an approval has an outcome"):
+            findings.ruling_update(row, ruling, "Yes.", SOURCE, outcome=outcome)
+    same = findings.ruling_update(row, "approve", "Yes.", SOURCE, outcome="deprecate")
+    assert "outcome" not in same["rulings"][0]
+
+
+def test_what_was_searched_for_the_human_is_searched_again(space):
+    row = next(iter(record(space, ("dependencies.Spare-Dep", "remove")).values()))
+    row = save_ruling(space, row, "approve", outcome="remove")
+    space["consumer"].rename(space["consumer"].parent / "moved")
+    with pytest.raises(Refused, match="could be searched again: consumer"):
+        report.handoff(space["mind"], space["library"], row)
+
+
+def test_a_ruled_subject_stays_ruled_when_more_can_be_searched(tmp_path):
+    space = ws.build(tmp_path)
+    row = next(iter(record(space, ("dependencies.Spare-Dep", "remove")).values()))
+    save_ruling(space, row, "decline", "Keep it.")
+    git(tmp_path, "clone", "-q", space["consumer"], tmp_path / "elsewhere")
+    assert row["id"] in findings.known(findings.load(space["mind"]), inspect(space))
 
 
 def test_the_report_says_what_was_held_and_escapes_free_text(space):

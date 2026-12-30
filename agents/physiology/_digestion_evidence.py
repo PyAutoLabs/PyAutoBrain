@@ -86,6 +86,8 @@ _CONFIG = (".yaml", ".yml", ".toml", ".json", ".ini", ".cfg")
 _PROSE = (".md", ".rst", ".txt", ".ipynb", ".tex", ".html", ".jsonl")
 #: Digestion's own records name every subject it reviewed, which is not a use.
 _OWN = "batches/digestion/"
+#: Code in a package that is there for tests, so a test that uses it is its use.
+_HELPER = re.compile(r"(^|/)(mocks?/|mock\.py$|fixtures\.py$|conftest\.py$)")
 _CODE_FILES = (".py", ".sh", ".js", ".cjs", ".yml", ".yaml", "")
 
 
@@ -540,13 +542,17 @@ class Inspection:
 
     # --- what is thin ------------------------------------------------------------
 
+    @staticmethod
+    def _helps_tests(subject):
+        return bool(_HELPER.search(subject["path"]) and subject["refs"]["tests"])
+
     def signals(self):
         """Give each subject with no use in code a signal, and drop the rest."""
         for subject in self.subjects.values():
             if "signal" in subject or "wide" in subject:
                 continue
             refs = subject["refs"]
-            if any(refs[role] for role in LIVE):
+            if any(refs[role] for role in LIVE) or self._helps_tests(subject):
                 continue
             subject["signal"] = (
                 "tests-only" if refs["tests"] else
@@ -561,7 +567,7 @@ class Inspection:
             fresh = [
                 s for s in self.subjects.values()
                 if "signal" not in s and "wide" not in s and s["kind"] in ("function", "class")
-                and not s["refs"]["downstream"]
+                and not s["refs"]["downstream"] and not self._helps_tests(s)
                 and all(repo == self.name and any(a <= line <= b for a, b in spans[path])
                         for repo, path, line in s["refs"]["code"])]
             if not fresh:

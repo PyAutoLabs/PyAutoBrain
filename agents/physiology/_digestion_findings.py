@@ -31,6 +31,7 @@ FIELDS = {KEY, "version", "repo", "path", "kind", *LINKS}
 REVIEW = {"reviewer", "area", "tip", "day", "outcome", "held", "origin", "searched",
           "evidence", "judgement"}
 EVIDENCE = ("signal", "body", "seen_in", "cautions")
+#: A ruling may also have an `outcome`, when the human chose another than the review's.
 RULING = {"ruling", "words", "source", "day", "review"}
 RESULT = {"result", "source", "day", "measured"}
 #: What became of approved work. `reversed` is a removal that was later undone.
@@ -51,7 +52,8 @@ def validate(row):
             and isinstance(r["evidence"], dict) and set(r["evidence"]) == set(EVIDENCE)
             and isinstance(r["searched"], list) for r in row["reviews"]),
         "rulings": isinstance(row["rulings"], list) and all(
-            isinstance(r, dict) and set(r) == RULING and r["ruling"] in STATES
+            isinstance(r, dict) and set(r) - {"outcome"} == RULING and r["ruling"] in STATES
+            and ("outcome" not in r or (r["ruling"] == "approve" and r["outcome"] in ACT))
             and str(r["words"]).strip() for r in row["rulings"]),
         "results": isinstance(row["results"], list) and all(
             isinstance(r, dict) and set(r) == RESULT and r["result"] in RESULTS
@@ -119,12 +121,14 @@ def state(row):
 def known(rows, evidence):
     """{lead id: {state, outcome, reason}} for leads recorded before and unchanged since.
     A lead whose evidence moved is not here: it is worth another look. Nor is one that
-    was held back, once a repository can be searched that could not be then."""
+    was held back and has no ruling, once a repository can be searched that could not be
+    then."""
     out = {}
     for lead in evidence["leads"]:
         row = rows.get(lead["id"])
         latest = row["reviews"][-1] if row else None
-        if latest and latest["held"] and set(evidence["searched"]) - set(latest["searched"]):
+        if latest and latest["held"] and not row["rulings"] and (
+                set(evidence["searched"]) - set(latest["searched"])):
             continue
         if latest and not moved(latest, lead, evidence["searched"]):
             out[lead["id"]] = {"state": state(row), "outcome": latest["outcome"],
@@ -158,7 +162,13 @@ def updates(mind, repo, evidence, assessment, rows):
                     evidence["searched"], evidence["limits"])
     if not same(evidence, again):
         raise Refused("inspecting again does not give this evidence: run `inspect` again")
-    new = []
+    new, judged = [], {}  # an area may be judged in parts, so count its earlier ones too
+    for key, row in rows.items():
+        for review in row["reviews"]:
+            if (row["repo"], review["area"], review["tip"]) == (
+                    outcome["repo"], outcome["area"], outcome["tip"]):
+                judged[key] = review["outcome"]
+    judged.update({f["lead"]["id"]: f["outcome"] for f in outcome["findings"]})
     for finding in outcome["findings"]:
         lead = finding["lead"]
         review = {
@@ -180,8 +190,9 @@ def updates(mind, repo, evidence, assessment, rows):
         KEY: f"{outcome['repo']}:{outcome['area']}@{outcome['tip'][:12]}", "version": VERSION,
         **{key: outcome[key] for key in ("repo", "area", "tip", "day", "reviewer", "files",
                                          "not_searched")},
-        "leads": len(evidence["leads"]), "judged": len(outcome["findings"]),
-        "recommended": outcome["recommendations"], "unassessed": len(outcome["unassessed"])}
+        "leads": len({lead["id"] for lead in evidence["leads"]} | set(judged)),
+        "judged": len(judged), "recommended": sum(o in ACT for o in judged.values()),
+        "unassessed": len(set(outcome["unassessed"]) - set(judged))}
     return new, cycle
 
 
@@ -193,20 +204,38 @@ def record(mind, repo, evidence, assessment, save=False):
     return new, cycle
 
 
-def ruling_update(row, ruling, words, source, day=None, gh=None):
-    """The upsert row that adds the human's ruling, in their own words."""
+def ruling_update(row, ruling, words, source, day=None, gh=None, outcome=None):
+    """The upsert row that adds the human's ruling, in their own words. `outcome` is the
+    change they chose when it is not the one the review stands by, as when they answer an
+    open question. The checks hold back a reviewer, never the human."""
     if ruling not in STATES:
         raise Refused(f"the ruling must be one of {', '.join(STATES)}")
+    if outcome and (ruling != "approve" or outcome not in ACT):
+        raise Refused(f"only an approval has an outcome, one of {', '.join(ACT)}")
     latest = row["reviews"][-1]
-    if ruling == "approve" and latest["outcome"] not in ACT:
-        raise Refused("the latest review recommends no change to approve")
+    if ruling == "approve" and not outcome and latest["outcome"] not in ACT:
+        raise Refused("the latest review recommends no change to approve. If the human chose "
+                      "one, give it as the outcome")
     day, chat = ledger.statement(words, source, day, gh)
     new = {"ruling": ruling, "words": words.strip(), "source": source.strip(), "day": day,
            "review": digest(latest)}
+    if outcome and outcome != latest["outcome"]:
+        new["outcome"] = outcome
     if new in row["rulings"][-1:]:
         return None
     ledger.refuse_repeat(row, new, chat)
     return {KEY: row[KEY], "rulings": [new]}
+
+
+def approved_outcome(row):
+    """What the last ruling approved: the human's own choice, or the review's outcome."""
+    return row["rulings"][-1].get("outcome") or row["reviews"][-1]["outcome"]
+
+
+def unsettled(review):
+    """What a review left open, for whoever goes ahead without it."""
+    return [*review["held"], *(u for u in review["judgement"]["unknowns"]
+                              if not any(u in reason for reason in review["held"]))]
 
 
 def result_update(row, result, source, measured, gh=None):
@@ -272,6 +301,8 @@ def measures(rows, seen):
         "outcomes": {o: sum(r["reviews"][-1]["outcome"] == o for r in rows) for o in OUTCOMES},
         "held_back": sum(bool(r["reviews"][-1]["held"]) for r in rows),
         "states": {s: states.count(s) for s in dict.fromkeys(states)},
+        "human_chose_otherwise": sum("outcome" in row["rulings"][-1] for row in rows
+                                     if row["rulings"]),
         "false_positive_rate": ruled.count("decline") / settled if settled else None,
         "shipped": len(shipped), "reversed": len(undone),
         "reversal_rate": len(undone) / len(shipped) if shipped else None,

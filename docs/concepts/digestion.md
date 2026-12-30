@@ -79,7 +79,9 @@ pyauto-brain digestion handoff "<id>"
 ```
 
 Your ruling is `approve`, `defer` or `decline`, in your own words, and a shift cannot
-record one. `handoff` inspects the area again and refuses if anything now uses the
+record one. The checks hold back a reviewer, never you. If you answer an open question
+with a change, add `--outcome remove`, or whichever you chose. The ruling keeps your
+choice apart from the review's, and the prompt lists what the review had not settled. `handoff` inspects the area again and refuses if anything now uses the
 subject. The prompt it prints is marked so that no shift may take it, and a person merges
 the pull request.
 
@@ -165,3 +167,29 @@ Three things worth knowing:
   users' old files, in code that is needed.
 - **The reviewer can be wrong.** The first draft said a project was still open. Its record
   in the Mind said it had finished, and reading that changed three findings.
+
+## Example: PyAutoFit's mapper on 30 December 2026
+
+The second cycle read `autofit/mapper` at `2606d46888bd`: 39 files and 713 subjects. It
+searched 50 repositories and could not search 3. The reviewer was a separate Claude agent
+that was given only the brief. It judged 51 subjects in two parts, because the first
+report reached its limit of 40 leads.
+
+| Result | What |
+| --- | --- |
+| Deprecate (20) | Mostly methods whose caller was removed years ago, such as `path_for_object`, and matrix builders that nothing ever called. |
+| Simplify (1) | `RectVariableOperator.update`, a copied method that fails when called. |
+| Held as a question (4) | Four removals, held because 3 repositories were not searched. |
+| Keep (26) | Mostly test classes. Also `AbsoluteWidthModifier` and `random_instance_from_priors_within_limits`, below. |
+
+What it taught:
+
+- **A name can be built from part of itself.** `AbsoluteWidthModifier` looked as if only
+  tests used it. Settings say `type: Absolute`, and the code finds the class from that
+  word. The search does not see this, so the reviewer has to.
+- **Public GitHub can show a use that no checkout has.** A copy of an older workspace calls
+  `random_instance_from_priors_within_limits`. The brief now asks for that search.
+- **Test helpers crowded out real leads.** Mock classes used by tests took half the places.
+  A helper that tests use is no longer a lead.
+- **`tests-only` covers two cases.** Some tests check the code. Others use it as a tool,
+  which is a real use.
