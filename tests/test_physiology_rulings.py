@@ -269,7 +269,7 @@ def test_window_report_json_shape(tmp_path, capsys):
     rep = json.loads(capsys.readouterr().out)
     assert set(rep) == {"records", "shifts", "rows", "by_reflex", "by_action", "by_ruling",
                         "unjudged", "incomplete", "errors", "drafts", "repeated_keys",
-                        "threshold", "revert"}
+                        "threshold", "revert", "cloud"}
     assert set(rep["threshold"]) == {"judged", "shifts", "wrong_max", "asked_max",
                                      "glance_drafts", "all_judged", "real_shifts", "glance",
                                      "met", "missing"}

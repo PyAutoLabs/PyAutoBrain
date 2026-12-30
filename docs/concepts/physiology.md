@@ -140,6 +140,23 @@ shows the rows in an **Interventions** table with a blank `ruling` column for
 you to mark each row right, wrong, or should have asked. If the same problem
 needs a session in two or more shifts, the digest says its fix is overdue.
 
+### A shift from the cloud
+
+The watcher runs only on the laptop. In a cloud session, the chat you start the shift in
+is Autonomic for the whole shift. You ask for the shift, see the plan and say go.
+
+- Each process gets a share of the workers' time, and each repository belongs to one
+  process. One worker at a time writes to it, and it gets one pull request.
+- The shift does not start if a repository is missing, claimed or has an open pull
+  request, or if Heart is not green and you have not acknowledged it.
+- Health checks look for work that is not pushed, silent or late workers, two writers in
+  one repository, and a shift past its end. They use no AI model.
+- No new work starts in the last quarter, which is for review and CI.
+- It merges and releases nothing. At the end you get one record, with every intervention
+  and experiment to rule on together.
+
+Ask for it with `/shift --cloud`. `pyauto-brain autonomic --help` lists the commands.
+
 ## One list, kept in one place
 
 The names live in one file, `config/physiology.yaml` in the Brain. Each entry

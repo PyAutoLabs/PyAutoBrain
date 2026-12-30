@@ -1536,6 +1536,7 @@ def interventions_report(mind: Path) -> dict:
     import _rulings  # noqa: E402 — agents/physiology, on the path via _brief
     mind = Path(mind)
     records = _rulings.read_records(mind)
+    cloud = [r["name"] for r in records if r["cloud"] and r["table"]["rows"]]
     by_reflex: dict[str, int] = {}
     by_action: dict[str, int] = {}
     by_ruling = {k: 0 for k in _rulings.RULINGS + (_rulings.UNJUDGED,)}
@@ -1543,6 +1544,8 @@ def interventions_report(mind: Path) -> dict:
     drafts: dict[str, dict] = {}
     real_shifts: set[str] = set()
     for rec in records:
+        if rec["cloud"]:   # another supervisor: never evidence for the watcher's window
+            continue
         table = rec["table"]
         errors += [f"{rec['name']}: {e}" for e in rec["errors"]]
         if table["more"] or table["too_large"]:
@@ -1618,7 +1621,7 @@ def interventions_report(mind: Path) -> dict:
         missing.append(f"glance-sized organ drafts: {len(glance)} of "
                        f"{THRESHOLD_GLANCE_DRAFTS}")
     return {
-        "records": len(records), "shifts": shifts, "rows": rows_out,
+        "records": len(records), "shifts": shifts, "rows": rows_out, "cloud": cloud,
         "by_reflex": dict(sorted(by_reflex.items())),
         "by_action": dict(sorted(by_action.items())), "by_ruling": by_ruling,
         "unjudged": unjudged, "incomplete": incomplete, "errors": errors,
@@ -1641,6 +1644,9 @@ def interventions_lines(rep: dict) -> list[str]:
            f"{len(rep['rows'])} row(s), over {rep['records']} record(s)"]
     if rep["shifts"]:
         out.append(f"shifts: {', '.join(rep['shifts'])}")
+    if rep["cloud"]:
+        out.append("cloud shifts with an intervention, not counted here: "
+                   + ", ".join(rep["cloud"]))
     out += [f"by reflex: {counts(rep['by_reflex'])}",
             f"by action: {counts(rep['by_action'])}",
             f"by ruling: {counts(rep['by_ruling'])}"]

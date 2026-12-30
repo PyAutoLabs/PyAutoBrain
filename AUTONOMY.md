@@ -1889,6 +1889,34 @@ clarifies the text above. It grants nothing and leaves the never-list whole.
   re-grant, `batch brief --check` refuses a brief with attention on (written
   or by default), and `batch brief --new` writes `attention: off`.
 
+**Amendment — 2026-12-30, a cloud session may supervise a whole shift.** Asked in chat to
+allow "one chat session to supervise for the whole shift", "only for shifts you start
+yourself, with no unattended merges, Heart acknowledgements or releases", the human
+answered: "Merge last night prs and then do thebautonomic work". So "Autonomic is never a
+long-lived session", and the watcher being laptop-only, have one exception. The watcher
+itself, and every shift that has one, is unchanged.
+
+- **Who starts it.** A person, in the conversation that supervises, for one shift of at
+  most 8 hours. Their words are in the record. No schedule, brief or other session starts
+  one, and its end is its deliverable: it closes the record, reports and stops.
+- **What it may run.** Live processes only, inside the shares the human saw. One process
+  holds a repository, one worker writes to it at a time, and it gets one pull request. New
+  work stops with a quarter of the time left.
+- **What it may wait on.** Its own workers and `pyauto-brain autonomic check --wait`, which
+  reads only this container's git, for at most an hour at a time and never past the end.
+  `PyAutoMind/policy/end_at_deliverable.md` stands for everything else: no reminder,
+  subscription, schedule or loop, and nothing that polls GitHub.
+- **What it may do about a problem.** `pause`, `resume`, `drop`, `cap`, `kill` and `stop`
+  (amendment A1, never `add`), at most three times, each one recorded for the human to rule
+  on. A revert that stands holds here too, and a `wrong` ruling here holds on the laptop.
+  These rows never count toward the window that phase 7 is ruled on.
+- **What it may never do.** The never-list above stands whole. In addition it merges
+  nothing at any tier, and it acknowledges, overrides and releases nothing.
+
+*Revert condition for this amendment:* a cloud shift that merges, releases or acknowledges
+Heart, or that starts without a person's words, retires the cloud mode until the human
+grants it again.
+
 ## Human override for Heart RED (development only)
 
 Heart RED still parks every autonomous run and blocks every release. After the
@@ -2250,6 +2278,10 @@ re-approved.
 
   A fourth exception, added 2026-11-17: `batch brief --new --out <file>` makes one `gh issue create` on PyAutoMind for the shift issue and writes its URL as `issue:`. It runs in the launch chat, never in the watcher; `--issue <url>` or `PYAUTO_BRIEF_ISSUE=off` skips it.
 
+  A fifth exception, added 2026-12-30: `autonomic open` makes one `git fetch` of the
+  Mind's `main` and one `gh api` read of the open pull requests of each repository it is
+  given. It writes nothing there, and no other `autonomic` verb reaches the network.
+
   Any *further* network surface in the Brain is a new decision, not covered by
   this line.
 - The `Autonomy:` header is a model's own estimate. The caps, the explicit
@@ -2295,5 +2327,7 @@ re-approved.
   attention, what an attention session may and may never do, propose-only
   organ fixes, the intervention record and its digest table, and the tick
   rule. Later phases of the physiology-life epic build to it.
+- `shift` (`--cloud`) and `pyauto-brain autonomic` — the amendment of 2026-12-30 in that
+  section: one cloud session supervises a shift a person starts, and merges nothing.
 
 Skills must link here rather than copying the tables.

@@ -134,7 +134,9 @@ call, so the Brain is not bypassed):
   blocks, `brief --check` checks it, and the door shows each process's share,
   tasks and merge split in plain words ("Growth may merge 4 glance tasks
   unattended"), takes the heart-ack in the human's words and pushes on their
-  "Go." A thin door over `/batch`'s launch steps, which it links.
+  "Go." A thin door over `/batch`'s launch steps, which it links. `/shift --cloud`
+  runs one from a cloud session, where no watcher runs: the chat supervises any
+  of the live processes itself through `pyauto-brain autonomic` (`skills/shift/cloud.md`).
 
 - **`/cockpit`** — watch a running shift from chat and steer it
   (PyAutoBrain#646). Codex reads in the current turn; Claude uses one Monitor on the canonical `batch watch --stream`

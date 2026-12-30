@@ -6,6 +6,13 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `config/physiology.yaml` by `bin/physiology_sync.py --write`; never edit it by hand.
 - `_contract.py` — the questions every process answers: candidates, what a brief
   admits, unattended merge tiers, executor, sources, digest line.
+- `_cloud_shift.py` — Autonomic (master orchestrator) in a cloud session, where no watcher
+  runs (`pyauto-brain autonomic`, `skills/shift/cloud.md`): the plan and its refusals, one
+  writer and one pull request per repository, its own reflexes (`REFLEXES`, `SET_POINTS`),
+  interventions, the record and the human's rulings. State is Mind
+  `batches/autonomic/<slot>.json`. Its record has `cloud-shift: yes` and never a `brief:`
+  block, because the watcher would run that. `_turns` reads its maintenance turns, `batch
+  interventions` leaves its rows out of the window, and a `wrong` ruling counts everywhere.
 - `process_growth.py` — Growth (dev orchestrator).
 - `process_homeostasis.py` — Homeostasis (maintenance orchestrator).
 - `process_adaptation.py` — Adaptation (experiment orchestrator), phase 15c: reads
