@@ -20,7 +20,7 @@ write names only what it adds (`amend`), so it never erases a known value or
 the human's ruling. `depends_on` joins the card's `depends-on` with what the
 worker reports. The worker's report (`report_path`) is a proposal and is
 untrusted: each field is checked, and a refused one stays null with a note.
-Only `process_adaptation.rule` records a ruling and `withdraw` clears it. A
+Only `process_adaptation.rule`, or `_cloud_shift.rule` for a cloud shift's row, records a ruling and `withdraw` clears it. A
 row that cannot be built or would not validate is left out alone and named.
 
 A step can run after its programme's `nothing-ran` row was written; readers

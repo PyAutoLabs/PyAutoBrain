@@ -184,7 +184,7 @@ def parse_record(name: str, text: str) -> dict:
     errors = errors + [f"{RULINGS_KEY}: row {k} — no such row in the record's "
                        "Interventions table" for k in ruled if k not in keys] + g_errors
     return {"name": name, "table": table, "rulings": ruled, "regrants": grants,
-            "errors": errors}
+            "errors": errors, "cloud": "- cloud-shift: yes" in _header(text)}
 
 
 def ruling_of(record: dict, row: dict) -> str:

@@ -19,6 +19,9 @@ model selection. Show both providers and the dispatch budget before Go.
 [Run the matching prerequisite check](../../docs/codex_orchestrator.md).
 The chat client does not change an existing brief.
 
+**`/shift --cloud`**, or any shift asked for in a cloud session: follow
+[cloud.md](cloud.md) instead of this page. No watcher runs there, so this chat supervises.
+
 **`/shift --recovery`** composes and launches nothing. It gives each reason Heart is
 RED for an owner and a next step. Preview it with `bin/pyauto-brain batch recovery`,
 with `timeout: 600000`, and relay it as step 3 says. If they want it kept, run it from a temporary Mind

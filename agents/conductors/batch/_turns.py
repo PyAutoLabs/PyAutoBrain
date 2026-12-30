@@ -13,6 +13,8 @@ reads only shift records:
 - **Waited** counts the shifts that put a kind off since its last turn. Only a
   turn resets it: a shift that lists none may just have failed to read them.
 - Only records with a `judge` cap count (2026-11-30 on), and only live shifts.
+- A cloud shift's record (`_cloud_shift`) lists the turns it gave and nothing it put
+  off, so it resets a kind's wait and never adds to one.
 - **The order** (`next_turn`, PyAutoBrain#915): for tasks that need a review, the
   longest-waiting kind goes first, after an urgent breakage no
   recent shift took. The human ruled it in on 2026-12-22; `config/maintenance_order.yaml`
@@ -31,6 +33,7 @@ from pathlib import Path
 
 import _brief
 import _maintain
+import _cloud_shift  # agents/physiology, on the path via _brief
 
 #: Plain names for a key's prefix; an unknown prefix is shown as it is.
 KIND_NAMES = {
@@ -76,7 +79,11 @@ def _part(text: str, heading: str) -> tuple[str, int | None]:
 
 def read_record(slot: str, text: str) -> dict | None:
     """{slot, named: [key], put_off: [key]} from one record, or None when it
-    holds no complete maintenance section with a `judge` cap, or was practice."""
+    holds no complete maintenance section with a `judge` cap, or was practice.
+    A cloud shift's has `cloud`: it says nothing about what waited."""
+    if _cloud_shift.is_cloud(text):
+        taken = _cloud_shift.turns(text)
+        return {"slot": slot, "named": taken, "put_off": [], "cloud": True} if taken else None
     text = text.partition("\n## Digest")[0]
     body = text.partition("\n## Maintenance\n")[2]
     named, n = _part(body, "Named")
@@ -125,6 +132,11 @@ def waits(records: list[dict]) -> dict:
     out: dict = {}
     for rec in records:
         named, off = _count(rec["named"]), _count(rec["put_off"])
+        if rec.get("cloud"):
+            for k, n in named.items():
+                row = out.setdefault(k, {"turns": 0, "waited": 0, "waiting": None, "last": ""})
+                row.update(turns=row["turns"] + n, waited=0, last=rec["slot"])
+            continue
         for k in {*named, *off, *out}:
             row = out.setdefault(k, {"turns": 0, "waited": 0, "waiting": 0, "last": ""})
             row["waiting"] = off.get(k, 0) if k in named or k in off else None

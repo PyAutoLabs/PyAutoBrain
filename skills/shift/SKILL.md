@@ -1,6 +1,6 @@
 ---
 name: shift
-description: Launch a shift that runs Growth (dev work) and Homeostasis (maintenance) together — compose one brief with both process blocks, check it, show each process's plan and merge split, take the human's heart-ack in their words and push on their "Go." Use for /shift or "run both processes this shift". It never launches on its own initiative.
+description: Launch a shift that runs Growth (dev work) and Homeostasis (maintenance) together — compose one brief with both process blocks, check it, show each process's plan and merge split, take the human's heart-ack in their words and push on their "Go." With --cloud, this chat supervises the shift itself, with any live process, where no laptop watcher runs. Use for /shift, "run both processes this shift" or an Autonomic run from the cloud. It never launches on its own initiative.
 ---
 
 # Shift
