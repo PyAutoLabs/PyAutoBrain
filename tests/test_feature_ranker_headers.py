@@ -19,6 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 BRAIN_HOME = Path(__file__).resolve().parents[1]
 FEATURE = BRAIN_HOME / "agents" / "conductors" / "feature" / "_feature.py"
 sys.path.insert(0, str(BRAIN_HOME / "agents" / "faculties" / "sizing"))
@@ -163,6 +165,47 @@ def test_keys_inside_a_fence_are_not_read_as_declarations():
     assert h["status"] is None
     assert h["blocked_by"] == []
     assert declared_blocked(h) is None
+
+
+def test_a_gate_which_says_none_does_not_block():
+    """A resolved gate is often kept as `none — RESOLVED …` for its history."""
+    for value in ("none", "None", "none.", "n/a", "N/A", "none   # the release shipped",
+                  "none — RESOLVED", "none - resolved 2026-01-02", "none, RESOLVED 2026-01-02",
+                  "none — RESOLVED 2026-01-02: Widget#1 shipped",
+                  "none — RESOLVED 2026-09-27: Widget 2026.9.26.1 ships Widget#5 (was: the Widget "
+                  "release shipping Widget#5 (C1 is COMPLETE: `complete/x.md`, merged; human chose to proceed)",
+                  "none (code)", "none (was Widget#1)", "none (was: the release of Widget#1 (C1))"):
+        assert declared_blocked(declared_header(f"# T\n\nBlocked-by: {value}\n")) is None, value
+
+
+@pytest.mark.parametrize("value", [
+    "none — but do not start before Widget#644 is released",
+    "none; needs a human go for the big job",
+    "none: Widget#1 must merge first",
+    "none - except Widget#1",
+    "none, except Widget#1",
+    "none (code); the release of Widget#1 for the examples",
+    "none (Widget#1 must merge first)",
+    "none (the release of Widget#1)",
+    "none (see #644)",
+    "none (a human decision)",
+    "none (was Widget#1, now Widget#2)",
+    "none #644 must merge",
+    "none for the first half; Widget#1",
+    "none — RESOLVED for the code, the release is next",
+    "none — RESOLVED once Widget#1 merges",
+    "none — RESOLVED 2026-01-02; Widget#2 is next",
+    "none — RESOLVED: Widget#1 shipped, but wait for Widget#2",
+    "none — RESOLVED: Widget#1 shipped; the release of Widget#2",
+    "none — RESOLVED (partly)",
+    "none (was Widget#1; Widget#2 too)",
+    "none yet", "nonesuch#4", "n/a until Widget#1",
+])
+def test_a_gate_which_says_none_and_more_still_blocks(value):
+    """Unattended work starts on this answer, so any doubt keeps the gate."""
+    header = declared_header(f"# T\n\nBlocked-by: {value}\n")
+    assert header["blocked_by"] == [value]
+    assert declared_blocked(header) == f"Blocked-by: {value}"
 
 
 def test_trailing_comment_is_stripped_but_a_ref_hash_survives():

@@ -128,6 +128,40 @@ def test_fits_a_slot_leaves_out_a_prompt_which_declares_a_gate(tmp_path):
     assert "Free to start" in html and "Waits for a release" not in html
 
 
+def test_a_prompt_which_declares_a_gate_is_marked_with_it_and_is_no_pick(tmp_path):
+    """Without the mark, a task which waits for a release or a decision reads
+    as one to start: its copy button hands out the same start line."""
+    def gated(title, value):
+        return _prompt(title, priority="high").replace(
+            "\nBody prose.", f"Blocked-by: {value}\n\nBody prose.")
+    mind = _mind(tmp_path, drafts={
+        "feature/widgets/a.md": gated("Waits for a release", "widgets#956"),
+        "feature/widgets/b.md": _prompt("Marked blocked", priority="high", status="blocked"),
+        "feature/widgets/c.md": gated("Free again", "none — RESOLVED: widgets#1 shipped"),
+        "feature/widgets/d.md": gated("Partly free", "none for the first half; widgets#2"),
+        "feature/widgets/e.md": _prompt("Needs a go", priority="high", unattended="ready").replace(
+            "\nBody prose.", "Gate: a human go for the big job\n\nBody prose."),
+    })
+    md, html = _page(mind), _html(mind)
+    for page, epics, backlog in ((md, "## Epics", "## Backlog"),
+                                 (html, "<h2>Epics", "<h2>Backlog")):
+        picks = page.split("Highest priority")[1].split(epics)[0]
+        assert "Free again" in picks
+        assert not any(t in picks for t in ("Waits for a release", "Marked blocked", "Partly free",
+                                              "Needs a go"))
+        rows = [ln for ln in page.split(backlog)[1].splitlines() if "Copy the AI" in ln
+                or ln.startswith("<details><summary>📋")]
+        row = {t: next(ln for ln in rows if t in ln) for t in (
+            "Waits for a release", "Marked blocked", "Free again", "Partly free", "Needs a go")}
+        assert "⏸ waits for: widgets#956<" in row["Waits for a release"]
+        assert "⏸ blocked<" in row["Marked blocked"]
+        assert "⏸ waits for: none for the first half" in row["Partly free"]
+        assert "⏸ waits for: a human go for the big job<" in row["Needs a go"]
+        assert "⏸" not in row["Free again"]
+    picks = [i["text"] for i in _feed(mind)["items"]]
+    assert picks == ["pick: Free again"]
+
+
 def test_fits_a_slot_is_ordered_by_what_review_costs(tmp_path):
     """Ordered by review-minutes ascending, not by priority. This list is read
     when the human has a slot to fill and wants to know what fits in it;
@@ -215,6 +249,32 @@ def test_in_flight_links_the_registry_issue_and_its_live_status(tmp_path):
     assert "library-dev" in flight
     assert "formalised" not in flight, \
         "a prompt's conception-time Status: is stale once issued — never show it"
+
+
+def test_in_flight_says_how_many_tasks_wait_for_the_reader_and_lists_them_first(tmp_path):
+    """The sections open folded and the rows were in file-name order, so a task
+    could wait on an answer for weeks with nothing on the page to say so."""
+    def mind(root, *statuses):
+        names = [f"t{i}" for i in range(len(statuses))]
+        return _mind(root, active={f"{n}.md": _prompt(f"Task {n}") for n in names},
+                     registries={"active.md": "# Active\n\n" + "".join(
+                         f"## {n}\n- status: {s}\n- prompt: active/{n}.md\n\n"
+                         for n, s in zip(names, statuses))})
+    waits = mind(tmp_path / "a", "library-dev", "awaiting human close", "awaiting-input")
+    md, html = _page(waits), _html(waits)
+    for page in (md, html):
+        flight = page.split("In flight</h2>" if page is html else "## In flight")[1]
+        assert flight.index("Task t2") < flight.index("Task t1") < flight.index("Task t0")
+        assert "✋ awaiting-input" in flight and "✋ awaiting human close" in flight
+        assert "✋ library-dev" not in flight
+    assert "\n_2 wait for you (✋)_\n" in md
+    badge = '<span class="section-badge section-status-{}">{}</span>'
+    assert badge.format("red", "2 wait for you") in html
+    one = _html(mind(tmp_path / "b", "library-dev", "awaiting human close"))
+    assert badge.format("yellow", "1 waits for you") in one
+    none = mind(tmp_path / "c", "library-dev")
+    for page in (_page(none), _html(none)):
+        assert "for you" not in page.split("In flight")[-1] and "✋" not in page
 
 
 def test_parked_prompt_still_in_active_is_not_listed_in_flight(tmp_path):
@@ -598,22 +658,45 @@ def test_a_note_after_the_epic_slug_keeps_the_member_in_its_epic(tmp_path):
     assert "| [Epics](#epics) | 2 |" in page
 
 
-def test_an_epics_ledger_is_listed_in_its_epic_and_not_as_a_task(tmp_path):
-    """The ledger is the map of the epic: offered under Start here, it tells a
-    reader to start as one task what the page says to work in order."""
+def test_an_epics_ledger_is_linked_from_its_epic_and_is_no_task_anywhere(tmp_path):
+    """The ledger is the map of the epic: offered as a task, it tells a reader
+    to start as one what the page says to work in order. The epic's own row
+    links it; it is no row and no "queued prompt" of its own."""
     ledger = _prompt("Widget campaign map", priority="high", unattended="ready")
     mind = _mind(tmp_path, registries={"epics.md": (
         "# Epics\n\n## widget-campaign\n- title: Widget campaign\n"
         "- ledger: draft/feature/widgets/campaign_epic.md\n")},
         drafts={"feature/widgets/campaign_epic.md": ledger,
                 "feature/widgets/loner.md": _prompt("Standalone thing", priority="high")})
+    ledger = "draft/feature/widgets/campaign_epic.md"
     for page, epics, flight in ((_page(mind), "## Epics", "## In flight"),
                                 (_html(mind), "<h2>Epics", "<h2>In flight")):
         before, rest = page.split(epics)
         inside, after = rest.split(flight)
+        after = after.split("## Hygiene")[0]  # the audit list names every prompt
         assert "Standalone thing" in before
-        assert "Widget campaign map" in inside
-        assert "Widget campaign map" not in before + after
+        assert f'<a href="{ledger}"><code>{ledger}</code></a>' in inside
+        assert ledger not in before + after
+        assert "Widget campaign map" not in page
+        assert f"start-dev skill. {ledger}" not in page
+        assert "queued prompt(s)" not in page
+        assert "1 listed here. Lanes: any 1" in after
+    nav = {i["label"]: i["count"] for i in _intake._dashboard_navigation(_intake.census(mind))}
+    assert (nav["Epics"], nav["Backlog"]) == (1, 1)
+
+
+def test_a_queued_ledger_keeps_its_star_on_the_epics_own_row(tmp_path):
+    ledger = "draft/feature/widgets/campaign_epic.md"
+    mind = _mind(tmp_path, registries={
+        "epics.md": f"# Epics\n\n## widget-campaign\n- ledger: {ledger}\n\n"
+                    "## far\n- ledger: https://example.org/x/campaign_epic.md\n",
+        "queue.md": f"# Queue\n\n## 1. Campaign\n- kind: prompt\n- ref: {ledger}\n"},
+        drafts={"feature/widgets/campaign_epic.md": _prompt("Widget campaign map"),
+                "feature/widgets/phase.md": _epic_prompt_body("Phase one", "widget-campaign", 1)})
+    epics = _html(mind).split("<h2>Epics")[1].split("<h2>In flight")[0]
+    assert epics.count("★") == 1
+    assert epics.index("1 queued prompt(s), in order") < epics.index("★") < epics.index("Phase one")
+    assert '<a href="https://example.org/x/campaign_epic.md"><code>' in epics
 
 
 # --------------------------------------------------------------------------- #
@@ -1575,6 +1658,37 @@ def test_the_feed_lists_a_pull_request_once_and_names_its_library_once(tmp_path)
         path.write_text(record.format(slug=slug), encoding="utf-8")
     rows = [i["text"] for i in _intake._state_items(_intake.census(mind), [])]
     assert rows == ["pending release: Sprockets#3 — one and 2 more"]
+
+
+def test_pending_releases_leave_room_for_the_tasks_in_the_feed(tmp_path):
+    """47 pull requests which waited for a release filled the item cap, and
+    no suggested task was in the feed."""
+    libs = {"Cogs": 1, "Sprockets": 16, "Widgets": 30}
+    mind = _mind(
+        tmp_path,
+        drafts={f"feature/widgets/pick{i}.md": _prompt(f"Pick {i}", priority="high")
+                for i in range(5)},
+        active={f"t{i}.md": _prompt(f"Waits {i}") for i in range(6)},
+        registries={
+            "repos.yaml": "repos:\n  PyAutoMind:\n    github: ExampleOrg/PyAutoMind\n",
+            "active.md": "# Active\n\n" + "".join(
+                f"## t{i}\n- status: awaiting-input\n- prompt: active/t{i}.md\n\n"
+                for i in range(6))},
+        complete={f"2026/01/{lib.lower()}-{n}.md":
+                  f"## {lib.lower()}-{n}\n- pending-release: {lib}@https://github.com/"
+                  f"ExampleOrg/{lib}/pull/{n}\n- completed: 2026-01-02\n"
+                  for lib, count in libs.items() for n in range(1, count + 1)})
+    state = _feed(mind)
+    assert _state.validate_state(state) == []
+    texts = [i["text"] for i in state["items"]]
+    assert len([t for t in texts if t.startswith("Waits ")]) == 6
+    assert [t for t in texts if t.startswith("pending release")] == [
+        "pending release: Cogs#1 — cogs-1",
+        "pending release: Sprockets — 16 pull requests",
+        "pending release: Widgets — 30 pull requests"]
+    assert [t for t in texts if t.startswith("pick: ")] == [f"pick: Pick {i}" for i in range(5)]
+    row = next(i for i in state["items"] if "Widgets — 30" in i["text"])
+    assert row["url"] == "https://exampleorg.github.io/PyAutoMind/#pending-release"
 
 
 def test_an_empty_mind_is_a_grey_feed(tmp_path):
