@@ -93,6 +93,18 @@ def _dev_reading(slot, dispatched):
                               review_exists=False)
 
 
+def test_nothing_to_review_yet_is_said_only_when_nothing_waits():
+    def pages(*outcomes):
+        st = _status.dev_status("2026-09-03-pm", {"dispatched": ["2026-09-03T18:00Z"]}, [
+            {"slug": f"m{i}", "outcome": o} for i, o in enumerate(outcomes)], False)
+        return _status.render_md(st, maintenance="URL"), _status.render_html(st)
+
+    assert all("nothing to review yet" in page for page in pages("RUNNING"))
+    waits = pages("RUNNING", "DELIVERED")
+    assert all("1 awaiting review" in p and "nothing to review" not in p for p in waits)
+    assert "DELIVERED\n\n[" in waits[0]
+
+
 def test_pick_slot_reads_dispatched_not_the_lexical_slot_name():
     # "night" < "pm" lexically, so a slot-name pick would choose the earlier
     # afternoon slot even though the evening one dispatched later the same day.

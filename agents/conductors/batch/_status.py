@@ -430,7 +430,8 @@ def render_html(st: dict | None, last: dict | None = None, maintenance: str = ""
                 line += f'<span class="facets"> — {esc(r["detail"])}</span>'
             items.append(f"<li>{line}</li>")
         H.append("<ul>" + "".join(items) + "</ul>")
-    H.append('<p class="muted">(nothing to review yet)</p>')
+    if not to_review(st):
+        H.append('<p class="muted">(nothing to review yet)</p>')
     return "\n".join(H) + more
 
 
@@ -456,5 +457,6 @@ def render_md(st: dict | None, last: dict | None = None, maintenance: str = "") 
         L.append(line)
     if st["members"]:
         L.append("")
-    L.append("_(nothing to review yet)_")
-    return "\n".join(L) + more
+    if not to_review(st):
+        L.append("_(nothing to review yet)_")
+    return "\n".join(L).rstrip() + more
