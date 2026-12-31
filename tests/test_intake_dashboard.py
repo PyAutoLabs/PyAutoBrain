@@ -2041,6 +2041,23 @@ def test_a_later_cloud_shift_does_not_hide_a_shift_which_waits_for_review(
     assert "**Shift** (2026-12-23-am" in page and "_1 to review_" in page
 
 
+@pytest.mark.parametrize("later", ["", "- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — DELIVERED\n"])
+def test_a_later_shift_which_only_waits_for_review_does_not_hide_a_running_cloud_shift(
+        tmp_path, monkeypatch, later):
+    """The latest dispatch won, so a laptop shift which came and went while a
+    cloud shift ran made the page say "last shift … closed" of a live one."""
+    mind = _cloud_mind(tmp_path, monkeypatch,
+                       before=LAPTOP_SHIFT.replace("2026-12-23T10:39Z", "2026-12-30T15:00Z") + later)
+    page = _page(mind)
+    assert "**Shift** (2026-12-30-pm" in page and "LIVE · cloud shift" in page
+
+
+def test_a_later_shift_which_runs_is_shown_before_a_running_cloud_shift(tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, before=LAPTOP_SHIFT.replace(
+        "2026-12-23T10:39Z", "2026-12-30T15:00Z") + "- live: LIVE · 1 worker\n")
+    assert "**Shift** (2026-12-23-am" in _page(mind)
+
+
 def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path):
     mind = _mind(tmp_path, batches={"2026-12-23-am.md": LAPTOP_SHIFT,
                                     "autonomic/2026-12-30-pm.json": "{broken"})

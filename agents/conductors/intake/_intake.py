@@ -2194,7 +2194,11 @@ def _batch_status(mind: Path) -> dict | None:
         readings.append(dev_status(path.stem, rec["keys"], members,
                                    review_exists, process=process_label(text)))
     today = _now_iso()[:10]
-    return pick_slot(readings + [cloud_status(s, today) for s in _cloud_states(mind)])
+    clouds = [cloud_status(s, today) for s in _cloud_states(mind)]
+    picked = pick_slot(readings + clouds)
+    # A record dispatched later, and which only waits for its review, does not
+    # hide a cloud shift that still runs. `cloud_status` reads no other kind.
+    return picked if _shift_live(picked) else pick_slot(clouds) or picked
 
 
 def _last_batch(mind: Path) -> dict | None:
