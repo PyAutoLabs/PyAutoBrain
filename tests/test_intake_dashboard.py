@@ -2136,3 +2136,19 @@ def test_a_draft_parked_or_blocked_in_a_registry_is_marked_and_is_no_pick(tmp_pa
         assert rows.count("⏸ parked since 2026-08-18") == 1
         assert rows.count("⏸ waits for: (1) demand for remote access") == 1
         assert rows.count("⏸") == 2
+
+
+@pytest.mark.parametrize("value, held", [
+    ("none — gears-rework shipped (Widgets PR #194 merged 2026-07-22; complete/2026/07/x.md)", False),
+    ("none — shipped 2026-07-22", False),
+    ("none - Widgets#3 merged", False),
+    ("none — gears-rework shipped, but wait for Widgets#4", True),
+    ("none — gears-rework has not shipped", True),
+    ("none — a human decision", True),
+    ("gears-rework shipped its first half", True),
+])
+def test_a_registry_row_whose_gate_shipped_holds_nothing(tmp_path, value, held):
+    mind = _mind(tmp_path, drafts={"feature/widgets/a.md": _prompt("Springs")}, registries={
+        "planned.md": ("# Planned\n\n## springs\n- prompt: draft/feature/widgets/a.md\n"
+                       f"- blocked-by: {value}\n")})
+    assert bool(_intake.census(mind)["records"][0]["blocked"]) is held

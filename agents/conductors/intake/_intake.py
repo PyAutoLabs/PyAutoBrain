@@ -42,7 +42,7 @@ try:
         WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
         LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
         normalise_repo, norm_work_type,
-        declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
+        declared_blocked, declared_header, LANE_VALUES, _STILL_WAITS, _body_map_specs,
         declared_inline, effective_difficulty, strip_declarations, _hits,
         effective_consequence, effective_unattended, effective_review_minutes,
         policy as _sizing_policy,
@@ -2442,13 +2442,27 @@ def _declared_gate(text: str) -> str:
     return declared_blocked(header) or (f"Gate: {header['gate']}" if header["gate"] else "")
 
 
+#: `none — <task> shipped`: how a registry row says that its gate has closed. A
+#: prompt's own header has a stricter grammar (`_sizing._says_no_gate`), for a
+#: shift starts work on that answer; this one only marks a row of the page.
+_GATE_CLOSED = re.compile(r"none\s*[—–-]+\s*(?P<why>.*\b(?:shipped|merged|landed|closed)\b.*)", re.I)
+
+
+def _registry_gate(value: str) -> str:
+    """The gate a registry row's `blocked-by:` declares, else ""."""
+    closed = _GATE_CLOSED.fullmatch(value.strip())
+    if closed and not _STILL_WAITS.search(closed.group("why")):
+        return ""
+    return _declared_gate(f"Blocked-by: {value}\n")
+
+
 def _registry_gates(parked: list, planned: list) -> dict:
     """`{draft path: gate}` for the drafts which a registry row holds back: a
     `parked.md` row, or a `planned.md` row with a `blocked-by:`. The prompt
     itself often says nothing of it, so it read as work to start."""
     held = {}
     for e in planned:
-        gate = _declared_gate(f"Blocked-by: {e['fields'].get('blocked-by', '')}\n")
+        gate = _registry_gate(e["fields"].get("blocked-by", ""))
         if e["prompt"] and gate:
             held[e["prompt"].split()[0]] = gate
     for e in parked:
