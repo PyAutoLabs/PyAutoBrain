@@ -2045,3 +2045,37 @@ def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path):
     mind = _mind(tmp_path, batches={"2026-12-23-am.md": LAPTOP_SHIFT,
                                     "autonomic/2026-12-30-pm.json": "{broken"})
     assert "last shift 2026-12-23-am — closed, nothing to review" in _page(mind)
+
+
+# --------------------------------------------------------------------------- #
+# a draft which a registry row holds back
+# --------------------------------------------------------------------------- #
+def test_a_draft_parked_or_blocked_in_a_registry_is_marked_and_is_no_pick(tmp_path):
+    """`parked.md` keeps a task the human deferred, and its prompt may still be
+    a draft that says nothing of it: the Backlog offered it like any other, and
+    Highest priority counted it."""
+    drafts = {f"feature/widgets/{n}.md": _prompt(t, priority="high", unattended="ready")
+              for n, t in (("a", "Deferred design"), ("b", "Waits for demand"),
+                           ("c", "Gate is gone"), ("d", "Free to start"))}
+    mind = _mind(tmp_path, drafts=drafts, registries={
+        "parked.md": ("# Parked\n\n## deferred-design\n"
+                      "- prompt: draft/feature/widgets/a.md\n"
+                      "- parked: 2026-08-18 — human-confirmed deferral\n"),
+        "planned.md": ("# Planned\n\n## waits-for-demand\n- status: planned\n"
+                       "- prompt: draft/feature/widgets/b.md\n"
+                       "- blocked-by: (1) demand for remote access\n\n"
+                       "## gate-is-gone\n- status: planned\n"
+                       "- prompt: draft/feature/widgets/c.md\n- blocked-by: none\n"
+                       "\n## no-gate\n- prompt: draft/feature/widgets/d.md\n"),
+    })
+    c = _intake.census(mind)
+    assert {r["title"] for r in _intake._start_here_picks(c)} == {"Gate is gone", "Free to start"}
+    for page, backlog in ((_page(mind), "## Backlog"), (_html(mind), ">Backlog")):
+        start = page.split("Highest priority")[1].split("Epics</h2>" if "<html" in page
+                                                        else "## Epics")[0]
+        assert "Free to start" in start and "Gate is gone" in start
+        assert "Deferred design" not in start and "Waits for demand" not in start
+        rows = page.split(backlog)[-1]
+        assert rows.count("⏸ parked since 2026-08-18") == 1
+        assert rows.count("⏸ waits for: (1) demand for remote access") == 1
+        assert rows.count("⏸") == 2

@@ -1797,7 +1797,8 @@ def census(mind: Path) -> dict:
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
                 # The gate it declares (`Blocked-by:`, `Gate:` or `Status:
-                # blocked`), else "". Never looked up: a closed gate is cleared
+                # blocked`), else the one a registry row holds it with
+                # (`_registry_gates`, below), else "". Never looked up: a closed gate is cleared
                 # in the prompt, so every checkout renders the same page.
                 "blocked": _declared_gate(text),
                 # Where it can run. Absent reads as `any` here (the attended
@@ -1856,6 +1857,9 @@ def census(mind: Path) -> dict:
 
     parked = parse_registry(mind / "parked.md")
     planned = parse_registry(mind / "planned.md")
+    held = _registry_gates(parked, planned)
+    for rec in records:
+        rec["blocked"] = rec["blocked"] or held.get(rec["path"], "")
     # A registry row may name the prompt it drives (`- prompt: active/x.md`);
     # that is the only reliable issue link for an issued prompt, since an issue
     # URL in the prose body is as likely to be a cross-reference as the task's
@@ -2405,9 +2409,27 @@ def _declared_gate(text: str) -> str:
     return declared_blocked(header) or (f"Gate: {header['gate']}" if header["gate"] else "")
 
 
+def _registry_gates(parked: list, planned: list) -> dict:
+    """`{draft path: gate}` for the drafts which a registry row holds back: a
+    `parked.md` row, or a `planned.md` row with a `blocked-by:`. The prompt
+    itself often says nothing of it, so it read as work to start."""
+    held = {}
+    for e in planned:
+        gate = _declared_gate(f"Blocked-by: {e['fields'].get('blocked-by', '')}\n")
+        if e["prompt"] and gate:
+            held[e["prompt"].split()[0]] = gate
+    for e in parked:
+        if e["prompt"]:
+            held[e["prompt"].split()[0]] = f"Parked: {e['date']}"
+    return held
+
+
 def _gate_label(r: dict) -> str:
-    """`⏸ waits for: <gate>` for a prompt which declares a gate, else ""."""
+    """`⏸ waits for: <gate>` for a prompt which declares a gate, `⏸ parked
+    since <date>` for one `parked.md` holds, else ""."""
     key, _, gate = (r.get("blocked") or "").partition(": ")
+    if key == "Parked":
+        return f"⏸ parked since {gate}" if gate else "⏸ parked"
     if key in ("Blocked-by", "Gate"):
         return f"⏸ waits for: {_clip(gate)}"
     return "⏸ blocked" if key else ""
