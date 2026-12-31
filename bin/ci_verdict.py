@@ -28,7 +28,9 @@ else any PENDING reason makes it PENDING, else it is GREEN.
     green), or the head commit was made, was pushed or got its PR under
     `NO_CHECKS_GRACE_S` ago and carries zero checks, or outside checks alone: commit statuses and check runs of
     other apps (GitHub Actions has not registered its runs yet; a repository
-    that only has outside checks is judged on them after that).
+    that only has outside checks is judged on them after that). The same wait
+    holds a GREEN whose runs are all older than the last push, opening,
+    reopening or ready mark of the PR.
   * GREEN — at least one completed check, every completed check `success`
     (or skipped/neutral, which are listed by name), and `mergeable_state`
     `clean` (or `has_hooks`, GitHub Enterprise's clean with a pre-receive
@@ -67,6 +69,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 GREEN, PENDING, RED, MERGED = "GREEN", "PENDING", "RED", "MERGED"
 EXIT = {GREEN: 0, RED: 1, PENDING: 2, MERGED: 3}
@@ -119,15 +122,17 @@ def parse_ref(ref: str) -> tuple[str, int]:
 
 # --- the judgement ----------------------------------------------------------------
 
-def _row(name, status, conclusion, kind="check", job_id=None, url=None) -> dict:
+def _row(name, status, conclusion, kind="check", job_id=None, url=None,
+         run_created=None) -> dict:
     """One judged row. `job_id` is the Actions job whose log
     `gh api repos/<r>/actions/jobs/<id>/logs` prints (None for anything that
-    is not a job); `url` is the page to open."""
+    is not a job); `url` is the page to open; `run_created` is when its
+    workflow run was made."""
     status = str(status or "").lower()
     return {"name": str(name or "?"), "kind": kind,
             "status": "completed" if status == "completed" else (status or "pending"),
             "conclusion": str(conclusion or "").lower() or None,
-            "job_id": job_id, "url": url or None}
+            "job_id": job_id, "url": url or None, "run_created": run_created}
 
 
 def judge(checks: list, *, mergeable_state: str | None = None,
@@ -280,7 +285,8 @@ def _gh(run, *args) -> list:
 PR_JQ = ("{sha: .head.sha, state: .state, merged: .merged, mergeable: .mergeable, "
          "mergeable_state: .mergeable_state, draft: .draft, url: .html_url, "
          "merged_at: .merged_at, merged_by: .merged_by.login, "
-         "merge_sha: .merge_commit_sha, opened: .created_at}")
+         "merge_sha: .merge_commit_sha, opened: .created_at, "
+         "ref: .head.ref, head_repo: .head.repo.full_name}")
 
 
 def read_pr(repo: str, number: int, run, sleep=time.sleep) -> dict:
@@ -319,7 +325,7 @@ def collect(repo: str, sha: str, run) -> list:
             seen.add(j.get("id"))
             rows.append(_row(f"{label} / {j.get('name')}", j.get("status"),
                              j.get("conclusion"), kind="job", job_id=j.get("id"),
-                             url=j.get("html_url")))
+                             url=j.get("html_url"), run_created=wr.get("created_at")))
         run_done = str(wr.get("status") or "").lower() == "completed"
         run_concl = str(wr.get("conclusion") or "").lower()
         jobs_open = any(str(j.get("status") or "").lower() != "completed" for j in jobs)
@@ -327,7 +333,7 @@ def collect(repo: str, sha: str, run) -> list:
         if (not run_done and not jobs_open) or \
            (run_done and run_concl in FAILED and not jobs_red):
             rows.append(_row(label, wr.get("status"), wr.get("conclusion"), kind="run",
-                             url=wr.get("html_url")))
+                             url=wr.get("html_url"), run_created=wr.get("created_at")))
     for c in checks:
         if c.get("id") in seen:
             continue
@@ -345,16 +351,33 @@ def collect(repo: str, sha: str, run) -> list:
     return rows
 
 
-def head_age(repo: str, sha: str, run, now: _dt.datetime,
-             opened: str | None = None) -> float | None:
-    """Seconds since the head commit was made, was pushed, or got its PR
-    (`opened`), whichever is latest, or None when one of them cannot be read:
-    an unknown age never softens a RED or passes outside checks alone.
+def pushed_at(head_repo: str | None, ref: str | None, sha: str, run) -> list:
+    """When the PR's branch last got `sha`, as a list of one time, from the
+    repository's activity log; empty when that cannot be read or does not say
+    (a deleted fork, a server without this API, an old push)."""
+    if not (head_repo and ref):
+        return []
+    branch = urllib.parse.quote(ref, safe="/")
+    try:
+        times = [parse_until(a["timestamp"]) for a in _gh(
+            run, f"repos/{head_repo}/activity?ref=refs/heads/{branch}&per_page=30",
+            "--jq", ".[] | {after, timestamp}") if a["after"] == sha]
+    except (GhError, UsageError, KeyError, TypeError):
+        return []
+    return [max(times)] if times else []
 
-    GitHub opens a check suite for every installed app when a commit is pushed,
-    so the oldest suite dates the push; a commit can be pushed long after it was
-    made. Workflows that run on `pull_request` start only when the PR opens. A
-    commit with no suite at all is dated by the other two."""
+
+def head_age(repo: str, sha: str, run, now: _dt.datetime, opened: str | None = None,
+             head_repo: str | None = None, ref: str | None = None) -> float | None:
+    """Seconds since the head commit was made, was pushed, or got its PR
+    (`opened`), whichever is latest, or None when the commit or its suites cannot
+    be read: an unknown age never softens a RED or passes outside checks alone.
+
+    A commit can be pushed long after it was made. `pushed_at` says when the PR's
+    branch got it. Where it cannot, the oldest check suite dates the push, because
+    GitHub opens one for every installed app then; a commit can have none (Actions
+    opens its own only with its runs) or an old one (it was on another branch
+    first). Workflows that run on `pull_request` start only when the PR opens."""
     base = f"repos/{repo}/commits/{sha}"
     try:
         got = _gh(run, base, "--jq", "{date: .commit.committer.date}")
@@ -363,11 +386,51 @@ def head_age(repo: str, sha: str, run, now: _dt.datetime,
             run, "--paginate", f"{base}/check-suites?per_page=100", "--jq", ".check_suites[]")]
         if suites:
             times.append(min(suites))
+        times += pushed_at(head_repo, ref, sha, run)
         if opened:
             times.append(parse_until(opened))
         return (now - max(times)).total_seconds()
     except (GhError, UsageError, IndexError, KeyError, TypeError):
         return None
+
+
+#: PR events after which GitHub starts new workflow runs on the same commit.
+RESTART_EVENTS = frozenset({"reopened", "ready_for_review"})
+
+
+def _times(texts) -> list:
+    """The texts that are a time; the others are left out."""
+    out = []
+    for text in texts:
+        try:
+            out.append(parse_until(text))
+        except UsageError:
+            pass
+    return out
+
+
+def awaited_since(repo: str, number: int, pr: dict, rows: list, run,
+                  now=None) -> float | None:
+    """Seconds since the last thing that starts new runs on this head — its push,
+    the PR's opening, reopening or being marked ready — when that is under
+    `NO_CHECKS_GRACE_S` ago and no workflow run was made after it; else None.
+
+    An older run of the same commit can be green already (PyAutoMind#668). A time
+    that cannot be read is left out, so the wait never depends on one."""
+    times = pushed_at(pr.get("head_repo"), pr.get("ref"), pr["sha"], run)
+    times += _times([pr.get("opened")])
+    try:
+        times += _times(e.get("created_at") for e in _gh(
+            run, "--paginate", f"repos/{repo}/issues/{number}/events?per_page=100",
+            "--jq", ".[] | {event, created_at}") if e.get("event") in RESTART_EVENTS)
+    except (GhError, AttributeError):
+        pass
+    clock = (now or _utcnow)()
+    recent = [t for t in times
+              if -CLOCK_SKEW_S <= (clock - t).total_seconds() < NO_CHECKS_GRACE_S]
+    if not recent or any(t >= max(recent) for t in _times(r["run_created"] for r in rows)):
+        return None
+    return (clock - max(recent)).total_seconds()
 
 
 def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
@@ -386,7 +449,8 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
             return {**out, **_refused("empty-sha", "the PR read gave an empty head sha — "
                                       "refused (an empty sha matches every run in the repo)")}
         rows = collect(repo, sha, run)
-        age = head_age(repo, sha, run, (now or _utcnow)(), pr.get("opened")) \
+        age = head_age(repo, sha, run, (now or _utcnow)(), pr.get("opened"),
+                       pr.get("head_repo"), pr.get("ref")) \
             if all(r["kind"] in OUTSIDE for r in rows) else None
     except GhError as e:
         return {**out, **_refused("unreadable", str(e))}
@@ -394,6 +458,15 @@ def verdict_for(ref: str, run=None, sleep=time.sleep, now=None) -> dict:
     out.update(judge(rows, mergeable_state=state, mergeable=pr.get("mergeable"),
                      pr_state=str(pr.get("state") or "open"), merged=bool(pr.get("merged")),
                      head_age_s=age))
+    since = awaited_since(repo, number, pr, rows, run, now) \
+        if out["verdict"] == GREEN else None
+    if since is not None:
+        out["verdict"] = PENDING
+        out["reasons"].append({"level": PENDING, "code": "new-runs-awaited", "detail":
+                               "the green checks are older than the last push, opening, "
+                               f"reopening or ready mark of the PR, {max(0, int(since))} s ago: "
+                               "no GitHub Actions run made since (they decide alone from "
+                               f"{NO_CHECKS_GRACE_S} s)"})
     out["checks"] = rows
     return out
 

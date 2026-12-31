@@ -173,6 +173,11 @@ prompt(s) need you — see the dashboard") sits ahead of the item cap. Each
 promoted prompt and the glance count are extra info items marked with a
 `reason`; the cap may cut those. Human prompts are unchanged.
 
+The item cap (20) cuts only info rows. A red or yellow row waits on the human
+and is always in `state.json`, and so are the first 3 suggested tasks, so a feed
+with more than 17 waiting rows is longer than 20. Pull requests which wait for a
+release are one row per library, with their number.
+
 Census/dashboard are the Mind *backlog* view — deliberately distinct from
 Heart's `/health status` health view (see "must never do"). The prompt-taxonomy
 folder is authoritative for a prompt's work-type/target; header fields are

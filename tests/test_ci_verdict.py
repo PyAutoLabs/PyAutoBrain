@@ -26,7 +26,7 @@ REF = "ExampleOrg/WidgetLib#7"
 
 
 def wf(rid, jobs, *, name="Tests", event="pull_request", status="completed",
-       conclusion=None):
+       conclusion=None, created=None):
     """A workflow run with its jobs: `jobs` are (name, status, conclusion)."""
     js = [{"id": rid * 100 + i, "name": n, "status": s, "conclusion": c,
            "html_url": f"https://x/runs/{rid}/job/{rid * 100 + i}"}
@@ -35,7 +35,7 @@ def wf(rid, jobs, *, name="Tests", event="pull_request", status="completed",
         concl = [j["conclusion"] for j in js]
         conclusion = next((c for c in concl if c not in ("success", "skipped")), "success")
     return {"id": rid, "name": name, "event": event, "head_sha": SHA,
-            "html_url": f"https://x/runs/{rid}",
+            "html_url": f"https://x/runs/{rid}", "created_at": created,
             "status": status, "conclusion": conclusion}, js
 
 
@@ -43,8 +43,9 @@ class FakeGh:
     """`gh api` by path. `prs` is one PR object or a list of successive reads."""
 
     def __init__(self, runs=(), *, pr=None, prs=None, extra_checks=(), statuses=(),
-                 fail_on=None, committed="2026-11-14T09:00:00Z", suites=()):
-        base = {"sha": SHA, "state": "open", "merged": False, "mergeable": True,
+                 fail_on=None, committed="2026-11-14T09:00:00Z", suites=(),
+                 activity=(), pr_events=()):
+        base = {"sha": SHA, "ref": "feature/x", "head_repo": "ForkOrg/WidgetLib", "state": "open", "merged": False, "mergeable": True,
                 "mergeable_state": "clean", "draft": False, "url": "https://x/pull/7"}
         self.prs = [dict(base, **p) for p in (prs or [pr or {}])]
         self.runs = [r for r, _ in runs]
@@ -56,6 +57,8 @@ class FakeGh:
         self.fail_on = fail_on
         self.committed = committed
         self.suites = [{"created_at": at} for at in suites]
+        self.activity = [{"after": sha, "timestamp": at} for sha, at in activity]
+        self.pr_events = [{"event": e, "created_at": at} for e, at in pr_events]
         self.calls: list[list[str]] = []
 
     def __call__(self, argv, **kw):
@@ -72,6 +75,11 @@ class FakeGh:
             out = self.statuses
         elif "/check-suites" in path:
             out = self.suites
+        elif "/activity?" in path:   # the head's own repository, a fork's too
+            assert path.startswith("repos/ForkOrg/WidgetLib/activity?ref=refs/heads/feature/x&")
+            out = self.activity
+        elif "/issues/7/events" in path:
+            out = self.pr_events
         elif path.endswith(f"/commits/{SHA}"):
             out = [{"date": self.committed}]
         elif "/jobs" in path:
@@ -411,6 +419,106 @@ def test_the_wait_counts_from_the_push_of_an_older_commit(pushed, suites, outsid
     # An unreadable push time never passes outside checks, or softens a RED.
     assert read(statuses=OK_STATUS, fail_on="/check-suites") == cv.PENDING
     assert read(fail_on="/check-suites") == cv.RED
+
+
+@pytest.mark.parametrize("suites", [(), (3500,)])
+@pytest.mark.parametrize("pushed,outside_only,nothing", [
+    (5, "PENDING", "PENDING"), (119, "PENDING", "PENDING"), (120, "GREEN", "RED")])
+def test_the_wait_counts_from_the_time_the_branch_got_the_commit(
+        pushed, outside_only, nothing, suites):
+    """A head with a commit status alone has no check suite before Actions makes its
+    own, and a commit which was on another branch first has an old one."""
+    when, now = _committed(3600)
+
+    def ago(s):
+        return (now() - _dt.timedelta(seconds=s)).isoformat()
+    # Newest first. The branch's push of an earlier commit says nothing.
+    activity = [(SHA, ago(pushed)), ("f" * 40, ago(1)), (SHA, ago(3000))]
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(committed=when, suites=[ago(s) for s in suites],
+                                              pr={"opened": ago(3590)}, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    assert read(statuses=OK_STATUS, activity=activity) == getattr(cv, outside_only)
+    assert read(activity=activity) == getattr(cv, nothing)
+    # No push time to read (no such API, a deleted fork, nothing listed): the
+    # other times decide, and a repository without Actions still gets to GREEN.
+    for unread in (dict(fail_on="/activity"), dict(), dict(activity=[("f" * 40, ago(1))])):
+        assert read(statuses=OK_STATUS, **unread) == cv.GREEN
+        assert read(**unread) == cv.RED
+
+
+def test_the_push_is_not_read_when_the_head_has_no_branch_to_read():
+    when, now = _committed(3600)
+    for pr in ({"head_repo": None}, {"ref": None}):      # a deleted fork
+        gh = FakeGh(committed=when, statuses=OK_STATUS, pr=pr)
+        assert cv.verdict_for(REF, run=gh, sleep=lambda s: None, now=now)["verdict"] == cv.GREEN
+        assert not [a for a in gh.calls if any("/activity" in x for x in a)]
+
+
+def _ago(now, seconds):
+    return (now() - _dt.timedelta(seconds=seconds)).isoformat()
+
+
+#: What makes GitHub start new runs on a commit which already has a green one.
+RESTARTS = {
+    "the PR opened": lambda at: dict(pr={"opened": at}),
+    "the branch was pushed": lambda at: dict(activity=[(SHA, at)]),
+    "the PR was reopened": lambda at: dict(pr_events=[("reopened", at)]),
+    "the PR was marked ready": lambda at: dict(pr_events=[("ready_for_review", at)]),
+}
+LEG = [("pytest", "completed", "success")]
+
+
+@pytest.mark.parametrize("what", RESTARTS)
+def test_an_old_green_run_does_not_end_the_wait_for_the_new_ones(what):
+    """PyAutoMind#668: its push run was green 78 minutes before the PR opened, and
+    the PR's own run registered 3 s after."""
+    when, now = _committed(5000)
+
+    def read(age, *runs, **kw):
+        gh = FakeGh([wf(1, LEG, event="push", created=_ago(now, 4900)), *runs],
+                    committed=when, **{**RESTARTS[what](_ago(now, age)), **kw})
+        return cv.verdict_for(REF, run=gh, sleep=lambda s: None, now=now)
+    for age in (3, 119, -5):
+        v = read(age)
+        assert v["verdict"] == cv.PENDING and codes(v) == ["new-runs-awaited"], age
+    # It ends by itself (a workflow for pushes only), or with the new runs.
+    assert read(120)["verdict"] == cv.GREEN
+    assert read(-86400)["verdict"] == cv.GREEN          # not a time to believe
+    new = dict(created=_ago(now, 30))
+    assert read(30, wf(2, LEG, **new))["verdict"] == cv.GREEN      # in the same second
+    assert codes(read(33, wf(2, [("pytest", "queued", None)], status="queued", **new))) \
+        == ["checks-pending"]
+    # An old run which failed stays red, and nothing more is read for it.
+    bad = wf(3, [("pytest", "completed", "failure")], created=_ago(now, 4900))
+    assert read(3, bad)["verdict"] == cv.RED
+
+
+def test_a_time_which_cannot_be_read_does_not_hold_a_green_run():
+    when, now = _committed(5000)
+    old = [wf(1, LEG, event="push", created=_ago(now, 4900))]
+
+    def read(**kw):
+        return cv.verdict_for(REF, run=FakeGh(old, committed=when, **kw),
+                              sleep=lambda s: None, now=now)["verdict"]
+    just = _ago(now, 3)
+    assert read(activity=[(SHA, just)], fail_on="/activity") == cv.GREEN
+    assert read(pr_events=[("reopened", just)], fail_on="/events") == cv.GREEN
+    assert read(pr={"opened": "not a time"}) == cv.GREEN
+    assert read(pr_events=[("labeled", just)]) == cv.GREEN     # starts nothing
+    # One time that fails leaves the others.
+    for broken in ("/activity", "/events"):
+        assert read(pr={"opened": just}, fail_on=broken) == cv.PENDING
+
+
+def test_a_reopened_pr_with_outside_checks_alone_waits_and_then_passes():
+    when, now = _committed(5000)
+    for age, expected in ((3, cv.PENDING), (120, cv.GREEN)):
+        gh = FakeGh(statuses=OK_STATUS, committed=when,
+                    pr_events=[("reopened", _ago(now, age))])
+        assert cv.verdict_for(REF, run=gh, sleep=lambda s: None,
+                              now=now)["verdict"] == expected
 
 
 @pytest.mark.parametrize("opened,outside_only,nothing", [
