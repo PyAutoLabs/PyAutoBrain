@@ -337,6 +337,12 @@ def _mode(st: dict) -> str:
     return word if word in ("LIVE", "SHADOW") else ""
 
 
+def runs(st: dict | None) -> bool:
+    """Whether the `- live:` line says so. `is_live` also counts a member which
+    a closed shift carried to the next one."""
+    return bool(st) and bool(_mode(st))
+
+
 def is_live(st: dict | None) -> bool:
     return bool(st) and bool(_mode(st) or st["in_progress"])
 

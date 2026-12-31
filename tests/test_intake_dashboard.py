@@ -2079,8 +2079,10 @@ def test_a_later_cloud_shift_does_not_hide_a_shift_which_waits_for_review(
     assert "**Shift** (2026-12-23-am" in page and "_1 to review_" in page
 
 
-@pytest.mark.parametrize("later", ["", "- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — DELIVERED\n"])
-def test_a_later_shift_which_only_waits_for_review_does_not_hide_a_running_cloud_shift(
+@pytest.mark.parametrize("later", ["", *(
+    f"- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — {outcome}\n"
+    for outcome in ("DELIVERED", "CARRIED to the next batch"))])
+def test_a_later_shift_which_has_stopped_does_not_hide_a_running_cloud_shift(
         tmp_path, monkeypatch, later):
     """The latest dispatch won, so a laptop shift which came and went while a
     cloud shift ran made the page say "last shift … closed" of a live one."""

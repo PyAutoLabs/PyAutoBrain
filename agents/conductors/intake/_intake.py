@@ -88,7 +88,7 @@ from _status import (  # noqa: E402
     PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
-    last_shift, cloud_keys, cloud_status, is_cloud,
+    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud,
 )
 # The human's steering files (queue.md, goals.md): readers shared with the
 # batch planner and `batch brief --new`. `read_queue` IS the planner's reader,
@@ -2227,9 +2227,9 @@ def _batch_status(mind: Path) -> dict | None:
     today = _now_iso()[:10]
     clouds = [cloud_status(s, today) for s in _cloud_states(mind)]
     picked = pick_slot(readings + clouds)
-    # A record dispatched later, and which only waits for its review, does not
-    # hide a cloud shift that still runs. `cloud_status` reads no other kind.
-    return picked if _shift_live(picked) else pick_slot(clouds) or picked
+    # A record dispatched later, and which has stopped, does not hide a cloud
+    # shift that still runs. `cloud_status` reads no other kind.
+    return picked if _shift_runs(picked) else pick_slot(clouds) or picked
 
 
 def _last_batch(mind: Path) -> dict | None:
