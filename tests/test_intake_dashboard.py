@@ -1921,3 +1921,53 @@ def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
 ])
 def test_an_epic_heading_without_a_dash_is_still_short(title, name):
     assert _intake._epic_name({"slug": "widgets", "title": title.strip()}) == name
+
+
+# --------------------------------------------------------------------------- #
+# a parked task whose question the human has answered
+# --------------------------------------------------------------------------- #
+def _parked_on_a_question(root, state="Answered", question=100, comment=200,
+                          slot="2026-12-21-pm"):
+    issue = "https://github.com/ExampleOrg/Widgets/issues/42"
+    sections = {s: "" for s in ("Open", "Deferred", "Answered", "Dropped")}
+    sections[state] = (
+        "### Q7. widget_rework — Which gear?\n- task: active/widget_rework.md\n"
+        f"- issue: {issue}\n- kind: question\n- ask: Which gear?\n"
+        "- options: (a) brass · (b) steel\n- shift: 2026-12-21-pm\n"
+        "- asked: 2026-12-21T15:51Z\n- worker: abc\n"
+        + ("- answered: 2026-12-22T09:02Z by human (issue)\n- answer: b\n"
+           f"- answer-comment: {issue}#issuecomment-{comment}\n"
+           if state == "Answered" else ""))
+    return _mind(root, active={"widget_rework.md": _prompt("Widget rework")}, registries={
+        "active.md": (f"# Active\n\n## widget-rework\n- issue: {issue}\n"
+                      f"- session: shift worker {slot} (abc)\n- status: awaiting-input\n"
+                      f"- question: {issue}#issuecomment-{question}\n"
+                      "- prompt: active/widget_rework.md\n"),
+        "questions.md": "# Questions\n\n" + "".join(
+            f"## {s}\n\n{body}\n" for s, body in sections.items())})
+
+
+def test_a_task_whose_question_is_answered_no_longer_waits_for_you(tmp_path):
+    """The row keeps `awaiting-input` until a shift resumes the task, so the
+    page asked the human for answers they had given weeks before, in red, beside
+    `0 questions`."""
+    mind = _parked_on_a_question(tmp_path)
+    for page in (_page(mind), _html(mind)):
+        flight = page.split("In flight</h2>" if "<html" in page else "## In flight")[1]
+        assert "answered 2026-12-22 (Q7), ready to resume" in flight
+        assert "awaiting-input" not in flight and "✋" not in flight
+        assert "for you" not in flight.split("Planned")[0]
+    c = _intake.census(mind)
+    assert _intake._flight_waiting(c) == ("", "")
+    assert _intake._state_status(c, []) != "red"
+
+
+@pytest.mark.parametrize("case", [
+    {"state": "Open"}, {"state": "Deferred"}, {"state": "Dropped"},
+    {"question": 300},                 # parked again, after the answer
+    {"slot": "2026-12-29-am"},         # another shift's park, not in the inbox
+])
+def test_a_task_which_still_has_a_question_keeps_waiting(tmp_path, case):
+    c = _intake.census(_parked_on_a_question(tmp_path, **case))
+    assert c["in_flight"][0]["status"] == "awaiting-input"
+    assert _intake._flight_waiting(c) == ("red", "1 waits for you")

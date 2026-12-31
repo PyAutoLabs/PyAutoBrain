@@ -1614,6 +1614,44 @@ def recent_events(c: dict, limit: int = RECENT_MAX) -> list:
     return events[:limit]
 
 
+# The status a worker parks with (`awaiting-input`), the shift its row names, and
+# the number of a comment of its issue.
+_PARKED_ON_QUESTION = re.compile(r"\bawaiting-input\b")
+_SHIFT_SLOT = re.compile(r"\b\d{4}-\d{2}-\d{2}-(?:am|pm)\d*\b")
+_COMMENT_NO = re.compile(r"#issuecomment-(\d+)")
+
+
+def _comment_no(url: str) -> int:
+    m = _COMMENT_NO.search(url or "")
+    return int(m.group(1)) if m else 0
+
+
+def _live_status(row: dict, inbox: dict) -> str:
+    """An `active.md` row's `status:`, with `awaiting-input` read against the
+    questions inbox.
+
+    An answer in `questions.md` releases the parked task, but the row keeps
+    `awaiting-input` until a shift resumes it: without this the page says that
+    a task waits for an answer the human has already given. `hold_for` is the
+    watcher's own reading of the release. A task which parked again, with a
+    question newer than the answer, still waits."""
+    status = row.get("status", "")
+    fields = row.get("fields") or {}
+    slots = _SHIFT_SLOT.findall(fields.get("session", ""))
+    if not slots or not _PARKED_ON_QUESTION.search(status):
+        return status
+    task = Path((row.get("prompt") or "").split(" ")[0]).stem
+    verdict, held = _questions.hold_for(task, slots[-1], inbox)
+    if verdict != "answered":
+        return status
+    if _comment_no(fields.get("question")) > max(
+            (_comment_no(u) for u in held["comments"]), default=0) > 0:
+        return status
+    days = [e["answered"][:10] for e in inbox[task] if e["id"] in held["ids"]]
+    said = f"answered {max(days)} ({', '.join(held['ids'])}), ready to resume"
+    return _PARKED_ON_QUESTION.sub(said, status, count=1)
+
+
 def _lane_of(header: dict) -> str:
     """The prompt's lane for the census: a value the sizing faculty does not
     accept counts as `any`. That is the ATTENDED reading only; an unattended
@@ -1833,6 +1871,7 @@ def census(mind: Path) -> dict:
     # tasks that are deliberately not in flight.
     parked_prompts = {e["prompt"] for e in parked if e["prompt"]}
 
+    inbox = _questions.by_task(_questions.read(mind))
     in_flight = []
     active = mind / "active"
     for f in sorted(active.glob("*.md")) if active.is_dir() else []:
@@ -1860,7 +1899,7 @@ def census(mind: Path) -> dict:
             # The registry row only. A prompt's own `Status:` header is written
             # at conception ("filed"/"formalised") and is stale the moment the
             # task is issued, so it would report the opposite of live state.
-            "status": row.get("status", ""),
+            "status": _live_status(row, inbox),
             # The PR ledger (REFERENCE.md "The PR keys"). Empty lists for a row
             # that has shipped nothing yet — the common case, and the renderer
             # must draw nothing rather than an empty column.
