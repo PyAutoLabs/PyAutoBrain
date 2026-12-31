@@ -11,9 +11,11 @@ Two constraints shape this module, and they are why it is a module at all:
 - **Stdlib and `_theme` only.** It imports neither `_batch` (which imports
   `_sizing`, which reads the Mind's body map at import) nor any organ's
   script. It is imported BY `_batch.py`, never the other way round.
-- **Nothing time-derived.** Every word in the box comes from a record line. A
-  box that said "3h ago" would be drift on every re-render of an unchanged
-  tree, and `dashboard --check` would report it as such.
+- **Nothing finer than a day.** Every word in the box comes from a record line
+  or a cloud shift's state file. A box that said "3h ago" would be drift on
+  every re-render of an unchanged tree, and `dashboard --check` would report it
+  as such. One reading takes today's date: a cloud shift nobody closed stops
+  being live on the day after its end (`cloud_status`).
 
 The vocabulary (`RECORD_KEY`, `PENDING_RE`) lives here and
 `_batch.py` imports it back, so the words the record is written in have one
