@@ -1619,11 +1619,26 @@ def recent_events(c: dict, limit: int = RECENT_MAX) -> list:
 _PARKED_ON_QUESTION = re.compile(r"\bawaiting-input\b")
 _SHIFT_SLOT = re.compile(r"\b\d{4}-\d{2}-\d{2}-(?:am|pm)\d*\b")
 _COMMENT_NO = re.compile(r"#issuecomment-(\d+)")
+#: The worker's session id, which an inbox entry's `worker:` opens.
+_SESSION_WORKER = re.compile(r"\(([0-9a-f][0-9a-f-]*)\)")
 
 
 def _comment_no(url: str) -> int:
     m = _COMMENT_NO.search(url or "")
     return int(m.group(1)) if m else 0
+
+
+def _parked_again(fields: dict, answered: list) -> bool:
+    """Whether a row's park is newer than its shift's answered questions: its
+    `question:` comment comes after every comment they name, or its session is
+    another worker's than all of theirs. An answer given in chat may name no
+    comment, and then the worker alone tells."""
+    known = max(_comment_no(e[key]) for e in answered for key in ("comment", "issue"))
+    if _comment_no(fields.get("question")) > known > 0:
+        return True
+    worker = _SESSION_WORKER.search(fields.get("session", ""))
+    return bool(worker) and all(
+        e["worker"] and not worker.group(1).startswith(e["worker"]) for e in answered)
 
 
 def _live_status(row: dict, inbox: dict) -> str:
@@ -1633,8 +1648,9 @@ def _live_status(row: dict, inbox: dict) -> str:
     An answer in `questions.md` releases the parked task, but the row keeps
     `awaiting-input` until a shift resumes it: without this the page says that
     a task waits for an answer the human has already given. `hold_for` is the
-    watcher's own reading of the release. A task which parked again, with a
-    question newer than the answer, still waits."""
+    watcher's own reading of the release. A task still waits when another of
+    its questions has no answer (the row may name an older shift), and when it
+    parked again in the same shift (`_parked_again`)."""
     status = row.get("status", "")
     fields = row.get("fields") or {}
     slots = _SHIFT_SLOT.findall(fields.get("session", ""))
@@ -1644,10 +1660,11 @@ def _live_status(row: dict, inbox: dict) -> str:
     verdict, held = _questions.hold_for(task, slots[-1], inbox)
     if verdict != "answered":
         return status
-    if _comment_no(fields.get("question")) > max(
-            (_comment_no(u) for u in held["comments"]), default=0) > 0:
+    asked = _questions.questions_only(inbox[task])
+    answered = [e for e in asked if e["id"] in held["ids"]]
+    if any(e["state"] != "answered" for e in asked) or _parked_again(fields, answered):
         return status
-    days = [e["answered"][:10] for e in inbox[task] if e["id"] in held["ids"]]
+    days = [e["answered"][:10] for e in answered]
     said = f"answered {max(days)} ({', '.join(held['ids'])}), ready to resume"
     return _PARKED_ON_QUESTION.sub(said, status, count=1)
 
@@ -1875,7 +1892,7 @@ def census(mind: Path) -> dict:
     # tasks that are deliberately not in flight.
     parked_prompts = {e["prompt"] for e in parked if e["prompt"]}
 
-    inbox = _questions.by_task(_questions.read(mind))
+    inbox = _questions.by_task(_questions.read(mind), asked=True)
     in_flight = []
     active = mind / "active"
     for f in sorted(active.glob("*.md")) if active.is_dir() else []:

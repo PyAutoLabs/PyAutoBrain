@@ -1927,20 +1927,29 @@ def test_an_epic_heading_without_a_dash_is_still_short(title, name):
 # a parked task whose question the human has answered
 # --------------------------------------------------------------------------- #
 def _parked_on_a_question(root, state="Answered", question=100, comment=200,
-                          slot="2026-12-21-pm"):
+                          slot="2026-12-21-pm", worker="abc", answered_in="issue",
+                          asked_at="", newer=""):
+    """`answered_in="chat"`: the answer names no comment. `asked_at`: the
+    comment the inbox entry asks in. `newer`: the section of a second question
+    of the task, from a later shift."""
     issue = "https://github.com/ExampleOrg/Widgets/issues/42"
     sections = {s: "" for s in ("Open", "Deferred", "Answered", "Dropped")}
     sections[state] = (
         "### Q7. widget_rework — Which gear?\n- task: active/widget_rework.md\n"
-        f"- issue: {issue}\n- kind: question\n- ask: Which gear?\n"
+        f"- issue: {issue}{asked_at}\n- kind: question\n- ask: Which gear?\n"
         "- options: (a) brass · (b) steel\n- shift: 2026-12-21-pm\n"
         "- asked: 2026-12-21T15:51Z\n- worker: abc\n"
         + ("- answered: 2026-12-22T09:02Z by human (issue)\n- answer: b\n"
-           f"- answer-comment: {issue}#issuecomment-{comment}\n"
-           if state == "Answered" else ""))
+           + (f"- answer-comment: {issue}#issuecomment-{comment}\n"
+              if answered_in == "issue" else "") if state == "Answered" else ""))
+    if newer:
+        sections[newer] += (
+            "\n### Q9. widget_rework — Which spring?\n- task: active/widget_rework.md\n"
+            f"- issue: {issue}\n- kind: question\n- ask: Which spring?\n"
+            "- shift: 2026-12-29-am\n- asked: 2026-12-29T09:00Z\n- worker: def\n")
     return _mind(root, active={"widget_rework.md": _prompt("Widget rework")}, registries={
         "active.md": (f"# Active\n\n## widget-rework\n- issue: {issue}\n"
-                      f"- session: shift worker {slot} (abc)\n- status: awaiting-input\n"
+                      f"- session: shift worker {slot} ({worker}-12)\n- status: awaiting-input\n"
                       f"- question: {issue}#issuecomment-{question}\n"
                       "- prompt: active/widget_rework.md\n"),
         "questions.md": "# Questions\n\n" + "".join(
@@ -1962,10 +1971,20 @@ def test_a_task_whose_question_is_answered_no_longer_waits_for_you(tmp_path):
     assert _intake._state_status(c, []) != "red"
 
 
+@pytest.mark.parametrize("asked_at", ["", "#issuecomment-100"])
+def test_an_answer_in_chat_which_names_no_comment_still_releases(tmp_path, asked_at):
+    c = _intake.census(_parked_on_a_question(tmp_path, answered_in="chat", asked_at=asked_at))
+    assert c["in_flight"][0]["status"] == "answered 2026-12-22 (Q7), ready to resume"
+
+
 @pytest.mark.parametrize("case", [
     {"state": "Open"}, {"state": "Deferred"}, {"state": "Dropped"},
     {"question": 300},                 # parked again, after the answer
     {"slot": "2026-12-29-am"},         # another shift's park, not in the inbox
+    # parked again, after an answer in chat, which names no comment
+    {"question": 300, "answered_in": "chat", "asked_at": "#issuecomment-100"},
+    {"question": 300, "answered_in": "chat", "worker": "def"},
+    {"newer": "Open"}, {"newer": "Deferred"},   # the row names the older shift
 ])
 def test_a_task_which_still_has_a_question_keeps_waiting(tmp_path, case):
     c = _intake.census(_parked_on_a_question(tmp_path, **case))

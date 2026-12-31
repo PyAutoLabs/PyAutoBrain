@@ -91,7 +91,7 @@ def read(mind) -> list[dict]:
 def by_task(entries: list[dict], *, asked: bool = False) -> dict[str, list[dict]]:
     """`{task: [{id, shift, issue, state, answer, comment}]}`. With `asked`,
     each also carries its `- asked:` time as written ("" without one), which
-    `brief --check` ages its rulings by."""
+    `brief --check` ages its rulings by, and the `- worker:` which asked."""
     out: dict[str, list[dict]] = {}
     for e in entries:
         f = e["fields"]
@@ -103,7 +103,7 @@ def by_task(entries: list[dict], *, asked: bool = False) -> dict[str, list[dict]
             "answered": (f.get("answered") or "").split(" ")[0],
             "task": f.get("task", "")})
         if asked:
-            out[task_of(e)][-1]["asked"] = f.get("asked", "")
+            out[task_of(e)][-1].update(asked=f.get("asked", ""), worker=f.get("worker", ""))
     return out
 
 
