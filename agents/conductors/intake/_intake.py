@@ -88,7 +88,7 @@ from _status import (  # noqa: E402
     PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
-    last_shift,
+    last_shift, cloud_keys, cloud_status, is_cloud,
 )
 # The human's steering files (queue.md, goals.md): readers shared with the
 # batch planner and `batch brief --new`. `read_queue` IS the planner's reader,
@@ -2146,13 +2146,32 @@ def _dev_member(raw: str) -> dict | None:
             "minutes": minutes, "outcome": outcome}
 
 
+#: One file per cloud shift, written while it runs (`_cloud_shift.STATE_DIR`,
+#: not imported: this renderer runs bare).
+CLOUD_SHIFTS = "batches/autonomic"
+
+
+def _cloud_states(mind: Path) -> list:
+    """The state files of the cloud shifts, those which can be read."""
+    out = []
+    for path in sorted((mind / CLOUD_SHIFTS).glob("*.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(state, dict) and state.get("slot"):
+            out.append(state)
+    return out
+
+
 def _batch_status(mind: Path) -> dict | None:
     """`c["batch"]` — the batch-status box's reading of the Mind's side.
 
     Records live at `<mind>/batches/*.md`; a slot closes once it has been
     reviewed — `reviewed-at:` stamped in the record, or a
     `<mind>/batches/reviews/<slot>.md` file on disk (`dev_status` checks
-    both).
+    both). A cloud shift is open while it runs, read from its state file; its
+    record is written when it ends, and is never the open slot.
     """
     batches = mind / "batches"
     if not batches.is_dir():
@@ -2161,6 +2180,8 @@ def _batch_status(mind: Path) -> dict | None:
     for path in sorted(batches.glob("*.md")):
         text = path.read_text(encoding="utf-8", errors="replace")
         rec = read_record(text)
+        if is_cloud(rec["keys"]):
+            continue
         members = []
         for row in rec["members"]:
             parsed = _dev_member(row["raw"])
@@ -2168,16 +2189,20 @@ def _batch_status(mind: Path) -> dict | None:
         review_exists = (batches / "reviews" / f"{path.stem}.md").is_file()
         readings.append(dev_status(path.stem, rec["keys"], members,
                                    review_exists, process=process_label(text)))
-    return pick_slot(readings)
+    today = _now_iso()[:10]
+    return pick_slot(readings + [cloud_status(s, today) for s in _cloud_states(mind)])
 
 
 def _last_batch(mind: Path) -> dict | None:
-    """`{"slot", "issue"}` of the latest-dispatched batch record, or None."""
+    """The latest shift (`last_shift`), or None. A cloud shift which was never
+    closed has a state file and no record."""
     batches = mind / "batches"
     if not batches.is_dir():
         return None
-    return last_shift([(path.stem, read_record(path.read_text(
-        encoding="utf-8", errors="replace"))["keys"]) for path in sorted(batches.glob("*.md"))])
+    records = {s["slot"]: cloud_keys(s) for s in _cloud_states(mind)}
+    records.update({path.stem: read_record(path.read_text(
+        encoding="utf-8", errors="replace"))["keys"] for path in sorted(batches.glob("*.md"))})
+    return last_shift(list(records.items()))
 
 
 def _board_links(home: str) -> list:

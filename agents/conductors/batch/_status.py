@@ -236,15 +236,58 @@ def issue_url(keys: dict) -> str:
     return m.group(0) if m else ""
 
 
+def is_cloud(keys: dict) -> bool:
+    """Whether a record is a cloud shift's: one chat session supervised it, so
+    it has `- started:` and `- ended:` where a watcher's has `- dispatched:`."""
+    return _one(keys, "cloud-shift") == "yes"
+
+
+def _began(keys: dict) -> str:
+    return _one(keys, "started" if is_cloud(keys) else "dispatched")
+
+
 def last_shift(records: list) -> dict | None:
-    """`{"slot", "issue"}` of the latest-dispatched record, for the quiet line
-    the dashboard shows once every shift has been reviewed. `records` are
-    `(slot, keys)` pairs; one with no `- dispatched:` is not a shift."""
-    shifts = [(_one(k, "dispatched"), slot, k) for slot, k in records if _one(k, "dispatched")]
+    """`{"slot", "issue"}` of the latest record, for the quiet line the
+    dashboard shows when no shift runs or waits for review. `records` are
+    `(slot, keys)` pairs; one with no start time is not a shift. A cloud shift
+    has no review of its own, so it also carries `said`: `ended`, or `not
+    closed` for one whose record was never written."""
+    shifts = [(_began(k), slot, k) for slot, k in records if _began(k)]
     if not shifts:
         return None
-    _when, slot, keys = max(shifts)
-    return {"slot": slot, "issue": issue_url(keys)}
+    _when, slot, keys = max(shifts, key=lambda s: s[:2])
+    out = {"slot": slot, "issue": issue_url(keys)}
+    if is_cloud(keys):
+        out["said"] = "ended" if _one(keys, "ended") else "not closed"
+    return out
+
+
+def cloud_keys(state: dict) -> dict:
+    """The record keys of a cloud shift's state file, which is all there is of
+    a cloud shift until it closes (`agents/physiology/_cloud_shift.py`)."""
+    keys = {"cloud-shift": "yes", "started": state.get("started"),
+            "issue": state.get("issue"), "ended": state.get("closed")}
+    return {k: [str(v)] for k, v in keys.items() if v}
+
+
+def cloud_status(state: dict, today: str) -> dict | None:
+    """A running cloud shift's reading; None for a closed one, and for one
+    whose session was lost: its end is on a day before `today`. Day-grained, as
+    every reading of this module is stable for one tree on one day."""
+    end = str(state.get("review-at") or "")
+    if state.get("closed") or end[:10] < today:
+        return None
+    rows = []
+    for w in state.get("workers") or []:
+        task = " ".join(str(w.get("task") or "").split())
+        rows.append({"slug": w.get("name", ""), "detail": _head(task),
+                     "state": AWAITING if w.get("ended") else IN_PROGRESS})
+    process = " · ".join(f"{PROCESS_LABEL.get(name, name)} {(p or {}).get('share', '?')}%"
+                         for name, p in (state.get("processes") or {}).items())
+    keys = {"dispatched": [str(state.get("started") or "")],
+            "live": [f"LIVE · cloud shift · ends {end[:16].replace('T', ' ')} UTC"],
+            "issue": [str(state.get("issue") or "")]}
+    return _status(str(state.get("slot") or ""), "dev", keys, rows, process)
 
 
 def pick_slot(rows: list) -> dict | None:
@@ -331,11 +374,14 @@ def _live_parts(live: str) -> tuple[str, str]:
 
 def _quiet(st: dict | None, last: dict | None) -> tuple[str, str]:
     """(text, url) of the one quiet line an idle Shift part shows."""
-    if st:
+    # `last` is the latest of all the records, so it is a later shift than an
+    # unreviewed `st` it does not name.
+    if st and (not last or last["slot"] == st["slot"]):
         return (f"last shift {st['slot']} — closed, nothing to review",
                 st.get("issue") or _live_parts(st.get("live") or "")[1])
     if last:
-        return f"last shift {last['slot']} — reviewed", last.get("issue", "")
+        return (f"last shift {last['slot']} — {last.get('said', 'reviewed')}",
+                last.get("issue", ""))
     return FIXTURE[1:-1], ""
 
 

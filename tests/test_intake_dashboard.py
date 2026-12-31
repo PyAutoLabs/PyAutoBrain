@@ -1971,3 +1971,77 @@ def test_a_task_which_still_has_a_question_keeps_waiting(tmp_path, case):
     c = _intake.census(_parked_on_a_question(tmp_path, **case))
     assert c["in_flight"][0]["status"] == "awaiting-input"
     assert _intake._flight_waiting(c) == ("red", "1 waits for you")
+
+
+# --------------------------------------------------------------------------- #
+# cloud shifts: a state file while they run, a record with no `- dispatched:`
+# --------------------------------------------------------------------------- #
+LAPTOP_SHIFT = "# Batch 2026-12-23 am\n- dispatched: 2026-12-23T10:39Z\n- review-at: 2026-12-23T12:30Z\n"
+
+
+def _cloud_mind(root, monkeypatch, today="2026-12-30", close=False, before=LAPTOP_SHIFT):
+    """A Mind whose latest shift is a cloud one, written by the shift's own
+    code, so its state file and record cannot drift from what is read here."""
+    monkeypatch.syspath_prepend(str(BRAIN_HOME / "agents" / "physiology"))
+    import datetime as dt
+
+    import _cloud_shift as cs
+    at = dt.datetime(2026, 12, 30, 14, 0, tzinfo=dt.timezone.utc)
+    later = at + dt.timedelta(minutes=30)
+    state = cs.plan(slot="2026-12-30-pm", now=at, minutes=180, workers=4, words="Go.",
+                    shares={"growth": 75, "homeostasis": 25}, heart="GREEN",
+                    repos={"growth": ["alpha", "beta"], "homeostasis": ["gamma"]})
+    for name, repo in (("gears", "alpha"), ("springs", "beta")):
+        cs.start(state, at, name=name, process="growth", task=f"Fix the {name}",
+                 minutes=60, repos=[repo])
+    cs.end(state, later, name="gears", outcome="done")
+    if close:
+        cs.end(state, later, name="springs", outcome="done")
+        cs.close(state, later, {"trees": {}})
+    mind = _mind(root, batches={"2026-12-23-am.md": before, **(
+        {"2026-12-30-pm.md": cs.record(state, [])} if close else {})})
+    cs.save(mind, state, later)
+    monkeypatch.setattr(_intake, "_now_iso", lambda: f"{today}T15:00:00Z")
+    return mind
+
+
+def test_a_running_cloud_shift_is_shown_as_the_shift_which_runs(tmp_path, monkeypatch):
+    """The page read records alone, so while a cloud shift ran it said that the
+    last shift was the laptop's, days before, and closed."""
+    mind = _cloud_mind(tmp_path, monkeypatch)
+    page, html = _page(mind), _html(mind)
+    assert ("**Shift** (2026-12-30-pm · Growth (dev orchestrator) 75% · Homeostasis "
+            "(maintenance orchestrator) 25% — 1 in progress · 1 awaiting review)") in page
+    assert "LIVE · cloud shift · ends 2026-12-30 17:00 UTC" in page
+    assert "- `springs` — in progress — Fix the springs" in page
+    assert "- `gears` — awaiting review — Fix the gears" in page
+    assert '<span class="section-badge">LIVE · 1 in progress</span>' in html
+    assert "2026-12-23-am" not in page + html
+
+
+def test_a_cloud_shift_which_ended_is_the_last_shift(tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, close=True)
+    for page in (_page(mind), _html(mind)):
+        assert "(last shift 2026-12-30-pm — ended)" in page
+        assert "LIVE" not in page and "2026-12-23-am" not in page
+
+
+def test_a_cloud_shift_whose_session_was_lost_does_not_read_as_live_for_ever(
+        tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, today="2026-12-31")
+    page = _page(mind)
+    assert "(last shift 2026-12-30-pm — not closed)" in page and "LIVE" not in page
+
+
+def test_a_later_cloud_shift_does_not_hide_a_shift_which_waits_for_review(
+        tmp_path, monkeypatch):
+    waits = LAPTOP_SHIFT + "- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — DELIVERED\n"
+    mind = _cloud_mind(tmp_path, monkeypatch, close=True, before=waits)
+    page = _page(mind)
+    assert "**Shift** (2026-12-23-am" in page and "_1 to review_" in page
+
+
+def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path):
+    mind = _mind(tmp_path, batches={"2026-12-23-am.md": LAPTOP_SHIFT,
+                                    "autonomic/2026-12-30-pm.json": "{broken"})
+    assert "last shift 2026-12-23-am — closed, nothing to review" in _page(mind)
