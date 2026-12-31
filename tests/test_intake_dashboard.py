@@ -1979,7 +1979,8 @@ def test_a_task_which_still_has_a_question_keeps_waiting(tmp_path, case):
 LAPTOP_SHIFT = "# Batch 2026-12-23 am\n- dispatched: 2026-12-23T10:39Z\n- review-at: 2026-12-23T12:30Z\n"
 
 
-def _cloud_mind(root, monkeypatch, today="2026-12-30", close=False, before=LAPTOP_SHIFT):
+def _cloud_mind(root, monkeypatch, today="2026-12-30", close=False, before=LAPTOP_SHIFT,
+                outcome="done"):
     """A Mind whose latest shift is a cloud one, written by the shift's own
     code, so its state file and record cannot drift from what is read here."""
     monkeypatch.syspath_prepend(str(BRAIN_HOME / "agents" / "physiology"))
@@ -1994,7 +1995,7 @@ def _cloud_mind(root, monkeypatch, today="2026-12-30", close=False, before=LAPTO
     for name, repo in (("gears", "alpha"), ("springs", "beta")):
         cs.start(state, at, name=name, process="growth", task=f"Fix the {name}",
                  minutes=60, repos=[repo])
-    cs.end(state, later, name="gears", outcome="done")
+    cs.end(state, later, name="gears", outcome=outcome)
     if close:
         cs.end(state, later, name="springs", outcome="done")
         cs.close(state, later, {"trees": {}})
@@ -2017,6 +2018,17 @@ def test_a_running_cloud_shift_is_shown_as_the_shift_which_runs(tmp_path, monkey
     assert "- `gears` — awaiting review — Fix the gears" in page
     assert '<span class="section-badge">LIVE · 1 in progress</span>' in html
     assert "2026-12-23-am" not in page + html
+
+
+@pytest.mark.parametrize("outcome, reads", [
+    ("done", "awaiting review — Fix"), ("partial", "awaiting review — Fix"),
+    ("killed", "not delivered — killed: Fix"), ("blocked", "not delivered — blocked: Fix"),
+    ("obsolete", "not delivered — obsolete: Fix")])
+def test_a_cloud_worker_which_delivered_nothing_does_not_wait_for_review(
+        tmp_path, monkeypatch, outcome, reads):
+    page = _page(_cloud_mind(tmp_path, monkeypatch, outcome=outcome))
+    assert f"- `gears` — {reads} the gears" in page
+    assert f"1 in progress · {int('awaiting' in reads)} awaiting review" in page
 
 
 def test_a_cloud_shift_which_ended_is_the_last_shift(tmp_path, monkeypatch):

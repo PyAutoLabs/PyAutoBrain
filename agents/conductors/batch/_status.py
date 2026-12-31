@@ -54,6 +54,10 @@ AWAITING = "awaiting review"
 RULED = "ruled"
 NOT_DELIVERED = "not delivered"
 
+#: The outcomes of a cloud shift's worker that leave nothing to review. The
+#: others are `done` and `partial` (`_cloud_shift.OUTCOMES`).
+UNDELIVERED = ("blocked", "obsolete", "killed")
+
 #: Tone per display word, as `_theme.pills` classes: go / caution / neutral.
 _TONE = {IN_PROGRESS: "n", AWAITING: "y", RULED: "g", NOT_DELIVERED: "r"}
 
@@ -279,9 +283,12 @@ def cloud_status(state: dict, today: str) -> dict | None:
         return None
     rows = []
     for w in state.get("workers") or []:
-        task = " ".join(str(w.get("task") or "").split())
-        rows.append({"slug": str(w.get("name") or ""), "detail": _head(task),
-                     "state": AWAITING if w.get("ended") else IN_PROGRESS})
+        detail = " ".join(str(w.get("task") or "").split())
+        state_word = AWAITING if w.get("ended") else IN_PROGRESS
+        if w.get("ended") and w.get("outcome") in UNDELIVERED:
+            state_word, detail = NOT_DELIVERED, f"{w['outcome']}: {detail}"
+        rows.append({"slug": str(w.get("name") or ""), "detail": _head(detail),
+                     "state": state_word})
     process = " · ".join(f"{PROCESS_LABEL.get(name, name)} {p.get('share', '?')}%"
                          for name, p in (state.get("processes") or {}).items())
     keys = {"dispatched": [str(state.get("started") or "")],
