@@ -2192,7 +2192,7 @@ def _cloud_states(mind: Path) -> list:
     for path in sorted((mind / CLOUD_SHIFTS).glob("*.json")):
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):   # the last: nested too deep
             continue
         if _is_cloud_state(state):
             out.append(state)

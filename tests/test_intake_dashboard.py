@@ -2099,7 +2099,7 @@ def test_a_later_shift_which_runs_is_shown_before_a_running_cloud_shift(tmp_path
 
 
 @pytest.mark.parametrize("text", [
-    "{broken", "[]", '{"slot": ["2026-12-30-pm"]}',
+    "{broken", "[" * 100_000 + "]" * 100_000, "[]", '{"slot": ["2026-12-30-pm"]}',
     *('{"slot": "2026-12-30-pm", "started": "2026-12-30T14:00:00Z", '
       '"review-at": "2026-12-30T17:00:00Z", %s}' % wrong for wrong in (
           '"workers": ["gears"]', '"workers": {"gears": {}}', '"workers": 3',
