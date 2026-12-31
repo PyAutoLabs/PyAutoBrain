@@ -280,9 +280,9 @@ def cloud_status(state: dict, today: str) -> dict | None:
     rows = []
     for w in state.get("workers") or []:
         task = " ".join(str(w.get("task") or "").split())
-        rows.append({"slug": w.get("name", ""), "detail": _head(task),
+        rows.append({"slug": str(w.get("name") or ""), "detail": _head(task),
                      "state": AWAITING if w.get("ended") else IN_PROGRESS})
-    process = " · ".join(f"{PROCESS_LABEL.get(name, name)} {(p or {}).get('share', '?')}%"
+    process = " · ".join(f"{PROCESS_LABEL.get(name, name)} {p.get('share', '?')}%"
                          for name, p in (state.get("processes") or {}).items())
     keys = {"dispatched": [str(state.get("started") or "")],
             "live": [f"LIVE · cloud shift · ends {end[:16].replace('T', ' ')} UTC"],

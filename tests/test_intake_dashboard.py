@@ -2058,9 +2058,18 @@ def test_a_later_shift_which_runs_is_shown_before_a_running_cloud_shift(tmp_path
     assert "**Shift** (2026-12-23-am" in _page(mind)
 
 
-def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path):
+@pytest.mark.parametrize("text", [
+    "{broken", "[]", '{"slot": ["2026-12-30-pm"]}',
+    *('{"slot": "2026-12-30-pm", "started": "2026-12-30T14:00:00Z", '
+      '"review-at": "2026-12-30T17:00:00Z", %s}' % wrong for wrong in (
+          '"workers": ["gears"]', '"workers": {"gears": {}}', '"workers": 3',
+          '"processes": ["growth"]', '"processes": {"growth": 75}')),
+])
+def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path, monkeypatch, text):
+    """Not JSON, or JSON of another shape: both are left out."""
+    monkeypatch.setattr(_intake, "_now_iso", lambda: "2026-12-30T15:00:00Z")
     mind = _mind(tmp_path, batches={"2026-12-23-am.md": LAPTOP_SHIFT,
-                                    "autonomic/2026-12-30-pm.json": "{broken"})
+                                    "autonomic/2026-12-30-pm.json": text})
     assert "last shift 2026-12-23-am — closed, nothing to review" in _page(mind)
 
 

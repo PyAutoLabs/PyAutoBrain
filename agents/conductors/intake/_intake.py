@@ -2155,15 +2155,27 @@ def _dev_member(raw: str) -> dict | None:
 CLOUD_SHIFTS = "batches/autonomic"
 
 
+def _is_cloud_state(state) -> bool:
+    """Whether a parsed file has the shape of a cloud shift's state."""
+    if not isinstance(state, dict) or not isinstance(state.get("slot"), str):
+        return False
+    workers, processes = state.get("workers") or [], state.get("processes") or {}
+    return (bool(state["slot"])
+            and isinstance(workers, list) and all(isinstance(w, dict) for w in workers)
+            and isinstance(processes, dict)
+            and all(isinstance(p, dict) for p in processes.values()))
+
+
 def _cloud_states(mind: Path) -> list:
-    """The state files of the cloud shifts, those which can be read."""
+    """The state files of the cloud shifts, those which can be read: one that
+    is not JSON, or has another shape, is left out and never stops the page."""
     out = []
     for path in sorted((mind / CLOUD_SHIFTS).glob("*.json")):
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(state, dict) and state.get("slot"):
+        if _is_cloud_state(state):
             out.append(state)
     return out
 
