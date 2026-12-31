@@ -1928,7 +1928,7 @@ def test_an_epic_heading_without_a_dash_is_still_short(title, name):
 # --------------------------------------------------------------------------- #
 def _parked_on_a_question(root, state="Answered", question=100, comment=200,
                           slot="2026-12-21-pm", worker="abc", answered_in="issue",
-                          asked_at="", newer=""):
+                          asked_at="", newer="", asked_by="abc"):
     """`answered_in="chat"`: the answer names no comment. `asked_at`: the
     comment the inbox entry asks in. `newer`: the section of a second question
     of the task, from a later shift."""
@@ -1938,7 +1938,7 @@ def _parked_on_a_question(root, state="Answered", question=100, comment=200,
         "### Q7. widget_rework — Which gear?\n- task: active/widget_rework.md\n"
         f"- issue: {issue}{asked_at}\n- kind: question\n- ask: Which gear?\n"
         "- options: (a) brass · (b) steel\n- shift: 2026-12-21-pm\n"
-        "- asked: 2026-12-21T15:51Z\n- worker: abc\n"
+        f"- asked: 2026-12-21T15:51Z\n- worker: {asked_by}\n"
         + ("- answered: 2026-12-22T09:02Z by human (issue)\n- answer: b\n"
            + (f"- answer-comment: {issue}#issuecomment-{comment}\n"
               if answered_in == "issue" else "") if state == "Answered" else ""))
@@ -1969,6 +1969,13 @@ def test_a_task_whose_question_is_answered_no_longer_waits_for_you(tmp_path):
     c = _intake.census(mind)
     assert _intake._flight_waiting(c) == ("", "")
     assert _intake._state_status(c, []) != "red"
+
+
+def test_a_worker_id_of_another_kind_does_not_say_that_the_task_parked_again(tmp_path):
+    """The inbox names a Codex worker by its thread, the row by its session."""
+    c = _intake.census(_parked_on_a_question(
+        tmp_path, worker="01a20c95", asked_by="codex:996ec11541bd"))
+    assert c["in_flight"][0]["status"] == "answered 2026-12-22 (Q7), ready to resume"
 
 
 @pytest.mark.parametrize("asked_at", ["", "#issuecomment-100"])

@@ -1620,7 +1620,8 @@ _PARKED_ON_QUESTION = re.compile(r"\bawaiting-input\b")
 _SHIFT_SLOT = re.compile(r"\b\d{4}-\d{2}-\d{2}-(?:am|pm)\d*\b")
 _COMMENT_NO = re.compile(r"#issuecomment-(\d+)")
 #: The worker's session id, which an inbox entry's `worker:` opens.
-_SESSION_WORKER = re.compile(r"\(([0-9a-f][0-9a-f-]*)\)")
+_SESSION_ID = re.compile(r"[0-9a-f][0-9a-f-]*")
+_SESSION_WORKER = re.compile(rf"\(({_SESSION_ID.pattern})\)")
 
 
 def _comment_no(url: str) -> int:
@@ -1632,13 +1633,14 @@ def _parked_again(fields: dict, answered: list) -> bool:
     """Whether a row's park is newer than its shift's answered questions: its
     `question:` comment comes after every comment they name, or its session is
     another worker's than all of theirs. An answer given in chat may name no
-    comment, and then the worker alone tells."""
+    comment, and then the worker alone tells, if both ids are of one kind: the
+    inbox also has `codex:<id>` workers, which no session id opens with."""
     known = max(_comment_no(e[key]) for e in answered for key in ("comment", "issue"))
     if _comment_no(fields.get("question")) > known > 0:
         return True
     worker = _SESSION_WORKER.search(fields.get("session", ""))
     return bool(worker) and all(
-        e["worker"] and not worker.group(1).startswith(e["worker"]) for e in answered)
+        _SESSION_ID.fullmatch(e["worker"]) and not worker.group(1).startswith(e["worker"]) for e in answered)
 
 
 def _live_status(row: dict, inbox: dict) -> str:
