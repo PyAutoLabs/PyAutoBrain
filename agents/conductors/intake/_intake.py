@@ -42,7 +42,7 @@ try:
         WORK_TYPES, HUMAN_REVIEW, MANUAL_ONLY_WORK_TYPES,
         LIBRARY_REPOS, WORKSPACE_REPOS, ORGANISM_REPOS, KNOWN_REPOS,
         normalise_repo, norm_work_type,
-        declared_blocked, declared_header, LANE_VALUES, _body_map_specs,
+        declared_blocked, declared_header, LANE_VALUES, _STILL_WAITS, _body_map_specs,
         declared_inline, effective_difficulty, strip_declarations, _hits,
         effective_consequence, effective_unattended, effective_review_minutes,
         policy as _sizing_policy,
@@ -88,7 +88,7 @@ from _status import (  # noqa: E402
     PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
-    last_shift,
+    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud,
 )
 # The human's steering files (queue.md, goals.md): readers shared with the
 # batch planner and `batch brief --new`. `read_queue` IS the planner's reader,
@@ -1614,6 +1614,63 @@ def recent_events(c: dict, limit: int = RECENT_MAX) -> list:
     return events[:limit]
 
 
+# The status a worker parks with (`awaiting-input`), the shift its row names, and
+# the number of a comment of its issue.
+_PARKED_ON_QUESTION = re.compile(r"\bawaiting-input\b")
+_SHIFT_SLOT = re.compile(r"\b\d{4}-\d{2}-\d{2}-(?:am|pm)\d*\b")
+_COMMENT_NO = re.compile(r"#issuecomment-(\d+)")
+#: The worker's session id, which an inbox entry's `worker:` opens.
+_SESSION_ID = re.compile(r"[0-9a-f][0-9a-f-]*")
+_SESSION_WORKER = re.compile(rf"\(({_SESSION_ID.pattern})\)")
+
+
+def _comment_no(url: str) -> int:
+    m = _COMMENT_NO.search(url or "")
+    return int(m.group(1)) if m else 0
+
+
+def _parked_again(fields: dict, answered: list) -> bool:
+    """Whether a row's park is newer than its shift's answered questions: its
+    `question:` comment comes after every comment they name, or its session is
+    another worker's than all of theirs. An answer given in chat may name no
+    comment, and then the worker alone tells, if both ids are of one kind: the
+    inbox also has `codex:<id>` workers, which no session id opens with."""
+    known = max(_comment_no(e[key]) for e in answered for key in ("comment", "issue"))
+    if _comment_no(fields.get("question")) > known > 0:
+        return True
+    worker = _SESSION_WORKER.search(fields.get("session", ""))
+    return bool(worker) and all(
+        _SESSION_ID.fullmatch(e["worker"]) and not worker.group(1).startswith(e["worker"]) for e in answered)
+
+
+def _live_status(row: dict, inbox: dict) -> str:
+    """An `active.md` row's `status:`, with `awaiting-input` read against the
+    questions inbox.
+
+    An answer in `questions.md` releases the parked task, but the row keeps
+    `awaiting-input` until a shift resumes it: without this the page says that
+    a task waits for an answer the human has already given. `hold_for` is the
+    watcher's own reading of the release. A task still waits when another of
+    its questions has no answer (the row may name an older shift), and when it
+    parked again in the same shift (`_parked_again`)."""
+    status = row.get("status", "")
+    fields = row.get("fields") or {}
+    slots = _SHIFT_SLOT.findall(fields.get("session", ""))
+    if not slots or not _PARKED_ON_QUESTION.search(status):
+        return status
+    task = Path((row.get("prompt") or "").split(" ")[0]).stem
+    verdict, held = _questions.hold_for(task, slots[-1], inbox)
+    if verdict != "answered":
+        return status
+    asked = _questions.questions_only(inbox[task])
+    answered = [e for e in asked if e["id"] in held["ids"]]
+    if any(e["state"] != "answered" for e in asked) or _parked_again(fields, answered):
+        return status
+    days = [e["answered"][:10] for e in answered]
+    said = f"answered {max(days)} ({', '.join(held['ids'])}), ready to resume"
+    return _PARKED_ON_QUESTION.sub(said, status, count=1)
+
+
 def _lane_of(header: dict) -> str:
     """The prompt's lane for the census: a value the sizing faculty does not
     accept counts as `any`. That is the ATTENDED reading only; an unattended
@@ -1759,7 +1816,8 @@ def census(mind: Path) -> dict:
                 "review_minutes": header.get("review-minutes", "-"),
                 "unattended": header.get("unattended", "-"),
                 # The gate it declares (`Blocked-by:`, `Gate:` or `Status:
-                # blocked`), else "". Never looked up: a closed gate is cleared
+                # blocked`), else the one a registry row holds it with
+                # (`_registry_gates`, below), else "". Never looked up: a closed gate is cleared
                 # in the prompt, so every checkout renders the same page.
                 "blocked": _declared_gate(text),
                 # Where it can run. Absent reads as `any` here (the attended
@@ -1818,6 +1876,9 @@ def census(mind: Path) -> dict:
 
     parked = parse_registry(mind / "parked.md")
     planned = parse_registry(mind / "planned.md")
+    held = _registry_gates(parked, planned)
+    for rec in records:
+        rec["blocked"] = rec["blocked"] or held.get(rec["path"], "")
     # A registry row may name the prompt it drives (`- prompt: active/x.md`);
     # that is the only reliable issue link for an issued prompt, since an issue
     # URL in the prose body is as likely to be a cross-reference as the task's
@@ -1833,6 +1894,7 @@ def census(mind: Path) -> dict:
     # tasks that are deliberately not in flight.
     parked_prompts = {e["prompt"] for e in parked if e["prompt"]}
 
+    inbox = _questions.by_task(_questions.read(mind), asked=True)
     in_flight = []
     active = mind / "active"
     for f in sorted(active.glob("*.md")) if active.is_dir() else []:
@@ -1860,7 +1922,7 @@ def census(mind: Path) -> dict:
             # The registry row only. A prompt's own `Status:` header is written
             # at conception ("filed"/"formalised") and is stale the moment the
             # task is issued, so it would report the opposite of live state.
-            "status": row.get("status", ""),
+            "status": _live_status(row, inbox),
             # The PR ledger (REFERENCE.md "The PR keys"). Empty lists for a row
             # that has shipped nothing yet — the common case, and the renderer
             # must draw nothing rather than an empty column.
@@ -2107,13 +2169,44 @@ def _dev_member(raw: str) -> dict | None:
             "minutes": minutes, "outcome": outcome}
 
 
+#: One file per cloud shift, written while it runs (`_cloud_shift.STATE_DIR`,
+#: not imported: this renderer runs bare).
+CLOUD_SHIFTS = "batches/autonomic"
+
+
+def _is_cloud_state(state) -> bool:
+    """Whether a parsed file has the shape of a cloud shift's state."""
+    if not isinstance(state, dict) or not isinstance(state.get("slot"), str):
+        return False
+    workers, processes = state.get("workers") or [], state.get("processes") or {}
+    return (bool(state["slot"])
+            and isinstance(workers, list) and all(isinstance(w, dict) for w in workers)
+            and isinstance(processes, dict)
+            and all(isinstance(p, dict) for p in processes.values()))
+
+
+def _cloud_states(mind: Path) -> list:
+    """The state files of the cloud shifts, those which can be read: one that
+    is not JSON, or has another shape, is left out and never stops the page."""
+    out = []
+    for path in sorted((mind / CLOUD_SHIFTS).glob("*.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):   # the last: nested too deep
+            continue
+        if _is_cloud_state(state):
+            out.append(state)
+    return out
+
+
 def _batch_status(mind: Path) -> dict | None:
     """`c["batch"]` — the batch-status box's reading of the Mind's side.
 
     Records live at `<mind>/batches/*.md`; a slot closes once it has been
     reviewed — `reviewed-at:` stamped in the record, or a
     `<mind>/batches/reviews/<slot>.md` file on disk (`dev_status` checks
-    both).
+    both). A cloud shift is open while it runs, read from its state file; its
+    record is written when it ends, and is never the open slot.
     """
     batches = mind / "batches"
     if not batches.is_dir():
@@ -2122,6 +2215,8 @@ def _batch_status(mind: Path) -> dict | None:
     for path in sorted(batches.glob("*.md")):
         text = path.read_text(encoding="utf-8", errors="replace")
         rec = read_record(text)
+        if is_cloud(rec["keys"]):
+            continue
         members = []
         for row in rec["members"]:
             parsed = _dev_member(row["raw"])
@@ -2129,16 +2224,24 @@ def _batch_status(mind: Path) -> dict | None:
         review_exists = (batches / "reviews" / f"{path.stem}.md").is_file()
         readings.append(dev_status(path.stem, rec["keys"], members,
                                    review_exists, process=process_label(text)))
-    return pick_slot(readings)
+    today = _now_iso()[:10]
+    clouds = [cloud_status(s, today) for s in _cloud_states(mind)]
+    picked = pick_slot(readings + clouds)
+    # A record dispatched later, and which has stopped, does not hide a cloud
+    # shift that still runs. `cloud_status` reads no other kind.
+    return picked if _shift_runs(picked) else pick_slot(clouds) or picked
 
 
 def _last_batch(mind: Path) -> dict | None:
-    """`{"slot", "issue"}` of the latest-dispatched batch record, or None."""
+    """The latest shift (`last_shift`), or None. A cloud shift which was never
+    closed has a state file and no record."""
     batches = mind / "batches"
     if not batches.is_dir():
         return None
-    return last_shift([(path.stem, read_record(path.read_text(
-        encoding="utf-8", errors="replace"))["keys"]) for path in sorted(batches.glob("*.md"))])
+    records = {s["slot"]: cloud_keys(s) for s in _cloud_states(mind)}
+    records.update({path.stem: read_record(path.read_text(
+        encoding="utf-8", errors="replace"))["keys"] for path in sorted(batches.glob("*.md"))})
+    return last_shift(list(records.items()))
 
 
 def _board_links(home: str) -> list:
@@ -2341,9 +2444,41 @@ def _declared_gate(text: str) -> str:
     return declared_blocked(header) or (f"Gate: {header['gate']}" if header["gate"] else "")
 
 
+#: `none — <task> shipped`: how a registry row says that its gate has closed. A
+#: prompt's own header has a stricter grammar (`_sizing._says_no_gate`), for a
+#: shift starts work on that answer; this one only marks a row of the page.
+_GATE_CLOSED = re.compile(r"none\s*[—–-]+\s*(?P<why>.*\b(?:shipped|merged|landed|closed)\b.*)", re.I)
+
+
+def _registry_gate(value: str) -> str:
+    """The gate a registry row's `blocked-by:` declares, else ""."""
+    closed = _GATE_CLOSED.fullmatch(value.strip())
+    if closed and not _STILL_WAITS.search(closed.group("why")):
+        return ""
+    return _declared_gate(f"Blocked-by: {value}\n")
+
+
+def _registry_gates(parked: list, planned: list) -> dict:
+    """`{draft path: gate}` for the drafts which a registry row holds back: a
+    `parked.md` row, or a `planned.md` row with a `blocked-by:`. The prompt
+    itself often says nothing of it, so it read as work to start."""
+    held = {}
+    for e in planned:
+        gate = _registry_gate(e["fields"].get("blocked-by", ""))
+        if e["prompt"] and gate:
+            held[e["prompt"].split()[0]] = gate
+    for e in parked:
+        if e["prompt"]:
+            held[e["prompt"].split()[0]] = f"Parked: {e['date']}"
+    return held
+
+
 def _gate_label(r: dict) -> str:
-    """`⏸ waits for: <gate>` for a prompt which declares a gate, else ""."""
+    """`⏸ waits for: <gate>` for a prompt which declares a gate, `⏸ parked
+    since <date>` for one `parked.md` holds, else ""."""
     key, _, gate = (r.get("blocked") or "").partition(": ")
+    if key == "Parked":
+        return f"⏸ parked since {gate}" if gate else "⏸ parked"
     if key in ("Blocked-by", "Gate"):
         return f"⏸ waits for: {_clip(gate)}"
     return "⏸ blocked" if key else ""

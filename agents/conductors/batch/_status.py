@@ -11,9 +11,11 @@ Two constraints shape this module, and they are why it is a module at all:
 - **Stdlib and `_theme` only.** It imports neither `_batch` (which imports
   `_sizing`, which reads the Mind's body map at import) nor any organ's
   script. It is imported BY `_batch.py`, never the other way round.
-- **Nothing time-derived.** Every word in the box comes from a record line. A
-  box that said "3h ago" would be drift on every re-render of an unchanged
-  tree, and `dashboard --check` would report it as such.
+- **Nothing finer than a day.** Every word in the box comes from a record line
+  or a cloud shift's state file. A box that said "3h ago" would be drift on
+  every re-render of an unchanged tree, and `dashboard --check` would report it
+  as such. One reading takes today's date: a cloud shift nobody closed stops
+  being live on the day after its end (`cloud_status`).
 
 The vocabulary (`RECORD_KEY`, `PENDING_RE`) lives here and
 `_batch.py` imports it back, so the words the record is written in have one
@@ -53,6 +55,10 @@ IN_PROGRESS = "in progress"
 AWAITING = "awaiting review"
 RULED = "ruled"
 NOT_DELIVERED = "not delivered"
+
+#: The outcomes of a cloud shift's worker that leave nothing to review. The
+#: others are `done` and `partial` (`_cloud_shift.OUTCOMES`).
+UNDELIVERED = ("blocked", "obsolete", "killed")
 
 #: Tone per display word, as `_theme.pills` classes: go / caution / neutral.
 _TONE = {IN_PROGRESS: "n", AWAITING: "y", RULED: "g", NOT_DELIVERED: "r"}
@@ -236,15 +242,61 @@ def issue_url(keys: dict) -> str:
     return m.group(0) if m else ""
 
 
+def is_cloud(keys: dict) -> bool:
+    """Whether a record is a cloud shift's: one chat session supervised it, so
+    it has `- started:` and `- ended:` where a watcher's has `- dispatched:`."""
+    return _one(keys, "cloud-shift") == "yes"
+
+
+def _began(keys: dict) -> str:
+    return _one(keys, "started" if is_cloud(keys) else "dispatched")
+
+
 def last_shift(records: list) -> dict | None:
-    """`{"slot", "issue"}` of the latest-dispatched record, for the quiet line
-    the dashboard shows once every shift has been reviewed. `records` are
-    `(slot, keys)` pairs; one with no `- dispatched:` is not a shift."""
-    shifts = [(_one(k, "dispatched"), slot, k) for slot, k in records if _one(k, "dispatched")]
+    """`{"slot", "issue"}` of the latest record, for the quiet line the
+    dashboard shows when no shift runs or waits for review. `records` are
+    `(slot, keys)` pairs; one with no start time is not a shift. A cloud shift
+    has no review of its own, so it also carries `said`: `ended`, or `not
+    closed` for one whose record was never written."""
+    shifts = [(_began(k), slot, k) for slot, k in records if _began(k)]
     if not shifts:
         return None
-    _when, slot, keys = max(shifts)
-    return {"slot": slot, "issue": issue_url(keys)}
+    _when, slot, keys = max(shifts, key=lambda s: s[:2])
+    out = {"slot": slot, "issue": issue_url(keys)}
+    if is_cloud(keys):
+        out["said"] = "ended" if _one(keys, "ended") else "not closed"
+    return out
+
+
+def cloud_keys(state: dict) -> dict:
+    """The record keys of a cloud shift's state file, which is all there is of
+    a cloud shift until it closes (`agents/physiology/_cloud_shift.py`)."""
+    keys = {"cloud-shift": "yes", "started": state.get("started"),
+            "issue": state.get("issue"), "ended": state.get("closed")}
+    return {k: [str(v)] for k, v in keys.items() if v}
+
+
+def cloud_status(state: dict, today: str) -> dict | None:
+    """A running cloud shift's reading; None for a closed one, and for one
+    whose session was lost: its end is on a day before `today`. Day-grained, as
+    every reading of this module is stable for one tree on one day."""
+    end = str(state.get("review-at") or "")
+    if state.get("closed") or end[:10] < today:
+        return None
+    rows = []
+    for w in state.get("workers") or []:
+        detail = " ".join(str(w.get("task") or "").split())
+        state_word = AWAITING if w.get("ended") else IN_PROGRESS
+        if w.get("ended") and w.get("outcome") in UNDELIVERED:
+            state_word, detail = NOT_DELIVERED, f"{w['outcome']}: {detail}"
+        rows.append({"slug": str(w.get("name") or ""), "detail": _head(detail),
+                     "state": state_word})
+    process = " · ".join(f"{PROCESS_LABEL.get(name, name)} {p.get('share', '?')}%"
+                         for name, p in (state.get("processes") or {}).items())
+    keys = {"dispatched": [str(state.get("started") or "")],
+            "live": [f"LIVE · cloud shift · ends {end[:16].replace('T', ' ')} UTC"],
+            "issue": [str(state.get("issue") or "")]}
+    return _status(str(state.get("slot") or ""), "dev", keys, rows, process)
 
 
 def pick_slot(rows: list) -> dict | None:
@@ -283,6 +335,12 @@ def _mode(st: dict) -> str:
     running (it opens with the mode; a closed shift's line does not)."""
     word = (st.get("live") or "").split(" ", 1)[0]
     return word if word in ("LIVE", "SHADOW") else ""
+
+
+def runs(st: dict | None) -> bool:
+    """Whether the `- live:` line says so. `is_live` also counts a member which
+    a closed shift carried to the next one."""
+    return bool(st) and bool(_mode(st))
 
 
 def is_live(st: dict | None) -> bool:
@@ -331,11 +389,14 @@ def _live_parts(live: str) -> tuple[str, str]:
 
 def _quiet(st: dict | None, last: dict | None) -> tuple[str, str]:
     """(text, url) of the one quiet line an idle Shift part shows."""
-    if st:
+    # `last` is the latest of all the records, so it is a later shift than an
+    # unreviewed `st` it does not name.
+    if st and (not last or last["slot"] == st["slot"]):
         return (f"last shift {st['slot']} — closed, nothing to review",
                 st.get("issue") or _live_parts(st.get("live") or "")[1])
     if last:
-        return f"last shift {last['slot']} — reviewed", last.get("issue", "")
+        return (f"last shift {last['slot']} — {last.get('said', 'reviewed')}",
+                last.get("issue", ""))
     return FIXTURE[1:-1], ""
 
 
@@ -375,7 +436,8 @@ def render_html(st: dict | None, last: dict | None = None, maintenance: str = ""
                 line += f'<span class="facets"> — {esc(r["detail"])}</span>'
             items.append(f"<li>{line}</li>")
         H.append("<ul>" + "".join(items) + "</ul>")
-    H.append('<p class="muted">(nothing to review yet)</p>')
+    if not to_review(st):
+        H.append('<p class="muted">(nothing to review yet)</p>')
     return "\n".join(H) + more
 
 
@@ -401,5 +463,6 @@ def render_md(st: dict | None, last: dict | None = None, maintenance: str = "") 
         L.append(line)
     if st["members"]:
         L.append("")
-    L.append("_(nothing to review yet)_")
-    return "\n".join(L) + more
+    if not to_review(st):
+        L.append("_(nothing to review yet)_")
+    return "\n".join(L).rstrip() + more

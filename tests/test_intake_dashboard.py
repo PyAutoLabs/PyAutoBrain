@@ -1921,3 +1921,243 @@ def test_epic_heading_is_its_name_and_the_full_title_is_given_once(tmp_path):
 ])
 def test_an_epic_heading_without_a_dash_is_still_short(title, name):
     assert _intake._epic_name({"slug": "widgets", "title": title.strip()}) == name
+
+
+# --------------------------------------------------------------------------- #
+# a parked task whose question the human has answered
+# --------------------------------------------------------------------------- #
+def _parked_on_a_question(root, state="Answered", question=100, comment=200,
+                          slot="2026-12-21-pm", worker="abc", answered_in="issue",
+                          asked_at="", newer="", asked_by="abc"):
+    """`answered_in="chat"`: the answer names no comment. `asked_at`: the
+    comment the inbox entry asks in. `newer`: the section of a second question
+    of the task, from a later shift."""
+    issue = "https://github.com/ExampleOrg/Widgets/issues/42"
+    sections = {s: "" for s in ("Open", "Deferred", "Answered", "Dropped")}
+    sections[state] = (
+        "### Q7. widget_rework — Which gear?\n- task: active/widget_rework.md\n"
+        f"- issue: {issue}{asked_at}\n- kind: question\n- ask: Which gear?\n"
+        "- options: (a) brass · (b) steel\n- shift: 2026-12-21-pm\n"
+        f"- asked: 2026-12-21T15:51Z\n- worker: {asked_by}\n"
+        + ("- answered: 2026-12-22T09:02Z by human (issue)\n- answer: b\n"
+           + (f"- answer-comment: {issue}#issuecomment-{comment}\n"
+              if answered_in == "issue" else "") if state == "Answered" else ""))
+    if newer:
+        sections[newer] += (
+            "\n### Q9. widget_rework — Which spring?\n- task: active/widget_rework.md\n"
+            f"- issue: {issue}\n- kind: question\n- ask: Which spring?\n"
+            "- shift: 2026-12-29-am\n- asked: 2026-12-29T09:00Z\n- worker: def\n")
+    return _mind(root, active={"widget_rework.md": _prompt("Widget rework")}, registries={
+        "active.md": (f"# Active\n\n## widget-rework\n- issue: {issue}\n"
+                      f"- session: shift worker {slot} ({worker}-12)\n- status: awaiting-input\n"
+                      f"- question: {issue}#issuecomment-{question}\n"
+                      "- prompt: active/widget_rework.md\n"),
+        "questions.md": "# Questions\n\n" + "".join(
+            f"## {s}\n\n{body}\n" for s, body in sections.items())})
+
+
+def test_a_task_whose_question_is_answered_no_longer_waits_for_you(tmp_path):
+    """The row keeps `awaiting-input` until a shift resumes the task, so the
+    page asked the human for answers they had given weeks before, in red, beside
+    `0 questions`."""
+    mind = _parked_on_a_question(tmp_path)
+    for page in (_page(mind), _html(mind)):
+        flight = page.split("In flight</h2>" if "<html" in page else "## In flight")[1]
+        assert "answered 2026-12-22 (Q7), ready to resume" in flight
+        assert "awaiting-input" not in flight and "✋" not in flight
+        assert "for you" not in flight.split("Planned")[0]
+    c = _intake.census(mind)
+    assert _intake._flight_waiting(c) == ("", "")
+    assert _intake._state_status(c, []) != "red"
+
+
+def test_a_worker_id_of_another_kind_does_not_say_that_the_task_parked_again(tmp_path):
+    """The inbox names a Codex worker by its thread, the row by its session."""
+    c = _intake.census(_parked_on_a_question(
+        tmp_path, worker="01a20c95", asked_by="codex:996ec11541bd"))
+    assert c["in_flight"][0]["status"] == "answered 2026-12-22 (Q7), ready to resume"
+
+
+@pytest.mark.parametrize("asked_at", ["", "#issuecomment-100"])
+def test_an_answer_in_chat_which_names_no_comment_still_releases(tmp_path, asked_at):
+    c = _intake.census(_parked_on_a_question(tmp_path, answered_in="chat", asked_at=asked_at))
+    assert c["in_flight"][0]["status"] == "answered 2026-12-22 (Q7), ready to resume"
+
+
+@pytest.mark.parametrize("case", [
+    {"state": "Open"}, {"state": "Deferred"}, {"state": "Dropped"},
+    {"question": 300},                 # parked again, after the answer
+    {"slot": "2026-12-29-am"},         # another shift's park, not in the inbox
+    # parked again, after an answer in chat, which names no comment
+    {"question": 300, "answered_in": "chat", "asked_at": "#issuecomment-100"},
+    {"question": 300, "answered_in": "chat", "worker": "def"},
+    {"newer": "Open"}, {"newer": "Deferred"},   # the row names the older shift
+])
+def test_a_task_which_still_has_a_question_keeps_waiting(tmp_path, case):
+    c = _intake.census(_parked_on_a_question(tmp_path, **case))
+    assert c["in_flight"][0]["status"] == "awaiting-input"
+    assert _intake._flight_waiting(c) == ("red", "1 waits for you")
+
+
+# --------------------------------------------------------------------------- #
+# cloud shifts: a state file while they run, a record with no `- dispatched:`
+# --------------------------------------------------------------------------- #
+LAPTOP_SHIFT = "# Batch 2026-12-23 am\n- dispatched: 2026-12-23T10:39Z\n- review-at: 2026-12-23T12:30Z\n"
+
+
+def _cloud_mind(root, monkeypatch, today="2026-12-30", close=False, before=LAPTOP_SHIFT,
+                outcome="done"):
+    """A Mind whose latest shift is a cloud one, written by the shift's own
+    code, so its state file and record cannot drift from what is read here."""
+    monkeypatch.syspath_prepend(str(BRAIN_HOME / "agents" / "physiology"))
+    import datetime as dt
+
+    import _cloud_shift as cs
+    at = dt.datetime(2026, 12, 30, 14, 0, tzinfo=dt.timezone.utc)
+    later = at + dt.timedelta(minutes=30)
+    state = cs.plan(slot="2026-12-30-pm", now=at, minutes=180, workers=4, words="Go.",
+                    shares={"growth": 75, "homeostasis": 25}, heart="GREEN",
+                    repos={"growth": ["alpha", "beta"], "homeostasis": ["gamma"]})
+    for name, repo in (("gears", "alpha"), ("springs", "beta")):
+        cs.start(state, at, name=name, process="growth", task=f"Fix the {name}",
+                 minutes=60, repos=[repo])
+    cs.end(state, later, name="gears", outcome=outcome)
+    if close:
+        cs.end(state, later, name="springs", outcome="done")
+        cs.close(state, later, {"trees": {}})
+    mind = _mind(root, batches={"2026-12-23-am.md": before, **(
+        {"2026-12-30-pm.md": cs.record(state, [])} if close else {})})
+    cs.save(mind, state, later)
+    monkeypatch.setattr(_intake, "_now_iso", lambda: f"{today}T15:00:00Z")
+    return mind
+
+
+def test_a_running_cloud_shift_is_shown_as_the_shift_which_runs(tmp_path, monkeypatch):
+    """The page read records alone, so while a cloud shift ran it said that the
+    last shift was the laptop's, days before, and closed."""
+    mind = _cloud_mind(tmp_path, monkeypatch)
+    page, html = _page(mind), _html(mind)
+    assert ("**Shift** (2026-12-30-pm · Growth (dev orchestrator) 75% · Homeostasis "
+            "(maintenance orchestrator) 25% — 1 in progress · 1 awaiting review)") in page
+    assert "LIVE · cloud shift · ends 2026-12-30 17:00 UTC" in page
+    assert "- `springs` — in progress — Fix the springs" in page
+    assert "- `gears` — awaiting review — Fix the gears" in page
+    assert '<span class="section-badge">LIVE · 1 in progress</span>' in html
+    assert "2026-12-23-am" not in page + html
+
+
+@pytest.mark.parametrize("outcome, reads", [
+    ("done", "awaiting review — Fix"), ("partial", "awaiting review — Fix"),
+    ("killed", "not delivered — killed: Fix"), ("blocked", "not delivered — blocked: Fix"),
+    ("obsolete", "not delivered — obsolete: Fix")])
+def test_a_cloud_worker_which_delivered_nothing_does_not_wait_for_review(
+        tmp_path, monkeypatch, outcome, reads):
+    page = _page(_cloud_mind(tmp_path, monkeypatch, outcome=outcome))
+    assert f"- `gears` — {reads} the gears" in page
+    assert f"1 in progress · {int('awaiting' in reads)} awaiting review" in page
+
+
+def test_a_cloud_shift_which_ended_is_the_last_shift(tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, close=True)
+    for page in (_page(mind), _html(mind)):
+        assert "(last shift 2026-12-30-pm — ended)" in page
+        assert "LIVE" not in page and "2026-12-23-am" not in page
+
+
+def test_a_cloud_shift_whose_session_was_lost_does_not_read_as_live_for_ever(
+        tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, today="2026-12-31")
+    page = _page(mind)
+    assert "(last shift 2026-12-30-pm — not closed)" in page and "LIVE" not in page
+
+
+def test_a_later_cloud_shift_does_not_hide_a_shift_which_waits_for_review(
+        tmp_path, monkeypatch):
+    waits = LAPTOP_SHIFT + "- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — DELIVERED\n"
+    mind = _cloud_mind(tmp_path, monkeypatch, close=True, before=waits)
+    page = _page(mind)
+    assert "**Shift** (2026-12-23-am" in page and "_1 to review_" in page
+
+
+@pytest.mark.parametrize("later", ["", *(
+    f"- members:\n  - cogs: draft/bug/w/cogs.md — glance — 3 — {outcome}\n"
+    for outcome in ("DELIVERED", "CARRIED to the next batch"))])
+def test_a_later_shift_which_has_stopped_does_not_hide_a_running_cloud_shift(
+        tmp_path, monkeypatch, later):
+    """The latest dispatch won, so a laptop shift which came and went while a
+    cloud shift ran made the page say "last shift … closed" of a live one."""
+    mind = _cloud_mind(tmp_path, monkeypatch,
+                       before=LAPTOP_SHIFT.replace("2026-12-23T10:39Z", "2026-12-30T15:00Z") + later)
+    page = _page(mind)
+    assert "**Shift** (2026-12-30-pm" in page and "LIVE · cloud shift" in page
+
+
+def test_a_later_shift_which_runs_is_shown_before_a_running_cloud_shift(tmp_path, monkeypatch):
+    mind = _cloud_mind(tmp_path, monkeypatch, before=LAPTOP_SHIFT.replace(
+        "2026-12-23T10:39Z", "2026-12-30T15:00Z") + "- live: LIVE · 1 worker\n")
+    assert "**Shift** (2026-12-23-am" in _page(mind)
+
+
+@pytest.mark.parametrize("text", [
+    "{broken", "[" * 100_000 + "]" * 100_000, "[]", '{"slot": ["2026-12-30-pm"]}',
+    *('{"slot": "2026-12-30-pm", "started": "2026-12-30T14:00:00Z", '
+      '"review-at": "2026-12-30T17:00:00Z", %s}' % wrong for wrong in (
+          '"workers": ["gears"]', '"workers": {"gears": {}}', '"workers": 3',
+          '"processes": ["growth"]', '"processes": {"growth": 75}')),
+])
+def test_an_unreadable_cloud_shift_file_does_not_stop_the_page(tmp_path, monkeypatch, text):
+    """Not JSON, or JSON of another shape: both are left out."""
+    monkeypatch.setattr(_intake, "_now_iso", lambda: "2026-12-30T15:00:00Z")
+    mind = _mind(tmp_path, batches={"2026-12-23-am.md": LAPTOP_SHIFT,
+                                    "autonomic/2026-12-30-pm.json": text})
+    assert "last shift 2026-12-23-am — closed, nothing to review" in _page(mind)
+
+
+# --------------------------------------------------------------------------- #
+# a draft which a registry row holds back
+# --------------------------------------------------------------------------- #
+def test_a_draft_parked_or_blocked_in_a_registry_is_marked_and_is_no_pick(tmp_path):
+    """`parked.md` keeps a task the human deferred, and its prompt may still be
+    a draft that says nothing of it: the Backlog offered it like any other, and
+    Highest priority counted it."""
+    drafts = {f"feature/widgets/{n}.md": _prompt(t, priority="high", unattended="ready")
+              for n, t in (("a", "Deferred design"), ("b", "Waits for demand"),
+                           ("c", "Gate is gone"), ("d", "Free to start"))}
+    mind = _mind(tmp_path, drafts=drafts, registries={
+        "parked.md": ("# Parked\n\n## deferred-design\n"
+                      "- prompt: draft/feature/widgets/a.md\n"
+                      "- parked: 2026-08-18 — human-confirmed deferral\n"),
+        "planned.md": ("# Planned\n\n## waits-for-demand\n- status: planned\n"
+                       "- prompt: draft/feature/widgets/b.md\n"
+                       "- blocked-by: (1) demand for remote access\n\n"
+                       "## gate-is-gone\n- status: planned\n"
+                       "- prompt: draft/feature/widgets/c.md\n- blocked-by: none\n"
+                       "\n## no-gate\n- prompt: draft/feature/widgets/d.md\n"),
+    })
+    c = _intake.census(mind)
+    assert {r["title"] for r in _intake._start_here_picks(c)} == {"Gate is gone", "Free to start"}
+    for page, backlog in ((_page(mind), "## Backlog"), (_html(mind), ">Backlog")):
+        start = page.split("Highest priority")[1].split("Epics</h2>" if "<html" in page
+                                                        else "## Epics")[0]
+        assert "Free to start" in start and "Gate is gone" in start
+        assert "Deferred design" not in start and "Waits for demand" not in start
+        rows = page.split(backlog)[-1]
+        assert rows.count("⏸ parked since 2026-08-18") == 1
+        assert rows.count("⏸ waits for: (1) demand for remote access") == 1
+        assert rows.count("⏸") == 2
+
+
+@pytest.mark.parametrize("value, held", [
+    ("none — gears-rework shipped (Widgets PR #194 merged 2026-07-22; complete/2026/07/x.md)", False),
+    ("none — shipped 2026-07-22", False),
+    ("none - Widgets#3 merged", False),
+    ("none — gears-rework shipped, but wait for Widgets#4", True),
+    ("none — gears-rework has not shipped", True),
+    ("none — a human decision", True),
+    ("gears-rework shipped its first half", True),
+])
+def test_a_registry_row_whose_gate_shipped_holds_nothing(tmp_path, value, held):
+    mind = _mind(tmp_path, drafts={"feature/widgets/a.md": _prompt("Springs")}, registries={
+        "planned.md": ("# Planned\n\n## springs\n- prompt: draft/feature/widgets/a.md\n"
+                       f"- blocked-by: {value}\n")})
+    assert bool(_intake.census(mind)["records"][0]["blocked"]) is held
