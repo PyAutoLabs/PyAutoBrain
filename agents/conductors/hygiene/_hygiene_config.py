@@ -3,10 +3,12 @@
 signals over the workspace config tree, folded into one `count|summary` line.
 
 1. **Key-mirror drift** (`diff`): when a library adds a key to one of its
-   `config/*.yaml` files, the workspace config (which overrides library
+   `config/**/*.yaml` files, the workspace config (which overrides library
    defaults) should usually gain it too. A *recursive* key-path diff
    (top-level-only would miss nested drift, which is where it happens) over the
-   shared config files in each library↔workspace pair.
+   shared config files in each library↔workspace pair, sub-folders such as
+   `visualize/` included. The subtrees of ``ORPHAN_OWNERS`` are not compared: a
+   `priors/` file is resolved by class path, not mirrored key by key.
 
 2. **Orphan config files** (`orphan_files`): a workspace `config/**/*.yaml` with
    **no library counterpart** at the same relative path. This is the signal the
@@ -39,7 +41,7 @@ count view layered on top, so a tally can never disagree with its own listing.
 single `count|summary` line the conductor's summary table parses, unchanged.
 
 `--json-row` is the conductor's machine row: one finding per drifted key
-(`{repo: <workspace>, file: config/<name>, reference: <keypath>}`) and per
+(`{repo: <workspace>, file: config/<relpath>, reference: <keypath>}`) and per
 orphan file (`{repo, file: config/<relpath>, reference: orphan}`), so the
 ledger keys are `config:<repo>:config/<file>:<keypath|orphan>`. Without PyYAML
 that row is `partial` (nothing was diffed), never a false `clean`; it is
@@ -82,6 +84,10 @@ PAIRS = [
     ("PyAutoFit/autofit/config", "autofit_workspace/config"),
     ("PyAutoGalaxy/autogalaxy/config", "autogalaxy_workspace/config"),
     ("PyAutoLens/autolens/config", "autolens_workspace/config"),
+    ("PyAutoCTI/autocti/config", "autocti_workspace/config"),
+    ("PyAutoFit/autofit/config", "HowToFit/config"),
+    ("PyAutoGalaxy/autogalaxy/config", "HowToGalaxy/config"),
+    ("PyAutoLens/autolens/config", "HowToLens/config"),
 ]
 
 # The library packages whose shipped `config/` tree is the reachability
@@ -149,8 +155,8 @@ def _summarise(records) -> tuple[int, list[str]]:
 
 
 def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[str]]]:
-    """The key-mirror drift itself: one `(workspace repo, config file name,
-    sorted missing key paths)` record per file missing at least one key.
+    """The key-mirror drift itself: one `(workspace repo, config file path under
+    `config/`, sorted missing key paths)` record per file missing at least one key.
 
     `diff()` is the count view of this same walk — the skip rules (pair not
     checked out, no workspace counterpart, unparseable YAML) live here only.
@@ -168,9 +174,10 @@ def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[
                     if not os.path.isdir(d))
             continue
         repo = ws_rel.split("/")[0]
-        for lib_yaml in sorted(glob.glob(os.path.join(lib_dir, "*.yaml"))):
-            name = os.path.basename(lib_yaml)
-            ws_yaml = os.path.join(ws_dir, name)
+        for name in sorted(_yaml_relpaths(lib_dir)):
+            if "/" in name and name.split("/")[0] in ORPHAN_OWNERS:
+                continue
+            lib_yaml, ws_yaml = os.path.join(lib_dir, name), os.path.join(ws_dir, name)
             if not os.path.isfile(ws_yaml):
                 continue  # workspace may intentionally not copy this file
             lib_data, ws_data = load(lib_yaml), load(ws_yaml)

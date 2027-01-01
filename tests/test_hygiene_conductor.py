@@ -421,6 +421,31 @@ def test_config_helper_recursive_key_diff(tmp_path):
     assert total == 2  # 'a.y' and 'c'
 
 
+def test_config_diff_reads_sub_folders_but_not_the_owned_ones(tmp_path):
+    """A key missing from `config/visualize/` was never reported: only the files
+    directly in `config/` were compared. `priors/` is resolved by class path."""
+    cfg = _load_config_helper()
+    _fake_library(tmp_path, {
+        "visualize/general.yaml": {"general": {"backend": 1, "dpi": 2}},
+        "priors/model.yaml": {"Model": {"x": 1}},
+    })
+    _fake_workspace(tmp_path, "autofit_workspace", {
+        "visualize/general.yaml": {"general": {"backend": 1}},
+        "priors/model.yaml": {},
+    })
+    records = cfg.diff_detail(str(tmp_path))
+    assert records == [("autofit_workspace", "visualize/general.yaml", ["general.dpi"])]
+    assert [f.file for f in cfg.findings(records, [])] == ["config/visualize/general.yaml"]
+
+
+def test_config_pairs_hold_each_library_workspace_and_course():
+    """A repository without a pair was never compared, and nothing said so."""
+    cfg = _load_config_helper()
+    want = {f"auto{lib}_workspace" for lib in ("fit", "galaxy", "lens", "cti")}
+    want |= {f"HowTo{lib}" for lib in ("Fit", "Galaxy", "Lens")}
+    assert {ws.partition("/")[0] for _, ws in cfg.PAIRS} == want
+
+
 def _fake_library(root, files):
     """Write a fake PyAutoFit library config tree under `root`; `files` maps a
     config-relative path to a trivial mapping."""

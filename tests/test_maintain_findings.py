@@ -716,6 +716,32 @@ def test_m3b_unit_rows_group_per_file_keyed_from_the_full_name():
         "slow:unit:libalpha:tests/test_slow.py"]
 
 
+def _newest(test, normalized, py="3.12", raw=99.0):
+    return {"id": f"unit:libalpha:{test}:{py}", "repo": "libalpha", "nodeid": test,
+            "python": py, "seconds": raw, "normalized_seconds": normalized}
+
+
+def test_a_slow_unit_finding_shows_the_newest_run_beside_the_median():
+    """Heart's figure is a median over some days, so a test fixed since stays listed. The
+    finding stays (Heart decides when a row leaves), and says what the newest run took."""
+    def summary(*tests):
+        board = _ob_board(perf={"unit": {"tests": list(tests)}})
+        found = {x.key: x for x in _maintain.slow_findings(board)}
+        return found["slow:unit:libalpha:tests/test_slow.py"]
+
+    both = [_newest(LONG_TEST, 1.234), _newest(LONG_TEST, 1.5, "3.13"),
+            _newest("tests/test_slow.py::test_b", 0.5)]
+    f = summary(*both)
+    assert "slowest 30.6 s vs 5 s budget, a median; newest run 1.5 s, all within budget in it)" \
+        in f.summary
+    assert [r["newest_s"] for r in f.evidence["rows"]] == [1.5, 0.5]
+    slow = summary(both[0], both[1], _newest("tests/test_slow.py::test_b", 8.0))
+    assert "newest run 1.5 s)" in slow.summary
+    # A test whose newest run Heart does not list is not known, not fast.
+    assert "newest run 1.5 s)" in summary(*both[:2]).summary
+    assert "newest" not in summary(both[2]).summary
+
+
 def test_m3b_a_release_workflow_row_is_skipped():
     rows = [_ob("gate", "OrganA", "Nightly Release", measured=6000.0, budget=480.0),
             _ob("gate", "OrganA", "Tests", measured=600.0, budget=480.0)]

@@ -346,34 +346,37 @@ for lib in libs:
         blockers.append(f"{lib}: CI {concl}")
     # Stage 0 (preflight): clean, on main, not behind.
     rs = body.get("repo_state", {}) or {}
+    if not rs or rs.get("present") is False:
+        unknowns.append(f"{lib}: checkout not observed by Heart — not assuming clean or up-to-date")
     branch = rs.get("branch")
     if branch and branch != "main":
         blockers.append(f"{lib}: on branch {branch} (not main)")
-    # A present-but-unparseable count (schema drift / non-int) must NOT be
-    # coerced to 0 and silently pass as clean — that would violate the
-    # "unknowns are never silently treated as green" invariant. An ABSENT key is
-    # fine (repo_state omits it when clean); only a value we cannot parse is an
-    # unknown, surfaced as a warning (still non-blocking, per the unknown policy).
-    raw_dirty = rs.get("dirty_real", rs.get("dirty_files"))
-    if raw_dirty is None:
-        dirty = 0
-    else:
-        try:
-            dirty = int(raw_dirty)
-        except (TypeError, ValueError):
-            dirty = 0
-            unknowns.append(f"{lib}: dirty count unparseable ({raw_dirty!r}) — not assuming clean")
+    # A count Heart did not read must NOT be coerced to 0 and silently pass as
+    # clean — that would violate the "unknowns are never silently treated as
+    # green" invariant. Heart writes null when it could not read the checkout, so
+    # null is an unknown, like a value we cannot parse: both are surfaced as
+    # warnings (still non-blocking, per the unknown policy). Only an ABSENT key
+    # is fine (an older snapshot omits it when clean).
+    def count(keys, what, not_assuming):
+        for key in keys:
+            if key not in rs:
+                continue
+            raw = rs[key]
+            if raw is None:
+                why = f" ({error})" if (error := rs.get("error")) else ""
+                unknowns.append(f"{lib}: {what} count not read by Heart{why} — not assuming {not_assuming}")
+                return 0
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                unknowns.append(f"{lib}: {what} count unparseable ({raw!r}) — not assuming {not_assuming}")
+                return 0
+        return 0
+
+    dirty = count(("dirty_real", "dirty_files"), "dirty", "clean")
     if dirty > 0:
         blockers.append(f"{lib}: {dirty} uncommitted source change(s)")
-    raw_behind = rs.get("behind")
-    if raw_behind is None:
-        behind = 0
-    else:
-        try:
-            behind = int(raw_behind)
-        except (TypeError, ValueError):
-            behind = 0
-            unknowns.append(f"{lib}: behind count unparseable ({raw_behind!r}) — not assuming up-to-date")
+    behind = count(("behind",), "behind", "up-to-date")
     if behind > 0:
         blockers.append(f"{lib}: {behind} commit(s) behind origin")
 
@@ -460,10 +463,12 @@ print(json.dumps({
 fi
 
 echo "== release agent: Stage 0/1 PREFLIGHT — reading Heart's cached signals =="
-echo "preflight: PASS (all 7 libraries clean/on main/not behind; no version-skew blockers)"
 printf '%s' "$preflight_json" | python3 -c '
 import json, sys
-for u in json.load(sys.stdin).get("unknowns", []):
+unknowns = json.load(sys.stdin).get("unknowns", [])
+print("preflight: PASS (" + (f"no blocker found, but {len(unknowns)} signal(s) not known"
+      if unknowns else "all 7 libraries clean/on main/not behind; no version-skew blockers") + ")")
+for u in unknowns:
     print("  ! " + u + " (unknown — not blocking)")
 ' 2>/dev/null || true
 echo
