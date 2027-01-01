@@ -394,3 +394,106 @@ def test_the_doctrine_and_the_runbook_say_what_the_code_enforces():
     book = (BRAIN / "skills" / "shift" / "cloud.md").read_text()
     assert "Stop for the human's \"Go.\"" in book and "Never push a brief" in book
     assert "(cloud.md)" in (BRAIN / "skills" / "shift" / "shift.md").read_text()
+
+
+# --- false alarms of the first cloud shifts, and what must still fire --------------------------
+
+def test_a_worker_in_two_worktrees_is_silent_only_when_both_are():
+    state = make()
+    begin(state, repos=["alpha", "beta"], paths=("/w/a", "/w/b"), minutes=90)
+    busy_in_the_first = {"trees": {"/w/a": tree(changed=29), "/w/b": tree("beta")}}
+    assert fired(state, 30, busy_in_the_first) == []
+    assert fired(state, 50, busy_in_the_first) == ["worker-silent"]
+    # One of the two cannot be read: the other still speaks for the worker.
+    assert fired(state, 30, {"trees": {"/w/b": tree("beta")}}) == ["worker-silent"]
+
+
+def test_a_state_from_before_paths_still_reads():
+    state = make()
+    del begin(state, path="/w/a")["paths"]
+    assert fired(state, 30, {"trees": {"/w/a": tree()}}) == ["worker-silent"]
+
+
+def test_only_a_live_reviewers_own_worktree_may_change():
+    state = make()
+    begin(state, "writer", path="/w/a")
+    cs.end(state, at(1), name="writer", outcome="done")
+    begin(state, "reviewer", 2, repos=[], paths=("/w/r",), minutes=60)
+    changed = lambda path, **kw: {"trees": {path: {**tree(changed=29), **kw}}}  # noqa: E731
+    assert fired(state, 30, changed("/w/r")) == []
+    assert fired(state, 30, changed("/w/other")) == ["two-writers"]
+    assert fired(state, 30, changed("/w/r", main=True)) == ["two-writers"]
+    assert fired(state, 30, {"trees": {"/w/r": tree(unpushed=[5], changed=29)}}) == [
+        "work-not-pushed"]
+    # The worktree of the change under review is never the reviewer's to edit.
+    state["workers"][-1].update(path="/w/a", paths=["/w/a"])
+    assert fired(state, 30, changed("/w/a")) == ["two-writers"]
+    state["workers"][-1].update(path="/w/r", paths=["/w/r"])
+    cs.end(state, at(31), name="reviewer", outcome="done")
+    assert fired(state, 32, changed("/w/r")) == ["two-writers"]
+
+
+def test_a_push_from_a_clone_of_one_branch_is_seen(tmp_path):
+    _repo(tmp_path, "alpha")
+    clone = tmp_path / "one"
+    run = lambda *a: subprocess.run(a, check=True, capture_output=True)  # noqa: E731
+    run("git", "clone", "-q", "--depth", "1", f"file://{tmp_path}/alpha.git", str(clone))
+    git = ["git", "-C", str(clone)]
+    run(*git, "config", "user.name", "t")
+    run(*git, "config", "user.email", "t@example.com")
+    run(*git, "checkout", "-q", "-b", "work")
+    run(*git, "commit", "-q", "--allow-empty", "-m", "pushed")
+    state = make()
+
+    def unpushed():
+        cs._ASKED.clear()
+        return len(cs.gather(state, {"alpha": clone}, tmp_path)["trees"][str(clone)]["unpushed"])
+
+    assert unpushed() == 1
+    run(*git, "push", "-q", "-u", "origin", "work")
+    assert cs._git(clone, "for-each-ref", "refs/remotes/origin/work") == ""
+    assert unpushed() == 0
+    run(*git, "commit", "-q", "--allow-empty", "-m", "not pushed")
+    assert unpushed() == 1
+    # A remote that does not answer proves nothing: both commits count.
+    run(*git, "remote", "set-url", "origin", str(tmp_path / "gone"))
+    assert unpushed() == 2
+
+
+def test_check_reads_a_repository_whose_worktrees_stand_beside_it(tmp_path, monkeypatch):
+    """`<root>/wt/alpha` beside `<root>/alpha` made the lookup ambiguous, and the check read
+    nothing of any repository of the shift."""
+    alpha = _repo(tmp_path, "alpha")
+    monkeypatch.setattr(autonomic, "_root", lambda: tmp_path)
+    linked = tmp_path / "wt" / "alpha"
+    subprocess.run(["git", "-C", str(alpha), "worktree", "add", "-q", "-b", "w", str(linked)],
+                   check=True, capture_output=True)
+    (linked / "new.py").write_text("x = 1\n")
+    state = make(repos={"growth": ["alpha"]})
+    trees = autonomic._facts(state, tmp_path)["trees"]
+    assert {p: (t["main"], t["dirty"]) for p, t in trees.items()} == {
+        str(alpha): (True, 0), str(linked): (False, 1)}
+    # Two clones are still two: the check says that it cannot read the repository.
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "alpha.git"),
+                    str(tmp_path / "other" / "alpha")], check=True, capture_output=True)
+    assert "error" in autonomic._facts(state, tmp_path)["trees"]["alpha"]
+
+
+def test_start_keeps_every_path_and_check_finds_it_through_a_symlink(tmp_path, monkeypatch):
+    alpha, mind = _repo(tmp_path, "alpha"), _mind(tmp_path, {"active.md": "\n"})
+    second = tmp_path / "real" / "second"
+    subprocess.run(["git", "-C", str(alpha), "worktree", "add", "-q", "-b", "w", str(second)],
+                   check=True, capture_output=True)
+    monkeypatch.setattr(autonomic, "_checkout", lambda name: {"alpha": alpha}.get(name))
+    now = cs.utc_now()
+    cs.save(mind, make(now=now, repos={"growth": ["alpha"]}), now)
+    assert autonomic.main(["--mind", str(mind), "start", "w1", "--process", "growth", "--task",
+                           "t", "--minutes", "30", "--repo", "alpha", "--path", str(alpha),
+                           "--path", str(second)]) == 0
+    state = cs.load(mind, SLOT)
+    assert state["workers"][0]["paths"] == [str(alpha), str(second)]
+    assert state["workers"][0]["path"] == str(second)   # what an older reader knows
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    linked = str(tmp_path / "link" / "second")
+    state["workers"][0]["paths"] = [linked]
+    assert set(cs.gather(state, {"alpha": alpha}, mind)["trees"]) == {str(alpha), linked}

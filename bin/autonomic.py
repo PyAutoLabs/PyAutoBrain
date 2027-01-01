@@ -5,7 +5,7 @@
     [--accept-pull <url>] [--workers N] [--slot S] [--write]
 pyauto-brain autonomic show
 pyauto-brain autonomic start <worker> --process P --task T --minutes N [--repo R]
-    [--path <worktree>] [--key <finding>] [--borrow <idle process>]
+    [--path <worktree>]... [--key <finding>] [--borrow <idle process>]
 pyauto-brain autonomic end <worker> --outcome done|partial|blocked|obsolete
     [--pr <url>] [--note "..."]
 pyauto-brain autonomic check [--wait N]
@@ -62,11 +62,25 @@ def _root() -> Path:
 
 def _checkout(name: str) -> Path | None:
     from _repo_paths import repo_path
+    root = _root()
     try:
-        path = Path(repo_path(_root(), name))
+        path = Path(repo_path(root, name))
     except ValueError:
-        return None
+        return _main_of_its_worktrees(root, name)
     return path if (path / ".git").exists() else None
+
+
+def _main_of_its_worktrees(root: Path, name: str) -> Path | None:
+    """The main checkout, when the only others under `root` are its own worktrees: a shift
+    that keeps its workers in `<root>/wt/<repo>` has two of each repository, and `gather`
+    reads the worktrees from the main one. None when they are separate clones."""
+    from _repo_paths import _families, is_checkout
+    if "/" in name:
+        return None
+    found = [p for p in (root / name, *(f / name for f in _families(root))) if is_checkout(p)]
+    homes = {cs._git(p, "rev-parse", "--path-format=absolute", "--git-common-dir") for p in found}
+    mains = {p.resolve(): p for p in found if (p / ".git").is_dir()}
+    return next(iter(mains.values())) if len(homes) == len(mains) == 1 else None
 
 
 def _mind(arg: Path | None) -> Path:
@@ -178,7 +192,8 @@ def _facts(state: dict, mind: Path) -> dict:
     roots = {r: p for r in sorted(names) if (p := _checkout(r))}
     facts = cs.gather(state, roots, mind)
     for repo in sorted(names - set(roots)):
-        facts["trees"][repo] = {"repo": repo, "error": f"{repo} is not checked out here any more"}
+        facts["trees"][repo] = {"repo": repo, "error": f"{repo} is no longer one checkout here: it "
+                                                          "is missing, or there are two"}
     return facts
 
 
@@ -223,11 +238,12 @@ def do_step(a, mind: Path, slot: str, now) -> int:
         _show(state, now)
         return 0
     if a.verb == "start":
-        path = str(Path(a.path).resolve()) if a.path else ""
-        if path and not (Path(path) / ".git").exists():
-            raise cs.Refused(f"{path} is not a checkout: make the worktree first")
+        paths = tuple(str(Path(p).resolve()) for p in a.path)
+        for path in paths:
+            if not (Path(path) / ".git").exists():
+                raise cs.Refused(f"{path} is not a checkout: make the worktree first")
         cs.start(state, now, name=a.name, process=a.process, task=a.task, minutes=a.minutes,
-                 repos=a.repo, path=path, keys=tuple(a.key), borrow=a.borrow)
+                 repos=a.repo, paths=paths, keys=tuple(a.key), borrow=a.borrow)
         print(f"started {a.name}")
     elif a.verb == "end":
         cs.end(state, now, name=a.name, outcome=a.outcome, prs=a.pr, note=a.note)
@@ -284,7 +300,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--task", required=True)
     p.add_argument("--minutes", type=int, required=True)
     p.add_argument("--repo", action="append", default=[])
-    p.add_argument("--path", default="")
+    p.add_argument("--path", action="append", default=[])
     p.add_argument("--key", action="append", default=[])
     p.add_argument("--borrow", default="")
     p = sub.add_parser("end")

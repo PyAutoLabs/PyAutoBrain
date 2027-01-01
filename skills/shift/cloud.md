@@ -36,14 +36,18 @@ what they said, open the shift issue if they want one, and push the state.
 ## 2. Run
 
 - **Start each worker** with `autonomic start` before its session, a worktree of its own
-  (`--path`) and one task. A Homeostasis worker also names the finding it takes (`--key`).
+  (`--path`, once per worktree) and one task. A Homeostasis worker also names the finding it
+  takes (`--key`).
   Tell it: push after every commit, one branch and one pull request per repository, merge
   nothing, and report what it did not verify.
 - **Whoever wrote a change does not review it.** A reviewer is a worker without `--repo`.
+  Give it a worktree of its own with `--path`: the files it changes there, to see a test
+  fail, are then not read as a second writer.
 - **End each worker** with `autonomic end` as soon as it reports, with its pull request.
 - **Push the state** after every start and end. A lost container takes everything else.
 - **Keep `autonomic check --wait 30` running** in the background while workers run. It
-  reads only git here, and returns at the first new problem, when new work ends, and at the
+  reads only git here (and asks the remote, at most every 5 minutes, about a clone that
+  tracks one branch), and returns at the first new problem, when new work ends, and at the
   end of the shift. Start it again when it returns, until the shift closes. Nothing else
   may wait: no reminder, subscription, schedule or loop, and nothing that polls GitHub.
 - **When a check reports a problem**, look first. Pushing commits, or asking a worker what
