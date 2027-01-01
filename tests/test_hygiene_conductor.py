@@ -438,12 +438,28 @@ def test_config_diff_reads_sub_folders_but_not_the_owned_ones(tmp_path):
     assert [f.file for f in cfg.findings(records, [])] == ["config/visualize/general.yaml"]
 
 
-def test_config_pairs_hold_each_library_workspace_and_course():
-    """A repository without a pair was never compared, and nothing said so."""
+def _body_map(root, *repos):
+    """A Mind under `root` whose map declares `(name, family, category)` repos."""
+    mind = root / "PyAutoMind"
+    mind.mkdir(parents=True, exist_ok=True)
+    (mind / "repos.yaml").write_text("repos:\n  PyAutoMind:\n    category: organ\n" + "".join(
+        f"  {name}:\n    path: {family}/{name}\n    category: {category}\n"
+        for name, family, category in repos))
+
+
+def test_config_diff_compares_every_workspace_and_course_of_the_body_map(tmp_path):
+    """Only three workspaces were compared. A course, or the workspace of another
+    library, was not, and nothing said so."""
     cfg = _load_config_helper()
-    want = {f"auto{lib}_workspace" for lib in ("fit", "galaxy", "lens", "cti")}
-    want |= {f"HowTo{lib}" for lib in ("Fit", "Galaxy", "Lens")}
-    assert {ws.partition("/")[0] for _, ws in cfg.PAIRS} == want
+    _body_map(tmp_path, ("PyAutoFit", "fit", "library"), ("FitCourse", "fit", "howto"),
+              ("fit_examples", "fit", "workspace"), ("fit_examples_test", "fit", "workspace_test"),
+              ("gears_workspace", "gears", "workspace"))
+    _fake_library(tmp_path, {"general.yaml": {"a": 1, "b": 2}})
+    for name in ("FitCourse", "fit_examples", "fit_examples_test", "gears_workspace"):
+        _fake_workspace(tmp_path, name, {"general.yaml": {"a": 1}})
+    assert cfg.diff(str(tmp_path)) == (2, ["FitCourse:1", "fit_examples:1"])
+    missing = cfg.json_row(str(tmp_path))["not_scanned"]
+    assert "PyAutoMind" not in missing and "FitCourse" not in missing
 
 
 def _fake_library(root, files):
@@ -1493,11 +1509,13 @@ def test_config_json_row_on_an_empty_tree_is_partial_naming_the_missing_pairs(tm
     row = _helper_row("_hygiene_config.py", tmp_path)
     assert row["status"] == "partial" and row["count"] == 0 and row["findings"] == []
     pair_repos = {rel.partition("/")[0] for pair in cfg.PAIRS for rel in pair}
-    assert set(row["not_scanned"]) == pair_repos
+    # Without the body map, the pairs it declares are not known either.
+    assert set(row["not_scanned"]) == pair_repos | {"PyAutoMind"}
 
 
 def _all_pairs_in_sync(root, cfg):
     import yaml
+    _body_map(root)
     for lib_rel, ws_rel in cfg.PAIRS:
         for rel in (lib_rel, ws_rel):
             d = root / rel

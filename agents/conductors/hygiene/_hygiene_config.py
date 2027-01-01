@@ -67,7 +67,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 import _pyauto_root  # noqa: E402
-from _repo_paths import iter_checkouts, repo_path  # noqa: E402
+from _repo_paths import (iter_checkouts, manifest_field, manifest_paths,  # noqa: E402
+                         manifest_text, repo_path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _hygiene_scan import finding_row  # noqa: E402
 
@@ -80,14 +81,11 @@ try:
 except Exception:
     yaml = None  # no PyYAML: the count line exits 1, the json row is partial
 
+#: The pairs known without the body map; `pairs_of` adds the ones it declares.
 PAIRS = [
     ("PyAutoFit/autofit/config", "autofit_workspace/config"),
     ("PyAutoGalaxy/autogalaxy/config", "autogalaxy_workspace/config"),
     ("PyAutoLens/autolens/config", "autolens_workspace/config"),
-    ("PyAutoCTI/autocti/config", "autocti_workspace/config"),
-    ("PyAutoFit/autofit/config", "HowToFit/config"),
-    ("PyAutoGalaxy/autogalaxy/config", "HowToGalaxy/config"),
-    ("PyAutoLens/autolens/config", "HowToLens/config"),
 ]
 
 # The library packages whose shipped `config/` tree is the reachability
@@ -154,7 +152,27 @@ def _summarise(records) -> tuple[int, list[str]]:
     return sum(counts.values()), [f"{repo}:{n}" for repo, n in counts.items()]
 
 
-def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[str]]]:
+def pairs_of(root: str, gaps=None) -> list[tuple[str, str]]:
+    """`PAIRS`, and every workspace and tutorial course the body map declares
+    beside a library (in its family directory), so a new one is compared
+    without an edit here. Without the map only `PAIRS` are known: `gaps` says so."""
+    try:
+        text, paths = manifest_text(Path(root)), manifest_paths(Path(root))
+    except ValueError as error:
+        if gaps is not None:
+            gaps["errors"].append(ConfigError("repos.yaml", str(error)))
+        return list(PAIRS)
+    if not text and gaps is not None:
+        gaps["not_scanned"].add("PyAutoMind")
+    library = {paths[repo].parent: f"{repo}/{pkg}/config" for repo, pkg in LIBRARIES
+               if repo in paths and paths[repo].parent != Path(".")}
+    declared = [(library[paths[repo].parent], f"{repo}/config")
+                for repo, category in manifest_field(text, "category").items()
+                if category in ("workspace", "howto") and paths[repo].parent in library]
+    return list(dict.fromkeys([*PAIRS, *declared]))
+
+
+def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[str]]]:
     """The key-mirror drift itself: one `(workspace repo, config file path under
     `config/`, sorted missing key paths)` record per file missing at least one key.
 
@@ -162,7 +180,7 @@ def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[
     checked out, no workspace counterpart, unparseable YAML) live here only.
     """
     records: list[tuple[str, str, list[str]]] = []
-    for lib_rel, ws_rel in pairs:
+    for lib_rel, ws_rel in pairs_of(root, gaps) if pairs is None else pairs:
         lib_repo, _, lib_subdir = lib_rel.partition("/")
         ws_repo, _, ws_subdir = ws_rel.partition("/")
         lib_dir = str(repo_path(root, lib_repo) / lib_subdir)
@@ -194,7 +212,7 @@ def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[
     return records
 
 
-def diff(root: str, pairs=PAIRS) -> tuple[int, list[str]]:
+def diff(root: str, pairs=None) -> tuple[int, list[str]]:
     return _summarise(diff_detail(root, pairs))
 
 
