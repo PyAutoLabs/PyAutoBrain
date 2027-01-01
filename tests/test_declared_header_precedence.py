@@ -28,6 +28,7 @@ from _sizing import (  # noqa: E402
     strip_declarations,
 )
 import _bug  # noqa: E402
+import _intake  # noqa: E402
 from _intake import _derive_fields, analyse  # noqa: E402
 
 
@@ -136,6 +137,35 @@ def test_formalise_derives_the_declared_difficulty():
     fields = _derive_fields(body, "refactor", "pyautohands")
     assert fields["difficulty"] == "large"
     assert fields["autonomy"] == "supervised"
+
+
+def _formalise(tmp_path, text):
+    path = tmp_path / "draft" / "bug" / "widget" / "x.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    res = _intake.formalise(tmp_path, "draft", apply=True)
+    assert [p["path"] for p in res["proposals"]] == ["draft/bug/widget/x.md"]
+    after = path.read_text()
+    assert not [f for f in _intake.HEADER_FIELDS if f not in _intake.parse_header(after)]
+    assert _intake.formalise(tmp_path, "draft")["proposals"] == []
+    return after
+
+
+def test_formalise_fills_a_missing_review_cost(tmp_path):
+    """It stopped with `KeyError: 'review-minutes'`: census asks for the field, and
+    nothing derived it."""
+    head = ("# A widget\n\nType: bug\nTarget: widget\nDifficulty: small\nAutonomy: safe\n"
+            "Priority: low\nStatus: draft\n")
+    after = _formalise(tmp_path, head + "Consequence: judge\n\nIt breaks.\n")
+    assert after.startswith(head + "Review-minutes: ")
+    assert "Consequence: judge\n\nIt breaks.\n" in after
+
+
+def test_formalise_keeps_a_header_of_other_fields_whole(tmp_path):
+    """A header with only `Filed:` or `Witness:` stopped `--apply` half way."""
+    after = _formalise(tmp_path, "# A widget\n\nFiled: 2026-12-17\nWitness: the test\n"
+                                 "  which fails today passes.\n\nIt breaks.\n")
+    assert "Filed: 2026-12-17\nWitness: the test\n  which fails today passes.\n\nIt" in after
 
 
 # --- the bug conductor -------------------------------------------------------

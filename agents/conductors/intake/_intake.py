@@ -1171,6 +1171,14 @@ DONE_STATUSES = ("shipped", "superseded", "absorbed", "complete", "completed",
                  "done", "retired")
 
 
+#: A header line of a prompt, one that `parse_header` reads.
+_HEADER_LINE = re.compile(
+    r"(Type|Target|Difficulty|Autonomy|Priority|Status|"
+    r"Issued|Filed|Epic|Phase|Blocked-by|"
+    r"Consequence|Witness|Review-minutes|Unattended|Lane|"
+    r"Memory|Source-key):\s*(\S.*)")
+
+
 def parse_header(text: str) -> dict:
     """Extract the light metadata header (`Field: value` lines) from a prompt.
 
@@ -1185,11 +1193,7 @@ def parse_header(text: str) -> dict:
     """
     fields = {}
     for line in text.splitlines()[:30]:
-        m = re.match(r"(Type|Target|Difficulty|Autonomy|Priority|Status|"
-                     r"Issued|Filed|Epic|Phase|Blocked-by|"
-                     r"Consequence|Witness|Review-minutes|Unattended|Lane|"
-                     r"Memory|Source-key):\s*(\S.*)",
-                     line.strip())
+        m = _HEADER_LINE.match(line.strip())
         if m:
             fields.setdefault(m.group(1).lower(), m.group(2).strip())
     return fields
@@ -3868,8 +3872,9 @@ _FIELD_LINE = re.compile(
 def _derive_fields(text: str, work_type: str, target: str) -> dict:
     """Derive a full header for a prompt body, folder identity authoritative.
 
-    Type/Target come from the taxonomy folder; Difficulty/Autonomy/Priority run
-    the same sizing-faculty path `analyse` uses at conception time.
+    Type/Target come from the taxonomy folder; the rest runs the same
+    sizing-faculty path `analyse` uses at conception time. Every key of
+    `HEADER_FIELDS` is in the answer: `formalise` fills whichever is missing.
     """
     repos = _repos_in(text)
     tgt = normalise_repo(target) if target != "-" else "?"
@@ -3887,6 +3892,10 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
          "target": target, "work_type": work_type,
          "declared_difficulty": declared.get("difficulty")}
     level, _score, factors, _derived = effective_difficulty(p)
+    p.update({k: header.get(k) for k in
+              ("witness", "declared_consequence", "declared_review_minutes")})
+    consequence, _why, _tier = effective_consequence(p, factors)
+    minutes, _estimate = effective_review_minutes(p, consequence, level)
     return {
         "type": work_type,
         "target": REPO_DISPLAY.get(tgt, target if target != "-" else "?"),
@@ -3894,6 +3903,8 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
         "autonomy": declared.get("autonomy") or infer_autonomy(level, factors),
         "priority": declared.get("priority") or infer_priority(text),
         "status": "formalised",
+        "consequence": consequence,
+        "review-minutes": str(minutes),
     }
 
 
@@ -3901,16 +3912,20 @@ def _insert_fields(text: str, add: dict, has_header: bool, title: str) -> str:
     """Insert the missing `Field: value` lines, preserving every existing line.
 
     Partial header -> append after the last recognised field line in the leading
-    block (non-field lines like `Repos:` / `Milestone:` stay put). No header but
+    block (non-field lines like `Repos:` / `Milestone:` stay put). A header with
+    none of those fields (only `Filed:`, say) -> insert above its first line, so a
+    value that runs over several lines is never split. No header but
     a leading `# heading` -> insert below it. Neither -> prepend a derived
     `# <title>` so the file lands on the blessed shape.
     """
     lines = text.splitlines()
     field_lines = [f"{f.capitalize()}: {add[f]}" for f in HEADER_FIELDS if f in add]
     if has_header:
-        last = max(i for i, ln in enumerate(lines[:30])
-                   if _FIELD_LINE.match(ln.strip()))
-        lines[last + 1:last + 1] = field_lines
+        at = max((i + 1 for i, ln in enumerate(lines[:30])
+                  if _FIELD_LINE.match(ln.strip())), default=None)
+        if at is None:
+            at = next(i for i, ln in enumerate(lines[:30]) if _HEADER_LINE.match(ln.strip()))
+        lines[at:at] = field_lines
     else:
         first = next((i for i, ln in enumerate(lines) if ln.strip()), 0)
         if lines and lines[first].lstrip().startswith("#"):
