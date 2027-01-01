@@ -40,9 +40,10 @@ what they said, open the shift issue if they want one, and push the state.
   takes (`--key`).
   Tell it: push after every commit, one branch and one pull request per repository, merge
   nothing, and report what it did not verify.
-- **Whoever wrote a change does not review it.** A reviewer is a worker without `--repo`.
-  Give it a worktree of its own with `--path`: the files it changes there, to see a test
-  fail, are then not read as a second writer.
+- **Whoever wrote a change does not review it.** Start a reviewer with `--reviewer`, without
+  `--repo`, and with a worktree of its own (`--path`). The files it changes there, to see a
+  test fail, are then not read as a second writer, and a worktree it only reads is not read
+  as silence. Its minutes still bound it.
 - **End each worker** with `autonomic end` as soon as it reports, with its pull request.
 - **Push the state** after every start and end. A lost container takes everything else.
 - **Keep `autonomic check --wait 30` running** in the background while workers run. It

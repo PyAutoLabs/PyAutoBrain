@@ -418,7 +418,7 @@ def test_only_a_live_reviewers_own_worktree_may_change():
     state = make()
     begin(state, "writer", path="/w/a")
     cs.end(state, at(1), name="writer", outcome="done")
-    begin(state, "reviewer", 2, repos=[], paths=("/w/r",), minutes=60)
+    begin(state, "reviewer", 2, repos=[], paths=("/w/r",), minutes=60, reviewer=True)
     changed = lambda path, **kw: {"trees": {path: {**tree(changed=29), **kw}}}  # noqa: E731
     assert fired(state, 30, changed("/w/r")) == []
     assert fired(state, 30, changed("/w/other")) == ["two-writers"]
@@ -431,6 +431,20 @@ def test_only_a_live_reviewers_own_worktree_may_change():
     state["workers"][-1].update(path="/w/r", paths=["/w/r"])
     cs.end(state, at(31), name="reviewer", outcome="done")
     assert fired(state, 32, changed("/w/r")) == ["two-writers"]
+
+
+def test_only_a_declared_reviewer_may_leave_its_worktree_as_it_was():
+    """A reviewer with a worktree which it only read was called silent. A writer whose
+    repository was left out is no reviewer: it still reads as silent and as a second writer."""
+    quiet, busy = {"trees": {"/w/r": tree()}}, {"trees": {"/w/r": tree(changed=29)}}
+    for reviewer in (True, False):
+        state = make()
+        begin(state, "x", repos=[], paths=("/w/r",), minutes=60, reviewer=reviewer)
+        assert fired(state, 30, quiet) == ([] if reviewer else ["worker-silent"])
+        assert fired(state, 30, busy) == ([] if reviewer else ["two-writers"])
+        assert "worker-overrun" in fired(state, 90, quiet)
+    with pytest.raises(cs.Refused, match="a reviewer holds no repository"):
+        begin(make(), "x", reviewer=True)
 
 
 def test_a_push_from_a_clone_of_one_branch_is_seen(tmp_path):

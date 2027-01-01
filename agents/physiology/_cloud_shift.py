@@ -288,11 +288,13 @@ def _open(state: dict) -> None:
 
 def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
           minutes: int, repos: list[str], path: str = "", keys: tuple = (),
-          borrow: str = "", paths: tuple = ()) -> dict:
+          borrow: str = "", paths: tuple = (), reviewer: bool = False) -> dict:
     """Add a worker, or `Refused`. `borrow` takes the missing minutes from a process that
     has no live worker, and no total is raised. `keys` are the maintenance findings a
     Homeostasis worker takes, so that their kinds count as a turn. `paths` are its worktrees,
-    when it has more than one; `path` stays the last of them, for a reader that knows one."""
+    when it has more than one; `path` stays the last of them, for a reader that knows one.
+    A `reviewer` reads the work of another: it holds no repository, its worktree may stay
+    as it was, and what it changes there is its own."""
     _open(state)
     why = []
     proc = state["processes"].get(process)
@@ -304,6 +306,8 @@ def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
         why.append(f"no new work after {state['last-start']}: the rest is for review and CI")
     elif now + _dt.timedelta(minutes=minutes) > when(state["review-at"]):
         why.append(f"{minutes} minutes would end after {state['review-at']}")
+    if reviewer and repos:
+        why.append("a reviewer holds no repository: start a writer, or leave out --repo")
     if minutes <= 0:
         why.append("a worker needs a time above 0")
     if proc["paused"]:
@@ -343,7 +347,8 @@ def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
                                "minutes": amount})
     paths = tuple(dict.fromkeys(paths or ([path] if path else [])))
     worker = {"name": name, "process": process, "task": task, "repos": list(repos),
-              "path": paths[-1] if paths else "", "paths": list(paths), "minutes": minutes, "started": iso(now), "ended": None,
+              "path": paths[-1] if paths else "", "paths": list(paths), "reviewer": reviewer,
+              "minutes": minutes, "started": iso(now), "ended": None,
               "outcome": "", "prs": [], "note": "", "keys": list(keys)}
     state["workers"].append(worker)
     return worker
@@ -466,11 +471,11 @@ def _problem(reflex: str, subject: str, line: str) -> dict:
 
 def _scratch_of_a_reviewer(state: dict, path: str, tree: dict) -> bool:
     """Whether changed files at `path` are a live reviewer's own, which it makes on purpose
-    (it breaks the code to see a test fail). A reviewer is a worker with no repository. Never
-    true of the main checkout, nor of a worktree where a worker that holds a repository
+    (it breaks the code to see a test fail). Only a worker started as a reviewer is one: a
+    writer whose repository was left out still reads as a second writer. Never true of the main checkout, nor of a worktree where a worker that holds a repository
     works or worked: a change there can reach the work under review."""
     return (not tree.get("main")
-            and any(path in paths_of(w) for w in live(state) if not w["repos"])
+            and any(path in paths_of(w) for w in live(state) if w.get("reviewer"))
             and not any(path in paths_of(w) for w in state["workers"] if w["repos"]))
 
 
@@ -505,7 +510,7 @@ def problems(state: dict, facts: dict, now: _dt.datetime) -> list[dict]:
                                 f"{w['name']} has run {int(age)} min of {w['minutes']}"))
         read = {p: tree for p in paths_of(w)
                 if "head" in (tree := facts["trees"].get(p) or {})}
-        if read:
+        if read and not w.get("reviewer"):   # reading leaves no trace: its minutes bound it
             last = max(when(w["started"]).timestamp(),
                        *(t for tree in read.values() for t in (tree["head"], tree["changed"] or 0)))
             if stamp - last >= point["worker-silent"]:

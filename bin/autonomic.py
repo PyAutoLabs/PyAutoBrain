@@ -5,7 +5,7 @@
     [--accept-pull <url>] [--workers N] [--slot S] [--write]
 pyauto-brain autonomic show
 pyauto-brain autonomic start <worker> --process P --task T --minutes N [--repo R]
-    [--path <worktree>]... [--key <finding>] [--borrow <idle process>]
+    [--reviewer] [--path <worktree>]... [--key <finding>] [--borrow <idle process>]
 pyauto-brain autonomic end <worker> --outcome done|partial|blocked|obsolete
     [--pr <url>] [--note "..."]
 pyauto-brain autonomic check [--wait N]
@@ -243,7 +243,8 @@ def do_step(a, mind: Path, slot: str, now) -> int:
             if not (Path(path) / ".git").exists():
                 raise cs.Refused(f"{path} is not a checkout: make the worktree first")
         cs.start(state, now, name=a.name, process=a.process, task=a.task, minutes=a.minutes,
-                 repos=a.repo, paths=paths, keys=tuple(a.key), borrow=a.borrow)
+                 repos=a.repo, paths=paths, keys=tuple(a.key), borrow=a.borrow,
+                 reviewer=a.reviewer)
         print(f"started {a.name}")
     elif a.verb == "end":
         cs.end(state, now, name=a.name, outcome=a.outcome, prs=a.pr, note=a.note)
@@ -300,6 +301,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--task", required=True)
     p.add_argument("--minutes", type=int, required=True)
     p.add_argument("--repo", action="append", default=[])
+    p.add_argument("--reviewer", action="store_true",
+                   help="it reads the work of another: no --repo, a quiet worktree is normal, "
+                        "and what it changes there is its own")
     p.add_argument("--path", action="append", default=[])
     p.add_argument("--key", action="append", default=[])
     p.add_argument("--borrow", default="")
