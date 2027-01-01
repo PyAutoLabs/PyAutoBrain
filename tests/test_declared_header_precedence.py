@@ -183,6 +183,38 @@ def test_formalise_reads_a_long_header_whole_and_changes_it_once(tmp_path, befor
     assert [once.count(f"\n{f}: ") for f in ("Type", "Status", "Priority")] == [1, 1, 1]
 
 
+PROSE = "This line is prose.\n"
+
+
+@pytest.mark.parametrize("text, reads, start", [
+    # Prose directly below the header, without a blank line.
+    ("# A widget\n\nType: bug\nTarget: widget\n" + PROSE * 29
+     + "Priority: high on the list of the group.\n" + PROSE, {"type", "target"},
+     "# A widget\n\nType: bug\nTarget: widget\nDifficulty: "),
+    # No header: a paragraph which crosses line 30 and has a `Status:` line.
+    ("# A widget\n\n" + PROSE * 25 + "Status: nobody knows.\n" + PROSE * 5
+     + "Priority: high on the list of the group.\n" + PROSE, {"status"}, "# A widget\n\n"),
+])
+def test_prose_past_the_window_is_no_header(tmp_path, text, reads, start):
+    assert set(_intake.parse_header(text)) == reads
+    after = _formalise(tmp_path, text)
+    assert after.startswith(start)
+    # The paragraph keeps its lines together: nothing is inserted at `Priority:`.
+    assert PROSE + "Priority: high on the list of the group.\n" + PROSE in after
+    assert not _intake.parse_header(after)["priority"].startswith("high on")
+
+
+@pytest.mark.parametrize("middle", [
+    "- widget\n" * 30,
+    "Witness: the test\n" + "  which fails today\n" * 30,
+    "Witness: the test\n" + "which fails today\n" * 30,
+    "Blocked-by: the release\nLane: any\n" + "which carries the fix\n" * 30,
+    "Parent: a/b.md\n" * 30])
+def test_a_header_runs_on_through_lists_and_wrapped_values(middle):
+    header = _intake.parse_header("# A widget\n\nType: bug\n" + middle + "Status: draft\n")
+    assert header["status"] == "draft"
+
+
 # --- the bug conductor -------------------------------------------------------
 
 def _bug_prompt(text: str, **extra):

@@ -1182,22 +1182,32 @@ _HEADER_LINE = re.compile(
 #: The lines at the top of a prompt in which its header is looked for.
 HEADER_WINDOW = 30
 _LIST_HEAD = re.compile(r"(Repos|Themes):$", re.I)
+#: A header line which `parse_header` does not read (`Parent:`, `Depends-on:`), a list
+#: item, or an indented line, which continues the value above it.
+_HEADER_MORE = re.compile(r"[A-Za-z][\w-]*:(\s|$)|[-*]\s|\s+\S")
+#: The fields of free text. Only these wrap onto lines which are not indented.
+_FREE_TEXT = re.compile(r"(Witness|Blocked-by):", re.I)
 
 
 def _header_lines(text: str) -> list:
     """The lines a header is read from: the first `HEADER_WINDOW`, and the rest
-    of a header block which starts in them and runs on (a long `Repos:` list).
-    A block ends at its first blank line, so prose further down is never read."""
+    of a header which is still open there (a long `Repos:` list). A header ends
+    at the first line which is no part of one, so prose directly below it is not
+    read. Plain lines are part of it only after a `Witness:` or `Blocked-by:`."""
     lines = text.splitlines()
-    end = HEADER_WINDOW
-    start = end
-    while 0 < start <= len(lines) and lines[start - 1].strip():
-        start -= 1
-    if any(_HEADER_LINE.match(ln.strip()) or _LIST_HEAD.match(ln.strip())
-           for ln in lines[start:end]):
-        while end < len(lines) and lines[end].strip():
-            end += 1
-    return lines[:end]
+    is_open = wraps = False
+    for n, line in enumerate(lines):
+        if not line.strip():
+            is_open = wraps = False
+        elif _HEADER_LINE.match(line.strip()) or _LIST_HEAD.match(line.strip()):
+            # Past the window a field only goes on with a header, and opens none.
+            is_open = is_open or n < HEADER_WINDOW
+            wraps = wraps or bool(_FREE_TEXT.match(line.strip()))
+        elif not (wraps or _HEADER_MORE.match(line)):
+            is_open = False
+        if n >= HEADER_WINDOW and not is_open:
+            return lines[:n]
+    return lines
 
 
 def parse_header(text: str) -> dict:
@@ -3990,7 +4000,7 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
         repos = sorted(set(repos) | {tgt})
     # Same precedence as conception: what the author already stated wins.
     inline, _spans = declared_inline(text)
-    header = declared_header(text)
+    header = declared_header("\n".join(_header_lines(text)))
     declared = {k: v for k, v in {
         "difficulty": header["declared_difficulty"] or inline.get("difficulty"),
         "autonomy": header["declared_autonomy"] or inline.get("autonomy"),
