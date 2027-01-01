@@ -141,7 +141,7 @@ a standalone `/start_dev`. It *holds* 50
 and *shows* 10 (`RECENT_MAX` / `RECENT_PAGE`): the table is a glance, not a
 log, so the rest is one tap away — a `…` button on the Pages twin, and nested
 `<details>` on the markdown page, which GitHub renders where it strips the
-script. Every other
+script. Without JavaScript the Pages twin shows all 50. Every other
 section answers "what should I do now?"; recency is orthogonal to state, so
 none of them can answer "what has been happening?". Dates come from the
 registry key that names the event (`issued:` / `filed:`, PyAutoMind
@@ -154,6 +154,13 @@ opened to render it: the ledger is a thousand records deep and takes ~200 a
 month, so including it made the table a list of receipts — twenty things nobody
 can act on, on the page whose whole job is work in hand. `complete/index.md` is
 where shipped work is read.
+
+**Drafts that are not plain work to start** carry a mark wherever they stand
+(`_marks`), and stay out of Start here (`_unflagged`): one that looks shipped
+copies the prompt which confirms it, and one that a running cloud shift works on
+says so (`_in_shift`: a worker's task in `batches/autonomic/<slot>.json` names it
+by path or file name). A cloud shift leaves its drafts in `draft/` until their
+pull requests are merged, so nothing else on the page tells.
 
 **Generated maintenance prompts (PyAutoBrain#747).** A draft with a
 `Source-key:` header and the writer's `<!-- maint-key -->` mark (or the legacy

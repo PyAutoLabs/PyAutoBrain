@@ -88,7 +88,7 @@ from _status import (  # noqa: E402
     PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
-    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud,
+    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud, UNDELIVERED,
 )
 # The human's steering files (queue.md, goals.md): readers shared with the
 # batch planner and `batch brief --new`. `read_queue` IS the planner's reader,
@@ -1585,12 +1585,14 @@ def recent_events(c: dict, limit: int = RECENT_MAX) -> list:
             planned_dates[prompt[0]] = max(e["date"], planned_dates.get(prompt[0], ""))
     record_dates = {r["path"]: r["date"] for r in c.get("records") or []
                     if r.get("date") and not r.get("epic")}
+    marks = _marks(c)
     for r in c.get("records") or []:
         if (r.get("date") and not r.get("epic") and r.get("generated") != "glance"
                 and r["date"] > planned_dates.get(r["path"], "")):
+            mark, payload = marks.get(r["path"], ("", ""))
             events.append({"date": r["date"], "event": "filed",
-                           "title": r["title"], "path": r["path"],
-                           "payload": f"Use the start-dev skill. {r['path']}"})
+                           "title": r["title"], "path": r["path"], "mark": mark,
+                           "payload": payload or _prompt_payload(r["path"])})
     # Flagging a task for review IS an event on the work in hand, and it hands
     # out its own payload rather than a the start-dev skill (there is nothing to start).
     for r in c.get("human_review") or []:
@@ -1968,6 +1970,9 @@ def census(mind: Path) -> dict:
         # Strong-evidence close-out flags (`intake looks-shipped`), minus what
         # a human dismissed or already closed — the "Looks shipped" section.
         "looks_shipped": _looks_shipped_rows(mind, records),
+        # Drafts a running cloud shift works on. They stay in draft/ until
+        # their pull request is merged, so only the shift's state says so.
+        "in_shift": _in_shift(mind, records),
         # The human's steering, read-only: `queue_order` is the planner's own
         # read, so each row's ★ `#n` is its rank; `queue` gives the labels;
         # `goals` the Goals block.
@@ -2041,11 +2046,50 @@ def _looks_shipped_head(f: dict) -> str:
     return head
 
 
+def _in_shift(mind: Path, records: list) -> dict:
+    """`{draft path: "in progress in cloud shift <slot>"}` for the drafts which
+    the workers of a running cloud shift name in their task, by path or by file
+    name. A worker that ended without work to review gives its draft back. A
+    name two drafts share counts only for the one whose folder the task names."""
+    today, held = _now_iso()[:10], {}
+    stems: dict = {}
+    for r in records:
+        stems.setdefault(Path(r["path"]).stem, []).append(r["path"])
+    for state in _cloud_states(mind):
+        if cloud_status(state, today) is None:
+            continue
+        # Ended workers first: a draft one has done and another has now is in
+        # progress.
+        for w in sorted(state.get("workers") or [], key=lambda w: not w.get("ended")):
+            if w.get("ended") and w.get("outcome") in UNDELIVERED:
+                continue
+            reads = "awaiting review" if w.get("ended") else "in progress"
+            task = str(w.get("task") or "")
+            for name in set(re.findall(r"[\w-]+", task)):
+                paths = stems.get(name, []) if "_" in name else []
+                if len(paths) > 1:
+                    paths = [p for p in paths if str(Path(p).parent) in task]
+                for path in paths:
+                    held[path] = f"{reads} in cloud shift {state['slot']}"
+    return held
+
+
 def _unflagged(c: dict, rows: list) -> list:
-    """Drop `looks-shipped` drafts from a pick list: work a human is being
-    asked to confirm as finished must not be offered as work to start."""
-    flagged = {f["path"] for f in c.get("looks_shipped") or []}
-    return [r for r in rows if r["path"] not in flagged]
+    """Drop from a pick list what must not be offered as work to start: a
+    `looks-shipped` draft, which a human is asked to confirm as finished, and
+    one which a running shift works on."""
+    held = {f["path"] for f in c.get("looks_shipped") or []} | set(c.get("in_shift") or {})
+    return [r for r in rows if r["path"] not in held]
+
+
+def _marks(c: dict) -> dict:
+    """`{draft path: (mark, copy text or "")}` for the drafts which a row must
+    not show as plain work to start, wherever the row stands. One that looks
+    shipped copies the prompt which confirms it, not one which starts it."""
+    marks = {path: (f"🔧 {reads}", "") for path, reads in (c.get("in_shift") or {}).items()}
+    for f in c.get("looks_shipped") or []:
+        marks[f["path"]] = ("✋ looks shipped: confirm it first", _looks_shipped_payload(f))
+    return marks
 
 
 # `complete/` records carry `pending-release:` too — /prm copies the key over
@@ -2488,7 +2532,7 @@ def _gate_label(r: dict) -> str:
     return "⏸ blocked" if key else ""
 
 
-def _bullet(r: dict) -> str:
+def _bullet(r: dict, marks: dict | None = None) -> str:
     """One backlog prompt as a row — the phone-readable unit of this page.
 
     A row wraps; a five-column table does not. GitHub's mobile view scrolls
@@ -2505,7 +2549,10 @@ def _bullet(r: dict) -> str:
         head += f" — {facets}"
     if r.get("blocked"):
         head += f" — {_summary_label(_gate_label(r))}"
-    return _task_row(head, f"Use the start-dev skill. {r['path']}")
+    mark, payload = (marks or {}).get(r["path"], ("", ""))
+    if mark:
+        head += f" — {mark}"
+    return _task_row(head, payload or _prompt_payload(r["path"]))
 
 
 def _epic_members(c: dict) -> dict:
@@ -2580,7 +2627,8 @@ def _recent_pages(rows: list, page: int = RECENT_PAGE) -> list:
 
 def _recent_link(e: dict) -> str:
     """The task cell of a Recent row — its title, linked to where it lives."""
-    return f"<a href=\"{e['path']}\">{_summary_label(_clip(e['title'], 70))}</a>"
+    return (f"<a href=\"{e['path']}\">{_summary_label(_clip(e['title'], 70))}</a>"
+            + (f" — {e['mark']}" if e.get("mark") else ""))
 
 
 EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
@@ -2761,6 +2809,7 @@ def render_dashboard(c: dict) -> str:
     are repo-root-relative so they resolve from the page's GitHub blob URL.
     """
     records = sorted(_ordinary(c["records"]), key=_pick_key)
+    marks = _marks(c)
     L = [
         "# PyAutoMind Dashboard",
         "",
@@ -2845,14 +2894,14 @@ def render_dashboard(c: dict) -> str:
             L += ["<details>",
                   f"<summary><b>{_summary_label(_epic_name(e))}"
                   f"</b> — {len(rows)} queued prompt(s), in order</summary>", ""]
-            L += _items([resume] + [_bullet(r) for r in rows])
+            L += _items([resume] + [_bullet(r, marks) for r in rows])
             L += ["", "</details>", ""]
         for slug in stray:
             rows = members[slug]
             L += ["<details>",
                   f"<summary><b>{_summary_label(slug)}</b> — {len(rows)} "
                   "queued prompt(s) — ⚠️ not in <code>epics.md</code></summary>", ""]
-            L += _items([_bullet(r) for r in rows])
+            L += _items([_bullet(r, marks) for r in rows])
             L += ["", "</details>", ""]
 
     L += ["## In flight", ""]
@@ -2906,7 +2955,7 @@ def render_dashboard(c: dict) -> str:
         if not rows:
             continue
         L += ["<details>", f"<summary><b>{wt}</b> — {len(rows)}</summary>", ""]
-        L += _items([_bullet(r) for r in rows])
+        L += _items([_bullet(r, marks) for r in rows])
         L += ["", "</details>", ""]
 
     # Recency is orthogonal to state, so it gets its own table rather than a
@@ -2980,12 +3029,19 @@ _FRESH_CSS = """\
  border-radius:11px;background:var(--tint)}
 .fresh>p{margin:0 0 .3rem}
 .fresh .task{border-bottom:0}
+button.more[hidden]{display:none}
 """
 
 _MORE_JS = """\
 // Recent shows one page and reveals the next on each tap of the \u2026 button,
 // which retires itself once the feed is exhausted. Every row is already in the
-// DOM, so this never re-renders or re-sorts anything.
+// DOM, and the page arrives with all of them in sight for a reader without
+// scripts, so this never re-renders or re-sorts anything.
+for(const b of document.querySelectorAll("button.more[hidden]")){
+  const t=document.querySelector("table.recent"),page=Number(b.dataset.page)||10;
+  if(!t)continue;
+  [...t.querySelectorAll("tr")].slice(page).forEach(r=>{r.hidden=true;});
+  b.hidden=false;}
 document.addEventListener("click",e=>{
   const b=e.target.closest("button.more");if(!b)return;
   const t=document.querySelector("table.recent");if(!t)return;
@@ -3071,6 +3127,12 @@ def _queue_star(path: str, ranks: dict) -> str:
         return ""
     return (f'<span class="star" title="Queued: #{rank} in queue.md" '
             f'aria-label="Queued, rank {rank}">★<span class="qpos">#{rank}</span></span>')
+
+
+def _mark_html(marks: dict, path: str) -> str:
+    """The row's mark (`_marks`) in the page's quiet facet style, or ""."""
+    mark = marks.get(path, ("", ""))[0]
+    return f'<span class="facets"> — {mark}</span>' if mark else ""
 
 
 def _queued_rows(c: dict) -> list:
@@ -3185,8 +3247,10 @@ def _autopilot_md(c: dict) -> list:
          "**Goals** ([`goals.md`](goals.md))", ""]
     L += [f"{g['n']}. {_md_inline_escape(g['text'])}" for g in goals] or [f"_{GOALS_EMPTY}_"]
     L += ["", "**Queue** ([`queue.md`](queue.md)) — read-only; change it in a `/queue` chat", ""]
-    L += [f"{n}. [{_md_inline_escape(label)}]({ref})" for n, label, ref in _queued_rows(c)] or [
-        f"_{QUEUE_EMPTY}_"]
+    marks = _marks(c)
+    L += [f"{n}. [{_md_inline_escape(label)}]({ref})"
+          + (f" — {marks[ref][0]}" if ref in marks else "")
+          for n, label, ref in _queued_rows(c)] or [f"_{QUEUE_EMPTY}_"]
     n_rul = len(_open_rulings(c))
     L += ["", f"**Questions** ({len(opened)} open, {len(deferred)} deferred"
           + (f", {n_rul} ruling{'' if n_rul == 1 else 's'}" if n_rul else "") + " — "
@@ -3261,7 +3325,9 @@ def _autopilot_html(c: dict, link, h2) -> list:
         H.append(f'<p class="muted">{GOALS_EMPTY}</p>')
     H.append('<h3 id="queue">Queue <span class="facets">(read-only — paste a '
              "row's 📋 into a chat that ran <code>/queue</code> to change it)</span></h3>")
-    H += [_html_task(link(ref, _summary_label(label)), _prompt_payload(ref),
+    marks = _marks(c)
+    H += [_html_task(link(ref, _summary_label(label)) + _mark_html(marks, ref),
+                     marks.get(ref, ("", ""))[1] or _prompt_payload(ref),
                      _queue_star(ref, {Path(ref).name: n}))
           for n, label, ref in queue] or [f'<p class="muted">{_md_inline(QUEUE_EMPTY)}</p>']
     rulings = _open_rulings(c)
@@ -3326,6 +3392,7 @@ def render_dashboard_html(c: dict) -> str:
         return f'<a href="{_attr(blob + path)}">{text_html}</a>'
 
     ranks = queue_ranks(c.get("queue_order") or [])
+    marks = _marks(c)
 
     def star(path, title):
         return _queue_star(path, ranks)
@@ -3337,7 +3404,8 @@ def render_dashboard_html(c: dict) -> str:
             work_type=r["work_type"])
         if r.get("blocked"):
             text += f'<span class="facets">{_summary_label(_gate_label(r))}</span>'
-        return _html_task(text, _prompt_payload(r["path"]),
+        text += _mark_html(marks, r["path"])
+        return _html_task(text, marks.get(r["path"], ("", ""))[1] or _prompt_payload(r["path"]),
                           star(r["path"], r["title"]))
 
     H = [
@@ -3559,15 +3627,17 @@ def render_dashboard_html(c: dict) -> str:
         H.append('<p class="muted">(no recent activity)</p>')
     if recent:
         H += ['<table class="recent">']
-        for i, r in enumerate(recent):
-            # Every row ships in the DOM; the ones past the first page start
-            # hidden, so revealing them is a flag flip rather than a re-render
-            # — and a reader with JS off sees the whole feed rather than ten
-            # rows and a dead button.
-            H += ["<tr hidden>" if i >= RECENT_PAGE else "<tr>",
+        for r in recent:
+            # Every row ships in the DOM and in sight; the script hides the
+            # ones past the first page and shows the button — so a reader
+            # with JS off sees the whole feed rather than ten rows and a dead
+            # button.
+            H += ["<tr>",
                   f'<td class="when">{r["date"]}</td>',
                   f'<td class="what">{_summary_label(r["event"])}</td>',
-                  f'<td>{link(r["path"], _summary_label(_clip(r["title"], 70)))}</td>',
+                  f'<td>{link(r["path"], _summary_label(_clip(r["title"], 70)))}'
+                  + (f'<span class="facets"> — {r["mark"]}</span>' if r.get("mark") else "")
+                  + "</td>",
                   f'<td class="pick"><button class="copy" '
                   f'data-cmd="{_attr(r["payload"])}" aria-label="Copy the '
                   f'AI prompt">📋</button></td>',
@@ -3575,7 +3645,7 @@ def render_dashboard_html(c: dict) -> str:
         H += ["</table>"]
         rest = len(recent) - RECENT_PAGE
         if rest > 0:
-            H += [f'<button class="more" data-page="{RECENT_PAGE}">'
+            H += [f'<button class="more" data-page="{RECENT_PAGE}" hidden>'
                   f'… {min(RECENT_PAGE, rest)} more ({rest} left)</button>']
 
     groups = c.get("pending_release") or []

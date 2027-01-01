@@ -1037,15 +1037,16 @@ def test_a_feed_that_fits_on_one_page_has_no_reveal(tmp_path):
     assert "opens the next" not in section
 
 
-def test_html_hides_the_overflow_rows_and_offers_a_button(tmp_path):
+def test_html_arrives_whole_and_the_script_folds_the_feed(tmp_path):
+    """Without JavaScript the page showed ten rows and a button that did nothing.
+    The rows arrive in sight and the button hidden; the script swaps that."""
     html = _intake.render_dashboard_html(_intake.census(_many(tmp_path, 80)))
-    section = html.split("<h2>Recent")[1]
-    assert section.count("<tr>") == 10
-    assert section.count("<tr hidden>") == 40
-    assert '<button class="more" data-page="10">… 10 more (40 left)</button>' in section
-    # Hidden, not absent: with JS off the whole feed is there rather than ten
-    # rows and a dead button — and those fifty are every row there is.
-    assert section.count("<tr") == 50
+    section, script = html.split("<h2>Recent")[1].split("<script>")
+    assert section.count("<tr>") == section.count("<tr") == 50
+    assert ('<button class="more" data-page="10" hidden>… 10 more (40 left)</button>'
+            in section)
+    assert "button.more[hidden]{display:none}" in html   # the theme gives it a display
+    assert 'querySelectorAll("button.more[hidden]")' in script and "r.hidden=true" in script
 
 
 def _prose(html: str) -> str:
@@ -2044,6 +2045,56 @@ def test_a_running_cloud_shift_is_shown_as_the_shift_which_runs(tmp_path, monkey
     assert "- `gears` — awaiting review — Fix the gears" in page
     assert '<span class="section-badge">LIVE · 1 in progress</span>' in html
     assert "2026-12-23-am" not in page + html
+
+
+def _shift_holds(tmp_path, monkeypatch, task, outcome=None):
+    """The census of a Mind with three drafts ready to start, and a cloud shift one of
+    whose workers has `task` (ended with `outcome`, when given)."""
+    mind = _cloud_mind(tmp_path, monkeypatch)
+    path = mind / "batches" / "autonomic" / "2026-12-30-pm.json"
+    state = json.loads(path.read_text())
+    state["workers"] = [{**state["workers"][0], "task": task, "outcome": outcome or "",
+                         "ended": state["workers"][0]["ended"] if outcome else None}]
+    path.write_text(json.dumps(state))
+    for rel in ("bug/alpha/gears_slip", "bug/beta/gears_slip", "bug/alpha/springs_rust"):
+        draft = mind / "draft" / f"{rel}.md"
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        draft.write_text(f"# {rel}\n\nType: bug\nTarget: alpha\nPriority: high\nStatus: draft\n"
+                         "Filed: 2026-12-29\nUnattended: ready\nLane: any\n\nBody.\n")
+    return _intake.census(mind)
+
+
+@pytest.mark.parametrize("task, outcome, held, reads", [
+    ("draft/bug/alpha: gears_slip, springs_rust", None,
+     ["alpha/gears_slip", "alpha/springs_rust"], "in progress"),
+    ("Goal 1; then draft/bug/beta/gears_slip.md", None, ["beta/gears_slip"], "in progress"),
+    ("draft/bug/alpha/springs_rust.md", "partial", ["alpha/springs_rust"], "awaiting review"),
+    ("draft/bug/alpha/springs_rust.md", "blocked", [], ""),
+    ("gears_slip", None, [], ""),           # two drafts have the name: neither is guessed
+    ("Review of the springs", None, [], ""),
+])
+def test_a_draft_which_a_running_cloud_shift_has_is_not_offered_as_work_to_start(
+        tmp_path, monkeypatch, task, outcome, held, reads):
+    """The page listed the drafts a shift was working on under Start here, with a button
+    that starts them a second time. They stay in the Backlog, and say who has them."""
+    c = _shift_holds(tmp_path, monkeypatch, task, outcome)
+    held = {f"draft/bug/{h}.md" for h in held}
+    assert set(c["in_shift"]) == held
+    offered = {r["path"] for r in _intake._start_here_picks(c)}
+    assert offered == {r["path"] for r in c["records"]} - held
+    md, html = _intake.render_dashboard(c), _intake.render_dashboard_html(c)
+    mark = f"🔧 {reads} in cloud shift 2026-12-30-pm"
+    # Once in the Backlog and once in Recent, on each page.
+    assert md.count(mark) == html.count(mark) == 2 * len(held)
+    assert {i["prompt"].split()[-1] for i in _intake._state_items(c, _intake._start_here_picks(c))
+            if i["text"].startswith("pick: ")} == offered
+
+
+def test_a_closed_cloud_shift_holds_no_draft(tmp_path, monkeypatch):
+    c = _shift_holds(tmp_path, monkeypatch, "draft/bug/alpha/springs_rust.md")
+    path = tmp_path / "batches" / "autonomic" / "2026-12-30-pm.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "closed": "2026-12-30T15:00:00Z"}))
+    assert c["in_shift"] and not _intake.census(tmp_path)["in_shift"]
 
 
 @pytest.mark.parametrize("outcome, reads", [
