@@ -18,6 +18,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agents" / "faculties" / "sizing"))
 sys.path.insert(0, str(ROOT / "agents" / "conductors" / "feature"))
@@ -166,6 +168,19 @@ def test_formalise_keeps_a_header_of_other_fields_whole(tmp_path):
     after = _formalise(tmp_path, "# A widget\n\nFiled: 2026-12-17\nWitness: the test\n"
                                  "  which fails today passes.\n\nIt breaks.\n")
     assert "Filed: 2026-12-17\nWitness: the test\n  which fails today passes.\n\nIt" in after
+
+
+@pytest.mark.parametrize("before, repos", [(0, 40), (24, 2), (27, 0), (0, 0)])
+def test_formalise_reads_a_long_header_whole_and_changes_it_once(tmp_path, before, repos):
+    """Only 30 lines were read, so a header which a long `Repos:` list pushed past them
+    got a second `Status:`, and each run added the same fields again."""
+    text = ("# A widget\n\n" + "Prose.\n\n" * (before // 2) + "Type: bug\nRepos:\n"
+            + "- widget\n" * repos + "Status: draft\nPriority: high\n\nIt breaks.\n\n"
+            "Autonomy: this is prose.\n")
+    once = _formalise(tmp_path, text)   # which also checks that a second run finds nothing
+    header = _intake.parse_header(once)
+    assert (header["status"], header["priority"]) == ("draft", "high")
+    assert [once.count(f"\n{f}: ") for f in ("Type", "Status", "Priority")] == [1, 1, 1]
 
 
 # --- the bug conductor -------------------------------------------------------

@@ -1179,11 +1179,32 @@ _HEADER_LINE = re.compile(
     r"Memory|Source-key):\s*(\S.*)")
 
 
+#: The lines at the top of a prompt in which its header is looked for.
+HEADER_WINDOW = 30
+_LIST_HEAD = re.compile(r"(Repos|Themes):$", re.I)
+
+
+def _header_lines(text: str) -> list:
+    """The lines a header is read from: the first `HEADER_WINDOW`, and the rest
+    of a header block which starts in them and runs on (a long `Repos:` list).
+    A block ends at its first blank line, so prose further down is never read."""
+    lines = text.splitlines()
+    end = HEADER_WINDOW
+    start = end
+    while 0 < start <= len(lines) and lines[start - 1].strip():
+        start -= 1
+    if any(_HEADER_LINE.match(ln.strip()) or _LIST_HEAD.match(ln.strip())
+           for ln in lines[start:end]):
+        while end < len(lines) and lines[end].strip():
+            end += 1
+    return lines[:end]
+
+
 def parse_header(text: str) -> dict:
     """Extract the light metadata header (`Field: value` lines) from a prompt.
 
-    Only scans the top of the file so a stray "Status:" deep in prose does not
-    fire; first occurrence of each field wins. No YAML — the blessed convention.
+    Only scans the top of the file (`_header_lines`) so a stray "Status:" deep in
+    prose does not fire; first occurrence of each field wins. No YAML — the blessed convention.
     `Epic:`/`Phase:` are optional epic-membership fields (dashboard grouping),
     `Blocked-by:` is the declared gate the dashboard reads as "not startable on its own";
     `Filed:`/`Issued:` are the prompt's own date, keyed by the state it was in
@@ -1192,7 +1213,7 @@ def parse_header(text: str) -> dict:
     are in HEADER_FIELDS, so their absence is never header hygiene.
     """
     fields = {}
-    for line in text.splitlines()[:30]:
+    for line in _header_lines(text):
         m = _HEADER_LINE.match(line.strip())
         if m:
             fields.setdefault(m.group(1).lower(), m.group(2).strip())
@@ -1457,7 +1478,7 @@ def parse_list_header(text: str, field: str) -> list:
     """
     out, collecting = [], False
     head = re.compile(rf"^{field}:\s*$", re.I)
-    for line in text.splitlines()[:30]:
+    for line in _header_lines(text):
         if head.match(line.strip()):
             collecting = True
             continue
@@ -2046,15 +2067,29 @@ def _looks_shipped_head(f: dict) -> str:
     return head
 
 
+def _named_drafts(task: str, paths: list) -> list:
+    """The draft `paths` which a worker's task names: by path, with or without
+    `.md`, or by file name (`draft/bug/<target>: one_name, another_name`). Whole
+    path parts are compared. A file name alone stands for a draft in a folder
+    the task names; when it names no folder, for the only draft of that name."""
+    words = {w.rstrip("./").removesuffix(".md") for w in re.findall(r"[\w./-]+", task)}
+    folders = {f for w in words if w.startswith("draft/") for f in (w, w.rpartition("/")[0])}
+    stems = [Path(p).stem for p in paths]
+    out = []
+    for path, stem in zip(paths, stems):
+        by_name = "_" in stem and stem in words and (
+            str(Path(path).parent) in folders if folders else stems.count(stem) == 1)
+        if path.removesuffix(".md") in words or by_name:
+            out.append(path)
+    return out
+
+
 def _in_shift(mind: Path, records: list) -> dict:
     """`{draft path: "in progress in cloud shift <slot>"}` for the drafts which
-    the workers of a running cloud shift name in their task, by path or by file
-    name. A worker that ended without work to review gives its draft back. A
-    name two drafts share counts only for the one whose folder the task names."""
+    the workers of a running cloud shift name in their task (`_named_drafts`).
+    A worker that ended without work to review gives its draft back."""
     today, held = _now_iso()[:10], {}
-    stems: dict = {}
-    for r in records:
-        stems.setdefault(Path(r["path"]).stem, []).append(r["path"])
+    paths = [r["path"] for r in records]
     for state in _cloud_states(mind):
         if cloud_status(state, today) is None:
             continue
@@ -2064,13 +2099,8 @@ def _in_shift(mind: Path, records: list) -> dict:
             if w.get("ended") and w.get("outcome") in UNDELIVERED:
                 continue
             reads = "awaiting review" if w.get("ended") else "in progress"
-            task = str(w.get("task") or "")
-            for name in set(re.findall(r"[\w-]+", task)):
-                paths = stems.get(name, []) if "_" in name else []
-                if len(paths) > 1:
-                    paths = [p for p in paths if str(Path(p).parent) in task]
-                for path in paths:
-                    held[path] = f"{reads} in cloud shift {state['slot']}"
+            for path in _named_drafts(str(w.get("task") or ""), paths):
+                held[path] = f"{reads} in cloud shift {state['slot']}"
     return held
 
 
@@ -2082,11 +2112,19 @@ def _unflagged(c: dict, rows: list) -> list:
     return [r for r in rows if r["path"] not in held]
 
 
+HELD_PAYLOAD = (
+    "Where does `{path}` stand? It is {reads}: do not start it. Read its worker in "
+    "`batches/autonomic/{slot}.json`, and tell me whether its pull request is open or merged.")
+
+
 def _marks(c: dict) -> dict:
-    """`{draft path: (mark, copy text or "")}` for the drafts which a row must
-    not show as plain work to start, wherever the row stands. One that looks
-    shipped copies the prompt which confirms it, not one which starts it."""
-    marks = {path: (f"🔧 {reads}", "") for path, reads in (c.get("in_shift") or {}).items()}
+    """`{draft path: (mark, copy text)}` for the drafts which a row must not
+    show as plain work to start, wherever the row stands. No copy text starts
+    them: one that looks shipped copies the prompt which confirms it, and one
+    that a shift has copies a question about where its work stands."""
+    marks = {path: (f"🔧 {reads}", HELD_PAYLOAD.format(
+                        path=path, reads=reads, slot=reads.split()[-1]))
+             for path, reads in (c.get("in_shift") or {}).items()}
     for f in c.get("looks_shipped") or []:
         marks[f["path"]] = ("✋ looks shipped: confirm it first", _looks_shipped_payload(f))
     return marks
@@ -3991,10 +4029,11 @@ def _insert_fields(text: str, add: dict, has_header: bool, title: str) -> str:
     lines = text.splitlines()
     field_lines = [f"{f.capitalize()}: {add[f]}" for f in HEADER_FIELDS if f in add]
     if has_header:
-        at = max((i + 1 for i, ln in enumerate(lines[:30])
+        header = _header_lines(text)
+        at = max((i + 1 for i, ln in enumerate(header)
                   if _FIELD_LINE.match(ln.strip())), default=None)
         if at is None:
-            at = next(i for i, ln in enumerate(lines[:30]) if _HEADER_LINE.match(ln.strip()))
+            at = next(i for i, ln in enumerate(header) if _HEADER_LINE.match(ln.strip()))
         lines[at:at] = field_lines
     else:
         first = next((i for i, ln in enumerate(lines) if ln.strip()), 0)

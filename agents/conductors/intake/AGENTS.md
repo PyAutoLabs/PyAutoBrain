@@ -158,9 +158,11 @@ where shipped work is read.
 **Drafts that are not plain work to start** carry a mark wherever they stand
 (`_marks`), and stay out of Start here (`_unflagged`): one that looks shipped
 copies the prompt which confirms it, and one that a running cloud shift works on
-says so (`_in_shift`: a worker's task in `batches/autonomic/<slot>.json` names it
-by path or file name). A cloud shift leaves its drafts in `draft/` until their
-pull requests are merged, so nothing else on the page tells.
+says so and copies a question about where it stands (`_in_shift`: a worker's task
+in `batches/autonomic/<slot>.json` names it by path, or by file name beside its
+folder). A cloud shift leaves its drafts in `draft/` until their pull requests are
+merged, so nothing else on the page tells. Once the shift is closed the page offers
+them again, merged or not: it does not read GitHub.
 
 **Generated maintenance prompts (PyAutoBrain#747).** A draft with a
 `Source-key:` header and the writer's `<!-- maint-key -->` mark (or the legacy

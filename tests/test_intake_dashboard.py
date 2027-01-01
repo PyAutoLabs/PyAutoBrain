@@ -2072,6 +2072,12 @@ def _shift_holds(tmp_path, monkeypatch, task, outcome=None):
     ("draft/bug/alpha/springs_rust.md", "blocked", [], ""),
     ("gears_slip", None, [], ""),           # two drafts have the name: neither is guessed
     ("Review of the springs", None, [], ""),
+    ("springs_rust", None, ["alpha/springs_rust"], "in progress"),
+    ("draft/bug/alpha/springs_rust, then CI.", None, ["alpha/springs_rust"], "in progress"),
+    # A folder is a whole name, and a draft of the same name elsewhere is another draft.
+    ("draft/bug/alpha_two/gears_slip.md", None, [], ""),
+    ("draft/bug/alpha_two: gears_slip", None, [], ""),
+    ("draft/bug/gamma/springs_rust.md", None, [], ""),
 ])
 def test_a_draft_which_a_running_cloud_shift_has_is_not_offered_as_work_to_start(
         tmp_path, monkeypatch, task, outcome, held, reads):
@@ -2085,7 +2091,12 @@ def test_a_draft_which_a_running_cloud_shift_has_is_not_offered_as_work_to_start
     md, html = _intake.render_dashboard(c), _intake.render_dashboard_html(c)
     mark = f"🔧 {reads} in cloud shift 2026-12-30-pm"
     # Once in the Backlog and once in Recent, on each page.
-    assert md.count(mark) == html.count(mark) == 2 * len(held)
+    assert md.count(f"{mark}</summary>") + md.count(f"{mark} |") == 2 * len(held)
+    assert html.count(f"{mark}</span>") == 2 * len(held)
+    for path in held:   # no button starts it, wherever its row stands
+        assert f"Use the start-dev skill. {path}" not in md + html
+        assert f"Where does `{path}` stand? It is {reads}" in md
+        assert f"Where does `{path}` stand? It is {reads}" in html
     assert {i["prompt"].split()[-1] for i in _intake._state_items(c, _intake._start_here_picks(c))
             if i["text"].startswith("pick: ")} == offered
 
