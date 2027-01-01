@@ -740,6 +740,10 @@ def test_a_slow_unit_finding_shows_the_newest_run_beside_the_median():
     # A test whose newest run Heart does not list is not known, not fast.
     assert "newest run 1.5 s)" in summary(*both[:2]).summary
     assert "newest" not in summary(both[2]).summary
+    # Nor is one which Heart lists for one of the two pythons it is over budget on.
+    half = summary(both[0], both[2])
+    assert "newest run 1.23 s, none known on py 3.13)" in half.summary
+    assert half.evidence["rows"][0]["newest_unread"] == ["3.13"]
 
 
 def test_m3b_a_release_workflow_row_is_skipped():

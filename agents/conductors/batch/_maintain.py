@@ -926,13 +926,16 @@ def _newest_runs(perf: dict) -> dict:
 
 def _newest_note(per: dict) -> str:
     """`, a median; newest run 1.2 s` for the slowest test, and whether the newest
-    run of every test of the file is within budget. Nothing when Heart lists no
-    newest run: that is not known, not fast."""
+    run of every test of the file is within budget, on every python it is over
+    budget on. Nothing when Heart lists no newest run: that is not known, not
+    fast. A leg without one is named."""
     top = next(iter(per.values()))
     if "newest_s" not in top:
         return ""
     note = f", a median; newest run {_secs(top['newest_s'])} s"
-    if all(_num(r.get("newest_s")) and _num(r.get("budget_s"))
+    if top.get("newest_unread"):
+        note += f", none known on py {', '.join(top['newest_unread'])}"
+    if all(_num(r.get("newest_s")) and _num(r.get("budget_s")) and not r.get("newest_unread")
            and r["newest_s"] <= r["budget_s"] for r in per.values()):
         note += ", all within budget in it" if len(per) > 1 else ", within budget"
     return note
@@ -948,7 +951,7 @@ def slow_findings(board: dict) -> list[Finding]:
 
     Evidence: the slowest test per name (its legs listed), at most
     `SLOW_TOP`, sorted by `measured_s`; `newest_s`, the same test's newest run
-    (Heart's figure is a median); `budget_s`, `carried`, `run_url`;
+    (Heart's figure is a median), and `newest_unread`, the legs without one; `budget_s`, `carried`, `run_url`;
     `why` (`over budget`, later `regressed`), and `regressed`/`folded` for
     the regressions `timing_findings` folds in."""
     perf = (board or {}).get("performance") or {}
@@ -982,6 +985,8 @@ def slow_findings(board: dict) -> list[Finding]:
                 per[name]["legs"].append(leg)
             if kind == "unit" and str(r.get("id")) in newest:   # the slowest leg's
                 per[name]["newest_s"] = max(newest[str(r["id"])], per[name].get("newest_s", 0))
+            elif kind == "unit":
+                per[name].setdefault("newest_unread", []).append(str(leg or "?"))
         top = next(iter(per.values()))
         target = key.split(":", 3)[3]
         legs = sorted({str(r["python"]) for r in rs if r.get("python")})
