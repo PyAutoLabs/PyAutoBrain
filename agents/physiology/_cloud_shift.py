@@ -16,7 +16,8 @@ the container. The record carries `cloud-shift: yes` and **no `brief:` block**: 
 Mind `origin/main` is a launch, and the laptop's watcher would run it.
 
 Nothing here merges, pushes, commits, acknowledges Heart or starts a session. The rules are
-pure; `gather` reads git, and only `open_pulls` reaches the network.
+pure; `gather` reads git. Only `open_pulls` and `_remote_heads` reach the network, the second
+for a clone that keeps no tracking ref of what it pushes.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import _contract  # noqa: F401 — puts the batch and sizing directories on sys.path
@@ -286,10 +288,13 @@ def _open(state: dict) -> None:
 
 def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
           minutes: int, repos: list[str], path: str = "", keys: tuple = (),
-          borrow: str = "") -> dict:
+          borrow: str = "", paths: tuple = (), reviewer: bool = False) -> dict:
     """Add a worker, or `Refused`. `borrow` takes the missing minutes from a process that
     has no live worker, and no total is raised. `keys` are the maintenance findings a
-    Homeostasis worker takes, so that their kinds count as a turn."""
+    Homeostasis worker takes, so that their kinds count as a turn. `paths` are its worktrees,
+    when it has more than one; `path` stays the last of them, for a reader that knows one.
+    A `reviewer` reads the work of another: it holds no repository, its worktree may stay
+    as it was, and what it changes there is its own."""
     _open(state)
     why = []
     proc = state["processes"].get(process)
@@ -301,6 +306,8 @@ def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
         why.append(f"no new work after {state['last-start']}: the rest is for review and CI")
     elif now + _dt.timedelta(minutes=minutes) > when(state["review-at"]):
         why.append(f"{minutes} minutes would end after {state['review-at']}")
+    if reviewer and repos:
+        why.append("a reviewer holds no repository: start a writer, or leave out --repo")
     if minutes <= 0:
         why.append("a worker needs a time above 0")
     if proc["paused"]:
@@ -338,11 +345,18 @@ def start(state: dict, now: _dt.datetime, *, name: str, process: str, task: str,
         proc["minutes"] += amount
         state["moves"].append({"at": iso(now), "from": borrow, "to": process,
                                "minutes": amount})
+    paths = tuple(dict.fromkeys(paths or ([path] if path else [])))
     worker = {"name": name, "process": process, "task": task, "repos": list(repos),
-              "path": path, "minutes": minutes, "started": iso(now), "ended": None,
+              "path": paths[-1] if paths else "", "paths": list(paths), "reviewer": reviewer,
+              "minutes": minutes, "started": iso(now), "ended": None,
               "outcome": "", "prs": [], "note": "", "keys": list(keys)}
     state["workers"].append(worker)
     return worker
+
+
+def paths_of(worker: dict) -> list[str]:
+    """A worker's worktrees. A state written before `paths` existed has one `path`."""
+    return worker.get("paths") or ([worker["path"]] if worker["path"] else [])
 
 
 def _pull(url: str) -> tuple[str, str]:
@@ -374,18 +388,24 @@ def end(state: dict, now: _dt.datetime, *, name: str, outcome: str, prs: list[st
 # --- the reflexes -------------------------------------------------------------------------
 
 def gather(state: dict, roots: dict[str, Path], mind: Path) -> dict:
-    """What git says: {"trees": {path: {repo, unpushed: [epoch], changed: epoch | None,
-    dirty: n, head: epoch} or {repo, error}}, "pushed": the time of the state's remote copy
+    """What git says: {"trees": {path: {repo, main, unpushed: [epoch], changed: epoch | None,
+    dirty: n, head: epoch} or {repo, main, error}}, "pushed": the time of the state's remote copy
     or None}. Every worktree of every repository of the shift is read, so commits left in an
     ended worker's worktree are seen."""
     trees: dict[str, dict] = {}
+    # Git and the state can spell one worktree two ways, through a symlink: the state's wins,
+    # so a worker's tree is found by its path.
+    spelled = {os.path.realpath(p): p for w in state["workers"] for p in paths_of(w)}
     for repo, root in roots.items():
         listed = _git(root, "worktree", "list", "--porcelain")
         paths = [ln[9:] for ln in (listed or "").splitlines() if ln.startswith("worktree ")]
         for path in paths or [str(root)]:
+            main = path == (paths or [path])[0]
+            path = spelled.get(os.path.realpath(path), path)
             if path not in trees and (not paths or Path(path).is_dir()):
                 # The first is the main checkout: it answers for the branches in no worktree.
-                trees[path] = {"repo": repo, **_tree(Path(path), path == (paths or [path])[0])}
+                trees[path] = {"repo": repo, "main": main,
+                               **_tree(Path(path), main, when(state["started"]).timestamp())}
     rel = f"{STATE_DIR}/{state['slot']}.json"
     copies = []
     for ref in (_git(mind, "for-each-ref", "--format=%(refname)", "refs/remotes")
@@ -397,12 +417,40 @@ def gather(state: dict, roots: dict[str, Path], mind: Path) -> dict:
     return {"trees": trees, "pushed": max(copies, default=None)}
 
 
-def _tree(path: Path, main: bool) -> dict:
+#: The branches of a remote are asked for again after this many seconds. It is below the
+#: set point of `work-not-pushed`, so a push is seen before its commits would be reported.
+ASK_AGAIN = 300
+_ASKED: dict[str, tuple[float, list[str]]] = {}
+
+
+def _remote_heads(path: Path) -> list[str]:
+    """The commits at the tips of the branches of each remote of which `path` tracks only
+    some branches. `git clone --depth 1` and `--single-branch` make such a clone: a push of
+    another branch leaves no ref there, so only the remote knows it. A remote that does not
+    answer gives nothing, and its commits keep reading as not pushed."""
+    heads: list[str] = []
+    for remote in (_git(path, "remote") or "").split():
+        tracked = _git(path, "config", "--get-all", f"remote.{remote}.fetch") or ""
+        if re.search(r"^\+?refs/(heads/)?\*:", tracked, re.M):
+            continue
+        url = (_git(path, "remote", "get-url", remote) or "").strip()
+        if url not in _ASKED or time.monotonic() - _ASKED[url][0] >= ASK_AGAIN:
+            listed = _git(path, "ls-remote", "--heads", remote) or ""
+            _ASKED[url] = (time.monotonic(), [ln.split()[0] for ln in listed.splitlines()])
+        heads += _ASKED[url][1]
+    return heads
+
+
+def _tree(path: Path, main: bool, began: float = 0) -> dict:
     refs = ["HEAD"]
     if main:
         heads = _git(path, "for-each-ref", "--format=%(refname) %(worktreepath)", "refs/heads")
         refs += [ln.strip() for ln in (heads or "").splitlines() if ln.endswith(" ")]
     unpushed = _git(path, "log", *refs, "--not", "--remotes", "--format=%ct")
+    if any(int(t) >= began for t in (unpushed or "").split()) and (heads := _remote_heads(path)):
+        # --ignore-missing: a tip that is not in this clone excludes nothing.
+        unpushed = _git(path, "log", "--ignore-missing", "--format=%ct", *refs,
+                        "--not", "--remotes", *heads)
     status = _git(path, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
     head = _git(path, "log", "-1", "--format=%ct", "HEAD")
     if unpushed is None or status is None or head is None:
@@ -421,6 +469,16 @@ def _problem(reflex: str, subject: str, line: str) -> dict:
     return {"key": f"{reflex}:{subject}", "reflex": reflex, "subject": subject, "line": line}
 
 
+def _scratch_of_a_reviewer(state: dict, path: str, tree: dict) -> bool:
+    """Whether changed files at `path` are a live reviewer's own, which it makes on purpose
+    (it breaks the code to see a test fail). Only a worker started as a reviewer is one: a
+    writer whose repository was left out still reads as a second writer. Never true of the main checkout, nor of a worktree where a worker that holds a repository
+    works or worked: a change there can reach the work under review."""
+    return (not tree.get("main")
+            and any(path in paths_of(w) for w in live(state) if w.get("reviewer"))
+            and not any(path in paths_of(w) for w in state["workers"] if w["repos"]))
+
+
 def problems(state: dict, facts: dict, now: _dt.datetime) -> list[dict]:
     """Every reflex that fires now, in `REFLEXES` order. Pure. Work from before the shift
     is not the shift's, and says nothing."""
@@ -437,7 +495,8 @@ def problems(state: dict, facts: dict, now: _dt.datetime) -> list[dict]:
                                 f"{len(ours)} commit(s) in {path} on no remote branch, the "
                                 f"oldest {int((stamp - min(ours)) / 60)} min old: push them"))
         holders = [w for w in running if _key(tree["repo"]) in {_key(r) for r in w["repos"]}]
-        if tree["changed"] and tree["changed"] >= began and not holders:
+        if (tree["changed"] and tree["changed"] >= began and not holders
+                and not _scratch_of_a_reviewer(state, path, tree)):
             out.append(_problem("two-writers", path,
                                 f"{tree['dirty']} changed file(s) in {path} and no live "
                                 f"worker holds {tree['repo']}"))
@@ -449,12 +508,14 @@ def problems(state: dict, facts: dict, now: _dt.datetime) -> list[dict]:
         if age > w["minutes"] + SET_POINTS["worker-overrun"]:
             out.append(_problem("worker-overrun", w["name"],
                                 f"{w['name']} has run {int(age)} min of {w['minutes']}"))
-        tree = facts["trees"].get(w["path"]) or {}
-        if w["path"] and "head" in tree:
-            last = max(when(w["started"]).timestamp(), tree["head"], tree["changed"] or 0)
+        read = {p: tree for p in paths_of(w)
+                if "head" in (tree := facts["trees"].get(p) or {})}
+        if read and not w.get("reviewer"):   # reading leaves no trace: its minutes bound it
+            last = max(when(w["started"]).timestamp(),
+                       *(t for tree in read.values() for t in (tree["head"], tree["changed"] or 0)))
             if stamp - last >= point["worker-silent"]:
                 out.append(_problem("worker-silent", w["name"],
-                                    f"{w['name']} has changed nothing in {w['path']} for "
+                                    f"{w['name']} has changed nothing in {' or '.join(read)} for "
                                     f"{int((stamp - last) / 60)} min"))
     out += [_problem("two-writers", repo, f"{repo} is held by {' and '.join(names)}")
             for repo, names in holds.items() if len(names) > 1]

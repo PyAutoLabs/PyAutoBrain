@@ -697,7 +697,8 @@ Both are in the default `--sources` and in the 14.3 brief's `sources:`.
   Heart's absolute budgets, `performance.over_budget` (M3a): slow-but-stable
   targets as well as regressions. Keys come from Heart's full row names, the
   python leg folded: `slow:unit:<repo>:<test file>` (one per file; the 10
-  slowest tests in the evidence), `slow:gate:<repo>:<workflow>`,
+  slowest tests in the evidence, each with its newest run beside Heart's
+  median of some days), `slow:gate:<repo>:<workflow>`,
   `slow:script:<repo>:<entry>` and `timing:import:<repo>:<pkg>`, which also
   takes Heart's import regressions (`performance.unit.slowed_imports`, the
   red/yellow `import_time` rows). Judge always; lane `any` for a gate. A

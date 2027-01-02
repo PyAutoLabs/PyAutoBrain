@@ -88,7 +88,7 @@ from _status import (  # noqa: E402
     PROCESS_LABEL, dev_status, pick_slot, process_label, read_record,
     render_html as _shift_html, render_md as _shift_md,
     badge as _shift_badge, is_live as _shift_live, to_review as _shift_to_review,
-    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud,
+    runs as _shift_runs, last_shift, cloud_keys, cloud_status, is_cloud, UNDELIVERED,
 )
 # The human's steering files (queue.md, goals.md): readers shared with the
 # batch planner and `batch brief --new`. `read_queue` IS the planner's reader,
@@ -1171,11 +1171,50 @@ DONE_STATUSES = ("shipped", "superseded", "absorbed", "complete", "completed",
                  "done", "retired")
 
 
+#: A header line of a prompt, one that `parse_header` reads.
+_HEADER_LINE = re.compile(
+    r"(Type|Target|Difficulty|Autonomy|Priority|Status|"
+    r"Issued|Filed|Epic|Phase|Blocked-by|"
+    r"Consequence|Witness|Review-minutes|Unattended|Lane|"
+    r"Memory|Source-key):\s*(\S.*)")
+
+
+#: The lines at the top of a prompt in which its header is looked for.
+HEADER_WINDOW = 30
+_LIST_HEAD = re.compile(r"(Repos|Themes):$", re.I)
+#: A header line which `parse_header` does not read (`Parent:`, `Depends-on:`), a list
+#: item, or an indented line, which continues the value above it.
+_HEADER_MORE = re.compile(r"[A-Za-z][\w-]*:(\s|$)|[-*]\s|\s+\S")
+#: The fields of free text. Only these wrap onto lines which are not indented.
+_FREE_TEXT = re.compile(r"(Witness|Blocked-by):", re.I)
+
+
+def _header_lines(text: str) -> list:
+    """The lines a header is read from: the first `HEADER_WINDOW`, and the rest
+    of a header which is still open there (a long `Repos:` list). A header ends
+    at the first line which is no part of one, so prose directly below it is not
+    read. Plain lines are part of it only after a `Witness:` or `Blocked-by:`."""
+    lines = text.splitlines()
+    is_open = wraps = False
+    for n, line in enumerate(lines):
+        if not line.strip():
+            is_open = wraps = False
+        elif _HEADER_LINE.match(line.strip()) or _LIST_HEAD.match(line.strip()):
+            # Past the window a field only goes on with a header, and opens none.
+            is_open = is_open or n < HEADER_WINDOW
+            wraps = wraps or bool(_FREE_TEXT.match(line.strip()))
+        elif not (wraps or _HEADER_MORE.match(line)):
+            is_open = False
+        if n >= HEADER_WINDOW and not is_open:
+            return lines[:n]
+    return lines
+
+
 def parse_header(text: str) -> dict:
     """Extract the light metadata header (`Field: value` lines) from a prompt.
 
-    Only scans the top of the file so a stray "Status:" deep in prose does not
-    fire; first occurrence of each field wins. No YAML — the blessed convention.
+    Only scans the top of the file (`_header_lines`) so a stray "Status:" deep in
+    prose does not fire; first occurrence of each field wins. No YAML — the blessed convention.
     `Epic:`/`Phase:` are optional epic-membership fields (dashboard grouping),
     `Blocked-by:` is the declared gate the dashboard reads as "not startable on its own";
     `Filed:`/`Issued:` are the prompt's own date, keyed by the state it was in
@@ -1184,12 +1223,8 @@ def parse_header(text: str) -> dict:
     are in HEADER_FIELDS, so their absence is never header hygiene.
     """
     fields = {}
-    for line in text.splitlines()[:30]:
-        m = re.match(r"(Type|Target|Difficulty|Autonomy|Priority|Status|"
-                     r"Issued|Filed|Epic|Phase|Blocked-by|"
-                     r"Consequence|Witness|Review-minutes|Unattended|Lane|"
-                     r"Memory|Source-key):\s*(\S.*)",
-                     line.strip())
+    for line in _header_lines(text):
+        m = _HEADER_LINE.match(line.strip())
         if m:
             fields.setdefault(m.group(1).lower(), m.group(2).strip())
     return fields
@@ -1453,7 +1488,7 @@ def parse_list_header(text: str, field: str) -> list:
     """
     out, collecting = [], False
     head = re.compile(rf"^{field}:\s*$", re.I)
-    for line in text.splitlines()[:30]:
+    for line in _header_lines(text):
         if head.match(line.strip()):
             collecting = True
             continue
@@ -1581,12 +1616,14 @@ def recent_events(c: dict, limit: int = RECENT_MAX) -> list:
             planned_dates[prompt[0]] = max(e["date"], planned_dates.get(prompt[0], ""))
     record_dates = {r["path"]: r["date"] for r in c.get("records") or []
                     if r.get("date") and not r.get("epic")}
+    marks = _marks(c)
     for r in c.get("records") or []:
         if (r.get("date") and not r.get("epic") and r.get("generated") != "glance"
                 and r["date"] > planned_dates.get(r["path"], "")):
+            mark, payload = marks.get(r["path"], ("", ""))
             events.append({"date": r["date"], "event": "filed",
-                           "title": r["title"], "path": r["path"],
-                           "payload": f"Use the start-dev skill. {r['path']}"})
+                           "title": r["title"], "path": r["path"], "mark": mark,
+                           "payload": payload or _prompt_payload(r["path"])})
     # Flagging a task for review IS an event on the work in hand, and it hands
     # out its own payload rather than a the start-dev skill (there is nothing to start).
     for r in c.get("human_review") or []:
@@ -1964,6 +2001,9 @@ def census(mind: Path) -> dict:
         # Strong-evidence close-out flags (`intake looks-shipped`), minus what
         # a human dismissed or already closed — the "Looks shipped" section.
         "looks_shipped": _looks_shipped_rows(mind, records),
+        # Drafts a running cloud shift works on. They stay in draft/ until
+        # their pull request is merged, so only the shift's state says so.
+        "in_shift": _in_shift(mind, records),
         # The human's steering, read-only: `queue_order` is the planner's own
         # read, so each row's ★ `#n` is its rank; `queue` gives the labels;
         # `goals` the Goals block.
@@ -2037,11 +2077,67 @@ def _looks_shipped_head(f: dict) -> str:
     return head
 
 
+def _named_drafts(task: str, paths: list) -> list:
+    """The draft `paths` which a worker's task names: by path, with or without
+    `.md`, or by file name (`draft/bug/<target>: one_name, another_name`). Whole
+    path parts are compared. A file name alone stands for a draft in a folder
+    the task names; when it names no folder, for the only draft of that name."""
+    words = {w.rstrip("./").removesuffix(".md") for w in re.findall(r"[\w./-]+", task)}
+    folders = {f for w in words if w.startswith("draft/") for f in (w, w.rpartition("/")[0])}
+    stems = [Path(p).stem for p in paths]
+    out = []
+    for path, stem in zip(paths, stems):
+        by_name = "_" in stem and stem in words and (
+            str(Path(path).parent) in folders if folders else stems.count(stem) == 1)
+        if path.removesuffix(".md") in words or by_name:
+            out.append(path)
+    return out
+
+
+def _in_shift(mind: Path, records: list) -> dict:
+    """`{draft path: "in progress in cloud shift <slot>"}` for the drafts which
+    the workers of a running cloud shift name in their task (`_named_drafts`).
+    A worker that ended without work to review gives its draft back."""
+    today, held = _now_iso()[:10], {}
+    paths = [r["path"] for r in records]
+    for state in _cloud_states(mind):
+        if cloud_status(state, today) is None:
+            continue
+        # Ended workers first: a draft one has done and another has now is in
+        # progress.
+        for w in sorted(state.get("workers") or [], key=lambda w: not w.get("ended")):
+            if w.get("ended") and w.get("outcome") in UNDELIVERED:
+                continue
+            reads = "awaiting review" if w.get("ended") else "in progress"
+            for path in _named_drafts(str(w.get("task") or ""), paths):
+                held[path] = f"{reads} in cloud shift {state['slot']}"
+    return held
+
+
 def _unflagged(c: dict, rows: list) -> list:
-    """Drop `looks-shipped` drafts from a pick list: work a human is being
-    asked to confirm as finished must not be offered as work to start."""
-    flagged = {f["path"] for f in c.get("looks_shipped") or []}
-    return [r for r in rows if r["path"] not in flagged]
+    """Drop from a pick list what must not be offered as work to start: a
+    `looks-shipped` draft, which a human is asked to confirm as finished, and
+    one which a running shift works on."""
+    held = {f["path"] for f in c.get("looks_shipped") or []} | set(c.get("in_shift") or {})
+    return [r for r in rows if r["path"] not in held]
+
+
+HELD_PAYLOAD = (
+    "Where does `{path}` stand? It is {reads}: do not start it. Read its worker in "
+    "`batches/autonomic/{slot}.json`, and tell me whether its pull request is open or merged.")
+
+
+def _marks(c: dict) -> dict:
+    """`{draft path: (mark, copy text)}` for the drafts which a row must not
+    show as plain work to start, wherever the row stands. No copy text starts
+    them: one that looks shipped copies the prompt which confirms it, and one
+    that a shift has copies a question about where its work stands."""
+    marks = {path: (f"🔧 {reads}", HELD_PAYLOAD.format(
+                        path=path, reads=reads, slot=reads.split()[-1]))
+             for path, reads in (c.get("in_shift") or {}).items()}
+    for f in c.get("looks_shipped") or []:
+        marks[f["path"]] = ("✋ looks shipped: confirm it first", _looks_shipped_payload(f))
+    return marks
 
 
 # `complete/` records carry `pending-release:` too — /prm copies the key over
@@ -2484,7 +2580,7 @@ def _gate_label(r: dict) -> str:
     return "⏸ blocked" if key else ""
 
 
-def _bullet(r: dict) -> str:
+def _bullet(r: dict, marks: dict | None = None) -> str:
     """One backlog prompt as a row — the phone-readable unit of this page.
 
     A row wraps; a five-column table does not. GitHub's mobile view scrolls
@@ -2501,7 +2597,10 @@ def _bullet(r: dict) -> str:
         head += f" — {facets}"
     if r.get("blocked"):
         head += f" — {_summary_label(_gate_label(r))}"
-    return _task_row(head, f"Use the start-dev skill. {r['path']}")
+    mark, payload = (marks or {}).get(r["path"], ("", ""))
+    if mark:
+        head += f" — {mark}"
+    return _task_row(head, payload or _prompt_payload(r["path"]))
 
 
 def _epic_members(c: dict) -> dict:
@@ -2576,7 +2675,8 @@ def _recent_pages(rows: list, page: int = RECENT_PAGE) -> list:
 
 def _recent_link(e: dict) -> str:
     """The task cell of a Recent row — its title, linked to where it lives."""
-    return f"<a href=\"{e['path']}\">{_summary_label(_clip(e['title'], 70))}</a>"
+    return (f"<a href=\"{e['path']}\">{_summary_label(_clip(e['title'], 70))}</a>"
+            + (f" — {e['mark']}" if e.get("mark") else ""))
 
 
 EPIC_ORDER_CAUTION = ("Members are worked in order through the epic's ledger "
@@ -2757,6 +2857,7 @@ def render_dashboard(c: dict) -> str:
     are repo-root-relative so they resolve from the page's GitHub blob URL.
     """
     records = sorted(_ordinary(c["records"]), key=_pick_key)
+    marks = _marks(c)
     L = [
         "# PyAutoMind Dashboard",
         "",
@@ -2841,14 +2942,14 @@ def render_dashboard(c: dict) -> str:
             L += ["<details>",
                   f"<summary><b>{_summary_label(_epic_name(e))}"
                   f"</b> — {len(rows)} queued prompt(s), in order</summary>", ""]
-            L += _items([resume] + [_bullet(r) for r in rows])
+            L += _items([resume] + [_bullet(r, marks) for r in rows])
             L += ["", "</details>", ""]
         for slug in stray:
             rows = members[slug]
             L += ["<details>",
                   f"<summary><b>{_summary_label(slug)}</b> — {len(rows)} "
                   "queued prompt(s) — ⚠️ not in <code>epics.md</code></summary>", ""]
-            L += _items([_bullet(r) for r in rows])
+            L += _items([_bullet(r, marks) for r in rows])
             L += ["", "</details>", ""]
 
     L += ["## In flight", ""]
@@ -2902,7 +3003,7 @@ def render_dashboard(c: dict) -> str:
         if not rows:
             continue
         L += ["<details>", f"<summary><b>{wt}</b> — {len(rows)}</summary>", ""]
-        L += _items([_bullet(r) for r in rows])
+        L += _items([_bullet(r, marks) for r in rows])
         L += ["", "</details>", ""]
 
     # Recency is orthogonal to state, so it gets its own table rather than a
@@ -2976,12 +3077,19 @@ _FRESH_CSS = """\
  border-radius:11px;background:var(--tint)}
 .fresh>p{margin:0 0 .3rem}
 .fresh .task{border-bottom:0}
+button.more[hidden]{display:none}
 """
 
 _MORE_JS = """\
 // Recent shows one page and reveals the next on each tap of the \u2026 button,
 // which retires itself once the feed is exhausted. Every row is already in the
-// DOM, so this never re-renders or re-sorts anything.
+// DOM, and the page arrives with all of them in sight for a reader without
+// scripts, so this never re-renders or re-sorts anything.
+for(const b of document.querySelectorAll("button.more[hidden]")){
+  const t=document.querySelector("table.recent"),page=Number(b.dataset.page)||10;
+  if(!t)continue;
+  [...t.querySelectorAll("tr")].slice(page).forEach(r=>{r.hidden=true;});
+  b.hidden=false;}
 document.addEventListener("click",e=>{
   const b=e.target.closest("button.more");if(!b)return;
   const t=document.querySelector("table.recent");if(!t)return;
@@ -3067,6 +3175,12 @@ def _queue_star(path: str, ranks: dict) -> str:
         return ""
     return (f'<span class="star" title="Queued: #{rank} in queue.md" '
             f'aria-label="Queued, rank {rank}">★<span class="qpos">#{rank}</span></span>')
+
+
+def _mark_html(marks: dict, path: str) -> str:
+    """The row's mark (`_marks`) in the page's quiet facet style, or ""."""
+    mark = marks.get(path, ("", ""))[0]
+    return f'<span class="facets"> — {mark}</span>' if mark else ""
 
 
 def _queued_rows(c: dict) -> list:
@@ -3181,8 +3295,10 @@ def _autopilot_md(c: dict) -> list:
          "**Goals** ([`goals.md`](goals.md))", ""]
     L += [f"{g['n']}. {_md_inline_escape(g['text'])}" for g in goals] or [f"_{GOALS_EMPTY}_"]
     L += ["", "**Queue** ([`queue.md`](queue.md)) — read-only; change it in a `/queue` chat", ""]
-    L += [f"{n}. [{_md_inline_escape(label)}]({ref})" for n, label, ref in _queued_rows(c)] or [
-        f"_{QUEUE_EMPTY}_"]
+    marks = _marks(c)
+    L += [f"{n}. [{_md_inline_escape(label)}]({ref})"
+          + (f" — {marks[ref][0]}" if ref in marks else "")
+          for n, label, ref in _queued_rows(c)] or [f"_{QUEUE_EMPTY}_"]
     n_rul = len(_open_rulings(c))
     L += ["", f"**Questions** ({len(opened)} open, {len(deferred)} deferred"
           + (f", {n_rul} ruling{'' if n_rul == 1 else 's'}" if n_rul else "") + " — "
@@ -3257,7 +3373,9 @@ def _autopilot_html(c: dict, link, h2) -> list:
         H.append(f'<p class="muted">{GOALS_EMPTY}</p>')
     H.append('<h3 id="queue">Queue <span class="facets">(read-only — paste a '
              "row's 📋 into a chat that ran <code>/queue</code> to change it)</span></h3>")
-    H += [_html_task(link(ref, _summary_label(label)), _prompt_payload(ref),
+    marks = _marks(c)
+    H += [_html_task(link(ref, _summary_label(label)) + _mark_html(marks, ref),
+                     marks.get(ref, ("", ""))[1] or _prompt_payload(ref),
                      _queue_star(ref, {Path(ref).name: n}))
           for n, label, ref in queue] or [f'<p class="muted">{_md_inline(QUEUE_EMPTY)}</p>']
     rulings = _open_rulings(c)
@@ -3322,6 +3440,7 @@ def render_dashboard_html(c: dict) -> str:
         return f'<a href="{_attr(blob + path)}">{text_html}</a>'
 
     ranks = queue_ranks(c.get("queue_order") or [])
+    marks = _marks(c)
 
     def star(path, title):
         return _queue_star(path, ranks)
@@ -3333,7 +3452,8 @@ def render_dashboard_html(c: dict) -> str:
             work_type=r["work_type"])
         if r.get("blocked"):
             text += f'<span class="facets">{_summary_label(_gate_label(r))}</span>'
-        return _html_task(text, _prompt_payload(r["path"]),
+        text += _mark_html(marks, r["path"])
+        return _html_task(text, marks.get(r["path"], ("", ""))[1] or _prompt_payload(r["path"]),
                           star(r["path"], r["title"]))
 
     H = [
@@ -3555,15 +3675,17 @@ def render_dashboard_html(c: dict) -> str:
         H.append('<p class="muted">(no recent activity)</p>')
     if recent:
         H += ['<table class="recent">']
-        for i, r in enumerate(recent):
-            # Every row ships in the DOM; the ones past the first page start
-            # hidden, so revealing them is a flag flip rather than a re-render
-            # — and a reader with JS off sees the whole feed rather than ten
-            # rows and a dead button.
-            H += ["<tr hidden>" if i >= RECENT_PAGE else "<tr>",
+        for r in recent:
+            # Every row ships in the DOM and in sight; the script hides the
+            # ones past the first page and shows the button — so a reader
+            # with JS off sees the whole feed rather than ten rows and a dead
+            # button.
+            H += ["<tr>",
                   f'<td class="when">{r["date"]}</td>',
                   f'<td class="what">{_summary_label(r["event"])}</td>',
-                  f'<td>{link(r["path"], _summary_label(_clip(r["title"], 70)))}</td>',
+                  f'<td>{link(r["path"], _summary_label(_clip(r["title"], 70)))}'
+                  + (f'<span class="facets"> — {r["mark"]}</span>' if r.get("mark") else "")
+                  + "</td>",
                   f'<td class="pick"><button class="copy" '
                   f'data-cmd="{_attr(r["payload"])}" aria-label="Copy the '
                   f'AI prompt">📋</button></td>',
@@ -3571,7 +3693,7 @@ def render_dashboard_html(c: dict) -> str:
         H += ["</table>"]
         rest = len(recent) - RECENT_PAGE
         if rest > 0:
-            H += [f'<button class="more" data-page="{RECENT_PAGE}">'
+            H += [f'<button class="more" data-page="{RECENT_PAGE}" hidden>'
                   f'… {min(RECENT_PAGE, rest)} more ({rest} left)</button>']
 
     groups = c.get("pending_release") or []
@@ -3868,8 +3990,9 @@ _FIELD_LINE = re.compile(
 def _derive_fields(text: str, work_type: str, target: str) -> dict:
     """Derive a full header for a prompt body, folder identity authoritative.
 
-    Type/Target come from the taxonomy folder; Difficulty/Autonomy/Priority run
-    the same sizing-faculty path `analyse` uses at conception time.
+    Type/Target come from the taxonomy folder; the rest runs the same
+    sizing-faculty path `analyse` uses at conception time. Every key of
+    `HEADER_FIELDS` is in the answer: `formalise` fills whichever is missing.
     """
     repos = _repos_in(text)
     tgt = normalise_repo(target) if target != "-" else "?"
@@ -3877,7 +4000,7 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
         repos = sorted(set(repos) | {tgt})
     # Same precedence as conception: what the author already stated wins.
     inline, _spans = declared_inline(text)
-    header = declared_header(text)
+    header = declared_header("\n".join(_header_lines(text)))
     declared = {k: v for k, v in {
         "difficulty": header["declared_difficulty"] or inline.get("difficulty"),
         "autonomy": header["declared_autonomy"] or inline.get("autonomy"),
@@ -3887,6 +4010,10 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
          "target": target, "work_type": work_type,
          "declared_difficulty": declared.get("difficulty")}
     level, _score, factors, _derived = effective_difficulty(p)
+    p.update({k: header.get(k) for k in
+              ("witness", "declared_consequence", "declared_review_minutes")})
+    consequence, _why, _tier = effective_consequence(p, factors)
+    minutes, _estimate = effective_review_minutes(p, consequence, level)
     return {
         "type": work_type,
         "target": REPO_DISPLAY.get(tgt, target if target != "-" else "?"),
@@ -3894,6 +4021,8 @@ def _derive_fields(text: str, work_type: str, target: str) -> dict:
         "autonomy": declared.get("autonomy") or infer_autonomy(level, factors),
         "priority": declared.get("priority") or infer_priority(text),
         "status": "formalised",
+        "consequence": consequence,
+        "review-minutes": str(minutes),
     }
 
 
@@ -3901,16 +4030,21 @@ def _insert_fields(text: str, add: dict, has_header: bool, title: str) -> str:
     """Insert the missing `Field: value` lines, preserving every existing line.
 
     Partial header -> append after the last recognised field line in the leading
-    block (non-field lines like `Repos:` / `Milestone:` stay put). No header but
+    block (non-field lines like `Repos:` / `Milestone:` stay put). A header with
+    none of those fields (only `Filed:`, say) -> insert above its first line, so a
+    value that runs over several lines is never split. No header but
     a leading `# heading` -> insert below it. Neither -> prepend a derived
     `# <title>` so the file lands on the blessed shape.
     """
     lines = text.splitlines()
     field_lines = [f"{f.capitalize()}: {add[f]}" for f in HEADER_FIELDS if f in add]
     if has_header:
-        last = max(i for i, ln in enumerate(lines[:30])
-                   if _FIELD_LINE.match(ln.strip()))
-        lines[last + 1:last + 1] = field_lines
+        header = _header_lines(text)
+        at = max((i + 1 for i, ln in enumerate(header)
+                  if _FIELD_LINE.match(ln.strip())), default=None)
+        if at is None:
+            at = next(i for i, ln in enumerate(header) if _HEADER_LINE.match(ln.strip()))
+        lines[at:at] = field_lines
     else:
         first = next((i for i, ln in enumerate(lines) if ln.strip()), 0)
         if lines and lines[first].lstrip().startswith("#"):

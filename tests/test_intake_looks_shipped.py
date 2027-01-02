@@ -505,6 +505,21 @@ def test_an_epic_campaign_map_is_not_scanned(fp_organism):
     assert path not in {d["path"] for d in _shipped.open_drafts(mind)}
 
 
+def test_a_flagged_draft_is_marked_wherever_it_stands(organism):
+    """A draft under `Looks shipped` also stands in the Backlog and in Recent.
+    Its button there copied a prompt that starts the work again."""
+    mind = organism["mind"]
+    _apply(organism)
+    c = _intake.census(mind)
+    flagged = [f["path"] for f in c["looks_shipped"]]
+    md, html = _intake.render_dashboard(c), _intake.render_dashboard_html(c)
+    for path in flagged:
+        assert f"Use the start-dev skill. {path}" not in md + html
+    mark = "✋ looks shipped: confirm it first"
+    dated = [e["path"] for e in c["recent"] if e["path"] in flagged]
+    assert md.count(mark) == html.count(mark) == len(flagged) + len(dated)
+
+
 def test_a_flagged_maintenance_prompt_is_not_offered_as_work_to_start(tmp_path):
     """`Looks shipped` drafts are held out of what the page offers to start. The
     group of generated prompts and the Start here badge used to include them."""

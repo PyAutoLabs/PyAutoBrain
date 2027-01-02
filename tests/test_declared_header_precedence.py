@@ -18,6 +18,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agents" / "faculties" / "sizing"))
 sys.path.insert(0, str(ROOT / "agents" / "conductors" / "feature"))
@@ -28,6 +30,7 @@ from _sizing import (  # noqa: E402
     strip_declarations,
 )
 import _bug  # noqa: E402
+import _intake  # noqa: E402
 from _intake import _derive_fields, analyse  # noqa: E402
 
 
@@ -136,6 +139,80 @@ def test_formalise_derives_the_declared_difficulty():
     fields = _derive_fields(body, "refactor", "pyautohands")
     assert fields["difficulty"] == "large"
     assert fields["autonomy"] == "supervised"
+
+
+def _formalise(tmp_path, text):
+    path = tmp_path / "draft" / "bug" / "widget" / "x.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    res = _intake.formalise(tmp_path, "draft", apply=True)
+    assert [p["path"] for p in res["proposals"]] == ["draft/bug/widget/x.md"]
+    after = path.read_text()
+    assert not [f for f in _intake.HEADER_FIELDS if f not in _intake.parse_header(after)]
+    assert _intake.formalise(tmp_path, "draft")["proposals"] == []
+    return after
+
+
+def test_formalise_fills_a_missing_review_cost(tmp_path):
+    """It stopped with `KeyError: 'review-minutes'`: census asks for the field, and
+    nothing derived it."""
+    head = ("# A widget\n\nType: bug\nTarget: widget\nDifficulty: small\nAutonomy: safe\n"
+            "Priority: low\nStatus: draft\n")
+    after = _formalise(tmp_path, head + "Consequence: judge\n\nIt breaks.\n")
+    assert after.startswith(head + "Review-minutes: ")
+    assert "Consequence: judge\n\nIt breaks.\n" in after
+
+
+def test_formalise_keeps_a_header_of_other_fields_whole(tmp_path):
+    """A header with only `Filed:` or `Witness:` stopped `--apply` half way."""
+    after = _formalise(tmp_path, "# A widget\n\nFiled: 2026-12-17\nWitness: the test\n"
+                                 "  which fails today passes.\n\nIt breaks.\n")
+    assert "Filed: 2026-12-17\nWitness: the test\n  which fails today passes.\n\nIt" in after
+
+
+@pytest.mark.parametrize("before, repos", [(0, 40), (24, 2), (27, 0), (0, 0)])
+def test_formalise_reads_a_long_header_whole_and_changes_it_once(tmp_path, before, repos):
+    """Only 30 lines were read, so a header which a long `Repos:` list pushed past them
+    got a second `Status:`, and each run added the same fields again."""
+    text = ("# A widget\n\n" + "Prose.\n\n" * (before // 2) + "Type: bug\nRepos:\n"
+            + "- widget\n" * repos + "Status: draft\nPriority: high\n\nIt breaks.\n\n"
+            "Autonomy: this is prose.\n")
+    once = _formalise(tmp_path, text)   # which also checks that a second run finds nothing
+    header = _intake.parse_header(once)
+    assert (header["status"], header["priority"]) == ("draft", "high")
+    assert [once.count(f"\n{f}: ") for f in ("Type", "Status", "Priority")] == [1, 1, 1]
+
+
+PROSE = "This line is prose.\n"
+
+
+@pytest.mark.parametrize("text, reads, start", [
+    # Prose directly below the header, without a blank line.
+    ("# A widget\n\nType: bug\nTarget: widget\n" + PROSE * 29
+     + "Priority: high on the list of the group.\n" + PROSE, {"type", "target"},
+     "# A widget\n\nType: bug\nTarget: widget\nDifficulty: "),
+    # No header: a paragraph which crosses line 30 and has a `Status:` line.
+    ("# A widget\n\n" + PROSE * 25 + "Status: nobody knows.\n" + PROSE * 5
+     + "Priority: high on the list of the group.\n" + PROSE, {"status"}, "# A widget\n\n"),
+])
+def test_prose_past_the_window_is_no_header(tmp_path, text, reads, start):
+    assert set(_intake.parse_header(text)) == reads
+    after = _formalise(tmp_path, text)
+    assert after.startswith(start)
+    # The paragraph keeps its lines together: nothing is inserted at `Priority:`.
+    assert PROSE + "Priority: high on the list of the group.\n" + PROSE in after
+    assert not _intake.parse_header(after)["priority"].startswith("high on")
+
+
+@pytest.mark.parametrize("middle", [
+    "- widget\n" * 30,
+    "Witness: the test\n" + "  which fails today\n" * 30,
+    "Witness: the test\n" + "which fails today\n" * 30,
+    "Blocked-by: the release\nLane: any\n" + "which carries the fix\n" * 30,
+    "Parent: a/b.md\n" * 30])
+def test_a_header_runs_on_through_lists_and_wrapped_values(middle):
+    header = _intake.parse_header("# A widget\n\nType: bug\n" + middle + "Status: draft\n")
+    assert header["status"] == "draft"
 
 
 # --- the bug conductor -------------------------------------------------------

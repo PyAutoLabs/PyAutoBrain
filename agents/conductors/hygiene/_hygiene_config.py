@@ -3,10 +3,12 @@
 signals over the workspace config tree, folded into one `count|summary` line.
 
 1. **Key-mirror drift** (`diff`): when a library adds a key to one of its
-   `config/*.yaml` files, the workspace config (which overrides library
+   `config/**/*.yaml` files, the workspace config (which overrides library
    defaults) should usually gain it too. A *recursive* key-path diff
    (top-level-only would miss nested drift, which is where it happens) over the
-   shared config files in each library↔workspace pair.
+   shared config files in each library↔workspace pair, sub-folders such as
+   `visualize/` included. The subtrees of ``ORPHAN_OWNERS`` are not compared: a
+   `priors/` file is resolved by class path, not mirrored key by key.
 
 2. **Orphan config files** (`orphan_files`): a workspace `config/**/*.yaml` with
    **no library counterpart** at the same relative path. This is the signal the
@@ -39,7 +41,7 @@ count view layered on top, so a tally can never disagree with its own listing.
 single `count|summary` line the conductor's summary table parses, unchanged.
 
 `--json-row` is the conductor's machine row: one finding per drifted key
-(`{repo: <workspace>, file: config/<name>, reference: <keypath>}`) and per
+(`{repo: <workspace>, file: config/<relpath>, reference: <keypath>}`) and per
 orphan file (`{repo, file: config/<relpath>, reference: orphan}`), so the
 ledger keys are `config:<repo>:config/<file>:<keypath|orphan>`. Without PyYAML
 that row is `partial` (nothing was diffed), never a false `clean`; it is
@@ -65,7 +67,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 import _pyauto_root  # noqa: E402
-from _repo_paths import iter_checkouts, repo_path  # noqa: E402
+from _repo_paths import (iter_checkouts, manifest_field, manifest_paths,  # noqa: E402
+                         manifest_text, repo_path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _hygiene_scan import finding_row  # noqa: E402
 
@@ -78,6 +81,7 @@ try:
 except Exception:
     yaml = None  # no PyYAML: the count line exits 1, the json row is partial
 
+#: The pairs known without the body map; `pairs_of` adds the ones it declares.
 PAIRS = [
     ("PyAutoFit/autofit/config", "autofit_workspace/config"),
     ("PyAutoGalaxy/autogalaxy/config", "autogalaxy_workspace/config"),
@@ -148,15 +152,35 @@ def _summarise(records) -> tuple[int, list[str]]:
     return sum(counts.values()), [f"{repo}:{n}" for repo, n in counts.items()]
 
 
-def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[str]]]:
-    """The key-mirror drift itself: one `(workspace repo, config file name,
-    sorted missing key paths)` record per file missing at least one key.
+def pairs_of(root: str, gaps=None) -> list[tuple[str, str]]:
+    """`PAIRS`, and every workspace and tutorial course the body map declares
+    beside a library (in its family directory), so a new one is compared
+    without an edit here. Without the map only `PAIRS` are known: `gaps` says so."""
+    try:
+        text, paths = manifest_text(Path(root)), manifest_paths(Path(root))
+    except ValueError as error:
+        if gaps is not None:
+            gaps["errors"].append(ConfigError("repos.yaml", str(error)))
+        return list(PAIRS)
+    if not text and gaps is not None:
+        gaps["not_scanned"].add("PyAutoMind")
+    library = {paths[repo].parent: f"{repo}/{pkg}/config" for repo, pkg in LIBRARIES
+               if repo in paths and paths[repo].parent != Path(".")}
+    declared = [(library[paths[repo].parent], f"{repo}/config")
+                for repo, category in manifest_field(text, "category").items()
+                if category in ("workspace", "howto") and paths[repo].parent in library]
+    return list(dict.fromkeys([*PAIRS, *declared]))
+
+
+def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[str]]]:
+    """The key-mirror drift itself: one `(workspace repo, config file path under
+    `config/`, sorted missing key paths)` record per file missing at least one key.
 
     `diff()` is the count view of this same walk — the skip rules (pair not
     checked out, no workspace counterpart, unparseable YAML) live here only.
     """
     records: list[tuple[str, str, list[str]]] = []
-    for lib_rel, ws_rel in pairs:
+    for lib_rel, ws_rel in pairs_of(root, gaps) if pairs is None else pairs:
         lib_repo, _, lib_subdir = lib_rel.partition("/")
         ws_repo, _, ws_subdir = ws_rel.partition("/")
         lib_dir = str(repo_path(root, lib_repo) / lib_subdir)
@@ -168,9 +192,10 @@ def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[
                     if not os.path.isdir(d))
             continue
         repo = ws_rel.split("/")[0]
-        for lib_yaml in sorted(glob.glob(os.path.join(lib_dir, "*.yaml"))):
-            name = os.path.basename(lib_yaml)
-            ws_yaml = os.path.join(ws_dir, name)
+        for name in sorted(_yaml_relpaths(lib_dir)):
+            if "/" in name and name.split("/")[0] in ORPHAN_OWNERS:
+                continue
+            lib_yaml, ws_yaml = os.path.join(lib_dir, name), os.path.join(ws_dir, name)
             if not os.path.isfile(ws_yaml):
                 continue  # workspace may intentionally not copy this file
             lib_data, ws_data = load(lib_yaml), load(ws_yaml)
@@ -187,7 +212,7 @@ def diff_detail(root: str, pairs=PAIRS, gaps=None) -> list[tuple[str, str, list[
     return records
 
 
-def diff(root: str, pairs=PAIRS) -> tuple[int, list[str]]:
+def diff(root: str, pairs=None) -> tuple[int, list[str]]:
     return _summarise(diff_detail(root, pairs))
 
 
