@@ -22,7 +22,8 @@ starts the shift in their own words, and the session that supervises it uses the
 
 `open` checks the plan and refuses with every reason at once: a process that is not live, a
 repository that is missing, claimed, given twice or has an open pull request, another open
-shift, or a Heart that is not GREEN without its reasons and the human's words. `start` refuses a second
+shift, or a Heart that is not GREEN without its reasons and the human's words (none are needed when every reason is about the
+release alone). `start` refuses a second
 writer in a repository, work past its process's share, and new work in the last quarter.
 `end` refuses a second pull request for a repository, and takes what the worker's session
 used (`--tokens`, left out when it is not known). `check` runs the health checks, and

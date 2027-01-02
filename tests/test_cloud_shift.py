@@ -527,6 +527,17 @@ def closed(tmp_path, state):
     return path
 
 
+def test_heart_reasons_about_the_release_alone_need_no_words(tmp_path):
+    """The human's ruling of 2027-01-02."""
+    gap = "release validation stale: source moved since rehearsal"
+    state = make(heart="RED", heart_reasons=(f"[red] {gap}", gap))
+    assert state["heart-reasons"]
+    for reasons in ((gap, "alpha: CI failure"), ("release push credential refused: x",),
+                    ("a reason no rule knows",)):
+        with pytest.raises(cs.Refused):
+            make(heart="RED", heart_reasons=reasons)
+
+
 def test_the_record_says_which_heart_reasons_were_acknowledged(tmp_path):
     state = make(heart="RED", heart_ack="Go", heart_reasons=("alpha: CI  failure", "beta: red"))
     text = closed(tmp_path, state).read_text()

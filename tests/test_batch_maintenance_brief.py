@@ -751,26 +751,26 @@ def _stale_check(tmp_path, mind, stale, *, maintenance=True):
     return rc, json.loads(out)
 
 
-def test_ruling_a_a_maintenance_brief_with_only_the_rehearsal_gap_needs_no_ack(
-        plain_mind, tmp_path):
-    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP])
-    assert rc == 0 and not any("heart-ack" in e for e in res["errors"]), res["errors"]
-    assert res["heart"]["not_judged"] == [REHEARSAL_GAP]
-    assert any("not judged (ruling a, 2026-12-01)" in n for n in res["notes"]), res["notes"]
+@pytest.mark.parametrize("maintenance", [True, False])
+@pytest.mark.parametrize("stale", [
+    [REHEARSAL_GAP],
+    [REHEARSAL_GAP, "release validation stale: source moved since rehearsal"],
+], ids=["one", "two"])
+def test_a_stale_read_about_the_release_alone_needs_no_ack(
+        plain_mind, tmp_path, stale, maintenance):
+    """The human's ruling of 2027-01-02, which widens ruling (a) of 2026-12-01."""
+    rc, res = _stale_check(tmp_path, plain_mind, stale, maintenance=maintenance)
+    assert not any("heart-ack" in e for e in res["errors"]), res["errors"]
+    assert res["heart"]["not_judged"] == stale
+    assert any("not judged (ruling of 2027-01-02)" in n for n in res["notes"]), res["notes"]
+    text = (tmp_path / "brief.md").read_text()
+    assert all(f"- [stale] {s}" in text for s in stale)
 
 
 @pytest.mark.parametrize("stale", [
-    [REHEARSAL_GAP, "release validation stale: source moved since rehearsal"],
-    ["release validation incomplete: no rehearsal for current source (partial)"],
-], ids=["another-reason", "not-the-exact-text"])
-def test_ruling_a_any_other_stale_reason_still_needs_the_ack(plain_mind, tmp_path, stale):
+    [REHEARSAL_GAP, "libalpha: CI status unknown"], ["a reason no rule knows"]])
+def test_any_other_stale_reason_still_needs_the_ack(plain_mind, tmp_path, stale):
     rc, res = _stale_check(tmp_path, plain_mind, stale)
-    assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
-
-
-def test_ruling_a_a_non_maintenance_brief_still_needs_the_ack(plain_mind, tmp_path):
-    rc, res = _stale_check(tmp_path, plain_mind, [REHEARSAL_GAP],
-                           maintenance=False)
     assert rc == 1 and any(e.startswith("heart-ack: missing") for e in res["errors"])
 
 

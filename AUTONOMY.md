@@ -543,6 +543,24 @@ STALE reason "release validation incomplete: no rehearsal for current
 source" out of leg 4. It is listed as "not judged (ruling a, 2026-12-01)".
 The match is that exact reason on a fresh read. Any other reason still needs
 `heart-ack:`, and a brief without a `maintenance:` block is unchanged.
+*(Widened by the ruling of 2027-01-02, next.)*
+
+**The human's ruling of 2027-01-02 on reasons about the release alone.** Asked "Should a Heart
+reason that is only about the release still need your acknowledgement before a shift? I suggest
+recording it without asking, since shifts release nothing", the human answered: "Yes do all
+that." It was read as agreeing to the suggestion.
+
+- At a launch, a reason in Heart's `release-scope` class (`_green.RULES`: release validation
+  failed, incomplete or stale, a rehearsal to rerun, install verification, a version floor
+  waiting on a release, a stale push credential check) needs no `heart-ack:`, for any brief and
+  for a cloud shift. It is written into the record with the others. This widens ruling (a)
+  above, which covered one such reason in a maintenance brief.
+- Every other reason is judged as before, on a fresh read only. A refused push credential and a
+  reason that no rule knows still need the human.
+- No release gate, merge gate or the RED override changes. An unattended merge is still judged
+  on its own leg 4.
+
+*Revert condition:* a shift launched this way that a release-scope reason should have stopped.
 
 ## Shift speed — 2026-11-19
 

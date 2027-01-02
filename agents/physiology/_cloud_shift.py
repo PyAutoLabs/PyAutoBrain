@@ -191,6 +191,15 @@ def free_slot(mind: Path, now: _dt.datetime, ref: str = "origin/main") -> str:
 
 # --- the plan -----------------------------------------------------------------------------
 
+def release_only(reasons: list[str]) -> bool:
+    """Whether every one of Heart's reasons is about the release alone: a shift releases
+    nothing, so those need no acknowledgement (AUTONOMY.md, ruling of 2027-01-02). A leading
+    `[red]` is how Heart's severity is written."""
+    parts = [re.fullmatch(r"(?:\[(\w+)\]\s*)?(.*)", r) for r in reasons]
+    return _contract.batch().release_only(
+        [{"severity": (m[1] or "red").lower(), "text": m[2]} for m in parts])
+
+
 def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
          repos: dict[str, list[str]], words: str, heart: str, heart_ack: str = "",
          issue: str = "", workers: int = MAX_WORKERS, claims: dict | None = None,
@@ -214,7 +223,7 @@ def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
         why.append(f"{workers} workers at once: 1 to {MAX_WORKERS}")
     if not _line(words):
         why.append("no launch words: a person starts a cloud shift, in their own words")
-    if heart != "GREEN" and not _line(heart_ack):
+    if heart != "GREEN" and not _line(heart_ack) and not release_only(heart_reasons):
         why.append(f"Heart is {heart or 'not read'}: the human acknowledges it in their own "
                    "words, or the shift waits")
     if heart != "GREEN" and not heart_reasons:
