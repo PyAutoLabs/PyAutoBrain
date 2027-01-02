@@ -119,6 +119,8 @@ RULES = [
     ("behind", "local-checkout",
      rf"^{_R}(?:: \d+ commit\(s\) behind origin$|:behind: )", "", "",
      "report only — pull when no session is using it"),
+    ("unread", "local-checkout", rf"^{_R}: checkout could not be fully read \(", "", "",
+     "report only — git failed: run the tick again"),
     ("worktree-drift", "local-checkout", r"^Worktree drift:", "", "", "report only"),
     ("manifest", "local-checkout", r"^manifest drift: ", "", "",
      "report only — the leg reads checkouts on disk, other sessions' worktrees "
