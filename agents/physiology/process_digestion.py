@@ -4,9 +4,10 @@ An inspection reads one area of one repository at one commit on `origin/main` an
 reports what might be waste. It deletes nothing, files nothing and merges nothing: its
 executor is `review`, which the registry never lets hold a merge tier.
 
-A brief would name each inspection as `<repo> <area> <tip>`, under `inspections:` in a
-`digestion:` block. Digestion is not live, so `batch brief --check` refuses that block and
-`admits` admits nothing. A person runs it with `pyauto-brain digestion`.
+A person runs it with `pyauto-brain digestion`, and a cloud shift can give it a share. The
+watcher has no runner for it (`_brief.NO_RUNNER`), so `batch brief --check` refuses a
+`digestion:` block. One would name each inspection as `<repo> <area> <tip>`, under
+`inspections:`.
 
 Reads committed Git objects and local files only, and starts nothing.
 """

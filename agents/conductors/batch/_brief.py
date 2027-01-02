@@ -398,6 +398,20 @@ def is_maintenance(brief: dict) -> bool:
     return maintenance_of(brief) is not None
 
 
+#: Live processes the watcher has no runner for, so no brief may name them: a person runs
+#: Digestion (software waste orchestrator) from a chat, or a cloud shift gives it a share.
+NO_RUNNER = ("digestion",)
+#: The processes a brief may name.
+BRIEF_PROCESSES = tuple(n for n in LIVE_PROCESSES if n not in NO_RUNNER)
+
+
+def _not_in_a_brief(name: str) -> str:
+    """Why no brief may name this process."""
+    if name in NO_RUNNER:
+        return "the watcher cannot run it: use a chat, or a cloud shift"
+    return "not live yet" if PROCESSES.get(name, {}).get("kind") == "process" else "not a process"
+
+
 #: The brief line naming the process a shift runs as (epic physiology-life
 #: phase 3): `process: growth` or `process: homeostasis`, the live processes
 #: of config/physiology.yaml. Optional: without it the process is derived as
@@ -418,10 +432,10 @@ def process_of(brief: dict) -> str:
     live process, else `derived_process`. `process_errors` refuses a line that
     does not; a watcher ticking such a brief still tags it by its shape."""
     if has_blocks(brief):
-        live = [n for n in processes_of(brief) if n in LIVE_PROCESSES]
+        live = [n for n in processes_of(brief) if n in BRIEF_PROCESSES]
         return live[0] if live else "growth"
     value = ((brief or {}).get(PROCESS_KEY) or {}).get("value", "").strip().lower()
-    return value if value in LIVE_PROCESSES and value not in BLOCK_ONLY_PROCESSES \
+    return value if value in BRIEF_PROCESSES and value not in BLOCK_ONLY_PROCESSES \
         else derived_process(brief or {})
 
 
@@ -446,11 +460,9 @@ def process_errors(brief: dict) -> list[str]:
     if value in BLOCK_ONLY_PROCESSES:
         return [f"brief.{PROCESS_KEY}: {value} — {PROCESSES[value]['label']} runs only "
                 "as a block under processes:"]
-    if value not in LIVE_PROCESSES:
-        known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
-        why = ("not live yet" if value in known else "not a process")
-        return [f"brief.{PROCESS_KEY}: {node['value'] or 'empty'} — {why}; one of "
-                + " | ".join(LIVE_PROCESSES)]
+    if value not in BRIEF_PROCESSES:
+        return [f"brief.{PROCESS_KEY}: {node['value'] or 'empty'} — {_not_in_a_brief(value)}; "
+                "one of " + " | ".join(BRIEF_PROCESSES)]
     if value != derived_process(brief):
         shape = ("has a `maintenance:` block" if is_maintenance(brief)
                  else "has no `maintenance:` block")
@@ -675,18 +687,16 @@ def processes_errors(brief: dict) -> list[str]:
     nodes = _block_nodes(brief)
     if not nodes:
         return errors + ["brief.processes: empty — one block per process: "
-                         + ", ".join(f"{n}:" for n in LIVE_PROCESSES)]
+                         + ", ".join(f"{n}:" for n in BRIEF_PROCESSES)]
     seen: set[str] = set()
     for name, node in nodes:
         if name in seen:
             errors.append(f"brief.processes.{name}: named twice — one block per process")
             continue
         seen.add(name)
-        if name not in LIVE_PROCESSES:
-            known = [n for n in PROCESSES if PROCESSES[n]["kind"] == "process"]
-            why = "not live yet" if name in known else "not a process"
-            errors.append(f"brief.processes.{name}: {why}; one of "
-                          + " | ".join(LIVE_PROCESSES))
+        if name not in BRIEF_PROCESSES:
+            errors.append(f"brief.processes.{name}: {_not_in_a_brief(name)}; one of "
+                          + " | ".join(BRIEF_PROCESSES))
         if node["value"]:
             errors.append(f"brief.processes.{name}: {node['value']!r} — a block takes "
                           "no value; its `share:` and lists go under it")
@@ -1096,7 +1106,7 @@ def check(path: Path, mind: Path, record: str | None = None,
         if not block_errors:
             warnings.extend(share_warnings(brief))
         views = {n: block_view(brief, n) for n in processes_of(brief)
-                 if n in LIVE_PROCESSES and takes_mind_tasks(n)}
+                 if n in BRIEF_PROCESSES and takes_mind_tasks(n)}
         for name, view in views.items():
             pre = f"brief.{PROCESSES_KEY}.{name}."
             errors.extend(_dip_errors(view, pre))

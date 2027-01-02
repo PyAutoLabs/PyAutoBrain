@@ -272,11 +272,11 @@ def test_window_report_json_shape(tmp_path, capsys):
                         "threshold", "revert", "cloud"}
     assert set(rep["threshold"]) == {"judged", "shifts", "wrong_max", "asked_max",
                                      "glance_drafts", "all_judged", "real_shifts", "glance",
-                                     "met", "missing"}
+                                     "met", "missing", "cloud_judged"}
     assert (rep["threshold"]["judged"], rep["threshold"]["shifts"]) == \
         (_batch.THRESHOLD_JUDGED, _batch.THRESHOLD_SHIFTS)
     assert set(rep["rows"][0]) == {"record", "row", "reflex", "action", "draft", "ruling",
-                                   "shadow"}
+                                   "shadow", "cloud"}
 
 
 def test_a_shadow_shift_is_not_a_real_shift(tmp_path):
@@ -285,6 +285,21 @@ def test_a_shadow_shift_is_not_a_real_shift(tmp_path):
     f.write_text(f.read_text().replace("- brief:\n", "- brief:\n  - shadow: yes\n"))
     rep = _batch.interventions_report(mind)
     assert "real shifts with a judged row: 2 of 3" in rep["threshold"]["missing"]
+
+
+def test_a_cloud_shift_counts_and_is_said_to_be_one(tmp_path, capsys):
+    """AUTONOMY.md, the amendment of 2027-01-02."""
+    mind = _window(tmp_path, met=True)
+    before = _batch.interventions_report(mind)
+    f = mind / "batches" / "2026-12-11-am.md"
+    f.write_text(f.read_text().replace("\n", "\n- cloud-shift: yes\n", 1))
+    rep = _batch.interventions_report(mind)
+    ours = [r for r in rep["rows"] if r["cloud"]]
+    assert rep["cloud"] == ["2026-12-11-am"] and ours
+    assert rep["threshold"]["cloud_judged"] == len(ours)
+    assert rep["by_ruling"] == before["by_ruling"] and rep["threshold"]["met"]
+    assert _batch.main(["interventions", "--mind", str(mind)]) == _batch.RC_OK
+    assert f"2026-12-11-am; {len(ours)} judged row(s) from them" in capsys.readouterr().out
 
 
 def test_window_report_without_batches_is_no_mind(tmp_path):

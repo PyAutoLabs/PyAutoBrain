@@ -358,7 +358,11 @@ def solo_row(programme: str, task: str, question: str, *, outcome: str, finding:
              slot: str | None = None) -> dict:
     """The row of one experiment a session ran on its own, outside any shift. ValueError with
     every problem when it would not validate. `task` is the suggestion's id, or a new one for a
-    question that was not on the list."""
+    question that was not on the list. A whole step id is read as its task."""
+    task = pa.bare_task(programme, task)
+    for other in pa.BOARDS:
+        if task.startswith(pa.step_id(other, pa.SELF_DIRECTED, "")):
+            raise ValueError(f"{task} belongs to {other}, not {programme}")
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", task):
         raise ValueError(f"bad id {task!r}: lower-case words joined by hyphens")
     now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

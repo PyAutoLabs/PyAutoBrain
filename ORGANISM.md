@@ -137,7 +137,7 @@ The list below is generated from `config/physiology.yaml` by
 - **Metabolism (science orchestrator)** will run science work. Status: planned.
 - **Adaptation (experiment orchestrator)** runs experiment campaigns: picks the eligible, carded Pulse and Insight campaigns the brief names; their boards show them. Status: live.
 - **Remodelling (architecture orchestrator)** reviews a library's history for recurring maintenance costs and reports what it finds. It changes no code. Status: live.
-- **Digestion (software waste orchestrator)** inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. Status: building.
+- **Digestion (software waste orchestrator)** inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing. Status: live.
 - **Reflection (knowledge review orchestrator)** reviews how sound our recorded knowledge of a topic is and proposes corrections. It changes no page and does no research. Status: live.
 <!-- physiology_sync:end -->
 
@@ -158,7 +158,7 @@ contract module in `agents/physiology/` that answers for it by delegating to
 that loop. Adaptation (experiment orchestrator) is live as a block under a
 brief's `processes:`: its contract module (`process_adaptation.py`) reads the
 Pulse and Insight campaign boards and names the eligible campaigns the block
-names; the watcher does not run them yet. Metabolism (science orchestrator)
+names, and the watcher runs their steps beside the other tasks. Metabolism (science orchestrator)
 is planned. Remodelling (architecture orchestrator) has a contract module
 (`process_remodelling.py`) and a read-only executor that can never merge. A shift
 runs it only when its brief names reviews, and only in room nothing else wants.
@@ -167,8 +167,9 @@ Reflection (knowledge review orchestrator) runs the same way
 It is the one process in the knowledge domain. It reads PyAutoMemory and writes only
 proposals, to the Mind.
 Digestion (software waste orchestrator) has a contract module
-(`process_digestion.py`) and the same read-only executor. It is not live, so no brief
-can name it; a person runs it with `pyauto-brain digestion`.
+(`process_digestion.py`) and the same read-only executor. It is live in two places: a
+person runs it with `pyauto-brain digestion`, and a cloud shift can give it a share. The
+watcher has no runner for it, so no brief can name it.
 
 Four processes touch the same code and each asks its own question. Homeostasis asks
 whether it is healthy now, Remodelling whether its shape keeps costing us, Digestion
@@ -184,7 +185,9 @@ section; the watcher's own silence is read from outside by `batch watch`. Its
 attention's rules and record are in `agents/physiology/_attention.py`: which
 reflexes earn a session, the caps and token sub-budget, the fixed list of
 repairs, and the `interventions.jsonl` record the digest's Interventions table
-shows. The watcher does not call it yet, so nothing acts on a reflex.
+shows. The watcher starts such a session for a new anomaly those rules admit
+(`_orchestrator.attend`), unless the brief says `attention: off`. In a cloud shift the
+supervising chat does this work itself (`agents/physiology/_cloud_shift.py`).
 
 Vocabulary: a shift is one circadian cycle, a shadow shift is dreaming, and
 the M3 gate is maturation.

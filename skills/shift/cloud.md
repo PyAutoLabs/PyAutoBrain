@@ -19,11 +19,15 @@ what each process would do:
 | Growth (dev orchestrator) | `batch plan`, then `queue.md` |
 | Homeostasis (maintenance orchestrator) | what is red now, then `batch ready` and the boards |
 | Adaptation (experiment orchestrator) | `adaptation suggest`; it needs the Pulse and Insight checkouts |
-| Remodelling (architecture orchestrator) | a library the human names |
+| Remodelling (architecture orchestrator) | `remodelling plan <library>`, for a library the human names |
 | Reflection (knowledge review orchestrator) | `reflection plan` |
+| Digestion (software waste orchestrator) | `digestion areas <repo>`; an inspection is a worker without `--repo` |
 
 Give each repository to one process. Read Heart (`bin/pyauto-brain vitals`). If it is not
-GREEN, show the reasons and ask for the human's words. Never write them yourself.
+GREEN, show every reason and ask for the human's words on them. Give each reason to
+`autonomic open` with `--heart-reason`, so that the record says what was acknowledged. Never
+write the human's words yourself. A Heart that is not GREEN for the release alone needs no
+words: without `--heart-ack`, `open` reads Heart itself and refuses any other reason.
 
 Run `autonomic open` without `--write` and show the human the plan it prints, with the tasks
 you would start. A repository that is missing needs a session that has it (`add_repo`). An
@@ -44,7 +48,9 @@ what they said, open the shift issue if they want one, and push the state.
   `--repo`, and with a worktree of its own (`--path`). The files it changes there, to see a
   test fail, are then not read as a second writer, and a worktree it only reads is not read
   as silence. Its minutes still bound it.
-- **End each worker** with `autonomic end` as soon as it reports, with its pull request.
+- **End each worker** with `autonomic end` as soon as it reports, with its pull request and
+  the tokens its session used (`--tokens`). Leave them out when you were not told: unknown is
+  never 0.
 - **Push the state** after every start and end. A lost container takes everything else.
 - **Keep `autonomic check --wait 30` running** in the background while workers run. It
   reads only git here (and asks the remote, at most every 5 minutes, about a clone that
@@ -69,6 +75,10 @@ New work stops with a quarter of the time left. Use it for review, fixes and CI.
 2. Push the record, the state and the experiment rows. The Mind merges them by itself.
 3. Report: the pull requests in merge order, what was not verified, and the record's
    **Yours to rule on** list. Then stop. Merging is the human's `/prm`.
+
+When the human says how many minutes their review took, write it with `autonomic reviewed
+<slot> <minutes>`. Ask once, and leave it out if they do not say. Tell them that the laptop then
+refuses its next brief until the figure is there.
 
 When the human rules, write their words with `autonomic rule <slot> --source "chat
 YYYY-MM-DD" 1=right <experiment id>="<their words>"`. An intervention takes `right`, `wrong`

@@ -164,7 +164,8 @@ def _hf():
 
 def from_doc(doc: dict) -> dict:
     """A Heart document — `readiness --json` or a published state.json — as
-    {status, updated, reasons:[{severity, text, heart_key, repo}]}."""
+    {status, updated, reasons:[{severity, text, heart_key, repo}], unread}. `unread`
+    counts the reasons left out because their form is not known."""
     if "verdict" in doc:
         keyed = {r.get("text"): r for r in doc.get("repository_reasons") or []
                  if isinstance(r, dict)}
@@ -175,12 +176,15 @@ def from_doc(doc: dict) -> dict:
                                       ("stale", "stale_reasons"))
                    for t in doc.get(field) or [] if isinstance(t, str)]
         return {"status": str(doc.get("verdict", "")).lower() or "grey",
-                "updated": doc.get("feed_ts") or doc.get("ts"), "reasons": reasons}
+                "updated": doc.get("feed_ts") or doc.get("ts"), "reasons": reasons,
+                "unread": sum(len(doc.get(f"{s}_reasons") or [])
+                              for s in ("red", "yellow", "stale")) - len(reasons)}
     reasons = [{"severity": {"info": "stale"}.get(i.get("severity"), i.get("severity")),
                 "text": str(i.get("text", "")), "heart_key": "", "repo": ""}
                for i in doc.get("items") or [] if isinstance(i, dict)]
+    known = [r for r in reasons if r["severity"] in ("red", "yellow", "stale")]
     return {"status": doc.get("status") or "grey", "updated": doc.get("updated"),
-            "reasons": [r for r in reasons if r["severity"] in ("red", "yellow", "stale")]}
+            "reasons": known, "unread": len(doc.get("items") or []) - len(known)}
 
 
 def local_or_feed(hf, fetch, now) -> tuple[dict | None, str, str]:

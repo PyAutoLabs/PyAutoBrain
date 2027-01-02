@@ -81,7 +81,8 @@ It also reads Heart (`--heart-json <file>` replays a saved read): without
 the human's `heart-ack:` it refuses a RED or YELLOW, and a grey, unreadable
 or over-6 h read, unless a fresh read's every red and yellow reason is
 local-checkout `report only` and none names a repo its named tasks or
-planned members touch (ruling R1, AUTONOMY.md leg 4) — then it writes the
+planned members touch, or about the release alone (rulings R1 and of
+2027-01-02, AUTONOMY.md leg 4) — then it writes the
 reason set under `## Heart`. Check the record in a temp worktree or at its
 `--out` path before pushing: it writes only outside git or in a linked
 worktree, and a re-check of a pushed record only notes the launch read.

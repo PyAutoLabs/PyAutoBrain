@@ -117,6 +117,11 @@ def actions_of(row: dict) -> list[str]:
     return [a.strip() for a in str(row.get("action") or "").split(",") if a.strip()]
 
 
+def is_cloud_record(text: str) -> bool:
+    """Whether a batch record is a cloud shift's (`_cloud_shift.record`)."""
+    return "- cloud-shift: yes" in _header(text)
+
+
 def rulings(text: str) -> tuple[dict, list[str]]:
     """({row: {"ruling", "note", "line"}}, errors) from the record's
     `intervention-rulings:` block(s). An unknown ruling or a row ruled twice
@@ -184,7 +189,7 @@ def parse_record(name: str, text: str) -> dict:
     errors = errors + [f"{RULINGS_KEY}: row {k} — no such row in the record's "
                        "Interventions table" for k in ruled if k not in keys] + g_errors
     return {"name": name, "table": table, "rulings": ruled, "regrants": grants,
-            "errors": errors, "cloud": "- cloud-shift: yes" in _header(text)}
+            "errors": errors, "cloud": is_cloud_record(text)}
 
 
 def ruling_of(record: dict, row: dict) -> str:

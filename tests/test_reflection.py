@@ -436,6 +436,72 @@ def test_a_corrected_page_closes_its_finding_and_puts_the_topic_back_in_the_plan
     assert TOPIC in [t["topic"] for t in plan["topics"]]
 
 
+def test_a_result_is_what_github_says_and_a_later_review_can_reopen_it(world, tmp_path):
+    import datetime as dt
+    import types
+
+    cycle(world, tmp_path / "one")
+    run(world, "record", str(tmp_path / "one"), "--write")
+    row = next(r for r in rows_of(world).values() if r["reviews"][-1]["decision"] == "recommend")
+    url = "https://github.com/acme/memory/pull/7"
+
+    def says(merged, day=ledger.today()):
+        pull = {"state": "closed", "merged": merged, "closed_at": f"{day}T12:00:00Z"}
+        return lambda args: types.SimpleNamespace(returncode=0, stdout=json.dumps(pull))
+
+    with pytest.raises(ledger.Refused, match="not accepted"):
+        ledger.result_op(row, "shipped", url, says(True))
+    run(world, "rule", row["id"], "accept", "--words", "Yes.", "--source",
+        f"chat {ledger.today()}", "--write")
+    row = rows_of(world)[row["id"]]
+    for result, merged, why in (("shipped", False, "merged"), ("abandoned", True, "unmerged"),
+                                ("reversed", True, "only shipped work")):
+        with pytest.raises(ledger.Refused, match=why):
+            ledger.result_op(row, result, url, says(merged))
+    with pytest.raises(ledger.Refused, match="before the ruling"):
+        ledger.result_op(row, "shipped", url, says(True, "2025-01-01"))
+    ledger.write(world / "PyAutoMind", [ledger.result_op(row, "shipped", url, says(True))])
+    done = rows_of(world)[row["id"]]
+    assert done["results"][0]["day"] == ledger.today() and ledger.state(done) == "shipped"
+    other = url.replace("/7", "/8")
+    with pytest.raises(ledger.Refused, match="not abandoned"):
+        ledger.result_op(done, "abandoned", other, says(False))
+    with pytest.raises(ledger.Refused, match="shipped it"):
+        ledger.result_op(done, "reversed", url, says(True))
+    assert ledger.result_op(done, "reversed", other, says(True))
+    eve = (dt.date.fromisoformat(ledger.today()) - dt.timedelta(days=1)).isoformat()
+    assert ledger.result_op(row, "shipped", url, says(True, eve))   # BST and UTC
+    with pytest.raises(ledger.Refused, match="before the work shipped"):
+        ledger.result_op(done, "reversed", other, says(True, eve))
+    assert ledger.result_op(done, "shipped", url, says(True)) is None
+    # A review made since still finds the page wrong. One made before the merge does not count.
+    for day, state in (("2099-01-09", "reopened"), ("2026-12-30", "shipped")):
+        later = {**done["reviews"][-1], "cycle": "later", "day": day}
+        again = {**done, "reviews": [*done["reviews"], later]}
+        assert ledger.validate(again) == [] and ledger.state(again) == state
+    # The human's next word is never hidden by what became of the last one.
+    for ruling, state in (("accept", "accepted"), ("decline", "declined")):
+        new = {**done["rulings"][-1], "ruling": ruling, "words": "Something else."}
+        since = {**done, "rulings": [*done["rulings"], new]}
+        assert ledger.state(since) == state
+        with pytest.raises(ledger.Refused):   # what shipped was the acceptance before it
+            ledger.result_op(since, "reversed", other, says(True))
+    assert ledger._more(done, done["reviews"][0])["results"] == []
+    assert ledger.state({**done, "rulings": []})   # an odd row is read, never a crash
+    del done["results"]   # a row from before results were kept
+    assert ledger.validate(done) == [] and ledger.state(done) == "accepted"
+
+
+def test_a_topic_just_corrected_waits_behind_the_others():
+    """On 2027-01-01 the top two suggestions were the two topics corrected the day before."""
+    last = {"a/x": {"day": "2026-12-30", "findings": {"f": "recommend"}},
+            "a/y": {"day": "2026-12-30", "findings": {"g": "recommend"}}}
+    rule = lambda what: {"rulings": [{"ruling": what, "day": "2026-12-31"}]}  # noqa: E731
+    rows = {"f": rule("accept"), "g": rule("decline")}
+    assert refl.corrected(rows, last, "2027-01-01") == {"a/x"}
+    assert refl.corrected(rows, last, "2027-05-01") == set()
+
+
 def test_a_topic_comes_back_after_a_year_and_a_full_queue_stops_new_reviews(world, tmp_path):
     folder = tmp_path / "one"
     cycle(world, folder)

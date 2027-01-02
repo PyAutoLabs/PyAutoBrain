@@ -70,7 +70,7 @@ def test_registry_holds_seven_processes_and_autonomic_with_their_paired_names():
     assert [n for n, k in kinds.items() if k == "supervisor"] == ["autonomic"]
     status = {e["name"]: e["status"] for e in entries}
     assert status == {"growth": "live", "homeostasis": "live", "metabolism": "planned",
-                      "adaptation": "live", "remodelling": "live", "digestion": "building",
+                      "adaptation": "live", "remodelling": "live", "digestion": "live",
                       "reflection": "live", "autonomic": "building"}
 
 

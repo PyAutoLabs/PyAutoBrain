@@ -1290,7 +1290,9 @@ def calibrate(mind: Path) -> dict:
     """Every `batches/*.md` record with a numeric `review-minutes-actual:`:
     per shift budget, forecast, actual and ratios; overall medians; and the
     minutes per PR of each tier, counted only from shifts whose PRs are all one
-    tier — a mixed shift's minutes cannot be split between tiers."""
+    tier — a mixed shift's minutes cannot be split between tiers. Cloud shifts are left
+    out."""
+    import _rulings  # noqa: E402 — agents/physiology, on the path via _brief
     rows, no_actual = [], []
     for path in sorted((Path(mind) / "batches").glob("*.md")):
         if path.name == "AGENTS.md":
@@ -1299,6 +1301,8 @@ def calibrate(mind: Path) -> dict:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if _rulings.is_cloud_record(text):
+            continue   # it has no brief, so no budget or forecast to hold its minutes to
         row = calibration_record(path, text)
         if row:
             rows.append(row)
@@ -1537,6 +1541,7 @@ def interventions_report(mind: Path) -> dict:
     mind = Path(mind)
     records = _rulings.read_records(mind)
     cloud = [r["name"] for r in records if r["cloud"] and r["table"]["rows"]]
+    cloud_judged = 0
     by_reflex: dict[str, int] = {}
     by_action: dict[str, int] = {}
     by_ruling = {k: 0 for k in _rulings.RULINGS + (_rulings.UNJUDGED,)}
@@ -1544,8 +1549,6 @@ def interventions_report(mind: Path) -> dict:
     drafts: dict[str, dict] = {}
     real_shifts: set[str] = set()
     for rec in records:
-        if rec["cloud"]:   # another supervisor: never evidence for the watcher's window
-            continue
         table = rec["table"]
         errors += [f"{rec['name']}: {e}" for e in rec["errors"]]
         if table["more"] or table["too_large"]:
@@ -1568,6 +1571,7 @@ def interventions_report(mind: Path) -> dict:
                 unjudged.append(f"{rec['name']} row {n}")
             elif not shadow:
                 real_shifts.add(rec["name"])
+                cloud_judged += rec["cloud"]
             reflex = row.get("reflex") or "?"
             by_reflex[reflex] = by_reflex.get(reflex, 0) + 1
             for act in _rulings.actions_of(row) or ["?"]:
@@ -1575,7 +1579,7 @@ def interventions_report(mind: Path) -> dict:
             draft = (row.get("draft") or "").strip()
             rows_out.append({"record": rec["name"], "row": n, "reflex": reflex,
                              "action": row.get("action", ""), "draft": draft,
-                             "ruling": ruling, "shadow": shadow})
+                             "ruling": ruling, "shadow": shadow, "cloud": rec["cloud"]})
             if draft:
                 d = drafts.setdefault(draft, {"path": draft, "shifts": []})
                 if rec["name"] not in d["shifts"]:
@@ -1631,6 +1635,7 @@ def interventions_report(mind: Path) -> dict:
                       "wrong_max": THRESHOLD_WRONG_MAX, "asked_max": THRESHOLD_ASKED_MAX,
                       "glance_drafts": THRESHOLD_GLANCE_DRAFTS, "all_judged": True,
                       "real_shifts": sorted(real_shifts), "glance": glance,
+                      "cloud_judged": cloud_judged,
                       "met": not missing, "missing": missing},
         "revert": _rulings.revert_standing(records),
     }
@@ -1645,8 +1650,9 @@ def interventions_lines(rep: dict) -> list[str]:
     if rep["shifts"]:
         out.append(f"shifts: {', '.join(rep['shifts'])}")
     if rep["cloud"]:
-        out.append("cloud shifts with an intervention, not counted here: "
-                   + ", ".join(rep["cloud"]))
+        out.append("of these, cloud shifts (one chat supervised, no watcher): "
+                   + ", ".join(rep["cloud"]) + f"; {rep['threshold']['cloud_judged']} judged "
+                   "row(s) from them")
     out += [f"by reflex: {counts(rep['by_reflex'])}",
             f"by action: {counts(rep['by_action'])}",
             f"by ruling: {counts(rep['by_ruling'])}"]
@@ -2976,10 +2982,27 @@ def _launch_findings(heart: dict, severities) -> list[dict]:
             for f in _green.classify(r)]
 
 
-#: The one STALE reason a maintenance brief leaves out of leg 4 (ruling (a),
-#: 2026-12-01): its tasks never touch the release path. Matched exactly.
-RULING_A_REASON = "release validation incomplete: no rehearsal for current source"
-RULING_A_NOTE = "not judged (ruling a, 2026-12-01)"
+#: No shift releases anything, so a reason about the release alone needs no `heart-ack:` at a
+#: launch (ruling of 2027-01-02, which widens ruling (a) of 2026-12-01). It is recorded.
+RELEASE_NOTE = "about the release alone, not judged (ruling of 2027-01-02)"
+
+
+def release_only(reasons: list[dict]) -> bool:
+    """Whether every reason is Heart's `release-scope` class, and there is one. A reason no
+    rule knows is not: it fails closed."""
+    return bool(reasons) and all(
+        found and all(f["cls"] == "release-scope" for f in found)
+        for found in map(_green.classify, reasons))
+
+
+def release_read(heart: dict) -> bool:
+    """Whether a Heart read is fresh, whole, and not GREEN for the release alone. One reason
+    at least has the severity of the verdict: a RED that lists none is not explained."""
+    status, age = str(heart.get("status") or "").lower(), heart.get("age_hours")
+    reasons = heart.get("reasons") or []
+    return (status in ("red", "yellow", "stale") and not heart.get("unread")
+            and age is not None and age <= _green.MAX_AGE_HOURS
+            and any(r.get("severity") == status for r in reasons) and release_only(reasons))
 
 
 def heart_launch(top: dict, brief: dict | None, mind: Path, a,
@@ -2990,11 +3013,12 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     or YELLOW, or a read that is grey, unreadable, missing or over 6 h old,
     is refused — except a fresh RED or YELLOW whose every red and yellow
     reason is local-checkout `report only` and names no repo the brief
-    touches: then `r1` is set and the reason set goes into the record
-    (`write_launch_read`). A maintenance brief whose fresh STALE read has
-    `RULING_A_REASON` as its only reason needs no `heart-ack:` either: that
-    reason is listed in `not_judged` (ruling (a), 2026-12-01). A shadow brief
-    starts no worker and is not read."""
+    touches, or is about the release alone: then `r1` is set and the reason set goes into the record
+    (`write_launch_read`). A stale reason is recorded and not judged, but where a
+    release reason is excused every stale one must be about the release too. A
+    fresh STALE read for the release alone passes, with its reasons in
+    `not_judged` (`release_read`, ruling of 2027-01-02). A shadow brief starts no worker and is
+    not read."""
     res = {"state": "skipped", "r1": False, "findings": [], "stale": []}
     if brief is None or _brief.is_shadow(brief):
         return res, [], []
@@ -3018,13 +3042,9 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     if status == "green":
         return res, [], []
     reasons = heart.get("reasons") or []
-    # Only a shift whose every process block is Homeostasis's: a Growth
-    # block's picks never launch under the exemption (phase 6a).
-    if (status == "stale" and _brief.homeostasis_only(brief) and reasons
-            and all(r.get("severity") == "stale" and r.get("text") == RULING_A_REASON
-                    for r in reasons)
-            and age is not None and age <= _green.MAX_AGE_HOURS):
-        return dict(res, not_judged=[RULING_A_REASON]), [], []
+    if status == "stale" and release_read(heart):
+        return dict(res, r1=True, not_judged=[r["text"] for r in reasons],
+                    stale=_launch_findings(heart, ("stale",))), [], []
     need = "heart-ack: missing — "
     tail = " (AUTONOMY.md, leg 4 under a batch launch, rulings of 2026-11-27)"
     if status not in ("red", "yellow"):
@@ -3046,7 +3066,16 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     res.update(findings=findings, stale=_launch_findings(heart, ("stale",)),
                touched=sorted(touched), unresolved=unresolved)
     why = []
+    if heart.get("unread"):
+        why.append(f"{heart['unread']} reason(s) in a form that is not known")
+    if not any(f["severity"] == status for f in findings):
+        why.append(f"no {status} reason is listed")
+    if any(f["cls"] == "release-scope" for f in findings):
+        why += [f"[stale] {f['text']} ({f['cls']})" for f in res["stale"]
+                if f["cls"] != "release-scope"]
     for f in findings:
+        if f["cls"] == "release-scope":
+            continue
         repo = _names_repo(f, touched)
         if f["cls"] != "local-checkout" or not f["action"].startswith("report only"):
             why.append(f"[{f['severity']}] {f['text']} ({f['cls']})")
@@ -3070,13 +3099,16 @@ def launch_read(res: dict, heading: bool = False) -> str:
     h = res["heart"]
     touched = ", ".join(res.get("touched") or []) or "none named"
     L = [R1_START] + (["## Heart", ""] if heading else []) + [
-         "### Launch read — no `heart-ack:` needed (R1, 2026-11-17)", "",
+         "### Launch read — no `heart-ack:` needed (R1, 2026-11-17; release reasons, "
+         "2027-01-02)", "",
          f"Heart **{res['state'].upper()}**, read {h.get('updated') or 'never'} from "
-         f"{h.get('source', 'none')}. Every red and yellow reason is local-checkout "
-         f"`report only` and none names a repo this brief touches ({touched}), so the "
-         "shift launches without your `heart-ack:` (AUTONOMY.md, leg 4 under a batch "
+         f"{h.get('source', 'none')}. Every red and yellow reason is about the release "
+         "alone, or is local-checkout `report only` and names no repo this brief touches "
+         f"({touched}), so the shift launches without your `heart-ack:` (AUTONOMY.md, leg 4 under a batch "
          "launch). The reason set:", ""]
-    L += [f"- [{f['severity']}] {f['text']} — rule `{f['rule']}`" for f in res["findings"]]
+    L += [f"- [{f['severity']}] {f['text']} — rule `{f['rule']}`"
+          + (f" — {RELEASE_NOTE}" if f["cls"] == "release-scope" else "")
+          for f in res["findings"]]
     L += [f"- [stale] {f['text']} — rule `{f['rule']}` — not judged (an evidence gap)"
           for f in res.get("stale") or []]
     return "\n".join(L + [R1_END]) + "\n"
@@ -3504,12 +3536,12 @@ def _main_brief(mind: Path, a) -> int:
                                     "read does not qualify")
         if heart.get("not_judged"):
             res["heart"]["not_judged"] = heart["not_judged"]
-            res["notes"] += [f"heart: [stale] {r} — {RULING_A_NOTE}; no heart-ack needed "
-                             "for a maintenance brief" for r in heart["not_judged"]]
-        if heart["r1"]:
-            res["notes"].append(f"heart: {heart['state'].upper()}, every reason report "
-                                "only and none on a touched repo — no heart-ack needed "
-                                "(R1); the reason set is under ## Heart")
+            res["notes"] += [f"heart: [stale] {r} — {RELEASE_NOTE}; no heart-ack needed"
+                             for r in heart["not_judged"]]
+        elif heart["r1"]:
+            res["notes"].append(f"heart: {heart['state'].upper()}, every reason about the "
+                                "release alone, or report only and not on a touched repo — no "
+                                "heart-ack needed (R1); the reason set is under ## Heart")
         res["ok"] = not res["errors"]
     # The premise leg: a named task whose premise is gone on main is flagged
     # here, before the shift pays a worker to discover it. A warning, not a

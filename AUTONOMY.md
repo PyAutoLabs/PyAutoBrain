@@ -543,6 +543,33 @@ STALE reason "release validation incomplete: no rehearsal for current
 source" out of leg 4. It is listed as "not judged (ruling a, 2026-12-01)".
 The match is that exact reason on a fresh read. Any other reason still needs
 `heart-ack:`, and a brief without a `maintenance:` block is unchanged.
+*(Widened by the ruling of 2027-01-02, next.)*
+
+**The human's ruling of 2027-01-02 on reasons about the release alone.** Asked "Should a Heart
+reason that is only about the release still need your acknowledgement before a shift? I suggest
+recording it without asking, since shifts release nothing", the human answered: "Yes do all
+that." It was read as agreeing to the suggestion.
+
+- At a launch, a reason in Heart's `release-scope` class (`_green.RULES`: release validation
+  failed, incomplete or stale, a rehearsal to rerun, install verification, a version floor
+  waiting on a release, a stale push credential check) needs no `heart-ack:`, for any brief and
+  for a cloud shift. It is written into the record with the others. This widens ruling (a)
+  above, which covered one such reason in a maintenance brief, and replaces "a release-scope
+  reason" and "release validation" in R1's list of what needs the human.
+- Every other reason is judged as before, on a fresh read only. A refused push credential and a
+  reason that no rule knows still need the human. Where a release reason is excused, each stale
+  reason must be about the release too, so a worse verdict never launches more easily.
+- A RED or YELLOW that lists no reason of its own severity needs the human. So does one with a
+  reason in a form the check cannot read.
+- A cloud shift without the human's words reads Heart itself, and a typed GREEN that the read
+  does not bear out is refused. Typed reasons excuse nothing.
+- *Limit:* Heart's published feed lists its monitoring rows among the reasons, so read from the
+  feed a Heart is hardly ever "for the release alone" and the words are still needed. It works
+  where `pyauto-heart readiness` has a fresh verdict.
+- No release gate, merge gate or the RED override changes. An unattended merge is still judged
+  on its own leg 4.
+
+*Revert condition:* a shift launched this way that a release-scope reason should have stopped.
 
 ## Shift speed — 2026-11-19
 
@@ -1909,13 +1936,27 @@ itself, and every shift that has one, is unchanged.
 - **What it may do about a problem.** `pause`, `resume`, `drop`, `cap`, `kill` and `stop`
   (amendment A1, never `add`), at most three times, each one recorded for the human to rule
   on. A revert that stands holds here too, and a `wrong` ruling here holds on the laptop.
-  These rows never count toward the window that phase 7 is ruled on.
+  (These rows were at first left out of the window that phase 7 is ruled on: see the
+  amendment of 2027-01-02.)
 - **What it may never do.** The never-list above stands whole. In addition it merges
   nothing at any tier, and it acknowledges, overrides and releases nothing.
 
 *Revert condition for this amendment:* a cloud shift that merges, releases or acknowledges
 Heart, or that starts without a person's words, retires the cloud mode until the human
 grants it again.
+
+**Amendment — 2027-01-02, a cloud shift's interventions count.** Told that giving Autonomic
+more freedom needs 10 judged interventions, that it has 2, and that cloud shifts are left
+out although every shift since 23 December was one, the human answered: "yes, file all three
+as draft prompts and also do the 7 improvements you suggested".
+
+- `batch interventions` now counts the rows of a cloud shift toward the proposed phase 7b
+  threshold, as rows and as real shifts, and says how many are from cloud shifts.
+- The supervisors differ: a chat that sees everything, against a session the watcher starts
+  for one anomaly. So whoever rules on phase 7b reads that split, and may set the cloud rows
+  aside.
+- The threshold itself is unchanged, and it is still only reported. This grants no new
+  action to either supervisor.
 
 ## Human override for Heart RED (development only)
 

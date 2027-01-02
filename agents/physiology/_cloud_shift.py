@@ -69,6 +69,7 @@ SET_POINTS = {"work-not-pushed": 10, "worker-silent": 20, "worker-overrun": 0,
 #: What an intervention may do: the steering commands of amendment A1 that mean something
 #: here. Never `add`.
 ACTIONS = ("pause", "resume", "drop", "cap", "kill", "stop")
+REVIEW_MINUTES = "review-minutes-actual"
 OUTCOMES = ("done", "partial", "blocked", "obsolete", "killed")
 
 
@@ -190,17 +191,42 @@ def free_slot(mind: Path, now: _dt.datetime, ref: str = "origin/main") -> str:
 
 # --- the plan -----------------------------------------------------------------------------
 
+def _heart_said(read: dict | None) -> str:
+    """What Heart said when it was read at the launch, for the human."""
+    if read is None:
+        return ""
+    reasons = [r for r in read.get("reasons") or []
+               if not _contract.batch().release_only([r])]
+    said = "; ".join(f"[{r['severity']}] {r['text']}" for r in reasons[:5])
+    more = f"; +{len(reasons) - 5} more" if len(reasons) > 5 else ""
+    return (f". Read now from {read.get('source', 'Heart')}, it is "
+            f"{str(read.get('status')).upper()}" + (f": {said}{more}" if said else "")
+            + (f" ({read['why']})" if read.get("why") else ""))
+
+
 def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
          repos: dict[str, list[str]], words: str, heart: str, heart_ack: str = "",
          issue: str = "", workers: int = MAX_WORKERS, claims: dict | None = None,
          pulls: dict | None = None, accepted: tuple = (), missing: tuple = (),
-         unclosed: tuple = (), briefs: tuple = (), revert: dict | None = None) -> dict:
+         unclosed: tuple = (), briefs: tuple = (), revert: dict | None = None,
+         heart_reasons: tuple = (), heart_read: dict | None = None) -> dict:
     """The state of a new shift, or `Refused` with every reason at once.
 
     `claims` is {repo key: (repo, task)} from `active.md`; `pulls` is {repo: [url]} of open
     pull requests, or {repo: None} where they could not be read; `accepted` are the ones the
-    human said to work beside; `missing` the repositories that are not checked out."""
+    human said to work beside; `missing` the repositories that are not checked out.
+    `heart_reasons` are Heart's own, as the human was shown them: an acknowledgement that
+    does not say of what cannot be read back later. `heart_read` is Heart read at the launch:
+    when it is not GREEN for the release alone it needs no words (AUTONOMY.md, ruling of
+    2027-01-02), and its own reasons are recorded, never ones that were typed. A GREEN that it does not
+    bear out is refused."""
     why = []
+    excused = (not _line(heart_ack) and heart_read is not None
+               and heart == str(heart_read.get("status")).upper()
+               and _contract.batch().release_read(heart_read))
+    if excused:
+        heart_reasons = [f"[{r['severity']}] {r['text']}" for r in heart_read["reasons"]]
+    heart_reasons = [r for r in map(_line, heart_reasons) if r]
     if not SLOT.fullmatch(slot or ""):
         why.append(f"{slot!r} is not a slot such as 2026-12-30-pm")
     if not MINUTES_MIN <= minutes <= MINUTES_MAX:
@@ -209,9 +235,13 @@ def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
         why.append(f"{workers} workers at once: 1 to {MAX_WORKERS}")
     if not _line(words):
         why.append("no launch words: a person starts a cloud shift, in their own words")
-    if heart != "GREEN" and not _line(heart_ack):
+    unproven = heart_read is not None and str(heart_read.get("status")).upper() != heart
+    if not _line(heart_ack) and not excused and (heart != "GREEN" or unproven):
         why.append(f"Heart is {heart or 'not read'}: the human acknowledges it in their own "
-                   "words, or the shift waits")
+                   f"words, or the shift waits{_heart_said(heart_read)}")
+    if heart != "GREEN" and not heart_reasons:
+        why.append(f"Heart is {heart or 'not read'} and no reason is given: show the human "
+                   "each one, and name it with --heart-reason")
     if not shares:
         why.append("no process has a share")
     for name, share in shares.items():
@@ -252,6 +282,7 @@ def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
         "last-start": iso(now + _dt.timedelta(minutes=minutes * START_PART)),
         "review-at": iso(now + _dt.timedelta(minutes=minutes)),
         "words": _line(words), "heart": heart, "heart-ack": _line(heart_ack),
+        "heart-reasons": heart_reasons,
         "issue": issue, "max-workers": workers,
         "attention": "off" if revert["standing"] else "on",
         "attention-why": revert["why"] if revert["standing"] else "",
@@ -367,22 +398,34 @@ def _pull(url: str) -> tuple[str, str]:
 
 
 def end(state: dict, now: _dt.datetime, *, name: str, outcome: str, prs: list[str] = (),
-        note: str = "") -> dict:
-    """Close a worker, or `Refused`. A repository gets one pull request in a shift."""
+        note: str = "", tokens: int | None = None) -> dict:
+    """Close a worker, or `Refused`. A repository gets one pull request in a shift.
+    `tokens` is what its session reported, and None when that is not known: never 0."""
     _open(state)
     worker = next((w for w in live(state) if w["name"] == name), None)
     if worker is None:
         raise Refused(f"no live worker is called {name}")
     if outcome not in OUTCOMES:
         raise Refused(f"outcome {outcome!r}: one of {', '.join(OUTCOMES)}")
+    if tokens is not None and tokens <= 0:
+        raise Refused("tokens are above 0: leave them out when they are not known")
     known = dict(_pull(u) for w in state["workers"] for u in w["prs"])
     for url in prs:
         repo, _ = _pull(url)
         if known.setdefault(repo, url) != url:
             raise Refused(f"{repo} already has {known[repo]} in this shift: push to that one")
     worker.update(ended=iso(now), outcome=outcome, prs=list(dict.fromkeys(prs)),
-                  note=_line(note))
+                  note=_line(note), tokens=tokens)
     return worker
+
+
+def cost(workers: list[dict]) -> str:
+    """What these workers' sessions used, and how many of them that leaves out."""
+    known = [w["tokens"] for w in workers if w.get("tokens")]
+    if not known:
+        return "tokens not known"
+    left = len(workers) - len(known)
+    return f"{sum(known):,} tokens" + (f" and {left} worker(s) not known" if left else "")
 
 
 # --- the reflexes -------------------------------------------------------------------------
@@ -654,6 +697,8 @@ def record(state: dict, experiments: list[dict]) -> str:
         head.append(f"- issue: {state['issue']}")
     head.append(f"- launch-words: \"{state['words']}\"")
     head.append(f"- heart: {state['heart']}")
+    if state.get("heart-reasons"):   # a state from before they were kept has none
+        head += ["- heart-reasons:", *(f"  - {r}" for r in state["heart-reasons"])]
     if state["heart-ack"]:
         head += ["- heart-ack:", f"  - \"{state['heart-ack']}\""]
     head += ["- processes:", *(f"  - {p}: {v['share']}" for p, v in state["processes"].items())]
@@ -662,7 +707,9 @@ def record(state: dict, experiments: list[dict]) -> str:
         head += ["- homeostasis-turns:", *(f"  - {k}" for k in dict.fromkeys(turns))]
     ended = when(state["closed"])
     lines = ["", "## Digest", "", "Autonomic (master orchestrator) ran this shift from one cloud "
-             "session, with no watcher. It merged nothing. What it cost is not known.", "",
+             "session, with no watcher. It merged nothing.", "",
+             f"Cost: {cost(state['workers'])}. The supervising session's own use is not "
+             "counted.", "",
              "### Review table", "", "| # | Task | Process | Work | Outcome | Note |",
              "|---|---|---|---|---|---|"]
     for n, w in enumerate(state["workers"], 1):
@@ -677,7 +724,7 @@ def record(state: dict, experiments: list[dict]) -> str:
         mine = [w for w in state["workers"] if w["process"] == name]
         lines += ["", f"### Process: {label(name)} — share {proc['share']}%", "",
                   f"- {len(mine)} worker(s), {int(spent(state, name, ended))} of "
-                  f"{proc['minutes']} worker minutes"]
+                  f"{proc['minutes']} worker minutes, {cost(mine)}"]
         lines += [f"- {m['minutes']} minutes from {label(m['from'])}, which was idle"
                   for m in state["moves"] if m["to"] == name]
     lines += ["", "### Reflexes", ""]
@@ -701,11 +748,48 @@ def record(state: dict, experiments: list[dict]) -> str:
     waiting = [f"intervention {r['row']} ({r['action']})" for r in state["interventions"]]
     waiting += [f"experiment {r['id']}" for r in experiments if not r.get("ruling")]
     lines += ["", "### Yours to rule on", "",
-              *([f"- {w}" for w in waiting] or ["- nothing"])]
+              *([f"- {w}" for w in waiting] or ["- nothing"]), "",
+              "How many minutes your review took: `pyauto-brain autonomic reviewed "
+              f"{state['slot']} <minutes>`."]
     return "\n".join([*head, *lines]) + "\n"
 
 
 # --- the human's rulings ------------------------------------------------------------------
+
+def _closed(mind: Path, slot: str) -> tuple[Path, str]:
+    """(the record of a closed cloud shift, its text), or `Refused`."""
+    path = Path(mind) / "batches" / f"{slot}.md"
+    if not SLOT.fullmatch(slot) or not path.is_file():
+        raise Refused(f"no record batches/{slot}.md")
+    text = path.read_text(encoding="utf-8")
+    if not is_cloud(text):
+        raise Refused(f"{slot} is not a cloud shift: rule on it at its own review")
+    return path, text
+
+
+def _header_end(text: str) -> tuple[list[str], int]:
+    """(the record's lines, where a new line of its header goes)."""
+    lines = text.splitlines()
+    at = next(i for i, ln in enumerate(lines) if ln == "## Digest")
+    while not lines[at - 1].strip():
+        at -= 1
+    return lines, at
+
+
+def reviewed(mind: Path, slot: str, minutes: int) -> str:
+    """Write how long the human's own review of a closed cloud shift took: the line a laptop
+    record has too. `Refused` when it is there already: a second figure is a correction, and
+    a person makes it by hand."""
+    path, text = _closed(mind, slot)
+    lines, at = _header_end(text)
+    if any(ln.startswith(f"- {REVIEW_MINUTES}:") for ln in lines[:at]):
+        raise Refused(f"{slot} has its {REVIEW_MINUTES} already")
+    if minutes < 0:
+        raise Refused("minutes are 0 or more")
+    line = f"- {REVIEW_MINUTES}: {minutes}"
+    path.write_text("\n".join([*lines[:at], line, *lines[at:]]) + "\n", encoding="utf-8")
+    return line
+
 
 def rule(mind: Path, slot: str, rulings: list[tuple[str, str]], source: str) -> list[str]:
     """Write the human's rulings on one closed cloud shift: `rulings` are (row number or
@@ -714,12 +798,7 @@ def rule(mind: Path, slot: str, rulings: list[tuple[str, str]], source: str) -> 
     import _mind_writer
     import _rulings
 
-    path = Path(mind) / "batches" / f"{slot}.md"
-    if not SLOT.fullmatch(slot) or not path.is_file():
-        raise Refused(f"no record batches/{slot}.md")
-    text = path.read_text(encoding="utf-8")
-    if not is_cloud(text):
-        raise Refused(f"{slot} is not a cloud shift: rule on it at its own review")
+    path, text = _closed(mind, slot)
     if not re.fullmatch(r"chat \d{4}-\d{2}-\d{2}", source):
         raise Refused("the source is `chat YYYY-MM-DD`, the day the human said it")
     rows = {r["id"]: r for r in experiments_of(mind, slot)}
@@ -742,10 +821,7 @@ def rule(mind: Path, slot: str, rulings: list[tuple[str, str]], source: str) -> 
             added.append(f"  - {target}: {words}")
         done.append(f"{target}: {words}")
     if added:
-        lines = text.splitlines()
-        at = next(i for i, ln in enumerate(lines) if ln == "## Digest")
-        while not lines[at - 1].strip():
-            at -= 1
+        lines, at = _header_end(text)
         block = f"- {_rulings.RULINGS_KEY}:"
         have = next((i for i, ln in enumerate(lines[:at]) if ln.startswith(block)), None)
         new = added if have is not None else [block, *added]

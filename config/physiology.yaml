@@ -38,9 +38,10 @@
 # Seven processes and Autonomic. Testing is not one of them: the human confirmed on
 # 2026-12-07 that "testing" means Homeostasis (maintenance orchestrator). The human
 # approved registering Remodelling (architecture orchestrator) on 2026-12-23. On 2026-12-29
-# they asked for Digestion (software waste orchestrator), which is read-only and not live,
-# so no brief can name it and a person runs it, and for Reflection (knowledge review
-# orchestrator), the first in the knowledge domain.
+# they asked for Digestion (software waste orchestrator), which is read-only, and for Reflection (knowledge review
+# orchestrator), the first in the knowledge domain. On 2027-01-02 they had Digestion marked
+# live. The watcher has no runner for it (`_brief.NO_RUNNER`), so a person runs it from a
+# chat, or a cloud shift gives it a share, and no brief can name it.
 
 physiology:
   - name: growth
@@ -113,7 +114,7 @@ physiology:
     descriptive: software waste orchestrator
     role: "Inspects one area of the software for material that may no longer be needed and recommends what to do. It removes nothing."
     kind: process
-    status: building
+    status: live
     sources: [inspections]
     executor: review
     merge-tiers: []

@@ -75,7 +75,8 @@ In order:
    without it, and also when the read is grey, unreadable or over 6 h old
    (rulings of 2026-11-27). One exception (ruling R1): when every red and
    yellow reason is local-checkout `report only` and none names a repo its
-   named tasks or planned members touch, no `heart-ack:` is needed —
+   named tasks or planned members touch, or is about the release alone
+   (ruling of 2027-01-02; its stale reasons must be too), no `heart-ack:` is needed —
    `brief --check` writes the reason set under `## Heart`. The watcher reads
    no Heart; later picks and members keep the scoped dev-ship gate.
    **Write `expected-effects:` lines with them** (2026-08-31): one line per

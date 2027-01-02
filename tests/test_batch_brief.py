@@ -8,6 +8,7 @@ called. Fictional fixtures only.
 
 from __future__ import annotations
 
+import re
 import os
 from pathlib import Path
 
@@ -309,13 +310,13 @@ def test_r1_report_only_red_off_the_touched_repos_needs_no_ack(tmp_path, capsys)
     assert rc == 0, out
     assert "no heart-ack needed (R1)" in out
     text = brief.read_text()
-    assert "\n## Heart\n" in text and "(R1, 2026-11-17)" in text
+    assert "\n## Heart\n" in text and "(R1, 2026-11-17;" in text
     for reason in REPORT_ONLY:
         assert f"- [red] {reason}" in text
     assert f"- [stale] {STALE[0]} — rule `release-validation` — not judged" in text
     # A second check replaces the reason set rather than adding another.
     assert _check(brief, mind, capsys, *_hj(heart))[0] == 0
-    assert brief.read_text().count("(R1, 2026-11-17)") == 1
+    assert brief.read_text().count("(R1, 2026-11-17;") == 1
 
 
 def test_r1_a_report_only_yellow_needs_no_ack(tmp_path, capsys):
@@ -336,9 +337,41 @@ def test_r1_a_reason_on_a_touched_repo_still_needs_the_ack(tmp_path, capsys):
     assert "## Heart" not in brief.read_text()
 
 
+@pytest.mark.parametrize("severity", ["red", "yellow"])
+def test_a_reason_about_the_release_alone_is_recorded_and_needs_no_ack(
+        tmp_path, capsys, severity):
+    """The human's ruling of 2027-01-02."""
+    mind = _mind(tmp_path)
+    brief = _r1_brief(tmp_path, mind)
+    reason = "release validation FAILED"
+    heart = (_heart(tmp_path, [reason]) if severity == "red"
+             else _heart(tmp_path, yellow=[reason], verdict="yellow"))
+    rc, out = _check(brief, mind, capsys, *_hj(heart))
+    assert rc == 0, out
+    assert re.search(rf"- \[{severity}\] {reason} — .*not judged \(ruling of 2027-01-02\)",
+                     brief.read_text())
+
+
+@pytest.mark.parametrize("kw", [
+    {"red": ["release validation FAILED"], "stale": ["libalpha: CI status unknown"]},
+    {"red": ["release validation FAILED"], "stale": ["a reason no rule knows"]},
+    {"yellow": ["release validation FAILED"], "stale": ["a reason no rule knows"],
+     "verdict": "yellow"},
+    {"red": ["release validation FAILED", None]},     # a form it cannot read
+    {"red": []},                                      # a RED that says nothing
+    {"stale": STALE, "verdict": "yellow"},            # and a YELLOW
+])
+def test_a_release_reason_never_hides_another(tmp_path, capsys, kw):
+    mind = _mind(tmp_path)
+    brief = _r1_brief(tmp_path, mind)
+    rc, out = _check(brief, mind, capsys, *_hj(_heart(tmp_path, **kw)))
+    assert rc == 1 and "heart-ack: missing" in out
+
+
 @pytest.mark.parametrize("reason", [
-    "libgamma: open PR 9d old",                                # human-only
-    "release validation stale: source moved since rehearsal",  # release-scope
+    "libgamma: open PR 9d old",                 # human-only
+    "release push credential refused: denied",  # human-only, though it is about a release
+    "a reason no rule knows",                   # fails closed
 ])
 def test_r1_a_human_only_reason_still_needs_the_ack(tmp_path, capsys, reason):
     mind = _mind(tmp_path)

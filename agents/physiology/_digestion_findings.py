@@ -21,7 +21,7 @@ import _remodelling_findings as ledger
 import process_adaptation as pa
 from _digestion_assessment import ACT, EFFECTS, OUTCOMES, judge
 from _digestion_evidence import inspect, same
-from _remodelling_findings import KEY, STATES, Refused, digest
+from _remodelling_findings import KEY, RESULTS, STATES, Refused, digest
 
 FINDINGS_JSONL = "batches/digestion/findings.jsonl"
 CYCLES_JSONL = "batches/digestion/cycles.jsonl"
@@ -34,11 +34,8 @@ EVIDENCE = ("signal", "body", "seen_in", "cautions")
 #: A ruling may also have an `outcome`, when the human chose another than the review's.
 RULING = {"ruling", "words", "source", "day", "review"}
 RESULT = {"result", "source", "day", "measured"}
-#: What became of approved work. `reversed` is a removal that was later undone.
-RESULTS = ("shipped", "abandoned", "reversed")
 CYCLE = {KEY, "version", "repo", "area", "tip", "day", "reviewer", "files", "leads", "judged",
          "recommended", "unassessed", "not_searched"}
-_PULL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
 
 def validate(row):
@@ -247,18 +244,8 @@ def result_update(row, result, source, measured, gh=None):
         raise Refused("nothing was approved, so nothing can have come of it")
     if result == "reversed" and not any(r["result"] == "shipped" for r in row["results"]):
         raise Refused("only shipped work can be reversed")
-    match = _PULL.fullmatch(source)
-    if not match:
-        raise Refused("the source must be the pull request's URL")
-    try:
-        done = (gh or pa._gh_run)(["api", f"repos/{match[1]}/pulls/{match[2]}"])
-        pull = json.loads(done.stdout) if done.returncode == 0 else {}
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pull = {}
-    if pull.get("state") != "closed" or pull.get("merged") is not (result != "abandoned"):
-        raise Refused(f"GitHub does not say that {source} was "
-                      + ("closed unmerged" if result == "abandoned" else "merged"))
-    new = {"result": result, "source": source, "day": pull["closed_at"][:10],
+    new = {"result": result, "source": source,
+           "day": ledger.closed_pull(source, merged=result != "abandoned", gh=gh),
            "measured": measured}
     return None if new in row["results"] else {KEY: row[KEY], "results": [new]}
 

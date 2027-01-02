@@ -187,7 +187,8 @@ def _record_verb(args, mind: Path) -> int:
         return refuse(f"no {_experiments.EXPERIMENTS_JSONL} in {mind}")
     programme, question, area = args.programme, args.question, args.area
     if not (programme and question):
-        known = next((s for s in _suggest.suggest(mind) if s["id"] == args.id), None)
+        known = next((s for s in _suggest.suggest(mind) if args.id in (
+            s["id"], pa.step_id(s["programme"], pa.SELF_DIRECTED, s["id"]))), None)
         if known is None:
             return refuse(f"{args.id} is not a suggestion: give --programme and --question")
         if programme not in (None, known["programme"]):
@@ -202,8 +203,13 @@ def _record_verb(args, mind: Path) -> int:
     except ValueError as e:
         return refuse(str(e))
     text = _experiments.mind_text(mind)
-    old = _experiments.by_id(text).get(row["id"])
+    # A row recorded with the prefix twice is the same experiment, and keeps its id.
+    known = _experiments.by_id(text)
+    old = known.get(row["id"]) or next(
+        (r for r in known.values()
+         if r.get("slot") == row["slot"] and _suggest._step(r) == row["step"]), None)
     if old:
+        row.update(id=old["id"], step=old["step"])
         if old.get("ruling"):
             return refuse(f"{row['id']} has the human's ruling")
         same = all(old.get(k) == row[k] for k in ("proposed_outcome", "finding", "evidence"))

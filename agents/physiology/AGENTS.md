@@ -12,7 +12,8 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   interventions, the record and the human's rulings. State is Mind
   `batches/autonomic/<slot>.json`. Its record has `cloud-shift: yes` and never a `brief:`
   block, because the watcher would run that. `_turns` reads its maintenance turns, `batch
-  interventions` leaves its rows out of the window, and a `wrong` ruling counts everywhere.
+  interventions` counts its rows and says which they are, and a `wrong` ruling counts
+  everywhere.
 - `process_growth.py` — Growth (dev orchestrator).
 - `process_homeostasis.py` — Homeostasis (maintenance orchestrator).
 - `process_adaptation.py` — Adaptation (experiment orchestrator), phase 15c: reads
@@ -78,8 +79,8 @@ The Physiology layer (ORGANISM.md "Physiology: processes and Life") in code.
   `_reviews.py` runs them.
 - `process_digestion.py` — Digestion (software waste orchestrator): the inspections a
   brief's `digestion:` block would name (`<repo> <area> <tip>`), why each cannot run, and
-  `areas`, which lists where to look. Its status is `building`: `brief --check` refuses the
-  block, `admits` admits nothing, and a person runs it (`bin/digestion.py`). Software only.
+  `areas`, which lists where to look. `brief --check` refuses the block, as the watcher has
+  no runner for it: a person runs it (`bin/digestion.py`), or a cloud shift. Software only.
 - `_digestion_evidence.py`, `_digestion_assessment.py`, `_digestion_findings.py`,
   `_digestion_report.py` — one Digestion cycle. The first gathers evidence and judges
   nothing. The second checks a reviewer's assessment and may only hold a recommendation
@@ -157,7 +158,8 @@ code, and the watcher's tick does not call these modules for decisions yet. A br
 `process:` line (`_brief.process_of`) and the event, counter and digest tags say which
 process a shift runs as. Adaptation (experiment orchestrator) is live only as a block
 under `processes:`. Metabolism (science orchestrator) is planned and has no module.
-Digestion (software waste orchestrator) is building and no brief can run it. Autonomic (master orchestrator) is not a
+Digestion (software waste orchestrator) is live in a chat and in a cloud shift, and no
+brief can name it: the watcher has no runner for it (`_brief.NO_RUNNER`). Autonomic (master orchestrator) is not a
 process. Life names the processes running together, one cycle per shift (renamed
 2026-12-08; it was the master's name). Never write a bare `life` identifier: it
 matches `lifecycle`.
