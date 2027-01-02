@@ -115,9 +115,10 @@ bin/pyauto-brain release validate --ingest <dir> --force   # accept a YELLOW
   Heart's cached `repo_state` / `version_skew` / `ci_status` signals for the 5
   libraries (via `pyauto-heart status --json`). Definitely-bad signals (off-main
   / dirty / behind / failing CI / skew AHEAD/MISMATCH/BAD) abort **RED** (exit 3)
-  before anything is dispatched — "no point building a dirty tree". Unknowns are
-  surfaced as warnings but do not block (never silently green, never a hard
-  abort). Stage 1 reuses the cached CI conclusion; dispatching a fresh unit run
+  before anything is dispatched — "no point building a dirty tree". So does a
+  library whose checkout Heart could not read (ruled 2027-01-02). A CI conclusion
+  which is not known yet is a warning and does not block, and so is a library with
+  no checkout on this machine, as on the nightly's runner. Stage 1 reuses the cached CI conclusion; dispatching a fresh unit run
   if stale is the spec's optional path, deferred for M4's first cut.
 - **Stage 2 (rehearse)** is `rehearse.sh`'s phase-1 plan, reused verbatim via its
   `--next-plan-cmd` hook so its dispatch/poll/download/commit-shas-from-record plan stays

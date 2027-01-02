@@ -7,8 +7,11 @@ signals over the workspace config tree, folded into one `count|summary` line.
    defaults) should usually gain it too. A *recursive* key-path diff
    (top-level-only would miss nested drift, which is where it happens) over the
    shared config files in each library↔workspace pair, sub-folders such as
-   `visualize/` included. The subtrees of ``ORPHAN_OWNERS`` are not compared: a
-   `priors/` file is resolved by class path, not mirrored key by key.
+   `visualize/` and `priors/` included. PyAutoLens ships no priors of its own, so
+   those of its workspaces are compared with the ones of PyAutoGalaxy
+   (``PRIORS_FROM``). A class or parameter missing from a workspace's prior file
+   takes the library's prior, so it is a gap in what a user can read and edit, not
+   a wrong model. ``build/`` is not compared.
 
 2. **Orphan config files** (`orphan_files`): a workspace `config/**/*.yaml` with
    **no library counterpart** at the same relative path. This is the signal the
@@ -87,6 +90,9 @@ PAIRS = [
     ("PyAutoGalaxy/autogalaxy/config", "autogalaxy_workspace/config"),
     ("PyAutoLens/autolens/config", "autolens_workspace/config"),
 ]
+
+#: A library config tree without `priors/` -> the one whose priors its workspaces copy.
+PRIORS_FROM = {"PyAutoLens/autolens/config": "PyAutoGalaxy/autogalaxy/config"}
 
 # The library packages whose shipped `config/` tree is the reachability
 # reference: a workspace config file is an orphan iff no library ships one at the
@@ -180,7 +186,10 @@ def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[s
     checked out, no workspace counterpart, unparseable YAML) live here only.
     """
     records: list[tuple[str, str, list[str]]] = []
-    for lib_rel, ws_rel in pairs_of(root, gaps) if pairs is None else pairs:
+    pairs = pairs_of(root, gaps) if pairs is None else pairs
+    walks = [(lib, ws, "") for lib, ws in pairs]
+    walks += [(PRIORS_FROM[lib], ws, "priors/") for lib, ws in pairs if lib in PRIORS_FROM]
+    for lib_rel, ws_rel, only in walks:
         lib_repo, _, lib_subdir = lib_rel.partition("/")
         ws_repo, _, ws_subdir = ws_rel.partition("/")
         lib_dir = str(repo_path(root, lib_repo) / lib_subdir)
@@ -193,7 +202,7 @@ def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[s
             continue
         repo = ws_rel.split("/")[0]
         for name in sorted(_yaml_relpaths(lib_dir)):
-            if "/" in name and name.split("/")[0] in ORPHAN_OWNERS:
+            if name.startswith("build/") or not name.startswith(only):
                 continue
             lib_yaml, ws_yaml = os.path.join(lib_dir, name), os.path.join(ws_dir, name)
             if not os.path.isfile(ws_yaml):
@@ -207,6 +216,8 @@ def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[s
                         if data is None)
                 continue
             missing = key_paths(lib_data) - key_paths(ws_data)
+            # A missing section is one gap, not one more for each key inside it.
+            missing = {p for p in missing if p.rpartition(".")[0] not in missing}
             if missing:
                 records.append((repo, name, sorted(missing)))
     return records

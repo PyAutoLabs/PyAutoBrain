@@ -100,6 +100,12 @@ def test_only_fixable_dev_rules_may_file():
             assert not lane, f"{name}: a report-only class must never file"
 
 
+def test_a_checkout_heart_could_not_read_is_reported_as_a_local_checkout():
+    f = _green.classify({"severity": "stale", "heart_key": "lib_unread", "repo": "RepoA",
+                         "text": "RepoA: checkout could not be fully read (git fetch failed)"})[0]
+    assert (f["cls"], f["rule"], f["file"], f["repo"]) == ("local-checkout", "unread", False, "RepoA")
+
+
 def test_heart_per_repo_key_wins_over_the_text():
     f = _green.classify({"severity": "red", "text": "Repo: CI failure",
                          "heart_key": "lib_dirty", "repo": "Repo"})[0]

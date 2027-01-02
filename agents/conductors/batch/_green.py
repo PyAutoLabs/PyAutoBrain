@@ -119,6 +119,8 @@ RULES = [
     ("behind", "local-checkout",
      rf"^{_R}(?:: \d+ commit\(s\) behind origin$|:behind: )", "", "",
      "report only — pull when no session is using it"),
+    ("unread", "local-checkout", rf"^{_R}: checkout could not be fully read \(", "", "",
+     "report only — git failed: run the tick again"),
     ("worktree-drift", "local-checkout", r"^Worktree drift:", "", "", "report only"),
     ("manifest", "local-checkout", r"^manifest drift: ", "", "",
      "report only — the leg reads checkouts on disk, other sessions' worktrees "
@@ -146,7 +148,8 @@ _COMPILED = [(n, c, re.compile(rx), k, ln, a) for n, c, rx, k, ln, a in RULES]
 #: Heart's own per-repo keys (`repository_reasons`) — they win over the text.
 HEART_KEY_CLASS = {"lib_ci": "fixable-dev", "ws_ci": "fixable-dev",
                    "lib_branch": "local-checkout", "lib_dirty": "local-checkout",
-                   "lib_behind": "local-checkout", "open_pr": "human-only"}
+                   "lib_behind": "local-checkout", "lib_unread": "local-checkout",
+                   "open_pr": "human-only"}
 
 
 def _hf():
