@@ -554,9 +554,18 @@ that." It was read as agreeing to the suggestion.
   failed, incomplete or stale, a rehearsal to rerun, install verification, a version floor
   waiting on a release, a stale push credential check) needs no `heart-ack:`, for any brief and
   for a cloud shift. It is written into the record with the others. This widens ruling (a)
-  above, which covered one such reason in a maintenance brief.
+  above, which covered one such reason in a maintenance brief, and replaces "a release-scope
+  reason" and "release validation" in R1's list of what needs the human.
 - Every other reason is judged as before, on a fresh read only. A refused push credential and a
-  reason that no rule knows still need the human.
+  reason that no rule knows still need the human. Where a release reason is excused, each stale
+  reason must be about the release too, so a worse verdict never launches more easily.
+- A RED or YELLOW that lists no reason of its own severity needs the human. So does one with a
+  reason in a form the check cannot read.
+- A cloud shift without the human's words reads Heart itself, and a typed GREEN that the read
+  does not bear out is refused. Typed reasons excuse nothing.
+- *Limit:* Heart's published feed lists its monitoring rows among the reasons, so read from the
+  feed a Heart is hardly ever "for the release alone" and the words are still needed. It works
+  where `pyauto-heart readiness` has a fresh verdict.
 - No release gate, merge gate or the RED override changes. An unattended merge is still judged
   on its own leg 4.
 

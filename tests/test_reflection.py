@@ -437,6 +437,7 @@ def test_a_corrected_page_closes_its_finding_and_puts_the_topic_back_in_the_plan
 
 
 def test_a_result_is_what_github_says_and_a_later_review_can_reopen_it(world, tmp_path):
+    import datetime as dt
     import types
 
     cycle(world, tmp_path / "one")
@@ -444,8 +445,8 @@ def test_a_result_is_what_github_says_and_a_later_review_can_reopen_it(world, tm
     row = next(r for r in rows_of(world).values() if r["reviews"][-1]["decision"] == "recommend")
     url = "https://github.com/acme/memory/pull/7"
 
-    def says(merged):
-        pull = {"state": "closed", "merged": merged, "closed_at": "2026-12-31T12:00:00Z"}
+    def says(merged, day=ledger.today()):
+        pull = {"state": "closed", "merged": merged, "closed_at": f"{day}T12:00:00Z"}
         return lambda args: types.SimpleNamespace(returncode=0, stdout=json.dumps(pull))
 
     with pytest.raises(ledger.Refused, match="not accepted"):
@@ -457,19 +458,34 @@ def test_a_result_is_what_github_says_and_a_later_review_can_reopen_it(world, tm
                                 ("reversed", True, "only shipped work")):
         with pytest.raises(ledger.Refused, match=why):
             ledger.result_op(row, result, url, says(merged))
+    with pytest.raises(ledger.Refused, match="before the ruling"):
+        ledger.result_op(row, "shipped", url, says(True, "2025-01-01"))
     ledger.write(world / "PyAutoMind", [ledger.result_op(row, "shipped", url, says(True))])
     done = rows_of(world)[row["id"]]
-    assert done["results"][0]["day"] == "2026-12-31" and ledger.state(done) == "shipped"
+    assert done["results"][0]["day"] == ledger.today() and ledger.state(done) == "shipped"
+    other = url.replace("/7", "/8")
+    with pytest.raises(ledger.Refused, match="not abandoned"):
+        ledger.result_op(done, "abandoned", other, says(False))
+    with pytest.raises(ledger.Refused, match="shipped it"):
+        ledger.result_op(done, "reversed", url, says(True))
+    assert ledger.result_op(done, "reversed", other, says(True))
+    eve = (dt.date.fromisoformat(ledger.today()) - dt.timedelta(days=1)).isoformat()
+    assert ledger.result_op(row, "shipped", url, says(True, eve))   # BST and UTC
+    with pytest.raises(ledger.Refused, match="before the work shipped"):
+        ledger.result_op(done, "reversed", other, says(True, eve))
     assert ledger.result_op(done, "shipped", url, says(True)) is None
     # A review made since still finds the page wrong. One made before the merge does not count.
-    for day, state in (("2027-01-09", "reopened"), ("2026-12-30", "shipped")):
+    for day, state in (("2099-01-09", "reopened"), ("2026-12-30", "shipped")):
         later = {**done["reviews"][-1], "cycle": "later", "day": day}
         again = {**done, "reviews": [*done["reviews"], later]}
         assert ledger.validate(again) == [] and ledger.state(again) == state
     # The human's next word is never hidden by what became of the last one.
     for ruling, state in (("accept", "accepted"), ("decline", "declined")):
         new = {**done["rulings"][-1], "ruling": ruling, "words": "Something else."}
-        assert ledger.state({**done, "rulings": [*done["rulings"], new]}) == state
+        since = {**done, "rulings": [*done["rulings"], new]}
+        assert ledger.state(since) == state
+        with pytest.raises(ledger.Refused):   # what shipped was the acceptance before it
+            ledger.result_op(since, "reversed", other, says(True))
     assert ledger._more(done, done["reviews"][0])["results"] == []
     assert ledger.state({**done, "rulings": []})   # an odd row is read, never a crash
     del done["results"]   # a row from before results were kept

@@ -26,8 +26,8 @@ what each process would do:
 Give each repository to one process. Read Heart (`bin/pyauto-brain vitals`). If it is not
 GREEN, show every reason and ask for the human's words on them. Give each reason to
 `autonomic open` with `--heart-reason`, so that the record says what was acknowledged. Never
-write the human's words yourself. A Heart whose every reason is about the release alone needs
-no words: `open` accepts the reasons by themselves.
+write the human's words yourself. A Heart that is not GREEN for the release alone needs no
+words: without `--heart-ack`, `open` reads Heart itself and refuses any other reason.
 
 Run `autonomic open` without `--write` and show the human the plan it prints, with the tasks
 you would start. A repository that is missing needs a session that has it (`add_repo`). An

@@ -191,13 +191,17 @@ def free_slot(mind: Path, now: _dt.datetime, ref: str = "origin/main") -> str:
 
 # --- the plan -----------------------------------------------------------------------------
 
-def release_only(reasons: list[str]) -> bool:
-    """Whether every one of Heart's reasons is about the release alone: a shift releases
-    nothing, so those need no acknowledgement (AUTONOMY.md, ruling of 2027-01-02). A leading
-    `[red]` is how Heart's severity is written."""
-    parts = [re.fullmatch(r"(?:\[(\w+)\]\s*)?(.*)", r) for r in reasons]
-    return _contract.batch().release_only(
-        [{"severity": (m[1] or "red").lower(), "text": m[2]} for m in parts])
+def _heart_said(read: dict | None) -> str:
+    """What Heart said when it was read at the launch, for the human."""
+    if read is None:
+        return ""
+    reasons = [r for r in read.get("reasons") or []
+               if not _contract.batch().release_only([r])]
+    said = "; ".join(f"[{r['severity']}] {r['text']}" for r in reasons[:5])
+    more = f"; +{len(reasons) - 5} more" if len(reasons) > 5 else ""
+    return (f". Read now from {read.get('source', 'Heart')}, it is "
+            f"{str(read.get('status')).upper()}" + (f": {said}{more}" if said else "")
+            + (f" ({read['why']})" if read.get("why") else ""))
 
 
 def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
@@ -205,15 +209,23 @@ def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
          issue: str = "", workers: int = MAX_WORKERS, claims: dict | None = None,
          pulls: dict | None = None, accepted: tuple = (), missing: tuple = (),
          unclosed: tuple = (), briefs: tuple = (), revert: dict | None = None,
-         heart_reasons: tuple = ()) -> dict:
+         heart_reasons: tuple = (), heart_read: dict | None = None) -> dict:
     """The state of a new shift, or `Refused` with every reason at once.
 
     `claims` is {repo key: (repo, task)} from `active.md`; `pulls` is {repo: [url]} of open
     pull requests, or {repo: None} where they could not be read; `accepted` are the ones the
     human said to work beside; `missing` the repositories that are not checked out.
     `heart_reasons` are Heart's own, as the human was shown them: an acknowledgement that
-    does not say of what cannot be read back later."""
+    does not say of what cannot be read back later. `heart_read` is Heart read at the launch:
+    when it is not GREEN for the release alone it needs no words (AUTONOMY.md, ruling of
+    2027-01-02), and its own reasons are recorded, never ones that were typed. A GREEN that it does not
+    bear out is refused."""
     why = []
+    excused = (not _line(heart_ack) and heart_read is not None
+               and heart == str(heart_read.get("status")).upper()
+               and _contract.batch().release_read(heart_read))
+    if excused:
+        heart_reasons = [f"[{r['severity']}] {r['text']}" for r in heart_read["reasons"]]
     heart_reasons = [r for r in map(_line, heart_reasons) if r]
     if not SLOT.fullmatch(slot or ""):
         why.append(f"{slot!r} is not a slot such as 2026-12-30-pm")
@@ -223,9 +235,10 @@ def plan(*, slot: str, now: _dt.datetime, minutes: int, shares: dict[str, int],
         why.append(f"{workers} workers at once: 1 to {MAX_WORKERS}")
     if not _line(words):
         why.append("no launch words: a person starts a cloud shift, in their own words")
-    if heart != "GREEN" and not _line(heart_ack) and not release_only(heart_reasons):
+    unproven = heart_read is not None and str(heart_read.get("status")).upper() != heart
+    if not _line(heart_ack) and not excused and (heart != "GREEN" or unproven):
         why.append(f"Heart is {heart or 'not read'}: the human acknowledges it in their own "
-                   "words, or the shift waits")
+                   f"words, or the shift waits{_heart_said(heart_read)}")
     if heart != "GREEN" and not heart_reasons:
         why.append(f"Heart is {heart or 'not read'} and no reason is given: show the human "
                    "each one, and name it with --heart-reason")

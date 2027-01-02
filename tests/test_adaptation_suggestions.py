@@ -447,3 +447,24 @@ def test_the_command_takes_a_listed_question_by_its_whole_step_id(world, solo):
     run, rows = solo
     step = pa.step_id("pulse", pa.SELF_DIRECTED, found["id"])
     assert run(step, "yes") == 0 and [r["step"] for r in rows()] == [step]
+    assert run(step, "yes", "--programme", "insight", "--question", "Q?") == 1
+
+
+def test_a_row_with_its_prefix_twice_is_corrected_in_place(world, solo):
+    run, rows = solo
+    day = ("--finished", "2026-12-25T14:00:00Z")
+    assert run(SPEED_ID, "unclear", *day) == 0
+    row, = rows()
+    twice = f"pulse-self-directed-{row['step']}"
+    row.update(step=twice, id=f"{row['slot']}/{twice}")
+    (world / _experiments.EXPERIMENTS_JSONL).write_text(json.dumps(row) + "\n")
+    assert run(SPEED_ID, "yes", *day) == 1
+    assert run(SPEED_ID, "yes", *day, "--replace") == 0
+    assert [(r["id"], r["proposed_outcome"]) for r in rows()] == [(row["id"], "yes")]
+    once = {**row, "step": row["step"][len("pulse-self-directed-"):]}
+    once["id"] = f"{row['slot']}/{once['step']}"
+    (world / _experiments.EXPERIMENTS_JSONL).write_text(
+        "".join(json.dumps(r) + "\n" for r in (row, once)))
+    assert run(SPEED_ID, "yes", *day, "--replace") == 0   # the exact row comes first
+    assert {r["id"]: r["proposed_outcome"] for r in rows()} == {
+        row["id"]: "unclear", once["id"]: "yes"}

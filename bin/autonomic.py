@@ -22,8 +22,8 @@ starts the shift in their own words, and the session that supervises it uses the
 
 `open` checks the plan and refuses with every reason at once: a process that is not live, a
 repository that is missing, claimed, given twice or has an open pull request, another open
-shift, or a Heart that is not GREEN without its reasons and the human's words (none are needed when every reason is about the
-release alone). `start` refuses a second
+shift, or a Heart that is not GREEN without its reasons and the human's words (none are needed when Heart, which `open` then
+reads itself, is not GREEN for the release alone). `start` refuses a second
 writer in a repository, work past its process's share, and new work in the last quarter.
 `end` refuses a second pull request for a repository, and takes what the worker's session
 used (`--tokens`, left out when it is not known). `check` runs the health checks, and
@@ -156,6 +156,12 @@ def _claims_and_briefs(mind: Path, now) -> tuple[dict, list[str]]:
     return held["repos"], [b["name"] for b in briefs if b["dispatched"] <= now < b["review_at"]]
 
 
+def read_heart(now) -> dict:
+    """Heart, read at the launch and not taken from what was typed."""
+    import _contract
+    return _contract.batch()._green.read_heart(now=now)
+
+
 def do_open(a, mind: Path, now) -> int:
     import _rulings
     shares, repos = _pairs(a.processes), _repos(a.repos)
@@ -165,6 +171,7 @@ def do_open(a, mind: Path, now) -> int:
         slot=a.slot or cs.free_slot(mind, now), now=now, minutes=a.minutes, shares=shares,
         repos=repos, words=a.words, heart=a.heart, heart_ack=a.heart_ack, issue=a.issue,
         heart_reasons=tuple(a.heart_reason),
+        heart_read=None if a.heart_ack.strip() else read_heart(now),
         workers=a.workers, claims=claims,
         pulls={r: open_pulls(p) for r, p in found.items() if p}, accepted=tuple(a.accept_pull),
         missing=tuple(r for r, p in found.items() if p is None),

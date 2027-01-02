@@ -352,6 +352,22 @@ def test_a_reason_about_the_release_alone_is_recorded_and_needs_no_ack(
                      brief.read_text())
 
 
+@pytest.mark.parametrize("kw", [
+    {"red": ["release validation FAILED"], "stale": ["libalpha: CI status unknown"]},
+    {"red": ["release validation FAILED"], "stale": ["a reason no rule knows"]},
+    {"yellow": ["release validation FAILED"], "stale": ["a reason no rule knows"],
+     "verdict": "yellow"},
+    {"red": ["release validation FAILED", None]},     # a form it cannot read
+    {"red": []},                                      # a RED that says nothing
+    {"stale": STALE, "verdict": "yellow"},            # and a YELLOW
+])
+def test_a_release_reason_never_hides_another(tmp_path, capsys, kw):
+    mind = _mind(tmp_path)
+    brief = _r1_brief(tmp_path, mind)
+    rc, out = _check(brief, mind, capsys, *_hj(_heart(tmp_path, **kw)))
+    assert rc == 1 and "heart-ack: missing" in out
+
+
 @pytest.mark.parametrize("reason", [
     "libgamma: open PR 9d old",                 # human-only
     "release push credential refused: denied",  # human-only, though it is about a release

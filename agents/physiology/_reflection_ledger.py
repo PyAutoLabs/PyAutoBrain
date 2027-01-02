@@ -377,14 +377,26 @@ def result_op(row, result, source, gh=None):
     GitHub says whether the pull request was merged, and when."""
     if not row["rulings"] or row["rulings"][-1]["ruling"] != "accept":
         raise Refused("it was not accepted, so nothing can have come of it")
-    if result == "reversed" and not any(
-            r["result"] == "shipped" for r in row.get("results", ())):
+    ruling = row["rulings"][-1]
+    of = digest(ruling)
+    shipped = {r["source"]: r["day"] for r in row.get("results", ())
+               if r["ruling"] == of and r["result"] == "shipped"}
+    if result == "reversed" and not shipped:
         raise Refused("only shipped work can be reversed")
+    if result == "reversed" and source in shipped:
+        raise Refused("that pull request shipped it: give the one that reversed it")
+    if result == "abandoned" and shipped:
+        raise Refused("it has shipped, so it was not abandoned")
     new = {"result": result, "source": source,
-           "day": shared.closed_pull(source, merged=result != "abandoned", gh=gh),
-           "ruling": digest(row["rulings"][-1])}
+           "day": shared.closed_pull(source, merged=result != "abandoned", gh=gh), "ruling": of}
     if new in row.get("results", ()):
         return None
+    if result == "reversed" and new["day"] < max(shipped.values()):
+        raise Refused(f"it was merged on {new['day']}, before the work shipped")
+    # The human's day and GitHub's can differ by one.
+    if _dt.date.fromisoformat(new["day"]) < (_dt.date.fromisoformat(ruling["day"])
+                                             - _dt.timedelta(days=1)):
+        raise Refused(f"it was closed on {new['day']}, before the ruling of {ruling['day']}")
     return shared.op({KEY: row[KEY], "results": [new]}, FINDINGS_JSONL, UNION)
 
 

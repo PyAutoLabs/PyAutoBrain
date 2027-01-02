@@ -529,13 +529,32 @@ def closed(tmp_path, state):
 
 def test_heart_reasons_about_the_release_alone_need_no_words(tmp_path):
     """The human's ruling of 2027-01-02."""
-    gap = "release validation stale: source moved since rehearsal"
-    state = make(heart="RED", heart_reasons=(f"[red] {gap}", gap))
-    assert state["heart-reasons"]
-    for reasons in ((gap, "alpha: CI failure"), ("release push credential refused: x",),
-                    ("a reason no rule knows",)):
-        with pytest.raises(cs.Refused):
-            make(heart="RED", heart_reasons=reasons)
+    failed = {"severity": "red", "text": "release validation FAILED"}
+    stale = {"severity": "stale", "text": "release validation stale: source moved"}
+
+    def read(*reasons, **kw):
+        return {"status": "red", "age_hours": 1.0, "reasons": list(reasons), "unread": 0, **kw}
+
+    state = make(heart="RED", heart_reasons=("typed",), heart_read=read(failed, stale))
+    assert state["heart-reasons"] == [f"[red] {failed['text']}", f"[stale] {stale['text']}"]
+    other = {"severity": "stale", "text": "alpha: CI status unknown"}
+    for bad in (None, read(), read(stale), read(failed, other), read(failed, age_hours=7.0),
+                read(failed, age_hours=None), read(failed, unread=1),
+                read(failed, status="yellow"), read(failed, status="grey"),
+                read({"severity": "red", "text": "release push credential refused: x"}),
+                read({"severity": "red", "text": "a reason no rule knows"})):
+        with pytest.raises(cs.Refused, match="in their own words"):
+            make(heart="RED", heart_reasons=(failed["text"],), heart_read=bad)
+
+
+def test_a_green_that_heart_does_not_bear_out_is_refused_and_says_what_heart_said():
+    read = {"status": "red", "age_hours": 1.0, "unread": 0, "source": "published feed",
+            "reasons": [{"severity": "red", "text": "alpha: CI failure"}]}
+    with pytest.raises(cs.Refused, match=r"published feed, it is RED: \[red\] alpha: CI fail"):
+        make(heart="GREEN", heart_read=read)
+    with pytest.raises(cs.Refused, match="GREY .*offline"):
+        make(heart="GREEN", heart_read={"status": "grey", "why": "offline", "reasons": []})
+    assert make(heart="GREEN", heart_read={**read, "status": "green", "reasons": []})
 
 
 def test_the_record_says_which_heart_reasons_were_acknowledged(tmp_path):

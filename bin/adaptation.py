@@ -203,8 +203,13 @@ def _record_verb(args, mind: Path) -> int:
     except ValueError as e:
         return refuse(str(e))
     text = _experiments.mind_text(mind)
-    old = _experiments.by_id(text).get(row["id"])
+    # A row recorded with the prefix twice is the same experiment, and keeps its id.
+    known = _experiments.by_id(text)
+    old = known.get(row["id"]) or next(
+        (r for r in known.values()
+         if r.get("slot") == row["slot"] and _suggest._step(r) == row["step"]), None)
     if old:
+        row.update(id=old["id"], step=old["step"])
         if old.get("ruling"):
             return refuse(f"{row['id']} has the human's ruling")
         same = all(old.get(k) == row[k] for k in ("proposed_outcome", "finding", "evidence"))

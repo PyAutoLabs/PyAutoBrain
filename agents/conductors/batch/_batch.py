@@ -2995,6 +2995,16 @@ def release_only(reasons: list[dict]) -> bool:
         for found in map(_green.classify, reasons))
 
 
+def release_read(heart: dict) -> bool:
+    """Whether a Heart read is fresh, whole, and not GREEN for the release alone. One reason
+    at least has the severity of the verdict: a RED that lists none is not explained."""
+    status, age = str(heart.get("status") or "").lower(), heart.get("age_hours")
+    reasons = heart.get("reasons") or []
+    return (status in ("red", "yellow", "stale") and not heart.get("unread")
+            and age is not None and age <= _green.MAX_AGE_HOURS
+            and any(r.get("severity") == status for r in reasons) and release_only(reasons))
+
+
 def heart_launch(top: dict, brief: dict | None, mind: Path, a,
                  planned: dict | None = None) -> tuple[dict, list[str], list[str]]:
     """(result, errors, warnings) of Heart at a shift launch (AUTONOMY.md,
@@ -3003,10 +3013,11 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     or YELLOW, or a read that is grey, unreadable, missing or over 6 h old,
     is refused — except a fresh RED or YELLOW whose every red and yellow
     reason is local-checkout `report only` and names no repo the brief
-    touches: then `r1` is set and the reason set goes into the record
-    (`write_launch_read`). A reason about the release alone (`release_only`) is
-    recorded and never decides, in a fresh STALE read too, where it is listed in
-    `not_judged` (ruling of 2027-01-02). A shadow brief starts no worker and is
+    touches, or is about the release alone: then `r1` is set and the reason set goes into the record
+    (`write_launch_read`). A stale reason is recorded and not judged, but where a
+    release reason is excused every stale one must be about the release too. A
+    fresh STALE read for the release alone passes, with its reasons in
+    `not_judged` (`release_read`, ruling of 2027-01-02). A shadow brief starts no worker and is
     not read."""
     res = {"state": "skipped", "r1": False, "findings": [], "stale": []}
     if brief is None or _brief.is_shadow(brief):
@@ -3031,8 +3042,7 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     if status == "green":
         return res, [], []
     reasons = heart.get("reasons") or []
-    if (status == "stale" and release_only(reasons)
-            and age is not None and age <= _green.MAX_AGE_HOURS):
+    if status == "stale" and release_read(heart):
         return dict(res, r1=True, not_judged=[r["text"] for r in reasons],
                     stale=_launch_findings(heart, ("stale",))), [], []
     need = "heart-ack: missing — "
@@ -3056,6 +3066,13 @@ def heart_launch(top: dict, brief: dict | None, mind: Path, a,
     res.update(findings=findings, stale=_launch_findings(heart, ("stale",)),
                touched=sorted(touched), unresolved=unresolved)
     why = []
+    if heart.get("unread"):
+        why.append(f"{heart['unread']} reason(s) in a form that is not known")
+    if not any(f["severity"] == status for f in findings):
+        why.append(f"no {status} reason is listed")
+    if any(f["cls"] == "release-scope" for f in findings):
+        why += [f"[stale] {f['text']} ({f['cls']})" for f in res["stale"]
+                if f["cls"] != "release-scope"]
     for f in findings:
         if f["cls"] == "release-scope":
             continue

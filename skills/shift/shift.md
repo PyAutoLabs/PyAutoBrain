@@ -109,7 +109,7 @@ or if the pass failed. It acknowledges nothing: step 4 is the same with or witho
 
 When the check refuses for Heart, ask the human to acknowledge the reason set
 for this shift and write their words as `heart-ack:` (batch.md, "Go.", step 1).
-A shift with a Growth block never gets the maintenance-only stale exemption.
+A reason about the release alone needs no acknowledgement (ruling of 2027-01-02).
 Re-run the check until it passes.
 
 ## 5. Stop at Go
