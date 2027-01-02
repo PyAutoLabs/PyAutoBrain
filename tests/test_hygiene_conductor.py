@@ -421,21 +421,45 @@ def test_config_helper_recursive_key_diff(tmp_path):
     assert total == 2  # 'a.y' and 'c'
 
 
-def test_config_diff_reads_sub_folders_but_not_the_owned_ones(tmp_path):
-    """A key missing from `config/visualize/` was never reported: only the files
-    directly in `config/` were compared. `priors/` is resolved by class path."""
+def test_config_diff_reads_sub_folders_but_not_build(tmp_path):
+    """A key missing from `config/visualize/` or `config/priors/` was never reported:
+    only the files directly in `config/` were compared."""
     cfg = _load_config_helper()
     _fake_library(tmp_path, {
         "visualize/general.yaml": {"general": {"backend": 1, "dpi": 2}},
-        "priors/model.yaml": {"Model": {"x": 1}},
+        "priors/model.yaml": {"Model": {"x": {"type": 1}, "y": {"type": 1}}},
+        "priors/not_copied.yaml": {"Other": {"x": 1}},
+        "build/env.yaml": {"a": 1},
     })
     _fake_workspace(tmp_path, "autofit_workspace", {
         "visualize/general.yaml": {"general": {"backend": 1}},
-        "priors/model.yaml": {},
+        "priors/model.yaml": {"Model": {"x": {"type": 2}}, "Mine": {"z": 1}},
+        "build/env.yaml": {},
     })
     records = cfg.diff_detail(str(tmp_path))
-    assert records == [("autofit_workspace", "visualize/general.yaml", ["general.dpi"])]
-    assert [f.file for f in cfg.findings(records, [])] == ["config/visualize/general.yaml"]
+    assert records == [
+        ("autofit_workspace", "priors/model.yaml", ["Model.y", "Model.y.type"]),
+        ("autofit_workspace", "visualize/general.yaml", ["general.dpi"])]
+    assert [f.file for f in cfg.findings(records, [])] == [
+        "config/priors/model.yaml", "config/priors/model.yaml", "config/visualize/general.yaml"]
+
+
+def test_config_diff_compares_lens_priors_with_the_ones_of_the_galaxy_library(tmp_path):
+    """PyAutoLens ships no priors: its workspace copies those of PyAutoGalaxy. Only the
+    priors are compared with that library, not its other files."""
+    import yaml
+    cfg = _load_config_helper()
+    for rel, data in {
+        "PyAutoLens/autolens/config/general.yaml": {"a": 1},
+        "PyAutoGalaxy/autogalaxy/config/general.yaml": {"a": 1, "galaxy_only": 1},
+        "PyAutoGalaxy/autogalaxy/config/priors/mass/sie.yaml": {"Sie": {"x": 1, "y": 1}},
+        "autolens_workspace/config/general.yaml": {"a": 1},
+        "autolens_workspace/config/priors/mass/sie.yaml": {"Sie": {"x": 1}},
+    }.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(yaml.safe_dump(data))
+    assert cfg.diff_detail(str(tmp_path)) == [
+        ("autolens_workspace", "priors/mass/sie.yaml", ["Sie.y"])]
 
 
 def _body_map(root, *repos):

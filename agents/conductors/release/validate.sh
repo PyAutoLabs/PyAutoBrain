@@ -308,9 +308,9 @@ heart="$(resolve_heart)" || exit $?
 # evaluation MIRRORS heart/readiness.py's library + version_skew gates (same
 # signals), but is applied here as a *preflight* before any dispatch. Definitely
 # bad signals (off-main / dirty / behind / failing CI / AHEAD / MISMATCH / BAD)
-# abort RED; unknowns are surfaced as warnings but do NOT block (an unknown is
-# never silently treated as green, nor escalated to a hard abort — same
-# philosophy readiness follows).
+# abort RED, and so does a library whose checkout Heart could not read: nobody
+# knows that it is clean (the human ruled on 2027-01-02 that it holds a
+# release). A CI conclusion which is not known yet is a warning and does not block.
 preflight_json="$("$heart" status --json 2>/dev/null | LIBS="${LIBRARIES[*]}" python3 -c '
 import json, sys, os
 
@@ -324,9 +324,8 @@ blockers = []
 unknowns = []
 
 if not isinstance(snap, dict) or not snap:
-    # No usable snapshot at all — cannot confirm cleanliness; treat as unknown,
-    # not a hard abort (readiness treats a missing snapshot the same way).
-    unknowns.append("no Heart state snapshot (run `pyauto-heart tick`)")
+    # No usable snapshot at all: no checkout was read.
+    blockers.append("no Heart state snapshot (run `pyauto-heart tick`)")
     snap = {}
 
 repos = snap.get("repos", {}) or {}
@@ -334,7 +333,7 @@ repos = snap.get("repos", {}) or {}
 for lib in libs:
     body = repos.get(lib)
     if not isinstance(body, dict) or not body:
-        unknowns.append(f"{lib}: status unknown (not observed by Heart)")
+        blockers.append(f"{lib}: status unknown (not observed by Heart)")
         continue
     # Stage 1 (unit): last known CI conclusion. success = ok; a real failure
     # conclusion blocks; empty/None (in-progress/never-run) is an unknown.
@@ -347,16 +346,14 @@ for lib in libs:
     # Stage 0 (preflight): clean, on main, not behind.
     rs = body.get("repo_state", {}) or {}
     if not rs or rs.get("present") is False:
-        unknowns.append(f"{lib}: checkout not observed by Heart — not assuming clean or up-to-date")
+        blockers.append(f"{lib}: checkout not observed by Heart — not assuming clean or up-to-date")
     branch = rs.get("branch")
     if branch and branch != "main":
         blockers.append(f"{lib}: on branch {branch} (not main)")
     # A count Heart did not read must NOT be coerced to 0 and silently pass as
-    # clean — that would violate the "unknowns are never silently treated as
-    # green" invariant. Heart writes null when it could not read the checkout, so
-    # null is an unknown, like a value we cannot parse: both are surfaced as
-    # warnings (still non-blocking, per the unknown policy). Only an ABSENT key
-    # is fine (an older snapshot omits it when clean).
+    # clean. Heart writes null when it could not read the checkout, so null
+    # blocks, like a value we cannot parse. Only an ABSENT key is fine (an older
+    # snapshot omits it when clean).
     def count(keys, what, not_assuming):
         for key in keys:
             if key not in rs:
@@ -364,12 +361,12 @@ for lib in libs:
             raw = rs[key]
             if raw is None:
                 why = f" ({error})" if (error := rs.get("error")) else ""
-                unknowns.append(f"{lib}: {what} count not read by Heart{why} — not assuming {not_assuming}")
+                blockers.append(f"{lib}: {what} count not read by Heart{why} — not assuming {not_assuming}")
                 return 0
             try:
                 return int(raw)
             except (TypeError, ValueError):
-                unknowns.append(f"{lib}: {what} count unparseable ({raw!r}) — not assuming {not_assuming}")
+                blockers.append(f"{lib}: {what} count unparseable ({raw!r}) — not assuming {not_assuming}")
                 return 0
         return 0
 

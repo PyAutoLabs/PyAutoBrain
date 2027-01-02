@@ -1,7 +1,8 @@
-"""`release validate` stage 0: a count Heart could not read is said, never read as clean.
+"""`release validate` stage 0: a checkout Heart could not read holds the release.
 
 Heart writes null for a checkout git could not read. The preflight counted null as 0, so
-such a library looked clean and nobody was told. Offline: a fake `pyauto-heart` on PATH.
+such a library looked clean and nobody was told. Since the ruling of 2027-01-02 it blocks.
+Offline: a fake `pyauto-heart` on PATH.
 """
 
 from __future__ import annotations
@@ -21,12 +22,14 @@ LIB = LIBRARIES[0]
 CLEAN = {"branch": "main", "dirty_real": 0, "dirty_files": 0, "behind": 0}
 
 
-def preflight(tmp_path, repo_state):
-    """(exit code, blockers, unknowns) with `repo_state` for the first library."""
+def preflight(tmp_path, repo_state=CLEAN, conclusion="success", status=None):
+    """(exit code, blockers, unknowns) with this state for the first library, or with
+    `status` for the whole of what Heart prints."""
     repos = {lib: {"ci_status": {"conclusion": "success"}, "repo_state": CLEAN}
              for lib in LIBRARIES}
-    repos[LIB]["repo_state"] = repo_state
-    (tmp_path / "status.json").write_text(json.dumps({"repos": repos}))
+    repos[LIB] = {"ci_status": {"conclusion": conclusion}, "repo_state": repo_state}
+    (tmp_path / "status.json").write_text(
+        json.dumps({"repos": repos}) if status is None else status)
     fake = tmp_path / "bin" / "pyauto-heart"
     fake.parent.mkdir()
     fake.write_text(f'#!/usr/bin/env bash\n[ "$1" = status ] && cat "{tmp_path}/status.json"\n'
@@ -51,14 +54,32 @@ def preflight(tmp_path, repo_state):
      [f"{LIB}: behind count unparseable ('many') — not assuming up-to-date"]),
     ({"present": False},
      [f"{LIB}: checkout not observed by Heart — not assuming clean or up-to-date"]),
-    (CLEAN, []),
-    ({"branch": "main"}, []),   # an older snapshot leaves a clean count out
 ])
-def test_an_unread_count_is_an_unknown_and_does_not_block(tmp_path, repo_state, said):
-    assert preflight(tmp_path, repo_state) == (0, [], said)
+def test_a_checkout_heart_could_not_read_blocks(tmp_path, repo_state, said):
+    assert preflight(tmp_path, repo_state) == (3, said, [])
+
+
+@pytest.mark.parametrize("repo_state", [
+    CLEAN,
+    {"branch": "main"},   # an older snapshot leaves a clean count out
+])
+def test_a_clean_checkout_passes(tmp_path, repo_state):
+    assert preflight(tmp_path, repo_state) == (0, [], [])
+
+
+def test_a_ci_conclusion_not_known_yet_is_said_and_does_not_block(tmp_path):
+    assert preflight(tmp_path, conclusion=None) == (0, [], [f"{LIB}: CI conclusion unknown"])
+
+
+@pytest.mark.parametrize("status", ["", "{}", "not json"])
+def test_no_snapshot_blocks(tmp_path, status):
+    rc, blockers, _ = preflight(tmp_path, status=status)
+    assert rc == 3 and blockers[0].startswith("no Heart state snapshot")
+    assert blockers[1:] == [f"{lib}: status unknown (not observed by Heart)" for lib in LIBRARIES]
 
 
 def test_a_null_beside_a_real_fault_hides_neither(tmp_path):
     rc, blockers, unknowns = preflight(tmp_path, {**CLEAN, "dirty_real": None, "behind": 2})
-    assert rc == 3 and blockers == [f"{LIB}: 2 commit(s) behind origin"]
-    assert len(unknowns) == 1 and "dirty count not read" in unknowns[0]
+    assert rc == 3 and unknowns == []
+    assert "dirty count not read" in blockers[0]
+    assert blockers[1:] == [f"{LIB}: 2 commit(s) behind origin"]
