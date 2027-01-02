@@ -216,6 +216,8 @@ def diff_detail(root: str, pairs=None, gaps=None) -> list[tuple[str, str, list[s
                         if data is None)
                 continue
             missing = key_paths(lib_data) - key_paths(ws_data)
+            # A missing section is one gap, not one more for each key inside it.
+            missing = {p for p in missing if p.rpartition(".")[0] not in missing}
             if missing:
                 records.append((repo, name, sorted(missing)))
     return records

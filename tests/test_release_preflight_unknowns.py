@@ -22,10 +22,10 @@ LIB = LIBRARIES[0]
 CLEAN = {"branch": "main", "dirty_real": 0, "dirty_files": 0, "behind": 0}
 
 
-def preflight(tmp_path, repo_state=CLEAN, conclusion="success", status=None):
-    """(exit code, blockers, unknowns) with this state for the first library, or with
-    `status` for the whole of what Heart prints."""
-    repos = {lib: {"ci_status": {"conclusion": "success"}, "repo_state": CLEAN}
+def preflight(tmp_path, repo_state=CLEAN, conclusion="success", status=None, others=CLEAN):
+    """(exit code, blockers, unknowns) with this state for the first library and `others`
+    for the rest, or with `status` for the whole of what Heart prints."""
+    repos = {lib: {"ci_status": {"conclusion": "success"}, "repo_state": others}
              for lib in LIBRARIES}
     repos[LIB] = {"ci_status": {"conclusion": conclusion}, "repo_state": repo_state}
     (tmp_path / "status.json").write_text(
@@ -52,8 +52,6 @@ def preflight(tmp_path, repo_state=CLEAN, conclusion="success", status=None):
      [f"{LIB}: dirty count not read by Heart — not assuming clean"]),
     ({**CLEAN, "behind": "many"},
      [f"{LIB}: behind count unparseable ('many') — not assuming up-to-date"]),
-    ({"present": False},
-     [f"{LIB}: checkout not observed by Heart — not assuming clean or up-to-date"]),
 ])
 def test_a_checkout_heart_could_not_read_blocks(tmp_path, repo_state, said):
     assert preflight(tmp_path, repo_state) == (3, said, [])
@@ -65,6 +63,15 @@ def test_a_checkout_heart_could_not_read_blocks(tmp_path, repo_state, said):
 ])
 def test_a_clean_checkout_passes(tmp_path, repo_state):
     assert preflight(tmp_path, repo_state) == (0, [], [])
+
+
+@pytest.mark.parametrize("repo_state", [{"present": False}, {}])
+def test_a_runner_with_no_library_checkout_is_not_blocked(tmp_path, repo_state):
+    """The nightly's runner checks out only the Brain and Heart: blocking on a checkout
+    that is not there would stop every nightly release."""
+    assert preflight(tmp_path, repo_state, others=repo_state) == (0, [], [
+        f"{lib}: no checkout observed by Heart — not assuming clean or up-to-date"
+        for lib in LIBRARIES])
 
 
 def test_a_ci_conclusion_not_known_yet_is_said_and_does_not_block(tmp_path):

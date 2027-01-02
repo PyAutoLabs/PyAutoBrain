@@ -438,10 +438,10 @@ def test_config_diff_reads_sub_folders_but_not_build(tmp_path):
     })
     records = cfg.diff_detail(str(tmp_path))
     assert records == [
-        ("autofit_workspace", "priors/model.yaml", ["Model.y", "Model.y.type"]),
+        ("autofit_workspace", "priors/model.yaml", ["Model.y"]),
         ("autofit_workspace", "visualize/general.yaml", ["general.dpi"])]
     assert [f.file for f in cfg.findings(records, [])] == [
-        "config/priors/model.yaml", "config/priors/model.yaml", "config/visualize/general.yaml"]
+        "config/priors/model.yaml", "config/visualize/general.yaml"]
 
 
 def test_config_diff_compares_lens_priors_with_the_ones_of_the_galaxy_library(tmp_path):

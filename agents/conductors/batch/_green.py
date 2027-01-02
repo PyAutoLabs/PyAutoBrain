@@ -146,7 +146,8 @@ _COMPILED = [(n, c, re.compile(rx), k, ln, a) for n, c, rx, k, ln, a in RULES]
 #: Heart's own per-repo keys (`repository_reasons`) — they win over the text.
 HEART_KEY_CLASS = {"lib_ci": "fixable-dev", "ws_ci": "fixable-dev",
                    "lib_branch": "local-checkout", "lib_dirty": "local-checkout",
-                   "lib_behind": "local-checkout", "open_pr": "human-only"}
+                   "lib_behind": "local-checkout", "lib_unread": "local-checkout",
+                   "open_pr": "human-only"}
 
 
 def _hf():

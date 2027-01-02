@@ -9,7 +9,9 @@
 #                        signals for the 7 libraries — all clean, on main, not
 #                        behind; workspace pins not AHEAD/MISMATCH/BAD. Pure
 #                        local read; NO dispatch. Abort RED if any signal is bad
-#                        ("no point building a dirty tree").
+#                        ("no point building a dirty tree") or if git failed to
+#                        read a checkout that is there. A library with no
+#                        checkout here (the nightly's runner) is a warning.
 #   Stage 1 (unit)       reuse the same Stage-0 ci_status.conclusion signal (each
 #                        library's last known CI result); a red conclusion is a
 #                        preflight blocker. (A fresh dispatch-if-stale run is the
@@ -310,7 +312,10 @@ heart="$(resolve_heart)" || exit $?
 # bad signals (off-main / dirty / behind / failing CI / AHEAD / MISMATCH / BAD)
 # abort RED, and so does a library whose checkout Heart could not read: nobody
 # knows that it is clean (the human ruled on 2027-01-02 that it holds a
-# release). A CI conclusion which is not known yet is a warning and does not block.
+# release). Two things are warnings and do not block: a CI conclusion which is
+# not known yet, and a library with no checkout on this machine. The nightly runs
+# this where only the Brain and Heart are checked out, and there is nothing
+# uncommitted in a checkout that does not exist.
 preflight_json="$("$heart" status --json 2>/dev/null | LIBS="${LIBRARIES[*]}" python3 -c '
 import json, sys, os
 
@@ -346,7 +351,7 @@ for lib in libs:
     # Stage 0 (preflight): clean, on main, not behind.
     rs = body.get("repo_state", {}) or {}
     if not rs or rs.get("present") is False:
-        blockers.append(f"{lib}: checkout not observed by Heart — not assuming clean or up-to-date")
+        unknowns.append(f"{lib}: no checkout observed by Heart — not assuming clean or up-to-date")
     branch = rs.get("branch")
     if branch and branch != "main":
         blockers.append(f"{lib}: on branch {branch} (not main)")
