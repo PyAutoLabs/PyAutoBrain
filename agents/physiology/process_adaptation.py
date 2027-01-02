@@ -647,6 +647,15 @@ def step_id(organ: str, campaign: str, task: str) -> str:
     return f"{organ}-{campaign}-{task}"
 
 
+def bare_task(organ: str, task: str) -> str:
+    """A self-directed experiment's task, from the task or from its whole step id. Four rows
+    of 2026-12-31 have the prefix twice, so it is taken off as often as it is there."""
+    prefix = step_id(organ, SELF_DIRECTED, "")
+    while task.startswith(prefix):
+        task = task[len(prefix):]
+    return task
+
+
 def row_slug(step: str, started: str) -> str:
     """The `active.md` section (and `active/` prompt stem) of a step started
     at `started` (`YYYYMMDD-HHMM`, UTC): unique per run, so a campaign's same

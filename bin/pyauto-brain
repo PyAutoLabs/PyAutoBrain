@@ -78,6 +78,11 @@
 #                                 to try next and why, and runs nothing; record adds what a
 #                                 session outside a shift tried, so it is not repeated — 0 done,
 #                                 1 refused (bin/adaptation.py; phase 15d; never the watcher)
+#   pyauto-brain remodelling plan|list|record|rule|status|check|file|bugs ...
+#                                 (tool)      Remodelling (architecture orchestrator): one door
+#                                 to its findings, rulings and handoffs. status says what
+#                                 became of each approval (bin/remodelling.py; never the
+#                                 watcher)
 #   pyauto-brain digestion areas|inspect|check|record|list|rule|handoff|result|measures ...
 #                                 (tool)      Digestion (software waste orchestrator) by hand:
 #                                 look for software waste in one area and remember what was
@@ -209,7 +214,7 @@ declare -A PHYSIOLOGY_STATUS=(
   [metabolism]="planned"
   [adaptation]="live"
   [remodelling]="live"
-  [digestion]="building"
+  [digestion]="live"
   [reflection]="live"
   [autonomic]="building"
 )
@@ -282,7 +287,8 @@ EOF
   echo "  docs-scope <owner/repo>#<n> --prompt <p> — a docs: hygiene task merges unattended only while its PR is docs/ only"
   echo "  merge-slot take|release|status <pr-url> --task <slug> — inside a shift, a merge slot before a bare gh pr merge"
   echo "  merge-mode <prompt> [--auto] [--in-shift] — the effective level and merge mode, one line"
-  echo "  autonomic open|show|start|end|check|act|close|rule — run and record a shift from one cloud session, where no watcher runs"
+  echo "  autonomic open|show|start|end|check|act|close|rule|reviewed — run and record a shift from one cloud session, where no watcher runs"
+  echo "  remodelling | digestion | reflection | adaptation <verb> — a process by hand: its findings, your rulings, and what became of them (each has --help)"
   echo "  ral-packet park|submit|finish|status — a RAL packet: parked for the human's /go, charged, then hpc/sync act submit"
   echo "  navigator-regen check|refresh|merge-main <workspace> | pr-update <pr-url> — regenerate the navigator catalogue and run the local staleness check"
   echo
@@ -386,6 +392,9 @@ main() {
   fi
   if [[ "$sub" == "adaptation" ]]; then
     exec python3 "$BRAIN_HOME/bin/adaptation.py" "$@"
+  fi
+  if [[ "$sub" == "remodelling" ]]; then
+    exec python3 "$BRAIN_HOME/bin/remodelling.py" "$@"
   fi
   if [[ "$sub" == "digestion" ]]; then
     exec python3 "$BRAIN_HOME/bin/digestion.py" "$@"

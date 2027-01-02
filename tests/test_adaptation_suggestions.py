@@ -426,3 +426,24 @@ def test_a_dry_run_writes_nothing(solo, capsys):
 
 def test_the_suggestion_says_how_to_record_it(world):
     assert f"adaptation record {SPEED_ID} " in S.handoff(_by_id(_suggest(world))[SPEED_ID])
+
+
+def test_a_whole_step_id_is_read_as_its_task(world, monkeypatch):
+    """Four rows of 2026-12-31 have the prefix twice, so their questions were asked again."""
+    found = next(s for s in _suggest(world) if s["programme"] == "pulse")
+    prefix = pa.step_id("pulse", pa.SELF_DIRECTED, "")
+    row = _experiments.solo_row("pulse", prefix + found["id"], "Is it?", outcome="no", finding="No.",
+                      evidence=["https://github.com/acme/a/pull/1"])
+    assert row["step"] == prefix + found["id"]
+    twice = {**row, "step": prefix + row["step"]}
+    assert S._answered(found, [twice]).startswith("answered — no")
+    unclear = {**twice, "proposed_outcome": "unclear"}
+    assert S._attempts(found, [unclear]) == 1
+    assert [s["runs"] for s in S.stopping([twice, row])] == [2]
+
+
+def test_the_command_takes_a_listed_question_by_its_whole_step_id(world, solo):
+    found = next(s for s in _suggest(world) if s["programme"] == "pulse")
+    run, rows = solo
+    step = pa.step_id("pulse", pa.SELF_DIRECTED, found["id"])
+    assert run(step, "yes") == 0 and [r["step"] for r in rows()] == [step]

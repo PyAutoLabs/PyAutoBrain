@@ -40,6 +40,15 @@ bin/pyauto-brain reflection rule <id> accept --words "Yes, fix it." --source "ch
 check. Accepting a finding starts nothing: someone still makes the edit in a PyAutoMemory
 pull request.
 
+When that pull request is merged, say so. GitHub is asked whether it was:
+
+```bash
+bin/pyauto-brain reflection result <id> shipped https://github.com/<owner>/PyAutoMemory/pull/<n> --write
+```
+
+`abandoned` is for one closed unmerged and `reversed` for one that undid shipped work. A
+shipped correction is a change made, not proof that the page is now right.
+
 To ask something specific, add `--question "Is this safe for quadruply imaged quasars?"`
 to `collect`.
 

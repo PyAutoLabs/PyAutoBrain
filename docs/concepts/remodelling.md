@@ -324,6 +324,13 @@ the same assessment, with a placeholder prediction, gave the same decisions.
 - The best evidence for NSS was a fix that missed one copy. Discovery does not
   report those.
 
+## One command
+
+`bin/pyauto-brain remodelling` reaches the tools below without their paths, and finds your
+PyAutoMind checkout by itself: `plan`, `list`, `record`, `rule`, `status`, `check`, `file`
+and `bugs`. Start with `status`: it shows what became of each finding you approved, and
+which approvals nobody has filed yet.
+
 ## Remember findings and rulings
 
 A review is useful later only if its result, and what the human said about it,

@@ -1,4 +1,4 @@
-"""Digestion (software waste orchestrator) behind the process contract. It is not live."""
+"""Digestion (software waste orchestrator) behind the process contract. No brief runs it."""
 
 import subprocess
 
@@ -38,11 +38,12 @@ def test_the_contract_agrees_with_the_registry_and_cannot_merge():
     assert entry["code"] == "agents/physiology/process_digestion.py"
 
 
-def test_no_brief_can_run_it_yet(space):
+def test_no_brief_can_run_it_yet(space, monkeypatch):
     tip = git(space["library"], "rev-parse", "HEAD")
     brief = brief_of(f"library library {tip}")
-    assert any("brief.processes.digestion: not live yet" in e for e in _brief.processes_errors(brief))
+    assert any("brief.processes.digestion: the watcher cannot run it" in e for e in _brief.processes_errors(brief))
     records = [{"name": f"library library {tip}", "eligible": True, "reason": ""}]
+    monkeypatch.setitem(_physiology.PROCESSES["digestion"], "status", "building")
     assert pd.PROCESS.admits(records, brief)[:2] == ([], [(records[0]["name"], pd.NOT_LIVE)])
 
 

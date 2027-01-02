@@ -74,7 +74,7 @@ def test_a_matching_process_line_is_read_and_accepted():
      "growth but the brief has a `maintenance:` block"),
     ("  - process: metabolism\n  - goals:\n    - 1. x\n", "metabolism — not live yet"),
     ("  - process: remodelling\n  - goals:\n    - 1. x\n", "remodelling — Remodelling (architecture orchestrator) runs only as a block"),
-    ("  - process: digestion\n  - goals:\n    - 1. x\n", "digestion — not live yet"),
+    ("  - process: digestion\n  - goals:\n    - 1. x\n", "digestion — the watcher cannot run it"),
     ("  - process: reflection\n  - goals:\n    - 1. x\n", "reflection — Reflection (knowledge review orchestrator) runs only as a block"),
     ("  - process: adaptation\n  - goals:\n    - 1. x\n",
      "adaptation — Adaptation (experiment orchestrator) runs only as a block under processes:"),
@@ -98,8 +98,17 @@ def test_an_unknown_process_line_still_tags_by_the_shape():
 
 def test_the_live_processes_come_from_the_registry():
     assert _physiology.LIVE_PROCESSES == ("growth", "homeostasis", "adaptation", "remodelling",
-                                          "reflection")
+                                          "digestion", "reflection")
     assert _brief.LIVE_PROCESSES is _physiology.LIVE_PROCESSES
+
+
+def test_no_brief_may_name_a_process_the_watcher_cannot_run():
+    """Digestion is live in a chat and a cloud shift. Accepting its block would launch a
+    shift that silently does nothing with its share."""
+    assert set(_brief.NO_RUNNER) <= set(_physiology.LIVE_PROCESSES)
+    line = _brief_of("  - process: digestion\n  - goals:\n    - 1. x\n")
+    assert _brief.process_of(line) == "growth"
+    assert "the watcher cannot run it" in _brief.process_errors(line)[0]
 
 
 def test_check_refuses_a_contradicting_process_line(tmp_path):

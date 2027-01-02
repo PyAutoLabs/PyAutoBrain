@@ -2,8 +2,8 @@
 
 Two JSON Lines files in the Mind, written with the Mind writer's `jsonl-upsert`:
 
-- `batches/reflection/findings.jsonl`, one line per finding. `reviews` and `rulings`
-  only grow. A finding's state is worked out from them and never stored.
+- `batches/reflection/findings.jsonl`, one line per finding. `reviews`, `rulings` and
+  `results` only grow, and a line from before results were kept has none. A finding's state is worked out from them and never stored.
 - `batches/reflection/cycles.jsonl`, one line per review: what was read, how far the
   evidence carried each claim, and what was left. The planner reads it so that a topic
   is not reviewed again until something about it has changed.
@@ -21,17 +21,20 @@ import _remodelling_findings as shared
 from _consolidation import contains
 from _reflection_check import ACTIONS, KINDS, LEVELS, PAGE, SUPPORT
 from _reflection_memory import TOPIC, digest, flat
-from _remodelling_findings import Refused, refuse_repeat, statement
+from _remodelling_findings import RESULTS, Refused, refuse_repeat, statement
 
 FINDINGS_JSONL = "batches/reflection/findings.jsonl"
 CYCLES_JSONL = "batches/reflection/cycles.jsonl"
 VERSION = 1
 KEY = "id"
-UNION = ("reviews", "rulings")
+UNION = ("reviews", "rulings", "results")
 FIELDS = {KEY, "version", "topic", "kind", "says", *UNION}
 REVIEW = {"cycle", "day", "author", "reviewer", "decision", "why", "infers", "basis",
           "evidence", "consequence", "confidence", "action", "page", "proposal"}
 RULING = {"ruling", "words", "source", "day", "review", "seen"}
+#: What became of an accepted finding. `ruling` names the acceptance it came from, so that
+#: a later ruling is not hidden by it.
+RESULT = {"result", "source", "day", "ruling"}
 CYCLE = {KEY, "version", "topic", "question", "day", "commit", "fingerprint", "basis",
          "author", "reviewer", "read", "claims", "findings", "missed", "unchecked",
          "left_out", "cost"}
@@ -73,6 +76,14 @@ def _ruling_ok(ruling):
     )
 
 
+def _result_ok(result):
+    return (
+        isinstance(result, dict) and set(result) == RESULT and result["result"] in RESULTS
+        and bool(_DAY.fullmatch(str(result["day"])))
+        and all(isinstance(result[k], str) and result[k] for k in ("source", "ruling"))
+    )
+
+
 def _faults(row, expected, checks):
     if not isinstance(row, dict):
         return ["not an object"]
@@ -85,6 +96,8 @@ def _faults(row, expected, checks):
 
 def validate(row):
     """Problems with one finding's row, none when it may be written."""
+    if isinstance(row, dict):
+        row = {"results": [], **row}
     return _faults(row, FIELDS, lambda r: {
         "topic": isinstance(r["topic"], str) and TOPIC.fullmatch(r["topic"]),
         "kind": r["kind"] in tuple(KINDS),
@@ -92,6 +105,7 @@ def validate(row):
         "reviews": isinstance(r["reviews"], list) and r["reviews"]
         and all(map(_review_ok, r["reviews"])),
         "rulings": isinstance(r["rulings"], list) and all(map(_ruling_ok, r["rulings"])),
+        "results": isinstance(r["results"], list) and all(map(_result_ok, r["results"])),
         KEY: _passages(r["says"]) and r[KEY] == finding_id(r["topic"], r["kind"], r["says"]),
     })
 
@@ -160,8 +174,16 @@ def standing(row, memory):
 
 def state(row, memory=None):
     """`awaiting-ruling`, `accepted`, `deferred`, `declined`, `reopened`, or the last
-    review's decision when it asks for nothing. With Memory at hand, `changed` when the
-    words it was about are no longer on the page."""
+    review's decision when it asks for nothing. `shipped`, `abandoned` or `reversed` once
+    the work has a result, until the human rules again or a review made since recommends
+    a change. With Memory at hand, `changed` when the words it was about are no longer on
+    the page."""
+    if row.get("results") and row["rulings"] \
+            and row["results"][-1]["ruling"] == digest(row["rulings"][-1]):
+        last, latest = row["results"][-1], row["reviews"][-1]
+        since = latest["day"] >= last["day"] \
+            and digest(latest) != row["rulings"][-1]["review"]
+        return "reopened" if since and latest["decision"] == "recommend" else last["result"]
     if memory is not None and not standing(row, memory):
         return "changed"
     if row["rulings"]:
@@ -213,7 +235,7 @@ def _leave(row, finding, memory):
 def _more(row, review):
     """The row that adds one review to a finding on record. It names the finding in full,
     as this Mind checkout may not have it yet."""
-    return {**row, "reviews": [review], "rulings": []}
+    return {**row, "reviews": [review], "rulings": [], "results": []}
 
 
 def compare(outcome, rows, memory):
@@ -348,6 +370,22 @@ def ruling_op(row, ruling, words, source, day=None, gh=None):
         return None
     refuse_repeat(row, new, chat)
     return shared.op({KEY: row[KEY], "rulings": [new]}, FINDINGS_JSONL, UNION)
+
+
+def result_op(row, result, source, gh=None):
+    """The op that says what became of an accepted finding, or None when it is recorded.
+    GitHub says whether the pull request was merged, and when."""
+    if not row["rulings"] or row["rulings"][-1]["ruling"] != "accept":
+        raise Refused("it was not accepted, so nothing can have come of it")
+    if result == "reversed" and not any(
+            r["result"] == "shipped" for r in row.get("results", ())):
+        raise Refused("only shipped work can be reversed")
+    new = {"result": result, "source": source,
+           "day": shared.closed_pull(source, merged=result != "abandoned", gh=gh),
+           "ruling": digest(row["rulings"][-1])}
+    if new in row.get("results", ()):
+        return None
+    return shared.op({KEY: row[KEY], "results": [new]}, FINDINGS_JSONL, UNION)
 
 
 def today():

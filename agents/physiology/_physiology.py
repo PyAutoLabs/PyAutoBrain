@@ -85,7 +85,7 @@ PROCESSES = {
         'display': 'Digestion',
         'descriptive': 'software waste orchestrator',
         'kind': 'process',
-        'status': 'building',
+        'status': 'live',
         'executor': 'review',
         'merge_tiers': (),
         'sources': ('inspections',),
@@ -121,7 +121,7 @@ PROCESSES = {
     },
 }
 #: The live processes: the values a brief's `process:` line may take.
-LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation', 'remodelling', 'reflection')
+LIVE_PROCESSES = ('growth', 'homeostasis', 'adaptation', 'remodelling', 'digestion', 'reflection')
 # physiology_sync:end
 
 

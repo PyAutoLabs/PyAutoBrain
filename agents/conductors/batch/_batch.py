@@ -1290,7 +1290,9 @@ def calibrate(mind: Path) -> dict:
     """Every `batches/*.md` record with a numeric `review-minutes-actual:`:
     per shift budget, forecast, actual and ratios; overall medians; and the
     minutes per PR of each tier, counted only from shifts whose PRs are all one
-    tier — a mixed shift's minutes cannot be split between tiers."""
+    tier — a mixed shift's minutes cannot be split between tiers. Cloud shifts are left
+    out."""
+    import _rulings  # noqa: E402 — agents/physiology, on the path via _brief
     rows, no_actual = [], []
     for path in sorted((Path(mind) / "batches").glob("*.md")):
         if path.name == "AGENTS.md":
@@ -1299,6 +1301,8 @@ def calibrate(mind: Path) -> dict:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if _rulings.is_cloud_record(text):
+            continue   # it has no brief, so no budget or forecast to hold its minutes to
         row = calibration_record(path, text)
         if row:
             rows.append(row)
@@ -1537,6 +1541,7 @@ def interventions_report(mind: Path) -> dict:
     mind = Path(mind)
     records = _rulings.read_records(mind)
     cloud = [r["name"] for r in records if r["cloud"] and r["table"]["rows"]]
+    cloud_judged = 0
     by_reflex: dict[str, int] = {}
     by_action: dict[str, int] = {}
     by_ruling = {k: 0 for k in _rulings.RULINGS + (_rulings.UNJUDGED,)}
@@ -1544,8 +1549,6 @@ def interventions_report(mind: Path) -> dict:
     drafts: dict[str, dict] = {}
     real_shifts: set[str] = set()
     for rec in records:
-        if rec["cloud"]:   # another supervisor: never evidence for the watcher's window
-            continue
         table = rec["table"]
         errors += [f"{rec['name']}: {e}" for e in rec["errors"]]
         if table["more"] or table["too_large"]:
@@ -1568,6 +1571,7 @@ def interventions_report(mind: Path) -> dict:
                 unjudged.append(f"{rec['name']} row {n}")
             elif not shadow:
                 real_shifts.add(rec["name"])
+                cloud_judged += rec["cloud"]
             reflex = row.get("reflex") or "?"
             by_reflex[reflex] = by_reflex.get(reflex, 0) + 1
             for act in _rulings.actions_of(row) or ["?"]:
@@ -1575,7 +1579,7 @@ def interventions_report(mind: Path) -> dict:
             draft = (row.get("draft") or "").strip()
             rows_out.append({"record": rec["name"], "row": n, "reflex": reflex,
                              "action": row.get("action", ""), "draft": draft,
-                             "ruling": ruling, "shadow": shadow})
+                             "ruling": ruling, "shadow": shadow, "cloud": rec["cloud"]})
             if draft:
                 d = drafts.setdefault(draft, {"path": draft, "shifts": []})
                 if rec["name"] not in d["shifts"]:
@@ -1631,6 +1635,7 @@ def interventions_report(mind: Path) -> dict:
                       "wrong_max": THRESHOLD_WRONG_MAX, "asked_max": THRESHOLD_ASKED_MAX,
                       "glance_drafts": THRESHOLD_GLANCE_DRAFTS, "all_judged": True,
                       "real_shifts": sorted(real_shifts), "glance": glance,
+                      "cloud_judged": cloud_judged,
                       "met": not missing, "missing": missing},
         "revert": _rulings.revert_standing(records),
     }
@@ -1645,8 +1650,9 @@ def interventions_lines(rep: dict) -> list[str]:
     if rep["shifts"]:
         out.append(f"shifts: {', '.join(rep['shifts'])}")
     if rep["cloud"]:
-        out.append("cloud shifts with an intervention, not counted here: "
-                   + ", ".join(rep["cloud"]))
+        out.append("of these, cloud shifts (one chat supervised, no watcher): "
+                   + ", ".join(rep["cloud"]) + f"; {rep['threshold']['cloud_judged']} judged "
+                   "row(s) from them")
     out += [f"by reflex: {counts(rep['by_reflex'])}",
             f"by action: {counts(rep['by_action'])}",
             f"by ruling: {counts(rep['by_ruling'])}"]

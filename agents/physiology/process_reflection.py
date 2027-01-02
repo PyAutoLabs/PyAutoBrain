@@ -53,6 +53,9 @@ TOPICS_KEY = "topics"
 LIBRARY = "PyAutoMemory"
 #: A topic nobody has touched is worth another look after this long, as the field moves.
 STALE_DAYS = 365
+#: For this long after a review whose findings the human accepted, its topic waits behind
+#: the others.
+CORRECTED_DAYS = 90
 #: With this many recommendations waiting, more reviews only lengthen the queue.
 BACKLOG = 12
 PACK, REVIEW, SECOND, OUTCOME, REPORT = (
@@ -178,8 +181,11 @@ def plan(memory, rows: dict, cycles: dict, day: str) -> tuple[list[dict], dict]:
 
     The order comes from counts alone: how many pages rely on the topic, how much
     evidence was filed under it that its page does not use, and whether anyone has
-    reviewed it. It says where a review could matter, not where the science is wrong."""
+    reviewed it. A topic whose last review the human has just accepted comes after the
+    others: what changed is most likely that correction. It says where a review could
+    matter, not where the science is wrong."""
     last, ranked, rested = last_cycles(cycles), [], {}
+    fixed = corrected(rows, last, day)
     for row in memory_reader.survey(memory):
         topic = row["topic"]
         why = topic_reason(memory, topic, last, day)
@@ -190,11 +196,26 @@ def plan(memory, rows: dict, cycles: dict, day: str) -> tuple[list[dict], dict]:
         points = min(reach, 10) + 2 * min(fresh, 10) + (0 if seen else 5)
         because = [f"{reach} pages rely on it",
                    f"{fresh} papers with findings are filed under it and not on the page",
-                   f"changed since its review on {last[topic]['day']}" if seen
+                   f"changed since its review on {last[topic]['day']}" + (
+                       ", whose corrections you accepted" if topic in fixed else "") if seen
                    else "never reviewed"]
         ranked.append({**row, "points": points, "because": because})
-    ranked.sort(key=lambda r: (-r["points"], r["topic"]))
+    ranked.sort(key=lambda r: (r["topic"] in fixed, -r["points"], r["topic"]))
     return ranked, rested
+
+
+def corrected(rows: dict, last: dict, day: str) -> set[str]:
+    """The topics whose latest review gave a finding the human accepted, for
+    `CORRECTED_DAYS` after that review."""
+    today, out = _dt.date.fromisoformat(day), set()
+    for topic, cycle in last.items():
+        age = (today - _dt.date.fromisoformat(cycle["day"])).days
+        if age < CORRECTED_DAYS and any(
+                rows[i]["rulings"] and rows[i]["rulings"][-1]["ruling"] == "accept"
+                and rows[i]["rulings"][-1]["day"] >= cycle["day"]
+                for i in cycle["findings"] if i in rows):
+            out.add(topic)
+    return out
 
 
 # --- one cycle, in one folder --------------------------------------------------------
@@ -340,7 +361,11 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--words", required=True)
     r.add_argument("--source", required=True, help="a comment URL, or `chat YYYY-MM-DD`")
     r.add_argument("--day")
-    for one in (p, r):
+    done = verbs.add_parser("result", help="record what became of an accepted finding")
+    done.add_argument("id")
+    done.add_argument("result", choices=ledger.RESULTS)
+    done.add_argument("source", help="the pull request's URL. GitHub is asked what became of it")
+    for one in (p, r, done):
         one.add_argument("--write", action="store_true", help="update the Mind's files")
     verbs.add_parser("list", help="every finding and its state")
     return parser
@@ -478,6 +503,13 @@ def main(argv=None) -> int:
             ledger.write(mind, [op] if op else [], save=args.write)
             print("nothing new" if op is None else
                   "ruling written" if args.write else "a ruling to write (use --write)")
+        elif args.verb == "result":
+            if args.id not in rows:
+                raise ledger.Refused(f"no finding {args.id}")
+            op = ledger.result_op(rows[args.id], args.result, args.source)
+            ledger.write(mind, [op] if op else [], save=args.write)
+            print("nothing new" if op is None else
+                  "result written" if args.write else "a result to write (use --write)")
         else:
             for key, row in rows.items():
                 latest = row["reviews"][-1]

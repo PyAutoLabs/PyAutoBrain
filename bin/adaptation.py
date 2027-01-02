@@ -187,7 +187,8 @@ def _record_verb(args, mind: Path) -> int:
         return refuse(f"no {_experiments.EXPERIMENTS_JSONL} in {mind}")
     programme, question, area = args.programme, args.question, args.area
     if not (programme and question):
-        known = next((s for s in _suggest.suggest(mind) if s["id"] == args.id), None)
+        known = next((s for s in _suggest.suggest(mind) if args.id in (
+            s["id"], pa.step_id(s["programme"], pa.SELF_DIRECTED, s["id"]))), None)
         if known is None:
             return refuse(f"{args.id} is not a suggestion: give --programme and --question")
         if programme not in (None, known["programme"]):

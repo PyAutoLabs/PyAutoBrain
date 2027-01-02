@@ -60,6 +60,11 @@ STATES = {"approve": "approved", "defer": "deferred", "decline": "declined"}
 REOPEN = {"approve": "never", "defer": "any-cost", "decline": "correction"}
 REOPEN_KINDS = {"any-cost": COSTS, "correction": COSTS[:1], "never": ()}
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+#: What became of approved work, in the ledgers that keep it (Digestion's and
+#: Reflection's). `reversed` is a change that was later undone. This ledger keeps none:
+#: `_remodelling_handoff.py status` reads it from the Mind's own prompts and records.
+RESULTS = ("shipped", "abandoned", "reversed")
+_PULL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
 
 class Refused(ValueError):
@@ -450,6 +455,22 @@ def refuse_repeat(row, new, chat):
             not chat or pa._norm(old["words"]) == pa._norm(new["words"])
         ):
             raise Refused("that statement is already recorded: a new ruling needs new words")
+
+
+def closed_pull(source, merged, gh=None):
+    """The day GitHub says this pull request was merged, or closed without being merged."""
+    match = _PULL.fullmatch(source)
+    if not match:
+        raise Refused("the source must be the pull request's URL")
+    try:
+        done = (gh or pa._gh_run)(["api", f"repos/{match[1]}/pulls/{match[2]}"])
+        pull = json.loads(done.stdout) if done.returncode == 0 else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pull = {}
+    if pull.get("state") != "closed" or pull.get("merged") is not merged:
+        raise Refused(f"GitHub does not say that {source} was "
+                      + ("merged" if merged else "closed unmerged"))
+    return pull["closed_at"][:10]
 
 
 def ruling_update(row, ruling, words, source, day=None, reopen_on=None, gh=None):

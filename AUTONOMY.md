@@ -1909,13 +1909,27 @@ itself, and every shift that has one, is unchanged.
 - **What it may do about a problem.** `pause`, `resume`, `drop`, `cap`, `kill` and `stop`
   (amendment A1, never `add`), at most three times, each one recorded for the human to rule
   on. A revert that stands holds here too, and a `wrong` ruling here holds on the laptop.
-  These rows never count toward the window that phase 7 is ruled on.
+  (These rows were at first left out of the window that phase 7 is ruled on: see the
+  amendment of 2027-01-02.)
 - **What it may never do.** The never-list above stands whole. In addition it merges
   nothing at any tier, and it acknowledges, overrides and releases nothing.
 
 *Revert condition for this amendment:* a cloud shift that merges, releases or acknowledges
 Heart, or that starts without a person's words, retires the cloud mode until the human
 grants it again.
+
+**Amendment — 2027-01-02, a cloud shift's interventions count.** Told that giving Autonomic
+more freedom needs 10 judged interventions, that it has 2, and that cloud shifts are left
+out although every shift since 23 December was one, the human answered: "yes, file all three
+as draft prompts and also do the 7 improvements you suggested".
+
+- `batch interventions` now counts the rows of a cloud shift toward the proposed phase 7b
+  threshold, as rows and as real shifts, and says how many are from cloud shifts.
+- The supervisors differ: a chat that sees everything, against a session the watcher starts
+  for one anomaly. So whoever rules on phase 7b reads that split, and may set the cloud rows
+  aside.
+- The threshold itself is unchanged, and it is still only reported. This grants no new
+  action to either supervisor.
 
 ## Human override for Heart RED (development only)
 

@@ -475,9 +475,17 @@ def _closed(s: dict, entries: list[dict], active: set[str]) -> str:
     return ""
 
 
+def _step(row: dict) -> str:
+    step, organ = str(row.get("step") or ""), str(row.get("programme") or "")
+    prefix = pa.step_id(organ, SELF_DIRECTED, "")
+    return prefix + pa.bare_task(organ, step) if step.startswith(prefix) else step
+
+
 def _history(rows: list[dict], step_prefix: str) -> list[dict]:
-    """Experiment rows whose step starts so, oldest first."""
-    return sorted((r for r in rows if str(r.get("step") or "").startswith(step_prefix)),
+    """Experiment rows whose step starts so, oldest first. A step with its prefix twice is
+    read as if it had it once (`process_adaptation.bare_task`)."""
+    rows = [{**r, "step": _step(r)} for r in rows]
+    return sorted((r for r in rows if r["step"].startswith(step_prefix)),
                   key=lambda r: str(r.get("started") or r.get("slot") or ""))
 
 
@@ -509,7 +517,7 @@ def _answered(s: dict, rows: list[dict]) -> str:
 
 def _attempts(s: dict, rows: list[dict]) -> int:
     step = pa.step_id(s["programme"], SELF_DIRECTED, s["id"])
-    return len(_said([r for r in rows if r.get("step") == step]))
+    return len(_said([r for r in _history(rows, step) if r["step"] == step]))
 
 
 def stopping(rows: list[dict]) -> list[dict]:

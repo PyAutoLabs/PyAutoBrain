@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """pyauto-brain autonomic open --minutes N --processes growth=50,homeostasis=20
     --repos growth=RepoA,RepoB --repos homeostasis=RepoC --words "<the human's words>"
-    --heart GREEN|YELLOW|RED|STALE [--heart-ack "<their words>"] [--issue <url>]
+    --heart GREEN|YELLOW|RED|STALE [--heart-reason "<one of Heart's reasons>"]...
+    [--heart-ack "<their words>"] [--issue <url>]
     [--accept-pull <url>] [--workers N] [--slot S] [--write]
 pyauto-brain autonomic show
 pyauto-brain autonomic start <worker> --process P --task T --minutes N [--repo R]
     [--reviewer] [--path <worktree>]... [--key <finding>] [--borrow <idle process>]
 pyauto-brain autonomic end <worker> --outcome done|partial|blocked|obsolete
-    [--pr <url>] [--note "..."]
+    [--pr <url>] [--tokens N] [--note "..."]
 pyauto-brain autonomic check [--wait N]
 pyauto-brain autonomic act <problem> pause|resume|drop|cap|kill|stop [<target>]
     --why "..." [--minutes N] [--draft <path>]
 pyauto-brain autonomic close [--write]
 pyauto-brain autonomic rule <slot> --source "chat YYYY-MM-DD" <row or experiment>=<words> ...
+pyauto-brain autonomic reviewed <slot> <minutes>
 
 Autonomic (master orchestrator) in one cloud session, where no watcher runs. A person
 starts the shift in their own words, and the session that supervises it uses these verbs
@@ -20,13 +22,15 @@ starts the shift in their own words, and the session that supervises it uses the
 
 `open` checks the plan and refuses with every reason at once: a process that is not live, a
 repository that is missing, claimed, given twice or has an open pull request, another open
-shift, or a Heart that is not GREEN without the human's words. `start` refuses a second
+shift, or a Heart that is not GREEN without its reasons and the human's words. `start` refuses a second
 writer in a repository, work past its process's share, and new work in the last quarter.
-`end` refuses a second pull request for a repository. `check` runs the health checks, and
+`end` refuses a second pull request for a repository, and takes what the worker's session
+used (`--tokens`, left out when it is not known). `check` runs the health checks, and
 with `--wait` it returns at the first new problem, at the end of new work, at the end of the
 shift, or after N minutes. `act` takes one steering action about a problem `check`
 reported. `close` writes the shift's one record. `rule` writes what the human said about its
 interventions and experiments: an intervention takes right, wrong or asked.
+`reviewed` writes how many minutes the human says their review took.
 
 It merges, pushes and commits nothing. The state is `batches/autonomic/<slot>.json` in the
 Mind: commit and push it with each change, because a lost container takes the rest. `open`
@@ -159,6 +163,7 @@ def do_open(a, mind: Path, now) -> int:
     state = cs.plan(
         slot=a.slot or cs.free_slot(mind, now), now=now, minutes=a.minutes, shares=shares,
         repos=repos, words=a.words, heart=a.heart, heart_ack=a.heart_ack, issue=a.issue,
+        heart_reasons=tuple(a.heart_reason),
         workers=a.workers, claims=claims,
         pulls={r: open_pulls(p) for r, p in found.items() if p}, accepted=tuple(a.accept_pull),
         missing=tuple(r for r, p in found.items() if p is None),
@@ -176,6 +181,10 @@ def do_open(a, mind: Path, now) -> int:
 def _show(state: dict, now) -> None:
     print(f"{state['slot']}: {state['started']} to {state['review-at']}, new work until "
           f"{state['last-start']}, {state['max-workers']} workers at once")
+    if state.get("heart-reasons"):
+        print(f"  Heart was {state['heart']} at the start:")
+        for reason in state["heart-reasons"]:
+            print(f"    - {reason}")
     if state["attention"] != "on":
         print(f"  Autonomic only reports: {state['attention-why']}")
     for name, proc in state["processes"].items():
@@ -246,8 +255,12 @@ def do_step(a, mind: Path, slot: str, now) -> int:
                  repos=a.repo, paths=paths, keys=tuple(a.key), borrow=a.borrow,
                  reviewer=a.reviewer)
         print(f"started {a.name}")
+        if a.reviewer and not paths:
+            print("  it has no --path: if it changes a file in a worktree, `check` reads that "
+                  "as a second writer")
     elif a.verb == "end":
-        cs.end(state, now, name=a.name, outcome=a.outcome, prs=a.pr, note=a.note)
+        cs.end(state, now, name=a.name, outcome=a.outcome, prs=a.pr, note=a.note,
+               tokens=a.tokens)
         print(f"ended {a.name}")
     else:
         row = cs.act(state, now, problem=a.problem, action=a.action, target=a.target,
@@ -289,6 +302,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--repos", action="append", default=[])
     p.add_argument("--words", required=True)
     p.add_argument("--heart", required=True, choices=("GREEN", "YELLOW", "RED", "STALE"))
+    p.add_argument("--heart-reason", action="append", default=[],
+                   help="one reason Heart gives, as the human was shown it; repeat for each")
     p.add_argument("--heart-ack", default="")
     p.add_argument("--issue", default="")
     p.add_argument("--accept-pull", action="append", default=[])
@@ -311,6 +326,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("name")
     p.add_argument("--outcome", required=True, choices=cs.OUTCOMES[:-1])
     p.add_argument("--pr", action="append", default=[])
+    p.add_argument("--tokens", type=int, help="what its session reported using")
     p.add_argument("--note", default="")
     p = sub.add_parser("check")
     p.add_argument("--wait", type=float, default=0)
@@ -328,6 +344,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("record")
     p.add_argument("--source", required=True)
     p.add_argument("rulings", nargs="+")
+    p = sub.add_parser("reviewed")
+    p.add_argument("record")
+    p.add_argument("minutes", type=int)
     return ap
 
 
@@ -347,6 +366,10 @@ def main(argv=None) -> int:
                 raise cs.Refused("each ruling is <row or experiment>=<the human's words>")
             for line in cs.rule(mind, a.record, pairs, a.source):
                 print(line)
+            print("commit and push batches/")
+            return 0
+        if a.verb == "reviewed":
+            print(cs.reviewed(mind, a.record, a.minutes))
             print("commit and push batches/")
             return 0
         slot = _slot(mind, a.slot)

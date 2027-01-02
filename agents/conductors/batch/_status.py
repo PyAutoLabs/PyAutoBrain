@@ -74,6 +74,7 @@ PROCESS_LABEL = {
     'homeostasis': 'Homeostasis (maintenance orchestrator)',
     'adaptation': 'Adaptation (experiment orchestrator)',
     'remodelling': 'Remodelling (architecture orchestrator)',
+    'digestion': 'Digestion (software waste orchestrator)',
     'reflection': 'Reflection (knowledge review orchestrator)',
 }
 # physiology_sync:end

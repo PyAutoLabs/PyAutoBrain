@@ -73,8 +73,10 @@ def test_a_plan_splits_the_worker_time_and_keeps_the_last_quarter():
     ({"words": " "}, "in their own words"),
     ({"heart": "YELLOW"}, "Heart is YELLOW"),
     ({"heart": "RED"}, "Heart is RED"),
+    ({"heart": "RED", "heart_ack": "Go"}, "no reason is given"),
+    ({"heart": "RED", "heart_ack": "Go", "heart_reasons": (" ",)}, "no reason is given"),
     ({"shares": {"growth": 80, "homeostasis": 30}}, "above 100%"),
-    ({"shares": {"growth": 50, "homeostasis": 20, "digestion": 10}}, "its status is building"),
+    ({"shares": {"growth": 50, "homeostasis": 20, "metabolism": 10}}, "its status is planned"),
     ({"repos": {"growth": ["alpha"], "homeostasis": ["Alpha"]}}, "one writer each"),
     ({"repos": {"growth": ["PyAutoMind"]}}, "only the supervisor writes it"),
     ({"claims": {"beta": ("beta", "other-task")}}, "claimed by `other-task`"),
@@ -93,11 +95,12 @@ def test_a_plan_that_cannot_work_is_refused(change, reason):
 def test_every_reason_is_given_at_once():
     with pytest.raises(cs.Refused) as error:
         make(words="", heart="RED", missing=("gamma",))
-    assert len(str(error.value).splitlines()) == 3
+    assert len(str(error.value).splitlines()) == 4
 
 
 def test_the_human_can_say_to_work_beside_a_pull_request_or_a_yellow_heart():
-    state = make(pulls={"alpha": [PR]}, accepted=(PR,), heart="YELLOW", heart_ack="I know, go")
+    state = make(pulls={"alpha": [PR]}, accepted=(PR,), heart="YELLOW", heart_ack="I know, go",
+                 heart_reasons=("alpha: CI failure",))
     assert state["heart-ack"] == "I know, go"
 
 
@@ -287,12 +290,13 @@ def test_the_watcher_finds_no_brief_in_an_open_or_closed_cloud_shift(tmp_path):
     assert cs.free_slot(mind, T0) == "2026-12-30-pm3"
 
 
-def test_its_turns_count_and_its_interventions_stay_out_of_the_window(tmp_path):
+def test_its_turns_count_and_its_interventions_are_counted_as_a_cloud_shifts(tmp_path):
     import _batch
     mind = _mind(tmp_path, {f"batches/{SLOT}.md": cs.record(finished(), [])})
     assert _turns.waits(_turns.read_records(mind))["noise"]["turns"] == 1
     rep = _batch.interventions_report(mind)
-    assert rep["rows"] == [] and rep["cloud"] == [SLOT]
+    assert [r["cloud"] for r in rep["rows"]] == [True] and rep["cloud"] == [SLOT]
+    assert rep["threshold"]["judged"] == _batch.THRESHOLD_JUDGED and not rep["threshold"]["met"]
     assert any(SLOT in line for line in _batch.interventions_lines(rep))
 
 
@@ -511,3 +515,62 @@ def test_start_keeps_every_path_and_check_finds_it_through_a_symlink(tmp_path, m
     linked = str(tmp_path / "link" / "second")
     state["workers"][0]["paths"] = [linked]
     assert set(cs.gather(state, {"alpha": alpha}, mind)["trees"]) == {str(alpha), linked}
+
+
+# --- what was acknowledged, what it cost, and the human's minutes -------------------------------
+
+def closed(tmp_path, state):
+    (tmp_path / "batches").mkdir(exist_ok=True)
+    state["closed"] = cs.iso(at(60))
+    path = tmp_path / "batches" / f"{SLOT}.md"
+    path.write_text(cs.record(state, []), encoding="utf-8")
+    return path
+
+
+def test_the_record_says_which_heart_reasons_were_acknowledged(tmp_path):
+    state = make(heart="RED", heart_ack="Go", heart_reasons=("alpha: CI  failure", "beta: red"))
+    text = closed(tmp_path, state).read_text()
+    assert "- heart: RED\n- heart-reasons:\n  - alpha: CI failure\n  - beta: red\n- heart-ack:" in text
+    del state["heart-reasons"]   # a state from before they were kept
+    assert "heart-reasons" not in cs.record(state, [])
+
+
+def test_a_shift_says_what_it_cost_and_how_much_of_that_is_unknown(tmp_path):
+    state = make()
+    for name, repo, tokens in (("a", "alpha", 120_000), ("b", "beta", None)):
+        begin(state, name, repos=[repo])
+        cs.end(state, at(20), name=name, outcome="done", tokens=tokens)
+    text = closed(tmp_path, state).read_text()
+    assert "Cost: 120,000 tokens and 1 worker(s) not known." in text
+    assert "0 of 144 worker minutes, tokens not known" in text
+    for worker in state["workers"]:
+        del worker["tokens"]   # a state from before they were kept
+    assert "Cost: tokens not known." in cs.record(state, [])
+    state = make()
+    begin(state, "c")
+    with pytest.raises(cs.Refused, match="above 0"):
+        cs.end(state, at(30), name="c", outcome="done", tokens=0)
+
+
+def test_the_humans_review_minutes_are_written_once_where_a_brief_looks_for_them(tmp_path):
+    path = closed(tmp_path, make())
+    assert not _brief._has_minutes(path.read_text())
+    assert autonomic.main(["--mind", str(tmp_path), "reviewed", SLOT, "25"]) == 0
+    text = path.read_text()
+    assert _brief._has_minutes(text) and "\n- review-minutes-actual: 25\n\n## Digest" in text
+    import _batch
+    rep = _batch.calibrate(tmp_path)   # it has no budget or forecast to compare them with
+    assert rep["n"] == 0 and rep["cap_report"]["skipped_no_actual"] == []
+    assert autonomic.main(["--mind", str(tmp_path), "reviewed", SLOT, "30"]) == 1
+    assert path.read_text() == text
+    assert _rulings.parse_record(SLOT, text)["errors"] == []
+
+
+def test_a_reviewer_without_a_worktree_is_told_what_check_will_say(tmp_path, capsys):
+    mind = _mind(tmp_path, {"active.md": "\n"})
+    now = cs.utc_now()
+    cs.save(mind, make(now=now), now)
+    run = ["--mind", str(mind), "start", "r", "--process", "growth", "--task", "t",
+           "--minutes", "30", "--reviewer"]
+    assert autonomic.main(run) == 0
+    assert "second writer" in capsys.readouterr().out

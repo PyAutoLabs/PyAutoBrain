@@ -136,10 +136,11 @@ deleted are not measured, because they reward the wrong thing.
 
 ## What it cannot do yet
 
-- A shift cannot run it. Its status is `building`, so `batch brief --check` refuses a
-  `digestion:` block. Going live needs your decision, a runner like the one Remodelling
-  has in `agents/conductors/batch/_reviews.py`, the `inspections` key in `_brief.py`, and a
-  few cycles whose false positives you have seen.
+- The laptop's watcher cannot run it, so `batch brief --check` refuses a `digestion:` block.
+  That needs a runner like the one Remodelling has in
+  `agents/conductors/batch/_reviews.py`, and the `inspections` key in `_brief.py`. A chat
+  can run it, and so can a cloud shift (`/shift --cloud`), where each inspection is a worker
+  that holds no repository.
 - It reads Python in depth. For other files it only asks whether anything names them.
 - It cannot see external users or private code.
 - It does not find a test that is redundant because another covers the same behaviour. That
